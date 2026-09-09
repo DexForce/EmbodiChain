@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -173,6 +174,9 @@ from embodichain.gen_sim.action_agent_pipeline.generation.task_router import (
     _call_task_router_llm,
     _route_task_with_llm,
 )
+from embodichain.gen_sim.action_agent_pipeline.generation.task_spec_cache import (
+    TaskSpecCache,
+)
 from embodichain.gen_sim.action_agent_pipeline.generation.success_specs import (
     _make_arrangement_extensions_config,
     _make_extensions_config,
@@ -203,6 +207,8 @@ def generate_action_agent_config_from_project(
     task_description: str | None = None,
     use_llm_roles: bool = False,
     llm_model: str | None = None,
+    task_spec_responses: Mapping[str, Mapping[str, Any]] | None = None,
+    task_spec_provenance: Mapping[str, Any] | None = None,
     robot_profile: str | RobotProfile | None = DEFAULT_ROBOT_PROFILE_ID,
     target_body_scale: float | list[float] | tuple[float, float, float] = (
         DEFAULT_TARGET_BODY_SCALE
@@ -244,6 +250,11 @@ def generate_action_agent_config_from_project(
             config-level task spec and generates prompts from that spec.
         use_llm_roles: If true, use an LLM only to refine object role mapping.
         llm_model: Optional model override for role refinement.
+        task_spec_responses: Optional offline responses keyed by parsing stage.
+            When supplied, missing cache entries use these responses instead of
+            calling an LLM. A missing stage raises an error; an empty mapping
+            therefore verifies cache-only operation without network fallback.
+        task_spec_provenance: Origin metadata attached to newly cached responses.
         robot_profile: Robot profile ID or profile instance used to generate the
             robot config, runtime arm-slot mapping, prompts, and dataset robot
             metadata. Defaults to ``dual_ur10``.
@@ -326,21 +337,44 @@ def generate_action_agent_config_from_project(
                 "target_replacements are only supported by the default basket "
                 "template. Do not combine them with task_description."
             )
-        task_route = _route_task_with_llm(
+        task_spec_cache = TaskSpecCache(
+            scene_dir=scene_dir,
+            source_config=source_config,
+            provenance=task_spec_provenance,
+        )
+
+        def spec_caller(stage: str, live_caller: Callable) -> Callable:
+            if task_spec_responses is None:
+                return live_caller
+
+            def offline_caller(**_: Any) -> Mapping[str, Any]:
+                if stage not in task_spec_responses:
+                    raise ValueError(f"Offline task spec response missing: {stage}")
+                return deepcopy(task_spec_responses[stage])
+
+            return offline_caller
+
+        task_route = task_spec_cache.resolve(
+            _route_task_with_llm,
+            stage="task_router",
+            caller_parameter="task_router_llm_caller",
             scene_objects=scene_objects,
             project_name=project_name,
             task_description=task_description,
             model=llm_model,
-            task_router_llm_caller=_call_task_router_llm,
+            task_router_llm_caller=spec_caller("task_router", _call_task_router_llm),
         )
         if task_route.route == _TASK_ROUTE_STACKING:
-            spec = _build_stacking_spec_with_llm(
+            spec = task_spec_cache.resolve(
+                _build_stacking_spec_with_llm,
+                stage="stacking",
+                caller_parameter="task_llm_caller",
                 scene_objects=scene_objects,
                 project_name=project_name,
                 scene_dir=scene_dir,
                 task_description=task_description,
                 model=llm_model,
-                task_llm_caller=_call_stacking_task_llm,
+                task_llm_caller=spec_caller("stacking", _call_stacking_task_llm),
             )
             bundle = _build_stacking_bundle(
                 scene_dir=scene_dir,
@@ -359,6 +393,7 @@ def generate_action_agent_config_from_project(
                 load_template_material=load_template_material,
             )
             _validate_stacking_bundle(bundle, spec)
+            task_spec_cache.commit()
             return _finalize_and_write_bundle(
                 _with_task_route_summary(bundle, task_route),
                 output_dir=output_dir_path,
@@ -368,13 +403,18 @@ def generate_action_agent_config_from_project(
                 overwrite=overwrite,
             )
         if task_route.route == _TASK_ROUTE_ARRANGEMENT_LINE:
-            spec = _build_arrangement_line_spec_with_llm(
+            spec = task_spec_cache.resolve(
+                _build_arrangement_line_spec_with_llm,
+                stage="arrangement_line",
+                caller_parameter="task_llm_caller",
                 scene_objects=scene_objects,
                 project_name=project_name,
                 scene_dir=scene_dir,
                 task_description=task_description,
                 model=llm_model,
-                task_llm_caller=_call_arrangement_task_llm,
+                task_llm_caller=spec_caller(
+                    "arrangement_line", _call_arrangement_task_llm
+                ),
             )
             bundle = _build_arrangement_line_bundle(
                 scene_dir=scene_dir,
@@ -394,6 +434,7 @@ def generate_action_agent_config_from_project(
                 load_template_material=load_template_material,
             )
             _validate_arrangement_bundle(bundle, spec)
+            task_spec_cache.commit()
             return _finalize_and_write_bundle(
                 _with_task_route_summary(bundle, task_route),
                 output_dir=output_dir_path,
@@ -409,7 +450,10 @@ def generate_action_agent_config_from_project(
             )
         if task_route.route != _TASK_ROUTE_OBJECT_MANIPULATION:
             raise ValueError(f"Unsupported task route: {task_route.route!r}.")
-        spec = _build_object_manipulation_spec_with_llm(
+        spec = task_spec_cache.resolve(
+            _build_object_manipulation_spec_with_llm,
+            stage="object_manipulation",
+            caller_parameter="task_llm_caller",
             scene_objects=scene_objects,
             project_name=project_name,
             task_description=task_description,
@@ -417,7 +461,7 @@ def generate_action_agent_config_from_project(
             release_offset_fn=_relative_release_offset,
             staging_z_delta=_STAGING_Z_DELTA,
             pose_sensitive_staging_z_delta=_POSE_SENSITIVE_STAGING_Z_DELTA,
-            task_llm_caller=_call_relative_task_llm,
+            task_llm_caller=spec_caller("object_manipulation", _call_relative_task_llm),
         )
         bundle = _build_relative_placement_bundle(
             scene_dir=scene_dir,
@@ -440,6 +484,7 @@ def generate_action_agent_config_from_project(
             load_template_material=load_template_material,
         )
         _validate_relative_bundle(bundle, spec)
+        task_spec_cache.commit()
         return _finalize_and_write_bundle(
             _with_task_route_summary(bundle, task_route),
             output_dir=output_dir_path,
