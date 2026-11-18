@@ -314,6 +314,8 @@ def _canonical_value(value: object) -> object:
             ):
                 if not metadata[name]:
                     metadata.pop(name)
+        if isinstance(value, HandOverOptions) and value.source_hand_hold == "observed":
+            metadata.pop("source_hand_hold")
         if isinstance(value, PlaceOptions) and value.cartesian_approach is False:
             metadata.pop("cartesian_approach")
         if isinstance(value, PlaceOptions) and value.release_settle_duration == 0.0:
