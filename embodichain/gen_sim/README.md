@@ -317,6 +317,12 @@ at the midpoint of the two arms' root links, located through fixed joints in the
 robot's initial pose. A GenSim hand-over leaves the receiver holding the object, so
 HandOver takes only a minimum exchange height from this pose and places the
 exchange between the arm roots itself.
+`binding.accept_settled_hold`
+(default false) lets the declared effect monitors accept a held object that
+shifted in the hand and came to rest: its pose error lies between the monitor's
+attached and detached thresholds, it moves slower than 0.03 m/s and 0.2 rad/s,
+and the grasp evidence still reports the hold. Without it such a hold stays
+unresolved until the skill times out.
 
 Further optional run fields: `task` reuses a published task-plan directory instead
 of planning, after verifying its artifacts and that it planned the same instruction

@@ -1594,6 +1594,14 @@ def _room_entries(name: str, assets: Path) -> dict[str, dict[str, Any]]:
     }
 
 
+# A held object moving slower than this (m/s, rad/s) is at rest; the values of
+# the built-in rigid-object settle preset.
+_SETTLED_HOLD_VELOCITIES = {
+    "settled_linear_velocity_threshold": 0.03,
+    "settled_angular_velocity_threshold": 0.20,
+}
+
+
 def _register_call_options(
     options: dict[str, Any],
     monitors: dict[str, Any],
@@ -1603,6 +1611,7 @@ def _register_call_options(
     skill: str,
     *,
     monitored: bool = True,
+    accept_settled_hold: bool = False,
 ) -> None:
     """Declare the action-option template and monitor a call is looked up by.
 
@@ -1611,8 +1620,16 @@ def _register_call_options(
     templates, so run-level ``place`` options also govern relative placement.
     An unmonitored call declares its options only: its lowerer installs no
     effect contract, and the compiler rejects a monitor selected for it.
+
+    With ``accept_settled_hold`` the declared monitor accepts a held object
+    that shifted in the hand and came to rest.
     """
-    monitor = {"monitor_id": "builtin.composite_effect", "revision": "1"}
+    monitor: dict[str, Any] = {
+        "monitor_id": "builtin.composite_effect",
+        "revision": "1",
+    }
+    if accept_settled_hold:
+        monitor["params"] = dict(_SETTLED_HOLD_VELOCITIES)
     options.setdefault(builtin_key, {"kind": skill})
     if not monitored:
         options.setdefault(call_id, deepcopy(options[builtin_key]))
@@ -2126,6 +2143,7 @@ def _bind_deployment(
             "pick" if skill == "pick_up" else skill,
             skill,
             monitored=lowered is None or cid not in _UNMONITORED_LOWERED,
+            accept_settled_hold=cfg.binding.get("accept_settled_hold", False),
         )
         if cid == "place" and "release_settle_steps" not in options[key]:
             # Allow actual opening before the unchanged release monitor starts.

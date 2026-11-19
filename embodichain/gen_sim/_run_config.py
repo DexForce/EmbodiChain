@@ -87,6 +87,7 @@ class _RunCfg:
                 "lowercase SHA-256 of its raw head frame"
             )
         if type(self.binding) is not dict or set(self.binding) - {
+            "accept_settled_hold",
             "collision_world",
             "handover_pose",
             "park_idle_arms",
@@ -98,10 +99,12 @@ class _RunCfg:
             "segments",
         }:
             raise ValueError(
-                "binding supports collision_world, handover_pose, park_idle_arms, "
-                "profile, release_clearance, resource_anchors, runtime_services, "
-                "scene_binding and segments"
+                "binding supports accept_settled_hold, collision_world, "
+                "handover_pose, park_idle_arms, profile, release_clearance, "
+                "resource_anchors, runtime_services, scene_binding and segments"
             )
+        if type(self.binding.get("accept_settled_hold", False)) is not bool:
+            raise ValueError("accept_settled_hold must be a boolean")
         if self.binding.get("handover_pose", "arm_root_midpoint") != (
             "arm_root_midpoint"
         ):
