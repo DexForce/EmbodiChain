@@ -66,6 +66,28 @@ __all__ = []
 
 
 @pytest.mark.no_sim
+@pytest.mark.parametrize("explicit", [False, True])
+def test_velocity_drive_mode_matches_effort_owner(monkeypatch, explicit: bool) -> None:
+    """Only explicit effort control removes the native position and velocity drives."""
+    from embodichain.lab.gym.envs import EmbodiedEnv
+
+    env = object.__new__(RoughVelocityEnv)
+    env.velocity_task_config = load_config("g1_rough")
+    env.explicit_pd_effort_control = explicit
+    drive = SimpleNamespace(
+        target_mode="position_velocity", stiffness=25.0, damping=0.5
+    )
+    cfg = SimpleNamespace(robot=SimpleNamespace(joint_drive_props=drive), actions={})
+    monkeypatch.setattr(EmbodiedEnv, "__init__", lambda self, cfg: None)
+
+    RoughVelocityEnv.__init__(env, cfg)
+
+    assert drive.target_mode == ("none" if explicit else "position_velocity")
+    assert drive.stiffness == (0.0 if explicit else 25.0)
+    assert drive.damping == (0.0 if explicit else 0.5)
+
+
+@pytest.mark.no_sim
 @pytest.mark.parametrize("explicit_pd", [False, True])
 def test_runtime_uses_configured_action_targets(explicit_pd: bool) -> None:
     """Configured scale, offset and encoder bias reach both drive modes."""

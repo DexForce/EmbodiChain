@@ -114,6 +114,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
                 for name, value in mapping.items():
                     term_cfg.params.setdefault(name, value)
             if self.explicit_pd_effort_control:
+                cfg.robot.joint_drive_props.target_mode = "none"
                 cfg.robot.joint_drive_props.stiffness = 0.0
                 cfg.robot.joint_drive_props.damping = 0.0
         super().__init__(cfg, **kwargs)
