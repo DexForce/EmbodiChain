@@ -78,9 +78,7 @@ def test_terminal_observation_owns_finished_rows(deferred: bool) -> None:
         return fields
 
     env.get_obs = Mock(side_effect=read_obs)
-    result = env._terminal_observation(
-        {} if deferred else fields, torch.tensor([2, 0])
-    )
+    result = env._terminal_observation({} if deferred else fields, torch.tensor([2, 0]))
     assert env.get_obs.call_count == int(deferred)
     assert env._reference_defer_observations == deferred
     for field, value in fields.items():
