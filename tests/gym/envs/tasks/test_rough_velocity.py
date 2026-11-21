@@ -66,6 +66,40 @@ __all__ = []
 
 
 @pytest.mark.no_sim
+@pytest.mark.parametrize("deferred", [False, True])
+def test_terminal_observation_owns_finished_rows(deferred: bool) -> None:
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_defer_observations = deferred
+    values = torch.arange(12).reshape(3, 4)
+    fields = {"policy": values, "critic": values + 4}
+
+    def read_obs(**kwargs):
+        assert not env._reference_defer_observations
+        return fields
+
+    env.get_obs = Mock(side_effect=read_obs)
+    result = env._terminal_observation(
+        {} if deferred else fields, torch.tensor([2, 0])
+    )
+    assert env.get_obs.call_count == int(deferred)
+    assert env._reference_defer_observations == deferred
+    for field, value in fields.items():
+        expected = value[[2, 0]].clone()
+        value.zero_()
+        torch.testing.assert_close(result[field], expected)
+
+
+@pytest.mark.no_sim
+def test_terminal_observation_restores_deferral_on_error() -> None:
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_defer_observations = True
+    env.get_obs = Mock(side_effect=RuntimeError("sensor read failed"))
+    with pytest.raises(RuntimeError, match="sensor read failed"):
+        env._terminal_observation({}, torch.tensor([1]))
+    assert env._reference_defer_observations
+
+
+@pytest.mark.no_sim
 @pytest.mark.parametrize("explicit", [False, True])
 def test_velocity_drive_mode_matches_effort_owner(monkeypatch, explicit: bool) -> None:
     """Only explicit effort control removes the native position and velocity drives."""

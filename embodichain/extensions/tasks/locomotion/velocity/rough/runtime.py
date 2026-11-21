@@ -480,6 +480,17 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             return self._extend_obs(obs, **kwargs)
         return super().get_obs(**kwargs)
 
+    def _terminal_observation(
+        self, obs: EnvObs, env_ids: torch.Tensor, **kwargs: Any
+    ) -> EnvObs:
+        if getattr(self, "_reference_defer_observations", False):
+            self._reference_defer_observations = False
+            try:
+                obs = self.get_obs(**kwargs)
+            finally:
+                self._reference_defer_observations = True
+        return super()._terminal_observation(obs, env_ids, **kwargs)
+
     def get_training_state(self) -> dict[str, Any]:
         """Return curriculum state for continuation from fresh episodes."""
         course = self._reference_terrain_course

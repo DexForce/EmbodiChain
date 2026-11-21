@@ -1317,12 +1317,9 @@ class BaseEnv(gym.Env):
                         info["terminal_observation_mask"] = (
                             truncateds & ~terminateds
                         ).clone()
-                        if isinstance(obs, TensorDict):
-                            info["terminal_observation"] = obs[reset_env_ids]
-                        else:
-                            info["terminal_observation"] = torch.utils._pytree.tree_map(
-                                lambda value: value[reset_env_ids], obs
-                            )
+                        info["terminal_observation"] = self._terminal_observation(
+                            obs, reset_env_ids, **kwargs
+                        )
                         with self._profiler.section("auto_reset"):
                             if (
                                 request is not None
@@ -1342,6 +1339,14 @@ class BaseEnv(gym.Env):
         if request is not None:
             request.live = obs
         return obs, rewards, terminateds, truncateds, info
+
+    def _terminal_observation(
+        self, obs: EnvObs, env_ids: torch.Tensor, **kwargs: Any
+    ) -> EnvObs:
+        """Snapshot the finished transition rows before reset reuses their buffers."""
+        if isinstance(obs, TensorDict):
+            return obs[env_ids]
+        return torch.utils._pytree.tree_map(lambda value: value[env_ids], obs)
 
     def add_detached_uids_for_reset(self, uids: List[str]) -> None:
         """Add the UIDs of objects that are detached from automatic reset.
