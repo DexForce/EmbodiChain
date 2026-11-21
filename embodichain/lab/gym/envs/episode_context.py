@@ -81,7 +81,11 @@ class EpisodeContext:
             values = list(env_ids)
             if any(type(value) is not int for value in values):
                 raise ValueError("Environment IDs must be integers.")
-            ids = torch.tensor(values, device=self._device, dtype=torch.long)
+            if len(set(values)) != len(values) or any(
+                value < 0 or value >= self._count for value in values
+            ):
+                raise ValueError("Environment IDs must be unique valid rows.")
+            return torch.tensor(values, device=self._device, dtype=torch.long)
         if len(torch.unique(ids)) != len(ids) or bool(
             ((ids < 0) | (ids >= self._count)).any()
         ):
@@ -107,9 +111,14 @@ class EpisodeContext:
             previously rejected buffers are excluded independently of task success.
         """
         ids = self._ids(env_ids)
-        return ids[
-            self._initialized[ids] & ~self._rejected[ids] & (self._pending[ids] == 0)
-        ]
+        _, recordable = self._row_flags(ids)
+        return ids[recordable]
+
+    def _row_flags(self, ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        initialized = self._initialized[ids]
+        return initialized, initialized & ~self._rejected[ids] & (
+            self._pending[ids] == 0
+        )
 
     def snapshot(
         self, env_ids: Sequence[int] | torch.Tensor | None = None
@@ -123,23 +132,27 @@ class EpisodeContext:
             Owned row dictionaries suitable for info, episode sidecars and
             asynchronous persistence. Their eligibility does not prove task success.
         """
-        ids = self._ids(env_ids).cpu().tolist()
-        recordable = set(self.filter_recordable(ids).cpu().tolist())
-        initialized = self._initialized.cpu().tolist()
+        ids = self._ids(env_ids)
+        initialized, recordable = self._row_flags(ids)
+        rows, initialized_flags, recordable_flags = torch.stack(
+            (ids, initialized, recordable)
+        ).tolist()
         return [
             {
                 "schema_version": 1,
                 "env_id": row,
                 "episode": self._episodes[row],
-                "initialized": initialized[row],
-                "recordable": row in recordable,
+                "initialized": bool(is_initialized),
+                "recordable": bool(is_recordable),
                 "pending_sources": sorted(
                     name for name, rows in self._active.items() if row in rows
                 ),
                 "rejections": deepcopy(self._reasons[row]),
                 "sources": deepcopy(self._sources[row]),
             }
-            for row in ids
+            for row, is_initialized, is_recordable in zip(
+                rows, initialized_flags, recordable_flags, strict=True
+            )
         ]
 
     @contextmanager

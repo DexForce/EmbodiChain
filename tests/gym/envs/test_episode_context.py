@@ -43,6 +43,19 @@ def test_initialization_and_partial_row_reset():
     assert [row["episode"] for row in context.snapshot()] == [-1, 0, -1, 0]
 
 
+def test_snapshot_preserves_partial_row_order_and_pending_eligibility():
+    context = EpisodeContext(5)
+    context._finish_initialization([0, 3])
+    with context.check("layout", [3]) as finish:
+        selected = context.snapshot([3, 1, 0])
+        assert [
+            (row["env_id"], row["initialized"], row["recordable"]) for row in selected
+        ] == [(3, True, False), (1, False, False), (0, True, True)]
+        assert context.snapshot(torch.tensor([3, 1, 0])) == selected
+        assert context.snapshot([]) == []
+        finish(accepted=True)
+
+
 def test_checks_combine_without_overwriting_other_sources():
     context = ready_context()
     with context.check("one", [1, 3]) as one:
