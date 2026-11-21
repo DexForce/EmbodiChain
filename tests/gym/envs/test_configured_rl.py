@@ -542,6 +542,12 @@ def test_unrecorded_partial_reset_discards_only_completed_row_outcomes() -> None
     first = deepcopy(first_info["terminal_outcomes"][0])
     peer = deepcopy(env._demo_episode_metadata[1])
     assert first["acceptance"]["accepted"] is True
+    sealed = env._demo_episode_metadata[0]["episode_outcome"]
+    env._demo_episode_metadata[0]["task_outcome"]["changed"] = True
+    assert "changed" not in sealed["physical"]["conditions"]
+    first_info["terminal_outcomes"][0]["physical"]["conditions"]["external"] = True
+    assert "external" not in sealed["physical"]["conditions"]
+    del first_info["terminal_outcomes"][0]["physical"]["conditions"]["external"]
 
     env._initialize_episode(torch.tensor([0]))
     assert env._demo_episode_metadata[0] == {}

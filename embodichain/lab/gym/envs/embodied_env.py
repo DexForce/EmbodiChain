@@ -78,7 +78,6 @@ from embodichain.lab.gym.envs.demo import (
     DemoEpisodeResult,
     DemoSegment,
     DemoSegmentResult,
-    _as_bool_tuple,
 )
 from embodichain.lab.gym.utils.trajectory_state import FluidTrajectoryRecorder
 from embodichain.lab.gym.envs.types import ControllerAction
@@ -2119,18 +2118,18 @@ class EmbodiedEnv(BaseEnv):
                 "completed": metadata["completed"],
                 "program_accepted": program_accepted,
                 "segments": [
-                    _segment_outcome(segment, env_id)
+                    copy.deepcopy(_segment_outcome(segment, env_id))
                     for segment in metadata.get("segments", ())
                 ],
             },
             "physical": {
-                "objective": metadata.get("physical_objective"),
-                "conditions": metadata.get("task_outcome"),
-                "final_acceptance": final,
+                "objective": copy.deepcopy(metadata.get("physical_objective")),
+                "conditions": copy.deepcopy(metadata.get("task_outcome")),
+                "final_acceptance": copy.deepcopy(final),
                 **(
                     {
-                        "stage_progress": _outcome_row(
-                            self.task_program_progress.snapshot(), env_id
+                        "stage_progress": copy.deepcopy(
+                            _outcome_row(self.task_program_progress.snapshot(), env_id)
                         )
                     }
                     if getattr(self, "task_program_progress", None) is not None
@@ -2149,8 +2148,8 @@ class EmbodiedEnv(BaseEnv):
             },
             "persistence": None,
         }
-        metadata["episode_outcome"] = copy.deepcopy(outcome)
-        return metadata["episode_outcome"]
+        metadata["episode_outcome"] = outcome
+        return outcome
 
     def _seal_step_outcomes(
         self,
@@ -2168,21 +2167,36 @@ class EmbodiedEnv(BaseEnv):
             )
         ):
             return
-        rows = env_ids.tolist()
-        success = _as_bool_tuple(info["success"], self.num_envs)
-        terminated = terminated[env_ids].tolist()
-        truncated = truncated[env_ids].tolist()
-        lengths = self._elapsed_steps[env_ids].tolist()
+        success = info["success"]
+        flags = torch.as_tensor(
+            False if success is None else success,
+            device=env_ids.device,
+            dtype=torch.bool,
+        ).reshape(-1)
+        if flags.numel() not in (1, self.num_envs):
+            raise ValueError(
+                f"Expected {self.num_envs} environment flags, got {flags.numel()}."
+            )
+        # Transfer the terminal rows together before building host-owned reports.
+        terminal_rows = torch.stack(
+            (
+                env_ids,
+                flags.expand(self.num_envs)[env_ids],
+                terminated[env_ids],
+                truncated[env_ids],
+                self._elapsed_steps[env_ids],
+            ),
+            dim=1,
+        ).tolist()
         reports = info.setdefault("terminal_outcomes", {})
         episode_ids = self.episode_context.episode_ids
-        for row, term, trunc, length in zip(
-            rows, terminated, truncated, lengths, strict=True
-        ):
+        for row, succeeded, term, trunc, length in terminal_rows:
+            term, trunc = bool(term), bool(trunc)
             metadata = self._demo_episode_metadata[row]
             if "episode_outcome" in metadata:
                 reports[row] = copy.deepcopy(metadata["episode_outcome"])
                 continue
-            accepted = success[row] and not trunc
+            accepted = bool(succeeded) and not trunc
             metadata.update(
                 length=length,
                 completed=accepted,
