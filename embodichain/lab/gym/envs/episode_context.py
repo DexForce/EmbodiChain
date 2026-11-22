@@ -77,20 +77,25 @@ class EpisodeContext:
                     "Environment IDs must be a one-dimensional integer selection."
                 )
             ids = env_ids.to(device=self._device, dtype=torch.long).clone()
+            if not (ids.is_cuda and ids.numel() <= 32):
+                if len(torch.unique(ids)) != len(ids) or bool(
+                    ((ids < 0) | (ids >= self._count)).any()
+                ):
+                    raise ValueError("Environment IDs must be unique valid rows.")
+                return ids
+            # A small CUDA reset needs one readback for both checks.
+            values = ids.tolist()
         else:
             values = list(env_ids)
             if any(type(value) is not int for value in values):
                 raise ValueError("Environment IDs must be integers.")
-            if len(set(values)) != len(values) or any(
-                value < 0 or value >= self._count for value in values
-            ):
-                raise ValueError("Environment IDs must be unique valid rows.")
-            return torch.tensor(values, device=self._device, dtype=torch.long)
-        if len(torch.unique(ids)) != len(ids) or bool(
-            ((ids < 0) | (ids >= self._count)).any()
+        if len(set(values)) != len(values) or any(
+            value < 0 or value >= self._count for value in values
         ):
             raise ValueError("Environment IDs must be unique valid rows.")
-        return ids
+        if isinstance(env_ids, torch.Tensor):
+            return ids
+        return torch.tensor(values, device=self._device, dtype=torch.long)
 
     @property
     def episode_ids(self) -> tuple[int, ...]:

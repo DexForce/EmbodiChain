@@ -374,7 +374,7 @@ def test_control_state_read_is_reused_by_reference_managers() -> None:
 
     env.robot = SimpleNamespace(
         body_data=SimpleNamespace(
-            fetch_state=fetch_state, body_link_vel=torch.zeros(1, 1, 6)
+            fetch_state=fetch_state, body_link_lin_vel=torch.zeros(1, 1, 3)
         )
     )
     for frame in (1, 2):
@@ -1149,3 +1149,39 @@ def test_curriculum_checkpoint_restores_assignments_and_rejects_other_maps() -> 
         env.validate_training_state({"terrain_course": invalid})
     for key, value in before.items():
         torch.testing.assert_close(value, target.state_dict()[key], rtol=0, atol=0)
+
+
+@pytest.mark.no_sim
+def test_velocity_push_updates_only_selected_frame_vectors():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    import dataclasses
+
+    env = object.__new__(RoughVelocityEnv)
+    env.sim = SimpleNamespace(device=torch.device("cuda"))
+    env._reference_policy_observations_only = True
+    quat = torch.zeros((5, 7), device=env.device)
+    quat[:, 6] = 1
+    env.robot = SimpleNamespace(
+        root_link_name="base",
+        body_data=SimpleNamespace(is_newton_backend=True, root_pose=quat),
+    )
+    env.foot_link_names = ("foot",)
+    state = RoughVelocityState(**{
+        field.name: torch.zeros((5, 3), device=env.device)
+        for field in dataclasses.fields(RoughVelocityState)
+    })
+    rows = torch.tensor([3, 1], device=env.device)
+    velocity = torch.arange(12, dtype=torch.float32, device=env.device).reshape(2, 6)
+    result = env._state_after_velocity_push(state, rows, velocity)
+    expected = torch.zeros_like(state.base_lin_vel_b)
+    expected[rows] = velocity[:, :3]
+    for field in dataclasses.fields(state):
+        old, new = getattr(state, field.name), getattr(result, field.name)
+        if field.name in ("base_lin_vel_b", "base_lin_vel_yaw"):
+            torch.testing.assert_close(new, expected)
+            assert not old.count_nonzero()
+        else:
+            assert new is old
+    env.foot_link_names = ("base",)
+    assert env._state_after_velocity_push(state, rows, velocity) is None

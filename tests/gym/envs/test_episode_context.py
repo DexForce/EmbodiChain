@@ -241,3 +241,25 @@ def test_episode_context_info_rejects_non_boolean(value: object) -> None:
     }
     with pytest.raises(TypeError, match="episode_context_in_info must be a bool"):
         config_to_cfg(config)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("width", [0, 1, 2, 32, 33])
+def test_tensor_selection_owns_unique_ordered_rows(device, width):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    ctx = EpisodeContext(40, device=device)
+    rows = torch.arange(width, device=device, dtype=torch.int32).flip(0)
+    selected = ctx._ids(rows)
+    rows.fill_(0)
+    assert selected.dtype == torch.int64
+    assert selected.tolist() == list(reversed(range(width)))
+    if width:
+        for invalid in (-1, 40):
+            rows[-1] = invalid
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids(rows)
+    if width > 1:
+        rows.zero_()
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids(rows)

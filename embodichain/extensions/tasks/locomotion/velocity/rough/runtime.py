@@ -390,6 +390,35 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         if not getattr(self, "_reference_events_deferred", False):
             super()._update_heading_commands()
 
+    def _state_after_velocity_push(
+        self,
+        state: RoughVelocityState | None,
+        ids: torch.Tensor,
+        velocity: torch.Tensor,
+    ) -> RoughVelocityState | None:
+        """Refresh the two velocity projections affected by a horizontal root push."""
+        if (
+            state is None
+            or not self._reference_policy_observations_only
+            or self.device.type != "cuda"
+            or not self.robot.body_data.is_newton_backend
+            or self.robot.root_link_name in self.foot_link_names
+        ):
+            return None
+        quat = self.robot.body_data.root_pose[ids, 3:7]
+        if quat.requires_grad or velocity.requires_grad:
+            return None
+        from ._frame import _reference_frame_vectors
+
+        linear, _, _, yaw = _reference_frame_vectors(
+            quat, velocity[:, :3].contiguous(), velocity[:, 3:].contiguous()
+        )
+        return replace(
+            state,
+            base_lin_vel_b=state.base_lin_vel_b.index_copy(0, ids, linear),
+            base_lin_vel_yaw=state.base_lin_vel_yaw.index_copy(0, ids, yaw),
+        )
+
     def _apply_reference_interval_events(self) -> None:
         """Apply velocity pushes after rewards and episode resets."""
         if getattr(self.cfg, "randomization", False):
@@ -400,11 +429,19 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                 velocity[:, :2].uniform_(
                     -0.5, 0.5, generator=self._locomotion_generator
                 )
-                heights = self.get_velocity_locomotion_state().height_scan
+                state = self._state_cache
                 self.robot.set_state(env_ids=ids, root_velocity=velocity)
                 # Velocity writes preserve the ray origins and terrain geometry.
-                self._state_cache = None
-                self._reference_scan_reuse = heights
+                self._state_cache = self._state_after_velocity_push(
+                    state, ids, velocity
+                )
+                self._reference_scan_reuse = (
+                    state.height_scan
+                    if self._state_cache is None
+                    and state is not None
+                    and state.height_scan.shape[-1]
+                    else None
+                )
                 self._observation_cache = None
                 self._push_remaining[ids] = torch.empty(
                     ids.numel(), device=self.device
@@ -704,7 +741,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             applied_torque=self._applied_effort,
             action=self.locomotion_action,
             previous_action=self.last_locomotion_action,
-            foot_vel_w=self.robot.body_data.body_link_vel[:, self.foot_link_ids, :3],
+            foot_vel_w=self.robot.body_data.body_link_lin_vel[:, self.foot_link_ids],
             foot_force_history=self._normal_history[:, :, :count],
             current_air_time=self._air_time[:, :count],
             current_contact_time=self._contact_time[:, :count],

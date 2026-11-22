@@ -769,6 +769,11 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
         return data
 
+    def fetch_link_linear_velocity(self, data: torch.Tensor) -> torch.Tensor:
+        """Read the world linear velocity of every link into the supplied buffer."""
+        _checked_batch_call(self.batch, "fetch_link_linear_velocity", data)
+        return data
+
     def fetch_link_velocity(
         self,
         data: torch.Tensor,
