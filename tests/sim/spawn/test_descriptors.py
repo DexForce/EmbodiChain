@@ -2116,6 +2116,29 @@ def test_articulation_config_applies_to_exact_source_resolved_names() -> None:
     assert joint.upper_limit == 1.0
 
 
+@pytest.mark.parametrize(
+    "solver,limit,expected",
+    [
+        ("dexuni", {"arm_joint": 20.0}, 20.0),
+        ("dexuni", None, 8.0),
+        ("dexuni", 1e10, 8.0),
+        ("xpbd", {"arm_joint": 20.0}, 8.0),
+    ],
+)
+def test_named_dexuni_effort_limit_overrides_imported_drive(solver, limit, expected):
+    descriptor = _resolved_articulation_desc()
+    joint = descriptor.get_joint_desc("arm_joint")
+    joint.newton = NewtonJointDesc(effort_limit=8.0)
+    cfg = ArticulationCfg(
+        uid="robot",
+        fpath="robot.usda",
+        asset_physics_mode="overlay",
+        joint_drive_props=JointDrivePropertiesCfg(max_effort=limit),
+    )
+    configure_articulation_desc(descriptor, cfg, newton_solver_type=solver)
+    assert joint.newton.effort_limit == expected
+
+
 def test_joint_drive_properties_compile_joint_dynamics() -> None:
     cfg = ArticulationCfg(
         uid="robot",
