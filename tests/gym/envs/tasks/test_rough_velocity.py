@@ -40,6 +40,7 @@ from embodichain.lab.gym.envs.episode_context import EpisodeContext
 from embodichain.lab.gym.envs.managers.action_manager import ActionTermCfg
 from embodichain.lab.gym.envs.managers.actions import DefaultJointPositionAction
 from embodichain.lab.sim.sim_manager import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.spawn.descriptors import _joint_property_matches
 from embodichain.extensions.tasks.locomotion.velocity.rough.curriculum import (
     TerrainCurriculum,
 )
@@ -640,6 +641,26 @@ def test_load_rough_env_cfg_resolves_training_and_evaluation_bundles(
     )
     assert train_cfg.extensions["randomization"] is True
     assert "terrain_origins" in train_cfg.extensions["terrain_course"]
+
+    robot = load_config("g1_rough").data["robot"]
+    for field, reference in (
+        ("stiffness", "stiffness"),
+        ("damping", "damping"),
+        ("armature", "armature"),
+        ("max_effort", "effort_limit"),
+        ("max_velocity", "velocity_limit"),
+    ):
+        by_joint = dict(
+            _joint_property_matches(
+                getattr(train_cfg.robot.joint_drive_props, field),
+                robot["joint_names"],
+                property_name=field,
+                control_parts=train_cfg.robot.control_parts,
+            )
+        )
+        assert [by_joint[name] for name in robot["joint_names"]] == pytest.approx(
+            robot[reference]
+        )
 
 
 @pytest.mark.no_sim
