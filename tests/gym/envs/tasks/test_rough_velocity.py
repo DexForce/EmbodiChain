@@ -1167,10 +1167,12 @@ def test_velocity_push_updates_only_selected_frame_vectors():
         body_data=SimpleNamespace(is_newton_backend=True, root_pose=quat),
     )
     env.foot_link_names = ("foot",)
-    state = RoughVelocityState(**{
-        field.name: torch.zeros((5, 3), device=env.device)
-        for field in dataclasses.fields(RoughVelocityState)
-    })
+    state = RoughVelocityState(
+        **{
+            field.name: torch.zeros((5, 3), device=env.device)
+            for field in dataclasses.fields(RoughVelocityState)
+        }
+    )
     rows = torch.tensor([3, 1], device=env.device)
     velocity = torch.arange(12, dtype=torch.float32, device=env.device).reshape(2, 6)
     result = env._state_after_velocity_push(state, rows, velocity)
