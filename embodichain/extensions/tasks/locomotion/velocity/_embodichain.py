@@ -539,18 +539,43 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
 
     def _update_heading_commands(self) -> None:
         command = self.velocity_task_config.data["commands"]["twist"]
-        quaternion = self.robot.body_data.root_pose[:, 3:7]
-        x, y, z, w = quaternion.unbind(dim=-1)
+        pose = self.robot.body_data.root_pose
+        ranges = self._active_command_ranges()
+        gain = float(command.get("heading_control_stiffness", 0.0))
+        if (
+            self.command.is_cuda
+            and torch.is_inference_mode_enabled()
+            and isinstance(ranges, torch.Tensor)
+            and self.command.dtype
+            == pose.dtype
+            == self._heading_target.dtype
+            == ranges.dtype
+            and self.command.dtype == torch.float32
+            and ranges.device == self.command.device
+        ):
+            from embodichain.compute.trajectory._warp.heading import (
+                update_heading_commands,
+            )
+
+            update_heading_commands(
+                self.command,
+                pose,
+                self._heading_target,
+                self._heading_env,
+                self._standing_env,
+                ranges,
+                gain,
+            )
+            return
+        x, y, z, w = pose[:, 3:7].unbind(dim=-1)
         heading = torch.atan2(
             2.0 * (w * z + x * y),
             1.0 - 2.0 * (y.square() + z.square()),
         )
         error = self._heading_target - heading
         error = torch.atan2(torch.sin(error), torch.cos(error))
-        yaw_range = self._active_command_ranges()[2]
-        yaw = (float(command.get("heading_control_stiffness", 0.0)) * error).clamp(
-            min=yaw_range[0], max=yaw_range[1]
-        )
+        yaw_range = ranges[2]
+        yaw = (gain * error).clamp(min=yaw_range[0], max=yaw_range[1])
         self.command[:, 2].copy_(
             torch.where(self._heading_env, yaw, self.command[:, 2])
         )
