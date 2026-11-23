@@ -512,6 +512,7 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         self._link_com_scratch: torch.Tensor | None = None
         self._root_velocity_snapshot: torch.Tensor | None = None
         self._root_pose_scratch: torch.Tensor | None = None
+        self._root_pose_stream = None
         self._joint_apply_scratch: dict[str, torch.Tensor] = {}
 
     def _validate_homogeneous_layout(self) -> None:
@@ -713,22 +714,43 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         Each call reads current simulation data, including writes since the
         previous call; the reusable scratch buffer stores no cached state.
         """
-        scratch = self._root_pose_scratch
-        if scratch is None or scratch.shape != root_pose.shape:
-            scratch = torch.empty_like(
-                root_pose, dtype=torch.float32, device=self.device
-            )
-            self._root_pose_scratch = scratch
+        scratch = self._pose_read_buffer(root_pose)
         _checked_batch_call(
             self.batch, "fetch_state", qpos, qvel, scratch, root_lin_vel, root_ang_vel
         )
-        root_pose[..., :3].copy_(scratch[..., 4:])
-        root_pose[..., 3:].copy_(scratch[..., :4])
+        self._copy_root_pose(scratch, root_pose)
+
+    def _pose_read_buffer(self, output: torch.Tensor) -> torch.Tensor:
+        stream = torch.cuda.current_stream(self.device) if self.device.type == "cuda" else None
+        scratch = self._root_pose_scratch
+        if (scratch is None or scratch.shape != output.shape
+                or stream != self._root_pose_stream):
+            with torch.inference_mode(False):
+                scratch = torch.empty_like(output, dtype=torch.float32, device=self.device)
+            self._root_pose_scratch = scratch
+            self._root_pose_stream = stream
+        return scratch
+
+    @staticmethod
+    def _copy_root_pose(source: torch.Tensor, output: torch.Tensor) -> None:
+        if (torch.is_inference_mode_enabled() and output.device == source.device
+                and output.dtype == source.dtype and output.is_contiguous()
+                and output.data_ptr() != source.data_ptr()):
+            torch.cat((source[..., 4:], source[..., :4]), dim=-1, out=output)
+        else:
+            output[..., :3].copy_(source[..., 4:])
+            output[..., 3:].copy_(source[..., :4])
 
     def fetch_root_pose(self, data: torch.Tensor) -> torch.Tensor:
-        batch_pose = torch.empty_like(data, dtype=torch.float32, device=self.device)
-        _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
-        data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
+        if (self.device.type == "cuda" and self.is_newton_backend
+                and torch.is_inference_mode_enabled()):
+            batch_pose = self._pose_read_buffer(data)
+            _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
+            self._copy_root_pose(batch_pose, data)
+        else:
+            batch_pose = torch.empty_like(data, dtype=torch.float32, device=self.device)
+            _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
+            data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
         return data
 
     def fetch_root_linear_velocity(self, data: torch.Tensor) -> torch.Tensor:

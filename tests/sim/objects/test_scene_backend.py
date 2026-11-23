@@ -1559,3 +1559,35 @@ def test_numeric_boundary_owns_samples_and_invalidates_writes_and_revisions() ->
     assert escaped.run(read)[0, 0] == 10 and batch.reads == 9
     batch.value.fill_(11)
     assert escaped.run(read)[0, 0] == 11 and batch.reads == 10
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_scene_root_pose_reads_preserve_stream_order_and_public_layout():
+    view = SceneArticulationView.__new__(SceneArticulationView)
+    view.device = torch.device("cuda:0")
+    view._root_pose_scratch = None
+    view._root_pose_stream = None
+    view.scene = SimpleNamespace(backend="newton")
+    native = torch.arange(14, device=view.device, dtype=torch.float32).reshape(2, 7)
+    buffers = []
+
+    def fetch(output):
+        buffers.append(output)
+        output.copy_(native)
+        return len(native)
+
+    view.batch = SimpleNamespace(fetch_root_pose=fetch)
+    a, b = torch.cuda.Stream(), torch.cuda.Stream()
+    first, second = torch.empty_like(native), torch.empty_like(native)
+    a.wait_stream(torch.cuda.current_stream())
+    with torch.inference_mode(), torch.cuda.stream(a):
+        view.fetch_root_pose(first)
+        view.fetch_root_pose(second)
+        torch.testing.assert_close(first, torch.cat((native[:, 4:], native[:, :4]), dim=1))
+    b.wait_stream(a)
+    with torch.inference_mode(), torch.cuda.stream(b):
+        native.add_(17.)
+        view.fetch_root_pose(second)
+        torch.testing.assert_close(second, torch.cat((native[:, 4:], native[:, :4]), dim=1))
+    b.synchronize()
+    assert buffers[0] is buffers[1] and buffers[1] is not buffers[2]
