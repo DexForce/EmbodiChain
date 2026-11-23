@@ -97,7 +97,18 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             )
             contact.convert_to_heightfield = True
             contact.heightfield_resolution = float(terrain["resolution"])
-        self.sim.configure_ground_plane_collision(newton=contact, geometry=geometry)
+        self.sim.configure_ground_plane_collision(
+            newton=contact,
+            geometry=geometry,
+            omit_unused_visual=(
+                getattr(self.cfg, "omit_unused_terrain_visual", False)
+                and getattr(self.cfg, "randomization", False)
+                and self.sim.is_newton_backend
+                and self.sim.physics.solver_type == "dexuni"
+                and self.cfg.resource_export is None
+                and not self.cfg.record_trajectory
+            ),
+        )
         self._graph_motor = None
         if self.explicit_pd_effort_control and self.sim.is_newton_backend:
             self._graph_motor = self.sim._register_joint_dc_motor_control(

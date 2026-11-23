@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from copy import copy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -534,36 +533,66 @@ def test_contact_transition_keeps_elapsed_air_and_contact_time() -> None:
 
 
 @pytest.mark.no_sim
-def test_ground_replacement_updates_declared_geometry() -> None:
-    """Ground redeclaration must retain the modified render and collision geometry."""
-    original = GeometryDesc.plane(10.0)
-    descriptor = ObjectDesc(
-        name="ground",
-        collisions=[CollisionDesc.from_geometry(original)],
-        renders=[RenderDesc.from_geometry(original)],
-    )
-    declared = copy(descriptor)
+@pytest.mark.parametrize(
+    ("renderer", "demand", "omit", "expected_renders"),
+    [
+        ("no-render", False, True, 0),
+        ("hybrid", False, True, 1),
+        ("hybrid", True, True, 1),
+        ("no-render", True, True, 1),
+        ("no-render", None, True, 1),
+        ("no-render", False, False, 1),
+    ],
+)
+def test_ground_replacement_updates_declared_geometry(
+    renderer: str, demand: bool | None, omit: bool, expected_renders: int
+) -> None:
+    """Retain physical geometry across render modes and repeated declarations."""
     sim = object.__new__(SimulationManager)
     sim.sim_config = SimulationManagerCfg()
-    sim._spawn_default_plane_descriptor = descriptor
-    scene = Mock()
-    scene.builder.is_finalized = False
-    scene.handles.return_value = ()
-    sim._spawn_scene = scene
-    mesh = GeometryDesc.mesh(
+    sim.sim_config.render_cfg.renderer = renderer
+    sim._requires_native_renderer = demand
+    sim._spawn_scene = Mock()
+    sim._spawn_scene.builder.is_finalized = False
+    sim._spawn_scene.handles.return_value = ()
+    geometry = GeometryDesc.plane(10.0)
+    collision = CollisionDesc.from_geometry(geometry)
+    collision.render_source_index = 0
+    sim._spawn_default_plane_descriptor = ObjectDesc(
+        name="ground",
+        renders=[RenderDesc.from_geometry(geometry)],
+        collisions=[collision],
+    )
+    replacement = GeometryDesc.mesh(
         vertices=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 1]], dtype=np.float32),
         triangles=np.array([[0, 1, 2]], dtype=np.int32),
     )
-    collision = NewtonCollisionDesc(
+    settings = NewtonCollisionDesc(
         convert_to_heightfield=True, heightfield_resolution=0.1
     )
-    sim.configure_ground_plane_collision(newton=collision, geometry=mesh)
-    scene.remove.assert_called_once_with("default_plane")
-    scene.declare.assert_called_once_with("rigid_object", "default_plane", descriptor)
-    assert declared.collisions[0].geometry_type == mesh.geometry_type
-    assert declared.collisions[0].newton is collision
-    np.testing.assert_array_equal(declared.collisions[0].vertices, mesh.vertices)
-    np.testing.assert_array_equal(declared.renders[0].triangles, mesh.triangles)
+    sim.configure_ground_plane_collision(
+        newton=settings, geometry=replacement, omit_unused_visual=omit
+    )
+    sim._spawn_scene.remove.assert_called_once_with("default_plane")
+    kind, uid, actual = sim._spawn_scene.declare.call_args.args
+    assert (kind, uid) == ("rigid_object", "default_plane")
+    assert len(actual.renders) == expected_renders
+    assert actual.collisions[0].render_source_index == (0 if expected_renders else None)
+    assert (
+        actual.collisions[0].enable_collision
+        and actual.collisions[0].newton is settings
+    )
+    assert actual.collisions[0].geometry_type == replacement.geometry_type
+    np.testing.assert_array_equal(actual.collisions[0].vertices, replacement.vertices)
+    if expected_renders:
+        np.testing.assert_array_equal(
+            actual.renders[0].triangles, replacement.triangles
+        )
+    # A later declaration can request the visual again before prepare().
+    sim.configure_ground_plane_collision(newton=settings)
+    restored = sim._spawn_scene.declare.call_args.args[2]
+    np.testing.assert_array_equal(restored.renders[0].triangles, replacement.triangles)
+    assert restored.collisions[0].render_source_index == 0
     sim._spawn_scene = SimpleNamespace(
         builder=SimpleNamespace(is_finalized=True, result=object())
     )
@@ -640,7 +669,10 @@ def test_load_rough_env_cfg_resolves_training_and_evaluation_bundles(
         "g1", tmp_path, num_envs=4, training_randomization=True
     )
     assert train_cfg.extensions["randomization"] is True
-    assert train_cfg.sim_cfg.physics_cfg.solver_cfg["request_body_acceleration"] is False
+    assert train_cfg.extensions["omit_unused_terrain_visual"] is True
+    assert (
+        train_cfg.sim_cfg.physics_cfg.solver_cfg["request_body_acceleration"] is False
+    )
     assert "terrain_origins" in train_cfg.extensions["terrain_course"]
 
     robot = load_config("g1_rough").data["robot"]
