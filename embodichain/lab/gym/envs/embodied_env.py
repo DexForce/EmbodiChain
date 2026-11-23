@@ -2157,7 +2157,7 @@ class EmbodiedEnv(BaseEnv):
         terminated: torch.Tensor,
         truncated: torch.Tensor,
         info: dict[str, Any],
-    ) -> None:
+    ) -> dict[int, dict[str, Any]] | None:
         if (
             "success" not in info
             or not getattr(self, "_demo_episode_metadata", None)
@@ -2216,6 +2216,7 @@ class EmbodiedEnv(BaseEnv):
                     info=info,
                 )
             )
+        return reports
 
     def _before_episode_reset(
         self, env_ids: Sequence[int] | None = None, **kwargs
@@ -2266,6 +2267,7 @@ class EmbodiedEnv(BaseEnv):
         # the source episode's initial state even when training exports fragments.
         _traj_buffer = getattr(self, "_traj_buffer", None)
         valid_recording_ids = self.episode_context.filter_recordable(env_ids_to_process)
+        step_outcomes = kwargs.get("_step_outcomes")
         terminal_outcomes = {}
         if getattr(self, "_demo_episode_metadata", None):
             episode_ids = self.episode_context.episode_ids
@@ -2284,9 +2286,10 @@ class EmbodiedEnv(BaseEnv):
                         eligible=not metadata["truncated"],
                     )
                 if "episode_outcome" in metadata:
-                    terminal_outcomes[env_id] = copy.deepcopy(
-                        metadata["episode_outcome"]
-                    )
+                    if step_outcomes is not None and env_id in step_outcomes:
+                        terminal_outcomes[env_id] = step_outcomes[env_id]
+                    else:
+                        terminal_outcomes[env_id] = copy.deepcopy(metadata["episode_outcome"])
         trajectories = {}
         if (
             save_data

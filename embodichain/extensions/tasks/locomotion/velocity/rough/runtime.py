@@ -575,11 +575,13 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                 self.num_envs, dtype=torch.bool, device=self.device
             )
 
-    def _before_episode_reset(self, env_ids: torch.Tensor, **kwargs: Any) -> None:
-        super()._before_episode_reset(env_ids, **kwargs)
+    def _before_episode_reset(
+        self, env_ids: torch.Tensor, **kwargs: Any
+    ) -> dict[int, dict[str, Any]] | None:
+        outcomes = super()._before_episode_reset(env_ids, **kwargs)
         course = self._reference_terrain_course
         if course is None:
-            return
+            return outcomes
         eligible = self._elapsed_steps[env_ids] > 0
         resume_reset = getattr(self, "_reference_resume_reset", None)
         if resume_reset is not None:
@@ -590,6 +592,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             course.update(
                 update_ids, self.robot.body_data.root_pose[:, :3], self.reward_command
             )
+        return outcomes
 
     def _initialize_episode(
         self, env_ids: Sequence[int] | None = None, **kwargs: Any

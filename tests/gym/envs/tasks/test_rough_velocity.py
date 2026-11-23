@@ -1241,3 +1241,25 @@ def test_velocity_push_updates_only_selected_frame_vectors():
             assert new is old
     env.foot_link_names = ("base",)
     assert env._state_after_velocity_push(state, rows, velocity) is None
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("has_course", [False, True])
+def test_reset_returns_recorder_receipts_after_terrain_update(monkeypatch, has_course):
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    reports = {1: {"persistence": {"dataset": ["record-1"]}}}
+    parent = Mock(return_value=reports)
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "_before_episode_reset", parent)
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_terrain_course = Mock() if has_course else None
+    env._elapsed_steps = torch.tensor([0, 4])
+    env.robot = SimpleNamespace(body_data=SimpleNamespace(root_pose=torch.zeros(2, 7)))
+    env.reward_command = torch.zeros(2, 3)
+    rows = torch.tensor([1])
+    assert env._before_episode_reset(rows, save_data=True) is reports
+    parent.assert_called_once_with(rows, save_data=True)
+    if has_course:
+        assert env._reference_terrain_course.update.call_args.args[0].tolist() == [1]

@@ -136,6 +136,16 @@ class EnvCfg:
     See :class:`EnvProfilerCfg` for the available options."""
 
 
+class _AutoResetOptions(dict[str, Any]):
+    """Keep detached step reports with the internal reset that consumes them."""
+
+    def __init__(
+        self, reset_ids: torch.Tensor, outcomes: dict[int, dict[str, Any]] | None
+    ) -> None:
+        super().__init__(reset_ids=reset_ids)
+        self.outcomes = outcomes
+
+
 class BaseEnv(gym.Env):
     """Base environment for robot learning.
 
@@ -1028,7 +1038,11 @@ class BaseEnv(gym.Env):
         if request is not None and request.env is self and request.live is not None:
             # An outer same-step autoreset may recycle the sensor buffers.
             request.preserve_before_reset(request.live)
+        step_outcomes = (
+            options.outcomes if isinstance(options, _AutoResetOptions) else None
+        )
         options = {} if options is None else dict(options)
+        options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
         if prepare is not None:
             if not callable(prepare):
@@ -1056,7 +1070,10 @@ class BaseEnv(gym.Env):
             with self._profiler.section("is_task_success"):
                 self._task_success = self._task_success_before_reset(reset_ids)
             # Consume old buffers before any physical state or eligibility changes.
-            reset_outcomes = self._before_episode_reset(reset_ids, **options)
+            before_reset = options
+            if step_outcomes is not None:
+                before_reset = dict(options, _step_outcomes=step_outcomes)
+            reset_outcomes = self._before_episode_reset(reset_ids, **before_reset)
             context._begin_episode(reset_ids)
             try:
                 with self._profiler.section("reset_objects_state"):
@@ -1121,8 +1138,8 @@ class BaseEnv(gym.Env):
         terminated: torch.Tensor,
         truncated: torch.Tensor,
         info: dict[str, Any],
-    ) -> None:
-        """Publish completed transition outcomes before a row can reset."""
+    ) -> dict[int, dict[str, Any]] | None:
+        """Return the detached reports published before the selected rows reset."""
 
     def _after_episode_reset(self, obs: EnvObs, env_ids: torch.Tensor) -> None:
         """Seed selected recorders from the authoritative post-reset observation."""
@@ -1308,7 +1325,7 @@ class BaseEnv(gym.Env):
                 if len(reset_env_ids) > 0:
                     if isinstance(info, TensorDict):
                         info = info.to_dict()
-                    self._seal_step_outcomes(
+                    step_outcomes = self._seal_step_outcomes(
                         reset_env_ids, terminateds, truncateds, info
                     )
                     if not no_auto_reset:
@@ -1329,7 +1346,7 @@ class BaseEnv(gym.Env):
                                 # An outer wrapper may truncate the remaining rows.
                                 request.preserve_before_reset(obs)
                             obs, reset_info = self.reset(
-                                options={"reset_ids": reset_env_ids}
+                                options=_AutoResetOptions(reset_env_ids, step_outcomes)
                             )
                         if reset_info.get("reset_episode_outcomes"):
                             info.setdefault("terminal_outcomes", {}).update(
