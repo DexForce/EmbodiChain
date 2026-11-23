@@ -640,6 +640,7 @@ def test_load_rough_env_cfg_resolves_training_and_evaluation_bundles(
         "g1", tmp_path, num_envs=4, training_randomization=True
     )
     assert train_cfg.extensions["randomization"] is True
+    assert train_cfg.sim_cfg.physics_cfg.solver_cfg["request_body_acceleration"] is False
     assert "terrain_origins" in train_cfg.extensions["terrain_course"]
 
     robot = load_config("g1_rough").data["robot"]
