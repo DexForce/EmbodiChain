@@ -147,8 +147,23 @@ def test_cuda_heading_commands_match_torch_on_current_stream(yaw_limits) -> None
         pose = torch.zeros(size, 14, device="cuda")[:, ::2]
         pose[:, 5] = torch.sin(angles * 0.5)
         pose[:, 6] = torch.cos(angles * 0.5)
+        # Near a vertical pitch the yaw projection has a small denominator.
+        pose[2, 3:7] = torch.tensor(
+            [-0.42497495, 0.58173221, 0.42049861, 0.55151141], device="cuda"
+        )
         targets = torch.tensor(
-            [math.pi, -math.pi, 0.5, -1.0, -3.0, 3.0, 0.0, float("nan"), 1.5, 0.0],
+            [
+                math.pi,
+                -math.pi,
+                -3.07471013,
+                -1.0,
+                -3.0,
+                3.0,
+                0.0,
+                float("nan"),
+                1.5,
+                0.0,
+            ],
             device="cuda",
         )
         heading = torch.tensor(

@@ -21,7 +21,7 @@ import warp as wp
 
 from embodichain.utils.device_utils import current_warp_stream
 
-wp.set_module_options({"enable_fp_fusion": False, "enable_backward": False})
+wp.set_module_options({"fuse_fp": False, "enable_backward": False})
 
 
 @wp.kernel
