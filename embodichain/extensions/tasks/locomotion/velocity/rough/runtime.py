@@ -785,9 +785,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         if self._observation_cache is None:
             state = replace(self.get_velocity_locomotion_state(), command=self.command)
             noise = {}
-            if enable_corruption and not getattr(
-                self, "_reference_events_deferred", False
-            ):
+            if enable_corruption:
                 for name, term in observation_terms(
                     self.velocity_task_config,
                     state,

@@ -1716,7 +1716,7 @@ def _compile_joint_properties(
                 elif property_name == "max_effort":
                     default_desc.max_force = scalar
                     joint_common[joint_name]["effort_limit"] = scalar
-                    if newton_solver_type == "dexuni" and isinstance(configured, dict):
+                    if newton_solver_type == "dexuni" and source.has_explicit_max_effort:
                         # A source USD can carry a solver-specific limit that
                         # takes precedence over the shared joint descriptor.
                         newton_desc.effort_limit = scalar

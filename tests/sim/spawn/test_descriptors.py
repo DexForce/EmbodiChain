@@ -2121,11 +2121,13 @@ def test_articulation_config_applies_to_exact_source_resolved_names() -> None:
     [
         ("dexuni", {"arm_joint": 20.0}, 20.0),
         ("dexuni", None, 8.0),
-        ("dexuni", 1e10, 8.0),
+        ("dexuni", 3.0, 3.0),
+        ("dexuni", 20.0, 20.0),
+        ("dexuni", 1e10, 1e10),
         ("xpbd", {"arm_joint": 20.0}, 8.0),
     ],
 )
-def test_named_dexuni_effort_limit_overrides_imported_drive(solver, limit, expected):
+def test_dexuni_effort_limit_overrides_imported_drive(solver, limit, expected):
     descriptor = _resolved_articulation_desc()
     joint = descriptor.get_joint_desc("arm_joint")
     joint.newton = NewtonJointDesc(effort_limit=8.0)
@@ -2137,6 +2139,21 @@ def test_named_dexuni_effort_limit_overrides_imported_drive(solver, limit, expec
     )
     configure_articulation_desc(descriptor, cfg, newton_solver_type=solver)
     assert joint.newton.effort_limit == expected
+
+
+def test_robot_default_effort_preserves_imported_drive_after_serialization(tmp_path):
+    asset = tmp_path / "robot.usda"
+    asset.touch()
+    cfg = RobotCfg(uid="robot", fpath=str(asset))
+    assert cfg.joint_drive_props.max_effort == 1e10
+    assert "max_effort" not in cfg.to_dict()["joint_drive_props"]
+    for robot in (cfg, RobotCfg.from_dict(cfg.to_dict())):
+        descriptor = _resolved_articulation_desc()
+        joint = descriptor.get_joint_desc("arm_joint")
+        joint.newton = NewtonJointDesc(effort_limit=8.0)
+        configure_articulation_desc(descriptor, robot, newton_solver_type="dexuni")
+        assert joint.effort_limit == 1e10
+        assert joint.newton.effort_limit == 8.0
 
 
 def test_joint_drive_properties_compile_joint_dynamics() -> None:

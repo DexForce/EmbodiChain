@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -85,6 +86,44 @@ def test_terminal_observation_owns_finished_rows(deferred: bool) -> None:
         expected = value[[2, 0]].clone()
         value.zero_()
         torch.testing.assert_close(result[field], expected)
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("corruption", [False, True])
+def test_terminal_observation_uses_configured_noise(deferred, corruption):
+    env = object.__new__(RoughVelocityEnv)
+    cfg = env.velocity_task_config = load_config("g1_rough")
+    env.command = torch.zeros(4, 3)
+    env._reference_constants = None
+    env._locomotion_generator = torch.Generator().manual_seed(42)
+    state = RoughVelocityState(
+        **{field.name: torch.zeros(4, 3) for field in fields(RoughVelocityState)}
+    )
+    state.joint_pos = state.joint_vel = state.action = torch.zeros(4, cfg.action_dim)
+    state.height_scan = torch.zeros(4, 187)
+    env.get_velocity_locomotion_state = lambda: state
+
+    def observe():
+        env._observation_cache = None
+        policy, critic = env.build_velocity_locomotion_observations(
+            enable_corruption=corruption
+        )
+        return {"policy": policy, "critic": critic}
+
+    env.get_obs = observe
+    initial_rng = env._locomotion_generator.get_state()
+    rows = torch.tensor([2, 0])
+    expected = observe()["policy"][rows]
+    expected_rng = env._locomotion_generator.get_state()
+    assert torch.equal(initial_rng, expected_rng) != corruption
+    env._locomotion_generator.set_state(initial_rng)
+    env._reference_events_deferred = True
+    env._reference_defer_observations = deferred
+    result = env._terminal_observation({} if deferred else observe(), rows)
+    assert torch.equal(env._locomotion_generator.get_state(), expected_rng)
+    for value in result.values():
+        torch.testing.assert_close(value, expected, atol=0, rtol=0)
 
 
 @pytest.mark.no_sim
