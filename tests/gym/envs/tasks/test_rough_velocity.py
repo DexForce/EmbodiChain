@@ -1007,11 +1007,7 @@ def test_training_step_defers_only_unused_observations(
 
     def observe(self, **kwargs):
         calls.append("observe")
-        noise = (
-            torch.rand(2, 3, generator=generator)
-            if not self._reference_events_deferred
-            else 0
-        )
+        noise = torch.rand(2, 3, generator=generator)
         return {"policy": torch.ones(2, 3) + noise}
 
     def raw_observe(self, **kwargs):
@@ -1043,6 +1039,10 @@ def test_training_step_defers_only_unused_observations(
     obs, *_ = env.step(torch.zeros(2, 12), policy_observations_only=True)
 
     expected_generator = torch.Generator().manual_seed(42)
+    if recording or not task_managers:
+        # The parent step materializes two intermediate observation frames.
+        for _ in range(2):
+            torch.rand(2, 3, generator=expected_generator)
     expected = torch.ones(2, 3) + torch.rand(2, 3, generator=expected_generator)
     torch.testing.assert_close(obs["policy"], expected, rtol=0, atol=0)
     assert torch.equal(generator.get_state(), expected_generator.get_state())
