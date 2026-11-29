@@ -41,6 +41,12 @@ def score(
     """Measure the official task predicate and XY distance at each lane's first terminal step."""
     from embodichain.extensions.models.policy.act import load_act_policy
 
+    from embodichain.lab.gym.envs import wrapper
+
+    # Older installed environments can still evaluate with full observations.
+    observation_wrapper = getattr(wrapper, "StepObservationWrapper", None)
+    if observation_wrapper is not None:
+        env = observation_wrapper(env)
     raw = env.unwrapped
     raw._replay_no_auto_reset = True
     device = raw.device
@@ -91,17 +97,14 @@ def score(
                     else None
                 )
                 action = model.select_action(rgb, obs["robot"]["qpos"]).clamp(low, high)
-            # Advance native physics and evaluate the task on every control
-            # step. Render only observations the policy will actually consume.
-            if model is not None and model.metadata.get("query_period", 1) > 1:
-                # The native task enforces max_episode_steps itself. Gym's
-                # TimeLimit wrapper does not forward per-step capture options.
-                obs, _, terminated, truncated, info = raw.step(
-                    action,
-                    capture_sensor_obs=(panel == "test" or model.needs_observation),
-                )
-            else:
-                obs, _, terminated, truncated, info = env.step(action)
+            if (
+                observation_wrapper is not None
+                and model is not None
+                and panel != "test"
+                and not model.needs_observation
+            ):
+                env.request_step_observation("proprio")
+            obs, _, terminated, truncated, info = env.step(action)
             term = (
                 torch.as_tensor(terminated, device=device)
                 | torch.as_tensor(truncated, device=device)
