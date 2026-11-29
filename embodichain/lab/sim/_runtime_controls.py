@@ -291,6 +291,40 @@ class _InitialJointState:
         self._mimic_info = None
 
 
+class _InterpolatedJointTargets:
+    def __init__(self, sim, cfg) -> None:
+        from dexsim.engine.newton_physics import RealtimeJointTargetControl
+
+        self.names = tuple(cfg.init_qpos_joint_names or ())
+        self.initial = _InitialJointState.normalize_positions(cfg.init_qpos)
+        if len(self.names) != len(self.initial) or len(set(self.names)) != len(
+            self.names
+        ):
+            raise ValueError(
+                "Interpolated drives require a complete named initial pose."
+            )
+        self.rows = np.tile(self.initial, (sim.num_envs, 1))
+        self.controls = sim.add_runtime_control(
+            lambda arena, _: RealtimeJointTargetControl(
+                f"{arena}/{cfg.uid}", self.initial, joint_names=self.names
+            )
+        )
+
+    def set(self, env_ids, joint_names, positions: torch.Tensor) -> None:
+        columns = [self.names.index(name) for name in joint_names]
+        incoming = positions.detach().cpu().numpy()
+        if not np.isfinite(incoming).all():
+            raise ValueError("Interpolated positions must be finite.")
+        for row, env_id in enumerate(env_ids):
+            self.rows[env_id, columns] = incoming[row]
+            self.controls[env_id].set_target(self.rows[env_id])
+
+    def reset(self, env_ids: Sequence[int]) -> None:
+        for env_id in env_ids:
+            self.controls[env_id].prepare_episode_reset(tuple(env_ids))()
+            self.rows[env_id] = self.initial
+
+
 class _SceneInitialJointStates(RuntimeControl):
     """Seed all articulation defaults of a cable scene during its build."""
 

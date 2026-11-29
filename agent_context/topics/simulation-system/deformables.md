@@ -39,8 +39,9 @@ SoftBody/ClothBody objects. Consumers use `data.nodal_pos_w`, `nodal_vel_w` and
 ## Material-point volumes
 
 A volume with `model=MaterialPointModelCfg(...)` uses the same UID and
-`add_deformable_object()` path. The model owns a local lattice or explicit
-points and per-particle physics. Spawn lowers it to `MPMDesc`, and DexUni selects
+`add_deformable_object()` path. The model owns a local lattice, explicit
+points, or a named array from a registered asset, and per-particle physics.
+Spawn lowers it to `MPMDesc`, and DexUni selects
 MJMPM from scene content. The installed SDK must support DexUni MJMPM before
 the declaration is admitted. The solver grid belongs to
 `solver_cfg.particle_options.mpm_options`. Read world-space nodes through
@@ -49,6 +50,13 @@ point clouds. The resolved native MJMPM solver restores material history for
 the selected arenas while preserving the global clock. EmbodiChain
 then restores authored articulation poses and drive commands for those arenas.
 Partial reset follows the SDK's world-isolation constraints.
+
+The model's `render` settings select particle glyphs or a density surface.
+`cohesion` binds a uniform material lattice to the cutting edge on a
+named articulation link. A `partitioned_mesh` binds authored USD surface
+patches to the material points and chooses visible patches from the live
+fragment count. Episode reset restores the cohesion and damage buffers
+together with the particle solver state.
 
 ## Physical topology is distinct from visual topology
 

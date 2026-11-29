@@ -3757,6 +3757,12 @@ def _decode_evaluation(
                     ):
                         raise ValueError(f"Invalid fluid evaluation field {field!r}.")
                     native = field
+                elif field.startswith("material_points/"):
+                    if len(field.split("/")) != 3 or not all(field.split("/")):
+                        raise ValueError(
+                            f"Invalid material-point evaluation field {field!r}."
+                        )
+                    native = field
                 elif field.startswith("deformables/"):
                     from embodichain.lab.evaluation._deformable import (
                         _centroid_selection,

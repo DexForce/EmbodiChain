@@ -80,14 +80,16 @@ embodichain show-task pour_rice
 embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/pour_rice/task.w1_v030.yaml --headless
 ```
 
-The tasks load the matching DexSim source checkout. Set `DEXSIM_EXAMPLES`
-to its `examples/python/physics/multiphys` directory when it cannot be
-discovered from the installed SDK. For cached reference geometry, set
-`DEXSIM_W1_MJMPM_GRIPPER_URDF` to the reference `w1_v030/robot.urdf` and
-`DEXSIM_MJMPM_ASSET_ROOT` to the extracted MJMPM fixture directory.
-Reset restores the native arena and the task evidence. Bread also restores
-its cohesion and damage buffers. Gym's `render_mode="rgb_array"` captures
-the native workbench view in a headless run.
+Each deployment selects its physical environment, W1 embodiment, Task
+Program, and evaluation graph from configuration. The installed DexSim SDK
+provides the simulator and renderer. EmbodiChain's asset cache resolves the
+published loaf and studio, and downloads the pinned grippers and cooker
+fixtures from the DexSim asset server when needed. Access to that server is
+required for the first download of those reference assets.
+
+An episode reset restores the native arena, joint-target interpolation, and
+material evidence. The cuttable loaf also restores its cohesive connections
+and damage.
 
 ## Task layout
 

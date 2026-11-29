@@ -1,0 +1,63 @@
+embodiment_id: dexforce_w1_030_mpm_roller
+simulation:
+  uid: w1
+  fpath: DexforceW1V030/w1/robot.urdf
+  urdf_attachments:
+  - file_path: DexSimW1ParallelGrippers/dexuni_w1_bag_packing_assets/w1_v030/robot.urdf
+    root_links:
+    - left_hand_base
+    - right_hand_base
+  urdf_read_inertia: false
+  interpolate_joint_targets: true
+  asset_physics_mode: overlay
+  root_props:
+    newton_gravity_compensation: 1.0
+  attrs:
+    collision_props:
+      backend: newton
+      margin: 0.0
+      gap: 0.002
+    material_props:
+      backend: newton
+      dynamic_friction: 1.0
+      ke: 20000.0
+      kd: 100
+  control_parts:
+    w1_drives:
+    - .*
+  joint_drive_props:
+    backend: newton
+    target_mode:
+      (?!dough_roller_axle$).*: 3
+      dough_roller_axle: 0
+    stiffness:
+      (?!(?:.*FINGER.*|dough_roller_axle)$).*: 12000.0
+      .*FINGER.*: 1000.0
+      dough_roller_axle: 0.0
+    damping:
+      (?!(?:.*FINGER.*|dough_roller_axle)$).*: 350.0
+      .*FINGER.*: 20.0
+      dough_roller_axle: 0.0
+    max_effort:
+      ANKLE|KNEE|BUTTOCK: 194.0
+      WAIST|(?:LEFT|RIGHT)_J[12]: 102.0
+      (?:LEFT|RIGHT)_J[34]: 67.0
+      NECK[12]|(?:LEFT|RIGHT)_J[567]: 24.0
+      .*FINGER.*: 10.0
+    armature:
+      .*FINGER.*: 0.3
+    passive_damping:
+      .*FINGER.*: 50.0
+      dough_roller_axle: 0.00015
+sensor: []
+skill_profile:
+  contract_id: dexforce_w1_030_mpm
+  profile_id: w1_030_calibrated
+  command_presets: []
+  resources:
+  - resource_id: w1
+    endpoints:
+    - endpoint_id: motion
+      control_part: w1_drives
+      capabilities:
+      - motion.joint_position

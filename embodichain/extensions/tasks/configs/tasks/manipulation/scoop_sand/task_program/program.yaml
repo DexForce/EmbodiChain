@@ -1,0 +1,81 @@
+program_id: scoop_sand
+instruction: Scoop sand from the worktop into the receiving tray, then repeat to collect
+  the remaining pile.
+targets: {}
+program:
+- segment: enter_sand
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: enter_sand
+- segment: lift_scoop
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: lift_scoop
+  validators:
+  - kind: condition
+    ref: lifted
+- segment: transfer_and_unload
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: transfer_and_unload
+- segment: settle_first_load
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: settle_sand
+  validators:
+  - kind: condition
+    ref: first_load
+- segment: enter_remaining_sand
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: enter_sand
+- segment: lift_remaining_sand
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: lift_scoop
+  validators:
+  - kind: condition
+    ref: lifted_again
+- segment: transfer_remaining_sand
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: transfer_and_unload
+- segment: settle_sand
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: settle_sand
+  validators:
+  - kind: condition
+    ref: transfer_complete

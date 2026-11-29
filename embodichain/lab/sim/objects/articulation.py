@@ -2059,6 +2059,13 @@ class Articulation(BatchEntity):
             clear_dynamics=clear_dynamics,
             **fields,
         )
+        interpolated_targets = getattr(self, "_interpolated_targets", None)
+        if interpolated_targets is not None and "target_qpos" in fields:
+            interpolated_targets.set(
+                local_env_ids,
+                [self.joint_names[index] for index in local_joint_ids],
+                fields["target_qpos"],
+            )
         for name, velocity in (("target_qpos", False), ("target_qvel", True)):
             if name in fields:
                 self._stabilize_newton_mimic_target_write(

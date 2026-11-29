@@ -32,10 +32,12 @@ from .composition import ResolvedGymComponents as _ResolvedGymComponents
 
 __all__: list[str] = []
 
-_EMBODIMENT_OVERRIDE_FIELDS = frozenset({"uid", "init_pos", "init_rot", "init_qpos"})
+_EMBODIMENT_OVERRIDE_FIELDS = frozenset(
+    {"uid", "init_pos", "init_rot", "init_qpos", "init_qpos_joint_names"}
+)
 # Bounded task calibration: replace existing named drive gains and hand commands.
 _EMBODIMENT_CALIBRATION_FIELDS = frozenset(
-    {"joint_drive_props", "grippers", "root_props"}
+    {"joint_drive_props", "grippers", "root_props", "urdf_attachments"}
 )
 _DRIVE_GAIN_OVERRIDE_FIELDS = frozenset({"stiffness", "damping"})
 _GRIPPER_COMMAND_OVERRIDE_NAMES = frozenset({"open", "grasp"})
@@ -77,6 +79,7 @@ _SCENE_SIMULATION_FIELDS = frozenset(
         "cable_object",
         "fluid_object",
         "deformable_object",
+        "mpm_metrics",
     }
 )
 
@@ -436,6 +439,18 @@ def _resolve_embodiment_component(
             if key in _EMBODIMENT_OVERRIDE_FIELDS
         }
     )
+    if "urdf_attachments" in overrides:
+        attachments = _owned_sequence(
+            overrides["urdf_attachments"], path="embodiment.overrides.urdf_attachments"
+        )
+        for item in attachments:
+            path = _identifier(item["file_path"], path="URDF attachment file_path")
+            if path.startswith("./"):
+                item["file_path"] = str((base_dir / path).resolve())
+        simulation["urdf_attachments"] = [
+            *simulation.get("urdf_attachments", []),
+            *attachments,
+        ]
     if "root_props" in overrides:
         root = _mapping(
             overrides["root_props"],

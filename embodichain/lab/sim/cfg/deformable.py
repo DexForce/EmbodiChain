@@ -379,6 +379,12 @@ class MaterialPointModelCfg:
     sampling: Mapping[str, Any] = MISSING
     physics: Mapping[str, Any] = MISSING
     kind: Literal["material_point"] = "material_point"
+    render: Mapping[str, Any] | None = None
+    """Optional particle radius, visual material, or density surface settings."""
+    cohesion: Mapping[str, Any] | None = None
+    """Optional cutting edge, uniform lattice spacing and damage parameters."""
+    partitioned_mesh: Mapping[str, Any] | None = None
+    """Optional skinned surface patches selected by cohesive fragment count."""
 
     def __post_init__(self) -> None:
         if self.kind != "material_point":
@@ -390,6 +396,12 @@ class MaterialPointModelCfg:
             raise ValueError("Material-point physics requires particle_masses.")
         if not isinstance(self.sampling, Mapping):
             raise ValueError("Material-point sampling requires a mapping.")
+        if self.render is not None and not isinstance(self.render, Mapping):
+            raise ValueError("Material-point render settings require a mapping.")
+        if self.cohesion is not None and not isinstance(self.cohesion, Mapping):
+            raise ValueError("Material-point cohesion requires a mapping.")
+        if self.partitioned_mesh is not None and self.cohesion is None:
+            raise ValueError("A partitioned mesh requires cuttable cohesion.")
 
 
 @configclass

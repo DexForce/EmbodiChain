@@ -5316,19 +5316,6 @@ reference-state resets and terminal snapshots before automatic row resets.
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
    :members:
 
-embodichain.extensions.tasks.manipulation.cut_bread
----------------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.cut_bread
-
-The W1 V030 workbench runs two calibrated sweeps with a wrist-mounted blade.
-Acceptance reads the MPM loaf's connected pieces and mass. Reset restores the
-intact loaf and the cut control's cohesion and damage state.
-
-.. autosummary::
-
-   CutBreadW1MPMEnv
-
 embodichain.extensions.tasks.manipulation.drawer_storage
 ---------------------------------------------------------
 
@@ -5340,19 +5327,6 @@ table, and checks that it remains inside after closure.
 .. autosummary::
 
    DrawerStorageDexUniEnv
-
-embodichain.extensions.tasks.manipulation.pour_rice
----------------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.pour_rice
-
-The W1 V030 workbench grasps a rice-filled cup, pours into the cooker, and
-returns the cup. Acceptance uses particle locations and the measured change
-in finger load between the full and empty cup.
-
-.. autosummary::
-
-   PourRiceW1MPMEnv
 
 embodichain.extensions.tasks.manipulation.push_cube
 ---------------------------------------------------
@@ -5373,30 +5347,6 @@ joint-position action variants.
 
 .. autosummary::
 
-
-embodichain.extensions.tasks.manipulation.roll_dough
-----------------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.roll_dough
-
-The W1 V030 workbench rolls an MPM dough volume in two passes. The roller
-rotates passively, and the task checks the final thickness and footprint.
-
-.. autosummary::
-
-   RollDoughW1MPMEnv
-
-embodichain.extensions.tasks.manipulation.scoop_sand
-----------------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.scoop_sand
-
-The W1 V030 workbench uses a mounted scoop to lift and unload MPM sand.
-Acceptance measures lifted mass, delivery into the receiving tray, and spill.
-
-.. autosummary::
-
-   ScoopSandW1MPMEnv
 
 embodichain.extensions.tasks.manipulation.tableware.blocks_ranking_size
 -----------------------------------------------------------------------

@@ -1,0 +1,20 @@
+policy_id: w1_mpm_timed_positions_v1
+preset_id: calibrated
+requires:
+  embodiment_contract: dexforce_w1_030_mpm
+motion:
+  strategy: ik_interp
+  sample_count: 90
+  dynamic_collision_mode: 'off'
+tracking:
+  kind: timed
+recovery:
+  max_replans: 0
+  max_skill_retries: 0
+workflow_recovery:
+  max_recovery_attempts: 0
+runner:
+  minimum_cycle_time: 0.0
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: projected

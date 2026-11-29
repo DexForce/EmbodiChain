@@ -572,6 +572,25 @@ class ArticulationCfg(ObjectBaseCfg):
     fpath: str = None
     """Path to the articulation asset file."""
 
+    urdf_attachments: list[dict[str, object]] = field(
+        default_factory=list, kw_only=True
+    )
+    """URDF fragments or named source subtrees to attach to a file-backed URDF.
+
+    Each entry provides ``file_path`` and may select ``root_links``. The input
+    fragment owns its mount joints and references registered meshes through
+    ``asset://<dataset>/<path>`` or files beside that fragment.
+    """
+
+    urdf_read_inertia: bool = field(default=True, kw_only=True)
+    """Whether to preserve URDF link inertia instead of deriving it from shapes."""
+
+    interpolate_joint_targets: bool = field(default=False, kw_only=True)
+    """Interpolate authored joint-position endpoints over each Newton step.
+
+    Requires dynamic MuJoCo joints and a complete named initial pose.
+    """
+
     source: UsdSourceCfg | None = field(default=None, kw_only=True)
     """USD source asset; mutually exclusive with :attr:`fpath`."""
 

@@ -310,6 +310,9 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     else [manager._spawn_scene.arena_names[i] for i in ids]
                 )
                 result.reset(arenas=names, reset_clock=False)
+                for controls in getattr(manager, "_material_point_cuts", {}).values():
+                    for env_id in ids:
+                        controls[env_id].prepare_episode_reset(tuple(ids))()
                 # Restore authored articulation poses and clear joint commands
                 # after the native solver reset.
                 for articulation in (
@@ -317,6 +320,11 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     *manager._articulations.values(),
                 ):
                     articulation.reset(ids, clear_dynamics=False)
+                    interpolated_targets = getattr(
+                        articulation, "_interpolated_targets", None
+                    )
+                    if interpolated_targets is not None:
+                        interpolated_targets.reset(ids)
                     if articulation.dof:
                         zeros = torch.zeros(
                             (len(ids), articulation.dof),

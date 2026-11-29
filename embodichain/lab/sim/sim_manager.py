@@ -36,6 +36,7 @@ import numpy as np
 import warp as wp
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 from copy import deepcopy
 from datetime import datetime
@@ -2082,6 +2083,7 @@ class SimulationManager:
         scene.prepare_runtime_config(result)
         self._prepare_spawn_runtime(result)
         scene.bind()
+        self._prepare_partitioned_particle_meshes()
         if getattr(scene, "has_visual_composition", False) is True:
             scene.bind_visuals()
         if (
@@ -2127,6 +2129,27 @@ class SimulationManager:
                     raise
         finally:
             self._materializing_mounted_sensors = False
+
+    def _prepare_partitioned_particle_meshes(self) -> None:
+        cuts = getattr(self, "_material_point_cuts", {})
+        if not cuts or not self.has_native_renderer:
+            return
+        skins = getattr(self, "_partitioned_particle_meshes", None)
+        if skins is None:
+            skins = self._partitioned_particle_meshes = {}
+        first_id = sum(len(mesh.ids) for mesh in skins.values())
+        for uid, controls in cuts.items():
+            asset = self._deformable_objects[uid]
+            options = asset.cfg.model.partitioned_mesh
+            if options is None:
+                continue
+            from .objects.deformable._partitioned_mesh import _PartitionedMesh
+
+            for index in range(len(controls)):
+                if (uid, index) not in skins:
+                    mesh = _PartitionedMesh(self, asset, index, options, first_id)
+                    skins[uid, index] = mesh
+                    first_id += len(mesh.ids)
 
     def _prepare_spawn_runtime(self, result: Scene) -> None:
         """Prepare backend runtime buffers for one Spawn topology revision."""
@@ -2263,6 +2286,8 @@ class SimulationManager:
             )
         try:
             self.physics.sync_render_state(result)
+            for mesh in getattr(self, "_partitioned_particle_meshes", {}).values():
+                mesh.publish()
             if getattr(self._spawn_scene, "has_visual_composition", False) is True:
                 self._spawn_scene.sync_visuals()
             self._refresh_marker_attachments()
@@ -4140,6 +4165,31 @@ class SimulationManager:
             descriptor, materials = _deformable_desc_from_usd(cfg)
         else:
             descriptor, materials = descriptor_factory(cfg, per_env=True)
+        if isinstance(cfg.model, MaterialPointModelCfg):
+            surface = (cfg.model.render or {}).get("material")
+            if surface is not None and self.has_native_renderer:
+                material = self.create_visual_material(
+                    VisualMaterialCfg(uid=f"{uid}_surface", **surface)
+                )
+                descriptor.render_material = material.mat.get_inst()
+        if (
+            isinstance(cfg.model, MaterialPointModelCfg)
+            and cfg.model.cohesion is not None
+        ):
+            from .objects.deformable._cohesion import (
+                _CuttableMaterialControl,
+                _validate_cohesion,
+            )
+
+            options = _validate_cohesion(cfg.model.cohesion)
+            controls = self.add_runtime_control(
+                lambda arena, index: _CuttableMaterialControl(
+                    arena, index, descriptor, options
+                )
+            )
+            if not hasattr(self, "_material_point_cuts"):
+                self._material_point_cuts = {}
+            self._material_point_cuts[uid] = controls
         deformable = object_cls(
             cfg,
             device=self.device,
@@ -4710,6 +4760,18 @@ class SimulationManager:
         prepare boundary.
         """
         cfg = deepcopy(cfg)
+        if cfg.urdf_attachments:
+            from .spawn._urdf_attachments import _compose_urdf
+
+            if cfg.source is not None or cfg.fpath is None:
+                raise ValueError("URDF attachments require a file-backed URDF.")
+            directory = TemporaryDirectory(prefix="embodichain-urdf-")
+            cfg.fpath = _compose_urdf(
+                cfg.fpath, cfg.urdf_attachments, Path(directory.name) / "robot.urdf"
+            )
+            if not hasattr(self, "_urdf_attachment_dirs"):
+                self._urdf_attachment_dirs = []
+            self._urdf_attachment_dirs.append(directory)
         materials = {}
         constraints = []
         if _is_usd_path(_asset_file_path(cfg)):
@@ -4733,6 +4795,10 @@ class SimulationManager:
             cfg=cfg,
             device=self.device,
         )
+        if cfg.interpolate_joint_targets:
+            from ._runtime_controls import _InterpolatedJointTargets
+
+            facade._interpolated_targets = _InterpolatedJointTargets(self, cfg)
 
         self._validate_visual_config(cfg)
         self._spawn_scene.declare(
@@ -7169,6 +7235,8 @@ class SimulationManager:
         # Drop facade-owned references before collecting their wrapper cycles.
         # Otherwise those cycles can survive until a later GC, after Scene
         # has destroyed the native resources backing the views.
+        getattr(self, "_partitioned_particle_meshes", {}).clear()
+        getattr(self, "_material_point_cuts", {}).clear()
         gc.collect()
 
         if self._spawn_scene is not None:
@@ -7224,6 +7292,8 @@ class SimulationManager:
         # Explicitly clear Python references to trigger C++ object destructors
         self._env = None
         self._world = None
+        for directory in getattr(self, "_urdf_attachment_dirs", ()):
+            directory.cleanup()
         self._default_plane = None
 
         # Clear all remaining Python owners before the post-World collection.

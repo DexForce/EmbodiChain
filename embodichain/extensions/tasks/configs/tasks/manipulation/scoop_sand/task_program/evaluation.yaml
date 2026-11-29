@@ -1,0 +1,63 @@
+graph:
+  roots:
+  - lifted
+  - first_load
+  - lifted_again
+  - transfer_complete
+  rules:
+    lifted:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/above_worktop
+      params:
+        minimum: 0.4
+        maximum: 1
+    delivered:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/in_receiver
+      params:
+        minimum: 0.6
+        maximum: 1
+    spill_safe:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/spilled
+      params:
+        minimum: 0
+        maximum: 0.05
+    conserved_mass:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/mass
+      params:
+        minimum: 0.20929379873208237
+        maximum: 0.2092979846499162
+    transfer_complete:
+      kind: all
+      refs:
+      - delivered
+      - spill_safe
+      - conserved_mass
+    first_delivery:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/in_receiver
+      params:
+        minimum: 0.4
+        maximum: 1
+    first_load:
+      kind: all
+      refs:
+      - first_delivery
+      - spill_safe
+      - conserved_mass
+    lifted_again:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/above_worktop
+      params:
+        minimum: 0.1
+        maximum: 1
+final_acceptance:
+- transfer_complete

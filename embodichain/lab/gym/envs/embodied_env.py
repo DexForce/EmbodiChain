@@ -330,6 +330,8 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-count fluids owned by the physical environment component."""
     deformable_object: list[DeformableObjectCfg] = []
     """Volume and surface deformables declared before simulation preparation."""
+    mpm_metrics: dict = {}
+    """Named material-point evidence used by physical acceptance rules."""
 
     events: Union[object, None] = None
     """Event settings. Defaults to None, in which case no events are applied through the event manager.
@@ -1689,6 +1691,10 @@ class EmbodiedEnv(BaseEnv):
         The events manager applies its functors after physics simulation and rendering,
         and before the observation and reward computation (if applicable).
         """
+        if getattr(self.cfg, "mpm_metrics", None):
+            from .task_program._material_points import _evidence
+
+            _evidence(self).advance(self)
         if self.cfg.events:
             if "interval" in self.event_manager.available_modes:
                 with self._profiler.section("event_interval"):

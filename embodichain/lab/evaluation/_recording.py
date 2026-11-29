@@ -294,6 +294,8 @@ def _matches_field(field, uid, quantity):
         return quantity == "received_volume" and field == f"fluids/{uid}/{quantity}"
     if field.startswith("measurements/"):
         return field == f"measurements/{uid}/{quantity}"
+    if field.startswith("material_points/"):
+        return field == f"material_points/{uid}/{quantity}"
     if field.startswith("cables/"):
         return field == f"cables/{uid}/{quantity}"
     if field.startswith("deformables/"):
@@ -372,6 +374,10 @@ def _field_projection(field, descriptor, expected_names=None):
             return None
     if field.startswith("fluids/"):
         contract = ("receiver", "scalar", ("m3",), (1,))
+    elif field.startswith("material_points/"):
+        if tuple(units) not in (("1",), ("m",), ("kg",), ("rad",)):
+            return None
+        contract = ("world", "scalar", tuple(units), (1,))
     elif field.startswith("measurements/"):
         from ._episode_reduction import _UNITS
 

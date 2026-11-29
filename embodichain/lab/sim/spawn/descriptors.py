@@ -406,7 +406,10 @@ def rigid_desc_from_cfg(
     for index, part in enumerate(parts):
         part_shape = shape if part is None else part.shape
         geometry, approximation, max_hulls, acd_method = _compile_shape_geometry(
-            part_shape, segment_name=f"{uid}_part_{index}", body_type=cfg.body_type
+            part_shape,
+            segment_name=f"{uid}_part_{index}",
+            body_type=cfg.body_type,
+            newton_solver_type=newton_solver_type,
         )
         if isinstance(shape, CompoundShapeCfg):
             geometry.segment_name = f"{uid}_part_{index}"
@@ -415,11 +418,21 @@ def rigid_desc_from_cfg(
         collision = CollisionDesc.from_geometry(geometry, approximation=approximation)
         if approximation == CollisionApproximation.CONVEX_DECOMPOSITION:
             collision = replace(collision, decomp_algorithm=acd_method)
-        collision.enable_collision = physics.collision_enabled
+        part_physics = physics
+        if part is not None and part.contact is not None:
+            if set(part.contact) - {"collision_props", "material_props"}:
+                raise ValueError("Shape part contact owns only surface properties.")
+            part_physics = physics.merged(
+                _resolve_rigid_physics(
+                    RigidBodyPhysicsCfg.from_dict(part.contact),
+                    newton_solver_type=newton_solver_type,
+                )
+            )
+        collision.enable_collision = part_physics.collision_enabled
         collision.decomp_max_hulls = max_hulls
-        collision.dexsim = _compile_default_collision(physics)
+        collision.dexsim = _compile_default_collision(part_physics)
         collision.newton = _compile_newton_collision(
-            physics,
+            part_physics,
             newton_solver_type=newton_solver_type,
             author_shape_defaults=True,
             mesh_collision=(
@@ -936,7 +949,7 @@ def material_point_desc_from_cfg(
     cfg: VolumeDeformableObjectCfg, *, per_env: bool = True
 ) -> tuple[MPMDesc, dict[str, MaterialDesc]]:
     """Lower a volume's local lattice or explicit point sample exactly once."""
-    from dexsim.spawn import MPMDesc, MPMPhysicsDesc
+    from dexsim.spawn import MPMDesc, MPMMeshSurfaceRenderDesc, MPMPhysicsDesc
 
     model = cfg.model
     if not isinstance(model, MaterialPointModelCfg):
@@ -967,6 +980,15 @@ def material_point_desc_from_cfg(
             points += (np.random.default_rng(seed).random(points.shape) - 0.5) * jitter
     elif kind == "points":
         points = np.asarray(sampling.pop("points"), dtype=np.float32)
+    elif kind == "asset":
+        from embodichain.data import get_data_path
+
+        with np.load(
+            get_data_path(sampling.pop("file_path")), allow_pickle=False
+        ) as data:
+            points = np.asarray(
+                data[sampling.pop("array", "positions")], dtype=np.float32
+            )
     else:
         raise ValueError(f"Unsupported material-point sample {kind!r}")
     if (
@@ -994,9 +1016,13 @@ def material_point_desc_from_cfg(
         or cfg.particle_radius <= 0
     ):
         raise ValueError("Material points require a positive radius.")
+    uid = _required_uid(cfg.uid, "Material point volume")
+    render = dict(model.render or {})
+    if set(render) - {"material", "radius", "mode", "mesh_surface"}:
+        raise ValueError(f"Unknown material-point render settings for {uid!r}.")
     return (
         MPMDesc(
-            name=_required_uid(cfg.uid, "Material point volume"),
+            name=uid,
             pose=_pose_from_cfg(cfg),
             positions=np.ascontiguousarray(points),
             particle_masses=float(masses) if masses.ndim == 0 else masses,
@@ -1004,6 +1030,9 @@ def material_point_desc_from_cfg(
             particle_flags=cfg.particle_flags,
             particle_Jp=jp,
             physics=MPMPhysicsDesc(**params),
+            render_radius=render.get("radius"),
+            render_mode=render.get("mode", "particles"),
+            mesh_surface=MPMMeshSurfaceRenderDesc(**render.get("mesh_surface", {})),
             per_env=per_env,
         ),
         {},
@@ -1258,7 +1287,7 @@ def articulation_desc_from_cfg(
         # EmbodiChain's preserve/overlay policy starts from source-authored
         # inertia. MassPropertiesCfg can request geometry-based recomputation
         # after exact source names are available.
-        urdf_read_inertia=True,
+        urdf_read_inertia=cfg.urdf_read_inertia,
         per_env=per_env,
         body_scale=_vector3(cfg.body_scale, field_name="body_scale"),
         **gravity_options,
@@ -2287,7 +2316,11 @@ def _compile_newton_collision(
 
 
 def _compile_shape_geometry(
-    shape: ShapeCfg, *, segment_name: str, body_type: str
+    shape: ShapeCfg,
+    *,
+    segment_name: str,
+    body_type: str,
+    newton_solver_type: str | None = None,
 ) -> tuple[GeometryDesc, CollisionApproximation, int, str]:
     """Compile one primitive or mesh, never an entire compound convex hull."""
     if isinstance(shape, MeshCfg):
@@ -2302,7 +2335,14 @@ def _compile_shape_geometry(
         max_hulls = collision_cfg.max_hulls or 1
         acd_method = collision_cfg.acd_method or "visacd"
 
-        if collision_cfg.approximation == "triangle_mesh" and body_type != "static":
+        if (
+            collision_cfg.approximation == "triangle_mesh"
+            and body_type != "static"
+            and not (
+                collision_cfg.allow_moving_triangle_mesh
+                and newton_solver_type is not None
+            )
+        ):
             raise ValueError(
                 "triangle_mesh collision is supported only for static rigid objects."
             )

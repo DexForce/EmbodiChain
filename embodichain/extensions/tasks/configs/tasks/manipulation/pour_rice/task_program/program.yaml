@@ -1,0 +1,48 @@
+program_id: pour_rice
+instruction: Pour rice into the cooker and return the cup.
+targets: {}
+program:
+- segment: grasp_and_lift
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: grasp_and_lift
+  validators:
+  - kind: condition
+    ref: cup_filled
+- segment: move_above_cooker
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: move_above_cooker
+  validators:
+  - kind: condition
+    ref: cup_filled
+- segment: pour_and_upright
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: pour_and_upright
+  validators:
+  - kind: condition
+    ref: pour_complete
+- segment: return_cup
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.joint_trajectory_phase
+      arguments:
+        phase: return_cup
+  validators:
+  - kind: condition
+    ref: return_complete

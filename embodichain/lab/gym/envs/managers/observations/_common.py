@@ -234,6 +234,12 @@ def _get_evaluation_state(
     env: EmbodiedEnv, obs: EnvObs, *, field: str
 ) -> ObservationSample:
     parts = field.split("/")
+    if parts[0] == "material_points":
+        from embodichain.lab.gym.envs.task_program._material_points import (
+            _evidence,
+        )
+
+        return _evidence(env).sample(env, parts[1], parts[2])
     if parts[0] == "fluids":
         _, fluid_uid, receiver_uid, quantity = parts
         cfg = env.cfg.observations.received_volume

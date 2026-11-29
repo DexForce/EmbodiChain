@@ -1136,6 +1136,20 @@ def config_to_cfg(
         resolve_shape_paths(getattr(model, "shape", None))
         resolve_shape_paths(getattr(model, "visual_shape", None))
         env_cfg.deformable_object.append(deformable)
+    if "mpm_metrics" in config:
+        from embodichain.lab.gym.envs.task_program._material_points import (
+            _decode_metrics,
+        )
+        from embodichain.lab.sim.cfg.deformable import MaterialPointModelCfg
+
+        env_cfg.mpm_metrics = _decode_metrics(
+            config["mpm_metrics"],
+            uids={
+                asset.uid
+                for asset in env_cfg.deformable_object
+                if isinstance(asset.model, MaterialPointModelCfg)
+            },
+        )
     for visual_dict in config.get("visual_object", []):
         visual = VisualObjectCfg.from_dict(visual_dict)
         resolve_asset_paths(visual)

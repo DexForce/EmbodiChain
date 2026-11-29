@@ -132,6 +132,81 @@ class DexUniMpmDemoAssets(EmbodiChainDataset):
         super().__init__(type(self).__name__, descriptor, root)
 
 
+class _DexSimReferenceBundle(EmbodiChainDataset):
+    _archive: str
+    _digest: str
+    _required_file: str
+
+    def __init__(self, data_root: str | None = None) -> None:
+        url = (
+            "http://192.168.3.120/CoreEngine/Data/dexsim_data/dexuni_demo/"
+            + self._archive
+        )
+        root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
+        super().__init__(
+            type(self).__name__, o3d.data.DataDescriptor(url, self._digest), root
+        )
+
+    def check_zip(
+        self, prefix: str, data_descriptor: o3d.data.DataDescriptor, path: str
+    ) -> None:
+        """Resolve locked reference archives even when directory entries are implicit."""
+        from pathlib import Path
+        from shutil import copyfileobj, rmtree
+        from tempfile import TemporaryDirectory
+        from urllib.request import urlopen
+        from zipfile import ZipFile
+
+        from embodichain.data.dataset import _dataset_cache_paths
+
+        download, extracted = _dataset_cache_paths(path, prefix)
+        url = data_descriptor.urls[0]
+        archive = download / url.rsplit("/", 1)[-1]
+        if archive.is_file() and self.calculate_md5(archive) == data_descriptor.md5:
+            if (extracted / self._required_file).is_file():
+                return
+        else:
+            download.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=download) as temporary:
+                candidate = Path(temporary) / archive.name
+                with (
+                    urlopen(url, timeout=30) as response,
+                    candidate.open("wb") as output,
+                ):
+                    copyfileobj(response, output)
+                if self.calculate_md5(candidate) != data_descriptor.md5:
+                    raise ValueError(f"Unexpected checksum for {archive.name}.")
+                candidate.replace(archive)
+        extracted.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=extracted.parent) as temporary:
+            staging = Path(temporary) / "contents"
+            with ZipFile(archive) as bundle:
+                bundle.extractall(staging)
+            if not (staging / self._required_file).is_file():
+                raise ValueError(
+                    f"The expected reference resource is absent from {archive.name}."
+                )
+            if extracted.exists():
+                rmtree(extracted)
+            staging.replace(extracted)
+
+
+class DexSimMpmFixtures(_DexSimReferenceBundle):
+    """Pinned rigid fixtures from the DexSim MJMPM reference scenes."""
+
+    _archive = "dexuni_mjmpm_assets.zip"
+    _digest = "7ebabc2962cb0179332a7651c03a60aa"
+    _required_file = "dexuni_mjmpm_assets/rice_cooker/body.obj"
+
+
+class DexSimW1ParallelGrippers(_DexSimReferenceBundle):
+    """Pinned W1 gripper geometry reused from the DexSim bag-packing assets."""
+
+    _archive = "dexuni_w1_bag_packing_assets.zip"
+    _digest = "d0dd0a2bb0943fffbeb22a151bdb8457"
+    _required_file = "dexuni_w1_bag_packing_assets/w1_v030/robot.urdf"
+
+
 class CoordinatedPlacementAndPickment(EmbodiChainDataset):
     """Downloadable meshes for coordinated placement and pickment tutorials."""
 
