@@ -61,6 +61,12 @@ class _StepObservationRequest:
     live: EnvObs | None = None
     before_reset: EnvObs | None = None
 
+    def preserve_before_reset(self, obs: EnvObs) -> None:
+        if self.before_reset is None:
+            self.before_reset = torch.utils._pytree.tree_map(
+                lambda value: value.clone(), obs
+            )
+
 
 _step_observation_request: ContextVar[_StepObservationRequest | None] = ContextVar(
     "step_observation_request", default=None
@@ -1021,9 +1027,7 @@ class BaseEnv(gym.Env):
         request = _step_observation_request.get()
         if request is not None and request.env is self and request.live is not None:
             # An outer same-step autoreset may recycle the sensor buffers.
-            request.before_reset = torch.utils._pytree.tree_map(
-                lambda value: value.clone(), request.live
-            )
+            request.preserve_before_reset(request.live)
         options = {} if options is None else dict(options)
         prepare = options.pop("episode_prepare", None)
         if prepare is not None:
@@ -1215,6 +1219,14 @@ class BaseEnv(gym.Env):
             ):
                 raise RuntimeError("recording_active_mask requires episode recording.")
             recording_active_mask = recording_active_mask.to(self.device).clone()
+
+        request = _step_observation_request.get()
+        if request is not None and request.env is not self:
+            request = None
+        if request is not None:
+            request.live = None
+            request.before_reset = None
+
         with self._profiler.section("step", is_root=True):
             with self._profiler.section("preprocess_action"):
                 action = self._preprocess_action(action=action)
@@ -1227,10 +1239,8 @@ class BaseEnv(gym.Env):
                 self._update_sim_state(**kwargs)
             self._update_physical_objective()
 
-            request = _step_observation_request.get()
             skip_sensors = (
                 request is not None
-                and request.env is self
                 and request.allow_partial
                 and self._can_skip_step_sensors()
             )
@@ -1314,6 +1324,13 @@ class BaseEnv(gym.Env):
                                 lambda value: value[reset_env_ids], obs
                             )
                         with self._profiler.section("auto_reset"):
+                            if (
+                                request is not None
+                                and not request.allow_partial
+                                and len(reset_env_ids) < self.num_envs
+                            ):
+                                # An outer wrapper may truncate the remaining rows.
+                                request.preserve_before_reset(obs)
                             obs, reset_info = self.reset(
                                 options={"reset_ids": reset_env_ids}
                             )
@@ -1322,7 +1339,7 @@ class BaseEnv(gym.Env):
                                 reset_info["reset_episode_outcomes"]
                             )
 
-        if request is not None and request.env is self:
+        if request is not None:
             request.live = obs
         return obs, rewards, terminateds, truncateds, info
 

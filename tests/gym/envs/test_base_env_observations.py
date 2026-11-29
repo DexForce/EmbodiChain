@@ -170,6 +170,13 @@ def test_proprio_request_preserves_terminal_rows_at_inner_and_outer_deadlines():
     from embodichain.lab.gym.envs import StepObservationWrapper
 
     raw = _CountingEnv()
+    pixels = torch.empty_like(raw.clock)
+
+    def image():
+        # A capture can depend on the whole batch and reuse its storage.
+        return pixels.copy_(raw.clock + 10 * raw.clock[:1])
+
+    raw.camera.get_data.side_effect = image
     env = StepObservationWrapper(gym.wrappers.TimeLimit(raw, max_episode_steps=2))
     env.reset()
     raw.finish[0] = True
@@ -178,7 +185,7 @@ def test_proprio_request_preserves_terminal_rows_at_inner_and_outer_deadlines():
     assert set(obs.keys()) == {"robot"}
     assert obs["robot", "qpos"].flatten().tolist() == [0, 1]
     assert info["terminal_env_ids"].tolist() == [0]
-    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[1]]
+    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[11]]
 
     # Gym now times out both rows; the host resets the successful first row.
     env.request_step_observation("proprio")
@@ -186,7 +193,8 @@ def test_proprio_request_preserves_terminal_rows_at_inner_and_outer_deadlines():
     assert bool(truncated) and terminated.tolist() == [True, False]
     assert info["terminal_observation_mask"].tolist() == [False, True]
     assert info["terminal_env_ids"].tolist() == [0, 1]
-    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[1], [2]]
+    assert pixels.tolist() == [[0], [2]]
+    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[11], [12]]
     assert obs["robot", "qpos"].flatten().tolist() == [0, 2]
 
 

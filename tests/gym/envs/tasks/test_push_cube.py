@@ -279,7 +279,8 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
         if consumer == "termination":
 
             def image_timeout(obs, info):
-                return obs["sensor", "cam_high", "color"].flatten(1).any(dim=1).bool()
+                # Any finite pixel, including a black one, triggers this timeout.
+                return obs["sensor", "cam_high", "color"][:, 0, 0, 0].isfinite()
 
             monkeypatch.setattr(raw, "check_truncated", image_timeout)
             raw._replay_no_auto_reset = True
