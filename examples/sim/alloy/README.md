@@ -1,0 +1,45 @@
+# In-process Alloy examples
+
+These examples reproduce six simulations from [Alloy 0.1.11, commit 2dd548c](https://github.com/argonrobotics-ai/alloy/tree/2dd548c9bcbac5b42f0783c1352ccef47faa096d/examples). The gripper URDF and scene parameters are adapted from Alloy, copyright 2026 The Alloy Authors, Apache-2.0.
+
+## Runtime
+
+The examples were run on Linux with CPython 3.12, Newton 1.8.0, MuJoCo 3.17.0, MuJoCo Warp 3.17.0, Warp 1.18.0 and the **source/JIT DexSim dev build b817b5c59** on an RTX 5090. Use an isolated environment with a working JIT DexSim installation and its simulation dependencies. Alloy and the host must import the same Warp runtime. The DexSim 0.6.1rc1 AOT package locked by EmbodiChain checks its compiled Warp 1.17 ABI at startup. Use the JIT build for this experiment. The base EmbodiChain installation keeps Alloy optional.
+
+In the isolated JIT environment, install the matched Warp 1.18.0 and Alloy 0.1.11 (or add the pinned Alloy checkout to its Python path). Install this worktree with `python -m pip install --no-deps -e .` to refresh the `dexsim.newton_solvers` entry points while retaining the explicitly prepared dependencies. The review renderer additionally uses NumPy, SciPy, OpenCV, Pillow, FFmpeg with libx264, and the system Noto Sans CJK fonts.
+
+## Execution
+
+Run from the worktree root. Each command starts a fresh interpreter for one simulation. All physics steps execute in the same process as their host.
+
+```bash
+demo=examples/sim/alloy
+python "$demo/drop_box.py" results/01_drop_box
+python "$demo/gripper_lift.py" results/02_gripper_lift
+python "$demo/many_worlds.py" results/03_many_worlds --worlds 16
+for scene in cloth_on_ball cloth_and_rigid soft_fluid_cup tilt_pour floating_box; do
+    python "$demo/particles.py" "$scene" "results/$scene"
+done
+python "$demo/drop_box.py" results/bare_table --bare-table
+```
+
+* **Rigid bridge.** The drop, lift and parallel drops use EmbodiChain SimulationManager and its native rigid/articulation APIs. The named `alloy` provider shares the host model arrays and steps the host State buffers. The gripper case preserves the source joint axes, box inertias, gains, friction and three phases of the position command, with the elliptic friction cone and impedance ratio 300. Parallel drops use seeded NumPy density draws over the upstream range and per-arena variants. The upstream random generator may draw different masses. The examples use eager execution.
+* **Authored particle scenes.** The particle examples use the same named extension through the SDK's public Newton World and SceneBuilder, following the particle-provider deployment pattern. The scene recipe owns materials, colliders, private state, kinematic drives and the physical solve. A preview build supplies the actual cooked particle order and faces for host declarations. Only the provider instance advances dynamics. Host particle positions and velocities and an optional free body's state pass through device arrays on each step. The examples read back the published state, and use Alloy for its route report, health and the jug drive. This route covers one world, one complete fixed-size particle set and at most one published free body. Native contact reports, solver resets, host parameter randomization, runtime controls, external wrenches, gradients and CUDA Graph replay are outside the authored provider's capability contract. The existing SimulationManager DexUni-specific fluid API is separate.
+* **Two controls.** The bare-table case measures the ball trajectory without the sheet. The floating-box case is a supplementary buoyancy check: a free 600 kg/m³ block falls into a tank of water. Mean late-time draft accounts for the water's displaced volume and is compared with the upright Archimedes prediction. This additional scene is independently authored.
+
+## Review
+
+Use an Alloy checkout at the pinned commit for the comparison source. Capture each reference at its example's own sample times:
+
+```bash
+for name in 01_drop_box 02_gripper_lift; do
+    CUDA_VISIBLE_DEVICES='' python examples/sim/alloy/reference.py "$ALLOY_SRC" "$name" reference
+done
+for name in 04_cloth_on_ball 10_cloth_and_rigid soft_fluid_cup 06_tilt_pour; do
+    python examples/sim/alloy/reference.py "$ALLOY_SRC" "$name" reference
+done
+python examples/sim/alloy/verify.py results reference > acceptance.json
+python examples/sim/alloy/render_review.py results reference comparison.mp4
+```
+
+The 24-second review shows host trajectories at left and upstream trajectories at right with matching cameras. It draws geometry and particle positions offline. Time is relative to the first recorded frame, including after settling for tilt-pour. Playback selects the nearest recorded frame on each timeline. End-state readouts remain visible throughout each scene.

@@ -1,0 +1,264 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Run four upstream Alloy authored scenes inside a DexSim Newton provider.
+
+Particle trajectories are read from the host Scene particle-set handle.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import alloy
+import dexsim
+import numpy as np
+from dexsim.engine.newton_physics import NewtonCfg, RegisteredNewtonSolverCfg
+from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+from dexsim.spawn import (
+    FluidRenderMode,
+    GeometryDesc,
+    RigidBodyPhysicsDesc,
+    SceneBuilder,
+)
+
+CASES = (
+    "cloth_on_ball",
+    "cloth_and_rigid",
+    "soft_fluid_cup",
+    "tilt_pour",
+    "floating_box",
+)
+
+
+def recipe(case: str) -> tuple[alloy.Scene, str, float]:
+    """Construct the source geometry, material and solver-routing inputs."""
+    if case == "cloth_on_ball":
+        scene = alloy.Scene(dt=0.01)
+        scene.add_ground()
+        scene.add_sphere("ball", 0.2, pos=(0, 0, 0.4), static=True)
+        scene.add_cloth(
+            "cloth", size=(0.8, 0.8), pos=(0, 0, 0.7), resolution=25, mass=0.15
+        )
+        return scene, "cloth", 2.5
+    if case == "cloth_and_rigid":
+        scene = alloy.Scene(dt=0.01)
+        scene.add_ground()
+        scene.add_box("table", size=(0.4, 0.4, 0.3), pos=(0, 0, 0.15), static=True)
+        scene.add_cloth(
+            "sheet", size=(0.5, 0.5), pos=(0, 0, 0.35), resolution=15, mass=0.08
+        )
+        scene.add_sphere("ball", 0.03, pos=(0.05, 0, 0.6), mass=0.05)
+        return scene, "sheet", 1.0
+    if case == "soft_fluid_cup":
+        scene = alloy.Scene()
+        scene.add_ground()
+        scene.add_object("cup", "tumbler_pp", pos=(0, 0, 0), static=True)
+        scene.add_object("water", "water_tumbler_200ml", pos=(0, 0, 0.0232))
+        return scene, "water", 0.5
+    if case == "floating_box":
+        scene = alloy.Scene(dt=0.005)
+        scene.add_open_box(
+            "tank", inner=(0.08, 0.08, 0.08), wall=0.008, pos=(0, 0, 0), static=True
+        )
+        scene.add_liquid("water", size=(0.072, 0.072, 0.04), pos=(0, 0, 0.0285))
+        scene.add_box(
+            "float",
+            size=(0.04, 0.04, 0.024),
+            pos=(0, 0, 0.064),
+            mass=600 * 0.04 * 0.04 * 0.024,
+        )
+        return scene, "water", 1.0
+    if case != "tilt_pour":
+        raise ValueError(case)
+    scene = alloy.Scene(dt=0.005)
+    scene.add_ground()
+    scene.add_open_box(
+        "jug", inner=(0.05,) * 3, wall=0.004, pos=(-0.06, 0, 0.12), kinematic=True
+    )
+    scene.add_liquid("water", size=(0.044, 0.044, 0.02), pos=(-0.06, 0, 0.135))
+    scene.add_open_cylinder(
+        "cup", inner_radius=0.035, depth=0.06, wall=0.004, pos=(0.009, 0, 0)
+    )
+    return scene, "water", 3.5
+
+
+def simulate(case: str, out: Path) -> None:
+    """Materialize the published topology and step it with the named Alloy extension."""
+    source, name, seconds = recipe(case)
+    cloth = case.startswith("cloth")
+    ball = case == "cloth_and_rigid"
+    # Ask Alloy for its actual cooked mesh / particle sampling, including card-based fills.
+    preview = alloy.build(source, device="cuda:0")
+    try:
+        points = preview.state([name], world=0)[name + ".points"].copy()
+        faces = preview.faces(name).copy() if cloth else None
+        masses = preview.engine.model.particle_mass.numpy().copy()
+        radius = float(preview.engine.model.particle_radius.numpy()[0])
+    finally:
+        preview.close()
+    del preview
+    options = {
+        "scene": source.to_dict(),
+        "particle_kind": "cloth" if cloth else "fluid",
+        "particle_name": name,
+    }
+    floating = case == "floating_box"
+    if ball or floating:
+        options["free_body"] = "ball" if ball else "float"
+    cfg = dexsim.WorldConfig()
+    cfg.open_windows = False
+    cfg.init_ground = False
+    cfg.use_default_physics = False
+    cfg.renderer = dexsim.types.Renderer.NORENDER
+    cfg.newton_cfg = NewtonCfg(
+        device="cuda:0",
+        dt=source.dt,
+        num_substeps=1,
+        sync_to_dexsim=False,
+        collision_pipeline_cfg=None,
+        solver_cfg=RegisteredNewtonSolverCfg("alloy", options=options),
+    )
+    cfg.newton_cfg.use_cuda_graph = False
+    world = dexsim.World(cfg)
+    builder = SceneBuilder(world)
+    if cloth:
+        builder.add_clothbody(
+            name,
+            GeometryDesc.mesh(vertices=points, triangles=faces),
+            particle_masses=masses,
+            particle_radius=radius,
+        )
+    else:
+        builder.add_fluid(
+            name,
+            points,
+            density=997.05,
+            particle_spacing=2 * radius,
+            particle_radius=radius,
+            render_mode=FluidRenderMode.PARTICLES,
+        )
+    if ball:
+        pose = np.eye(4)
+        pose[:3, 3] = (0.05, 0, 0.6)
+        builder.add_sphere(
+            "ball", 0.03, pose=pose, physics=RigidBodyPhysicsDesc.dynamic(mass=0.05)
+        )
+    if floating:
+        pose = np.eye(4)
+        pose[2, 3] = 0.064
+        builder.add_cube(
+            "float",
+            (0.04, 0.04, 0.024),
+            pose=pose,
+            physics=RigidBodyPhysicsDesc.dynamic(mass=600 * 0.04 * 0.04 * 0.024),
+        )
+    scene = builder.finalize()
+    try:
+        handle = scene.get_particle_set(name)
+        backend = get_newton_backend(world)
+        native = backend.solver.sim
+        if case == "tilt_pour":
+            for _ in range(round(0.2 / source.dt)):
+                world.update()
+            native.settle(0.0)
+            native.drive(
+                "jug",
+                angular_velocity=(0, math.radians(40), 0),
+                pivot=(-0.031, 0, 0.174),
+                duration=2.25,
+            )
+        times, frames, poses = [], [], []
+        interval = max(1, round(0.02 / source.dt))
+        for i in range(round(seconds / source.dt) + 1):
+            if i:
+                world.update()
+            if i % interval == 0 or i == round(seconds / source.dt):
+                times.append(i * source.dt)
+                frames.append(handle.get_particle_positions().numpy().copy())
+                if ball or floating:
+                    poses.append(backend.state_0.body_q.numpy()[0].copy())
+        out.mkdir(parents=True, exist_ok=True)
+        tracks = {name + ".points": np.stack(frames)}
+        if ball or floating:
+            tracks[options["free_body"] + ".pos"] = np.asarray(poses)[:, :3]
+        if cloth:
+            tracks["faces"] = faces
+        np.savez_compressed(out / "traj.npz", t=times, **tracks)
+        metrics = {
+            "health_ok": bool(native.check()["ok"]),
+            "routes": {n: r["route"] for n, r in native.routes().items()},
+            "particles": len(points),
+        }
+        p = frames[-1]
+        if case == "cloth_on_ball":
+            metrics.update(
+                top_z=float(p[:, 2].max()),
+                min_ball_gap_m=float(
+                    (np.linalg.norm(p - [0, 0, 0.4], axis=1) - 0.2).min()
+                ),
+                below_equator=float((p[:, 2] < 0.4).mean()),
+            )
+        elif ball:
+            metrics.update(ball_z=float(poses[-1][2]), sheet_min_z=float(p[:, 2].min()))
+        elif floating:
+            volume = native.liquid_volume("water")
+            bottom = np.asarray(poses)[:, 2] - 0.012
+            draft = (volume / 0.08**2 + 0.008 - bottom) / (1 - 0.04**2 / 0.08**2)
+            metrics.update(
+                mean_draft_m=float(draft[-15:].mean()),
+                expected_draft_m=0.024 * 600 / 997.05,
+            )
+        elif case == "tilt_pour":
+            metrics.update(
+                fraction_in_cup=float(
+                    (
+                        (np.hypot(p[:, 0] - 0.009, p[:, 1]) < 0.035) & (p[:, 2] < 0.064)
+                    ).mean()
+                ),
+                water_ml=native.liquid_volume("water") * 1e6,
+            )
+        else:
+            metrics.update(
+                fraction_in_cup=float(
+                    ((np.hypot(p[:, 0], p[:, 1]) < 0.0388) & (p[:, 2] > 0.0015)).mean()
+                ),
+                level_mm=float(np.percentile(p[:, 2], 95) * 1000),
+            )
+        (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
+        print(metrics, flush=True)
+        if (
+            floating
+            and abs(metrics["mean_draft_m"] / metrics["expected_draft_m"] - 1) > 0.15
+        ):
+            raise RuntimeError(
+                "Mean draft differs from the upright Archimedes prediction by over 15%"
+            )
+        if not metrics["health_ok"] or not np.isfinite(frames).all():
+            raise RuntimeError("Unhealthy or non-finite particle simulation")
+    finally:
+        scene.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case", choices=CASES)
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+    simulate(args.case, args.out)

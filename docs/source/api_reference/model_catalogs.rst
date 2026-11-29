@@ -111,6 +111,21 @@ objectives may continue using measured contact features.
    NeRDState
    NeRDTransition
 
+Optional Alloy physics
+----------------------
+
+The named ``alloy`` provider advances rigid bodies in host Newton state buffers.
+The authored route publishes a fixed particle set and an optional free body
+from an Alloy scene in the same process and on the same device.
+
+.. currentmodule:: embodichain.extensions.solvers.physics.alloy.provider
+
+.. autosummary::
+
+   AlloyProvider
+
+.. autoclass:: AlloyProvider
+
 Optional native NeRD deployment
 -------------------------------
 

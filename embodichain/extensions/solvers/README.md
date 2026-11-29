@@ -50,3 +50,8 @@ WorldParticle currently supports one CUDA particle world with static model
 boundaries, without functional gradients, dynamic rigid coupling or CUDA Graph
 capture. Its optional operator runtime is documented in the example README;
 the main distribution's Torch/SDK pins remain unchanged.
+
+
+The optional `alloy` entry selects an in-process rigid solver on the host model.
+For fixed, authored Alloy particle scenes it can instead publish one cloth or
+fluid set and an optional free body. See the [examples and runtime requirements](../../../examples/sim/alloy/README.md).
