@@ -150,6 +150,7 @@ def test_frame_collector_honors_validator_sample(
     collector = _gym_frames.GymFrameCollector(
         SimpleNamespace(
             cfg=SimpleNamespace(capture_media=False, episode_byte_budget=1024),
+            schedule=None,
             env=env,
             initial=robot_frame.to_scene_state(),
             initial_obs={},
