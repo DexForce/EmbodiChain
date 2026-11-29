@@ -18,4 +18,9 @@
 
 from __future__ import annotations
 
+from .push_cube import PushCubeEnv
+
+# This task's source is part of the ACT checkpoint's physical-task identity.
+PushCubeEnv.declare_proprio_step_support()
+
 __all__: list[str] = []
