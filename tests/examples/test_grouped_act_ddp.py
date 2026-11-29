@@ -398,6 +398,85 @@ def test_paired_seed_launches_installed_example_outside_checkout(
     assert hashes[str(engine)] == hashlib.sha256(engine.read_bytes()).hexdigest()
 
 
+@pytest.mark.parametrize(
+    ("panel", "expected_captures"),
+    [("development", [2, 4]), ("test", [1, 2, 3, 4])],
+)
+def test_study_panel_captures_at_legacy_act_query_boundaries(
+    panel: str, expected_captures: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.extensions.models.policy import act
+    from embodichain.lab.gym.envs import wrapper
+    from examples.learning.act import _study_panel
+
+    qpos = torch.zeros(1, 7)
+    elapsed = 0
+    captures = []
+    flags = torch.zeros(1, dtype=torch.bool)
+
+    def observation(capture: bool) -> dict:
+        obs = {"robot": {"qpos": qpos}}
+        if capture:
+            obs["sensor"] = {
+                "cam_high": {
+                    "color": torch.full((1, 1, 1, 3), elapsed, dtype=torch.uint8)
+                }
+            }
+        return obs
+
+    def step(action, *, capture_sensor_obs=True):
+        nonlocal elapsed
+        elapsed += 1
+        if capture_sensor_obs:
+            captures.append(elapsed)
+        info = {"success": flags, "metrics": {"distance_to_goal": torch.zeros(1)}}
+        return observation(capture_sensor_obs), torch.zeros(1), flags, flags, info
+
+    class ChunkPolicy:
+        metadata = {"schema": {}, "query_period": 2, "policy_sha256": "fixture"}
+
+        def reset(self):
+            self.actions = 0
+
+        @property
+        def needs_observation(self):
+            return self.actions % 2 == 0
+
+        def select_action(self, rgb, state):
+            if self.needs_observation:
+                assert rgb.flatten().tolist() == [self.actions] * 3
+            else:
+                assert rgb is None
+            self.actions += 1
+            return torch.zeros(1, 8)
+
+    raw = SimpleNamespace(
+        device=torch.device("cpu"),
+        max_episode_steps=4,
+        num_envs=1,
+        single_action_space=SimpleNamespace(low=[-1.0] * 8, high=[1.0] * 8),
+        sim=SimpleNamespace(
+            get_rigid_object=lambda uid: SimpleNamespace(get_local_pose=lambda: qpos)
+        ),
+        goal_pose=torch.eye(4).unsqueeze(0),
+        step=step,
+    )
+    env = SimpleNamespace(
+        unwrapped=raw,
+        reset=lambda **kwargs: (observation(True), {}),
+        step=lambda action: step(action),
+    )
+    monkeypatch.delattr(wrapper, "StepObservationWrapper", raising=False)
+    monkeypatch.setattr(act, "load_act_policy", lambda *args, **kwargs: ChunkPolicy())
+    monkeypatch.setattr(_study_panel, "schema_for_env", lambda env: {})
+    monkeypatch.setattr(
+        _study_panel, "_validate_policy_identity", lambda *a, **kw: None
+    )
+
+    _study_panel.score(env, Path("fixture"), [1], panel)
+    assert captures == expected_captures
+
+
 def test_calibration_merges_rank_frames_and_episode_lengths() -> None:
     first = {
         "state": torch.tensor([[0.0], [2.0]]),
