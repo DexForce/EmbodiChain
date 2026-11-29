@@ -184,7 +184,14 @@ def _resolve_local_resource_paths(value: object, *, base_dir: Path) -> None:
                         spawn["file_path"] = str((base_dir / path).resolve())
             if (
                 key
-                in {"fpath", "urdf_path", "xml_path", "trajectory", "assembly_manifest"}
+                in {
+                    "fpath",
+                    "file_path",
+                    "urdf_path",
+                    "xml_path",
+                    "trajectory",
+                    "assembly_manifest",
+                }
                 and isinstance(child, str)
                 and child.startswith(("./", "../"))
             ):

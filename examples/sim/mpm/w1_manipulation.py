@@ -350,7 +350,9 @@ def _run(task: str, example: type, args: argparse.Namespace) -> None:
             raise RuntimeError(f"Expected dynamic MJMPM, got {features}.")
         if features["two_way_coupling_enabled"] != (args.coupling == "two_way"):
             raise RuntimeError(f"Unexpected MJMPM coupling: {features}.")
-        complete = demo.frame >= demo.minimum_task_frames
+        complete = demo.frame >= demo.minimum_task_frames and (
+            args.reference_script or demo.frame == args.steps
+        )
         if args.verify_reset:
             if not complete:
                 raise RuntimeError(

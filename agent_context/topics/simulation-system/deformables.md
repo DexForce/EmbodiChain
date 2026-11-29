@@ -45,9 +45,10 @@ MJMPM from scene content. The installed SDK must support DexUni MJMPM before
 the declaration is admitted. The solver grid belongs to
 `solver_cfg.particle_options.mpm_options`. Read world-space nodes through
 `data.nodal_pos_w` or `data.nodal_state_w`. Viser publishes these nodes as
-point clouds. The resolved native MJMPM solver triggers complete arena reset,
-which restores physical state and material history while preserving the global
-clock. Partial reset follows the SDK's world-isolation constraints.
+point clouds. The resolved native MJMPM solver restores material history for
+the selected arenas while preserving the global clock. EmbodiChain
+then restores authored articulation poses and drive commands for those arenas.
+Partial reset follows the SDK's world-isolation constraints.
 
 ## Physical topology is distinct from visual topology
 

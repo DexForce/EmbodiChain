@@ -615,13 +615,14 @@ class TrajectoryOverlay:
 
 @dataclass(frozen=True)
 class PointCloudOverlay:
-    """Point cloud overlay with per-cloud or per-point RGB colors."""
+    """Point cloud with RGB colors and optional environment visibility scope."""
 
     overlay_id: str
     points: np.ndarray
     colors: np.ndarray | Color = (90, 200, 255)
     point_size: float = 0.01
     visible: bool = True
+    env_id: int | None = None
 
     def __post_init__(self) -> None:
         points = _array(self.points, np.float32)
@@ -634,6 +635,14 @@ class PointCloudOverlay:
             raise ValueError(
                 "Point cloud colors must have shape (3,) or match the points shape; "
                 f"received {colors.shape}."
+            )
+        if self.env_id is not None and (
+            isinstance(self.env_id, (bool, np.bool_))
+            or not isinstance(self.env_id, (int, np.integer))
+            or self.env_id < 0
+        ):
+            raise ValueError(
+                "Point cloud env_id must be a non-negative integer or None."
             )
         object.__setattr__(self, "points", points)
         object.__setattr__(self, "colors", colors)

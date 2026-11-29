@@ -3280,19 +3280,34 @@ def test_material_point_volume_is_declared_through_gym_scene(owner, tmp_path):
     assert isinstance(volume.model, MaterialPointModelCfg)
     assert volume.uid == declaration["uid"]
     assert volume.model.physics == declaration["model"]["physics"]
+    (serialized,) = cfg.to_dict()["deformable_object"]
+    restored = VolumeDeformableObjectCfg.from_dict(serialized)
+    assert restored.model == volume.model
     env = SimpleNamespace(cfg=cfg, sim=Mock())
     EmbodiedEnv._setup_interactive_objects(env)
     env.sim.add_deformable_object.assert_called_once_with(volume)
 
 
-def test_deformable_model_mesh_resolves_from_environment_component(tmp_path):
-    """Resolve geometry inside the model rather than only the legacy object."""
+@pytest.mark.parametrize("source", [False, True], ids=["model", "usd-source"])
+def test_deformable_mesh_path_resolves_from_environment_component(tmp_path, source):
+    """Resolve a model mesh or a singleton USD source from its component."""
     from embodichain.lab.sim.cfg import TriangleSurfaceModelCfg
 
     physical = tmp_path / "physical"
     physical.mkdir()
-    mesh = physical / "surface.obj"
-    mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    if source:
+        mesh = physical / "surface.usda"
+        mesh.write_text("#usda 1.0\n", encoding="utf-8")
+        geometry = {"source": {"file_path": "./surface.usda"}}
+    else:
+        mesh = physical / "surface.obj"
+        mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        geometry = {
+            "model": {
+                "kind": "triangle_surface",
+                "shape": {"shape_type": "Mesh", "fpath": "./surface.obj"},
+            }
+        }
     save_config(
         physical / "env.yaml",
         {
@@ -3304,10 +3319,7 @@ def test_deformable_model_mesh_resolves_from_environment_component(tmp_path):
                     {
                         "uid": "cloth",
                         "deformable_type": "surface",
-                        "model": {
-                            "kind": "triangle_surface",
-                            "shape": {"shape_type": "Mesh", "fpath": "./surface.obj"},
-                        },
+                        **geometry,
                     }
                 ]
             },
@@ -3323,8 +3335,12 @@ def test_deformable_model_mesh_resolves_from_environment_component(tmp_path):
         source_path=tmp_path / "task.yaml",
         _register_env=False,
     )
-    assert isinstance(cfg.deformable_object[0].model, TriangleSurfaceModelCfg)
-    assert cfg.deformable_object[0].model.shape.fpath == str(mesh)
+    (cloth,) = cfg.deformable_object
+    if source:
+        assert cloth.source.file_path == str(mesh)
+    else:
+        assert isinstance(cloth.model, TriangleSurfaceModelCfg)
+        assert cloth.model.shape.fpath == str(mesh)
 
 
 def test_config_to_cfg_loads_render_only_objects():

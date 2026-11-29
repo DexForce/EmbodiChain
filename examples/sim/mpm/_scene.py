@@ -47,8 +47,13 @@ class DemoScene:
     """Read the authored geometry, material points, and solver settings once."""
 
     def __init__(self, name: str) -> None:
+        from dexsim.engine.newton_physics import DexUniSolverCfg
         from pxr import Usd, UsdGeom
 
+        if "particle_options" not in DexUniSolverCfg.__dataclass_fields__:
+            raise RuntimeError(
+                "This example requires a DexSim build with DexUni MJMPM."
+            )
         manifest_path = Path(get_data_path("DexUniMpmDemoAssets/manifest.json"))
         self.root = manifest_path.resolve().parent
         with manifest_path.open(encoding="utf-8") as stream:

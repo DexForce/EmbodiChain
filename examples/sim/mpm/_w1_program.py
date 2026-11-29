@@ -453,16 +453,26 @@ def run_task_program(
         ),
         program=SequenceCfg(items=tuple(steps)),
     )
+
+    def dispatch(command: torch.Tensor | dict[str, torch.Tensor]) -> None:
+        if isinstance(command, dict):
+            command = command["qpos"]
+        demo.control.set_target(command[0].cpu().numpy())
+        demo.world.update(demo.frame_dt)
+
     completed: list[str] = []
     try:
         bridge = adapter.create_bridge(adapter.compile(program))
         for segment in bridge.iter_segments():
             for action in segment.actions:
-                command = action.value
-                if isinstance(command, dict):
-                    command = command["qpos"]
-                demo.control.set_target(command[0].cpu().numpy())
-                demo.world.update(demo.frame_dt)
+                if not demo.args.headless and not demo.world.is_window_initialized():
+                    assert segment.abort_actions is not None
+                    for hold in segment.abort_actions(
+                        "Native viewer closed.", last_action_consumed=False
+                    ):
+                        dispatch(hold.value)
+                    return completed, {}
+                dispatch(action.value)
                 demo.frame += 1
                 demo.sim_time = demo.frame * demo.frame_dt
                 demo.targets = tcp_samples[demo.frame - 1]

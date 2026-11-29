@@ -916,6 +916,7 @@ class SceneExporter:
                         overlay_id=f"material_points/{uid}/{env_id}",
                         points=points,
                         point_size=2 * asset.cfg.particle_radius,
+                        env_id=env_id,
                     )
                 )
         return clouds

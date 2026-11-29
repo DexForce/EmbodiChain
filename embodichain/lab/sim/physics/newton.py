@@ -270,7 +270,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
         manager = self._manager
         backend = get_newton_backend(getattr(manager, "_world", None))
         if getattr(backend, "uses_mjmpm", False):
-            from torch import Tensor
+            import torch
 
             result = manager.spawn_result
             if result is None:
@@ -288,7 +288,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 raise NotImplementedError(
                     "Material-point episode reset owns the complete selected arena."
                 )
-            if isinstance(env_ids, Tensor):
+            if isinstance(env_ids, torch.Tensor):
                 env_ids = env_ids.detach().cpu().reshape(-1).tolist()
             ids = (
                 list(range(manager.num_envs))
@@ -310,6 +310,22 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     else [manager._spawn_scene.arena_names[i] for i in ids]
                 )
                 result.reset(arenas=names, reset_clock=False)
+                # Restore authored articulation poses and clear joint commands
+                # after the native solver reset.
+                for articulation in (
+                    *manager._robots.values(),
+                    *manager._articulations.values(),
+                ):
+                    articulation.reset(ids, clear_dynamics=False)
+                    if articulation.dof:
+                        zeros = torch.zeros(
+                            (len(ids), articulation.dof),
+                            dtype=torch.float32,
+                            device=articulation.device,
+                        )
+                        articulation.set_state(
+                            env_ids=ids, qvel=zeros, target_qvel=zeros, qf=zeros
+                        )
             return ids
         cables = getattr(manager, "_cable_objects", {})
         if not cables:
@@ -663,13 +679,25 @@ class NewtonPhysicsBackend(PhysicsBackend):
         ):
             return False
         mujoco_solver = getattr(backend, "mujoco_solver", None)
+        runtime = getattr(backend, "_runtime", None)
+        if (
+            mujoco_solver is None
+            and solver_type == "mujoco_warp"
+            and runtime is not None
+        ):
+            # Detect the CPU report hook before rejecting a sensor would
+            # finalize an unsupported scene on older SDKs.
+            solver_cfg = getattr(getattr(backend, "cfg", None), "solver_cfg", None)
+            if getattr(solver_cfg, "use_mujoco_cpu", False) and not hasattr(
+                runtime, "_cpu_contact_solver"
+            ):
+                return False
         if not getattr(mujoco_solver, "use_mujoco_cpu", False):
             return True
 
         # The SDK exposes no public CPU report availability check. Detect the
         # bound contact source so rc1 and earlier development builds keep
         # their existing capability limits.
-        runtime = getattr(backend, "_runtime", None)
         if getattr(runtime, "_cpu_contact_solver", None) is mujoco_solver:
             return True
 

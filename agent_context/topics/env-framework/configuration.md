@@ -196,6 +196,8 @@ preparation. An MPM declaration keeps `deformable_type: volume` and selects
 the model, while the object owns its UID and initial pose. See
 [material-point volumes](../simulation-system/deformables.md#material-point-volumes)
 for solver and reset behavior.
+An explicit `./` or `../` path in `source.file_path` resolves from the file
+that declares the deformable.
 
 The physical environment also owns `enable_ground_plane`. It controls
 creation of the default physical/render plane and can be disabled for

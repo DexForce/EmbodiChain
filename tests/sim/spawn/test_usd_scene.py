@@ -399,7 +399,7 @@ def test_inventory_rejects_missing_target_uid_conflict_and_gravity(scene_files):
         _inspect_usd_scene(recipe, gravity=(0, 0, -1))
 
 
-@pytest.mark.parametrize("field", ["cable_object", "fluid_object"])
+@pytest.mark.parametrize("field", ["cable_object", "fluid_object", "deformable_object"])
 @pytest.mark.parametrize("entrypoint", ["composition", "environment"])
 def test_particle_uid_conflicts_reject_before_world(
     scene_files, monkeypatch, field, entrypoint
@@ -409,15 +409,30 @@ def test_particle_uid_conflicts_reject_before_world(
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
     from embodichain.lab.gym.utils.composition import resolve_gym_components
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.sim.cfg import CableObjectCfg, FluidObjectCfg
+    from embodichain.lab.sim.cfg import (
+        CableObjectCfg,
+        FluidObjectCfg,
+        MaterialPointModelCfg,
+        VolumeDeformableObjectCfg,
+    )
 
-    particle = (
-        CableObjectCfg(uid="target", points=((0, 0, 0), (0, 0, 0.1)), radius=0.005)
-        if field == "cable_object"
-        else FluidObjectCfg(
+    if field == "cable_object":
+        particle = CableObjectCfg(
+            uid="target", points=((0, 0, 0), (0, 0, 0.1)), radius=0.005
+        )
+    elif field == "fluid_object":
+        particle = FluidObjectCfg(
             uid="target", spawn={"kind": "points", "positions": [[0, 0, 0]]}
         )
-    )
+    else:
+        particle = VolumeDeformableObjectCfg(
+            uid="target",
+            particle_radius=0.005,
+            model=MaterialPointModelCfg(
+                sampling={"kind": "points", "points": [[0.0, 0.0, 0.1]]},
+                physics={"particle_masses": 0.001},
+            ),
+        )
     particle.validate()
     config = {
         "id": "EmbodiedEnv-v1",

@@ -95,7 +95,7 @@ asset-owned; host conversion scales with the exported node count.
 | `CableObject` | One capsule node per segment, shared rest geometry, and live world poses |
 | `Robot` | One mesh node per non-empty link |
 | `Articulation` | One mesh node per non-empty link |
-| `VolumeDeformableObject` | Live Newton render-surface vertices and triangles |
+| `VolumeDeformableObject` | Live Newton render surface for tetrahedral models and arena-scoped point clouds for material-point models |
 | `SurfaceDeformableObject` | Live Newton render-surface vertices and triangles |
 | `Camera` | Frustum plus optional low-frequency RGB preview |
 | Default ground | 1000 m × 1000 m XY grid, 1 m cells, 10 m sections |

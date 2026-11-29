@@ -1398,6 +1398,7 @@ class EmbodiedEnv(BaseEnv):
                     "rigid_object_group",
                     "cable_object",
                     "fluid_object",
+                    "deformable_object",
                 )
                 for item in getattr(self.cfg, field)
                 if item.uid is not None

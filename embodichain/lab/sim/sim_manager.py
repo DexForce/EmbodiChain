@@ -6851,8 +6851,7 @@ class SimulationManager:
         excluded_sensor_uids = set(excluded_sensor_uids or ())
         reset_ids = self.physics._reset_scene_state(env_ids, excluded_uids)
         if reset_ids is not None:
-            # Physical assets and solver history were reset atomically by the
-            # backend; render-only assets and sensors remain manager-owned.
+            # The backend restored physical state and solver history.
             if reset_ids:
                 for uid, visual in getattr(self, "_visual_objects", {}).items():
                     if uid not in excluded_uids and visual.is_spawn_bound:

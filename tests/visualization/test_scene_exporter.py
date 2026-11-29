@@ -1103,6 +1103,7 @@ def test_material_point_volume_exports_points_alongside_mesh_deformables() -> No
     }
     (cloud,) = captured.frame.overlays.point_clouds
     assert cloud.overlay_id == "material_points/sand/1"
+    assert cloud.env_id == 1
     assert cloud.point_size == pytest.approx(0.04)
     np.testing.assert_array_equal(cloud.points, positions[0])
     sample.assert_called_once_with((1,), 2)

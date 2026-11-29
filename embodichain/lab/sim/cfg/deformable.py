@@ -349,7 +349,7 @@ class DeformableObjectCfg(ObjectBaseCfg):
             A typed configuration with the base asset pose conventions applied.
         """
         if init_dict.get("model") is not None and any(
-            name in init_dict for name in cls._legacy_model_fields
+            init_dict.get(name) is not None for name in cls._legacy_model_fields
         ):
             raise ValueError(
                 "Explicit deformable models own sampling, geometry and physics."

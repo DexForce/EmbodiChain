@@ -3920,7 +3920,7 @@ def test_mjmpm_reset_uses_resolved_solver_without_deformable_facades(
 
 @pytest.mark.gpu
 @pytest.mark.requires_sim
-def test_mjmpm_scene_restores_only_selected_arena() -> None:
+def test_mjmpm_scene_restores_only_selected_arena(tmp_path: Path) -> None:
     from dexsim.engine.newton_physics import DexUniSolverCfg
 
     from embodichain.lab.sim.cfg import (
@@ -3934,6 +3934,12 @@ def test_mjmpm_scene_restores_only_selected_arena() -> None:
 
     if "particle_options" not in DexUniSolverCfg.__dataclass_fields__:
         pytest.skip("DexUni MJMPM requires a supporting DexSim SDK.")
+    slider = tmp_path / "slider.urdf"
+    slider.write_text("""<robot name="slider">
+      <link name="base"><inertial><mass value="1"/><inertia ixx=".1" ixy="0" ixz="0" iyy=".1" iyz="0" izz=".1"/></inertial></link>
+      <link name="slide"><inertial><mass value="1"/><inertia ixx=".1" ixy="0" ixz="0" iyy=".1" iyz="0" izz=".1"/></inertial></link>
+      <joint name="joint" type="prismatic"><parent link="base"/><child link="slide"/><axis xyz="1 0 0"/><limit lower="-1" upper="1" effort="100" velocity="10"/></joint>
+    </robot>""")
     sim = SimulationManager(
         SimulationManagerCfg(
             num_envs=2,
@@ -3973,6 +3979,9 @@ def test_mjmpm_scene_restores_only_selected_arena() -> None:
                 init_pos=(0.5, 0.0, 0.5),
             )
         )
+        arm = sim.add_articulation(
+            ArticulationCfg(uid="arm", fpath=str(slider), init_qpos=[0.2])
+        )
         sim.prepare()
         assert isinstance(material, VolumeDeformableObject)
         assert sim.get_deformable_object("sand") is material
@@ -3984,6 +3993,14 @@ def test_mjmpm_scene_restores_only_selected_arena() -> None:
         moved_cube = cube.get_local_pose(to_matrix=True).clone()
         assert (moved_points[..., 2] < initial_points[..., 2]).all()
         assert (moved_cube[:, 2, 3] < initial_cube[:, 2, 3]).all()
+        command = torch.tensor([[0.35], [0.45]], device=sim.device)
+        arm.set_state(
+            qpos=command,
+            target_qpos=command,
+            qvel=command,
+            target_qvel=command,
+            qf=command,
+        )
 
         with pytest.raises(NotImplementedError, match="complete selected arena"):
             sim.reset_objects_state(env_ids=[1], excluded_uids=["cube"])
@@ -3997,6 +4014,15 @@ def test_mjmpm_scene_restores_only_selected_arena() -> None:
         torch.testing.assert_close(restored[1], initial_points[1])
         torch.testing.assert_close(restored_cube[0], moved_cube[0])
         torch.testing.assert_close(restored_cube[1], initial_cube[1])
+        for actual, expected in (
+            (arm.get_qpos(), 0.2),
+            (arm.get_qpos(target=True), 0.2),
+            (arm.get_qvel(), 0.0),
+            (arm.get_qvel(target=True), 0.0),
+            (arm.get_qf(), 0.0),
+        ):
+            torch.testing.assert_close(actual[0], command[0])
+            torch.testing.assert_close(actual[1], torch.full_like(command[1], expected))
         assert (sim.simulation_time, sim.physics_step_index) == clock
 
         exporter = SceneExporter(

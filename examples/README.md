@@ -209,10 +209,10 @@ python -m embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.00
 python -m embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.02
 ```
 
-Omit `--headless` to open the native viewer. Use `--viser` on the sand and chute
-examples to view their material points in a browser. The sand column reports
-height and footprint quantiles. The chute reports arrival time, half-collection
-time and the mass in each region.
+The sand and chute examples require a DexSim build with DexUni MJMPM support.
+Omit `--headless` to open the native viewer. Use `--viser` to view their material
+points in a browser. The sand column reports height and footprint quantiles.
+The chute reports arrival time, half-collection time and the mass in each region.
 
 ### W1 V030 material-point manipulation
 

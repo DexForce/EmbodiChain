@@ -149,6 +149,34 @@ def test_newton_contact_sensor_capability_before_solver_resolution(
 
 
 @pytest.mark.parametrize(
+    ("use_cpu", "native_report", "expected"),
+    [(True, False, False), (True, True, True), (False, False, True)],
+)
+def test_mujoco_contact_admission_before_native_scene_finalization(
+    monkeypatch, use_cpu, native_report, expected
+) -> None:
+    world = object()
+    runtime = SimpleNamespace()
+    if native_report:
+        runtime._cpu_contact_solver = None
+    native = SimpleNamespace(
+        solver_type="mujoco_warp",
+        mujoco_solver=None,
+        cfg=SimpleNamespace(solver_cfg=SimpleNamespace(use_mujoco_cpu=use_cpu)),
+        _runtime=runtime,
+    )
+    monkeypatch.setattr(
+        "dexsim.engine.newton_physics.backend_registry.get_newton_backend",
+        lambda candidate: native if candidate is world else None,
+    )
+
+    assert (
+        NewtonPhysicsBackend(SimpleNamespace(_world=world)).supports_contact_sensor
+        is expected
+    )
+
+
+@pytest.mark.parametrize(
     ("solver_path", "contact_query_supported"),
     [
         ("pure_mujoco", True),
