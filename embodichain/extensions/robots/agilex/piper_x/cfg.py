@@ -64,8 +64,6 @@ class AgilexPiperXCfg(RobotCfg):
         )
         self.control_parts = {"arm": list(_ARM_JOINTS)}
         self.init_qpos = [0.0, 0.72, -1.25, 0.0, 0.72, 0.0]
-        # J6 is ±170° in the asset and ±165° in the PiPER-X manual.
-        self.qpos_limits = {"joint6": (-math.radians(165), math.radians(165))}
         self.root_props = ArticulationRootPropertiesCfg(fixed_base=True)
         self.attrs = RigidBodyPhysicsCfg()
         # Position gains are simulation settings; cap speed at the manual's

@@ -78,18 +78,15 @@ sim.update(step=1)
 
 ### Arm variants
 
-Set `arm_variant` to match the arm hardware. The position limits below are in
-radians and apply to both arms.
+Set `arm_variant` to select the J6 position limits for both arms.
 
-| Variant | When to use | J5 | J6 |
-| --- | --- | --- | --- |
-| `legacy` (default) | Existing hardware with the standard V100 asset | −1.22 to 1.22 | −2.0944 to 2.0944 |
-| `competition` | RoboSynChallenge hardware with the wider wrist range | −1.3 to 1.3 | −2.988 to 2.988 |
+| Variant | Source | J6 (rad) |
+| --- | --- | --- |
+| `legacy` (default) | CobotMagic V100 URDF | −2.0944 to 2.0944 |
+| `new` | [Official AgileX PiPER URDF](https://github.com/agilexrobotics/agx_arm_urdf/blob/680fa925cd00db7e2628563d2edc5540963045de/piper/urdf/piper_description.urdf#L179-L185) | −2.9670597 to 2.9670597 |
 
-`legacy` reads the limits from the resolved V100 URDF. `competition` uses a
-cached URDF derived from the same asset with the wider J5 and J6 limits. The
-selected URDF supplies the position limits for both simulation and inverse
-kinematics.
+`new` uses a cached copy of the V100 URDF with the PiPER J6 limits. Both
+variants use the selected URDF for simulation and inverse kinematics.
 
 In Python, select the variant when constructing the configuration.
 
@@ -97,7 +94,7 @@ In Python, select the variant when constructing the configuration.
 from embodichain.extensions.robots import CobotMagicCfg
 
 legacy_cfg = CobotMagicCfg.from_dict({"arm_variant": "legacy"})
-competition_cfg = CobotMagicCfg.from_dict({"arm_variant": "competition"})
+new_cfg = CobotMagicCfg.from_dict({"arm_variant": "new"})
 ```
 
 In a task embodiment YAML, set the same field under `simulation`.
@@ -106,7 +103,7 @@ In a task embodiment YAML, set the same field under `simulation`.
 simulation:
   class_type: CobotMagic
   uid: CobotMagic
-  arm_variant: competition
+  arm_variant: new
 ```
 
 ### 2. Custom Usage Example

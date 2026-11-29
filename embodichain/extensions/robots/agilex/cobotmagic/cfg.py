@@ -22,7 +22,7 @@ import re
 
 from typing import TYPE_CHECKING, Dict, List, Literal, Union
 
-from embodichain.extensions.robots.agilex.cobotmagic.assets import _competition_urdf
+from embodichain.extensions.robots.agilex.cobotmagic.assets import _new_arm_urdf
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     CollisionPropertiesCfg,
@@ -58,14 +58,14 @@ class CobotMagicCfg(RobotCfg):
 
     Caller drive patterns replace matching defaults, retaining defaults for
     other joints. Control-part overrides remain usable alongside direct rules.
-    Set ``arm_variant="competition"`` for the RoboSynChallenge J5/J6 position
-    range. The default ``"legacy"`` follows the resolved V100 asset.
+    Set ``arm_variant="new"`` to use the official AgileX PiPER J6 position
+    limits. The default ``"legacy"`` follows the resolved V100 asset.
     """
 
     urdf_cfg: URDFCfg = None
     control_parts: Dict[str, List[str]] | None = None
     solver_cfg: Dict[str, "SolverCfg"] | None = None
-    arm_variant: Literal["legacy", "competition"] = "legacy"
+    arm_variant: Literal["legacy", "new"] = "legacy"
 
     @classmethod
     def from_dict(cls, init_dict: Dict[str, Union[str, float, int]]) -> CobotMagicCfg:
@@ -116,10 +116,8 @@ class CobotMagicCfg(RobotCfg):
 
         init_dict = init_dict or {}
         self.arm_variant = init_dict.get("arm_variant", "legacy")
-        if self.arm_variant not in ("legacy", "competition"):
-            raise ValueError(
-                "CobotMagic arm_variant must be 'legacy' or 'competition'."
-            )
+        if self.arm_variant not in ("legacy", "new"):
+            raise ValueError("CobotMagic arm_variant must be 'legacy' or 'new'.")
         self.sensors = [
             CameraCfg(
                 uid=f"cam_{side}_wrist",
@@ -141,8 +139,8 @@ class CobotMagicCfg(RobotCfg):
             for side in ("right", "left")
         ]
         arm_urdf = get_data_path("CobotMagicArm/CobotMagicWithGripperV100.urdf")
-        if self.arm_variant == "competition":
-            arm_urdf = _competition_urdf(arm_urdf)
+        if self.arm_variant == "new":
+            arm_urdf = _new_arm_urdf(arm_urdf)
         left_arm_xpos = np.array(
             [
                 [1.0, 0.0, 0.0, 0.233],

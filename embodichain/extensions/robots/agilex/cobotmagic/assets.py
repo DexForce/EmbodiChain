@@ -36,22 +36,19 @@ __all__ = ["CobotMagicArm"]
 
 robot_assets = "robot_assets"
 
-_COMPETITION_POSITION_LIMITS = {
-    "joint5": ("-1.3", "1.3"),
-    "joint6": ("-2.988", "2.988"),
-}
+# Standard PiPER URDF at AgileX agx_arm_urdf revision 680fa92.
+_PIPER_JOINT6_LIMIT = "2.9670597"
 
 
-def _competition_urdf(source_path: str) -> str:
-    """Resolve the RoboSynChallenge arm range using the V100 asset geometry."""
+def _new_arm_urdf(source_path: str) -> str:
+    """Use the standard PiPER J6 range with the V100 asset geometry."""
     source = Path(source_path).resolve()
     arm = ET.parse(source).getroot()
-    for name, (lower, upper) in _COMPETITION_POSITION_LIMITS.items():
-        limit = arm.find(f"joint[@name='{name}']/limit")
-        if limit is None:
-            raise ValueError(f"CobotMagic source has no position limits for {name}.")
-        limit.set("lower", lower)
-        limit.set("upper", upper)
+    limit = arm.find("joint[@name='joint6']/limit")
+    if limit is None:
+        raise ValueError("CobotMagic source has no position limits for joint6.")
+    limit.set("lower", f"-{_PIPER_JOINT6_LIMIT}")
+    limit.set("upper", _PIPER_JOINT6_LIMIT)
 
     for mesh in arm.iter("mesh"):
         filename = mesh.get("filename")
@@ -68,7 +65,7 @@ def _competition_urdf(source_path: str) -> str:
         Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
         / "generated"
         / "CobotMagicArm"
-        / f"competition-{digest}.urdf"
+        / f"new-{digest}.urdf"
     )
     if not destination.is_file() or destination.read_bytes() != contents:
         _write_atomic(destination, contents)

@@ -117,10 +117,10 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    fields and backend selection follow ``RobotCfg``.
 
    .. py:attribute:: arm_variant
-      :type: Literal["legacy", "competition"]
+      :type: Literal["legacy", "new"]
       :value: "legacy"
 
-      Select the V100 arm limits for simulation and inverse kinematics.
+      Select the PiPER J6 position limits for simulation and inverse kinematics.
       Pass the value to ``from_dict()`` or set it in the task embodiment YAML.
       See :doc:`/resources/robot/agilex/cobotmagic` for the two ranges.
 

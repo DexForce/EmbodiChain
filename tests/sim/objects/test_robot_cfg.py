@@ -1359,6 +1359,7 @@ def test_tianji_marvin_grippers_follow_position_targets():
 def test_cobotmagic_from_dict_and_roundtrip():
     cfg = CobotMagicCfg.from_dict({})
     assert cfg.uid == "CobotMagic"
+    assert cfg.arm_variant == "legacy"
     assert set(cfg.control_parts.keys()) == {
         "left_arm",
         "left_eef",
@@ -1387,7 +1388,7 @@ def test_cobotmagic_from_dict_and_roundtrip():
     ("variant", "expected"),
     [
         ("legacy", (1.22, 2.0944)),
-        ("competition", (1.3, 2.988)),
+        ("new", (1.22, 2.9670597)),
     ],
 )
 def test_cobotmagic_variant_matches_simulation_and_ik_limits(
