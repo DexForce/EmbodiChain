@@ -22,6 +22,7 @@ import re
 
 from typing import TYPE_CHECKING, Dict, List, Literal, Union
 
+from embodichain.extensions.robots.agilex.cobotmagic.assets import _competition_urdf
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     CollisionPropertiesCfg,
@@ -36,8 +37,6 @@ from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
 from embodichain.data import get_data_path
 from embodichain.utils import configclass
 from embodichain.utils import logger
-
-from .assets import _competition_urdf
 
 if TYPE_CHECKING:
     import pytorch_kinematics as pk
