@@ -204,6 +204,14 @@ post-policies, so they apply the same row-local stability semantics.
 Wrappers
 --------
 
+.. currentmodule:: embodichain.lab.gym.envs.wrapper
+
+.. autosummary::
+
+   NoFailWrapper
+   ReplayWrapper
+   StepObservationWrapper
+
 .. currentmodule:: embodichain.lab.gym.envs
 
 .. autoclass:: NoFailWrapper
