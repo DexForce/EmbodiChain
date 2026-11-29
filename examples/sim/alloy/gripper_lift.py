@@ -38,13 +38,24 @@ from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.lab.sim.sim_manager import SimulationManager, SimulationManagerCfg
 
 
-def simulate(out: Path, device: str = "cpu") -> None:
+def simulate(
+    out: Path, device: str = "cpu", *, dexsim_camera: Path | None = None
+) -> None:
     """Close the gripper, raise the palm and hold the cube."""
+    if dexsim_camera:
+        import os
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
+        from render_dexsim import ManagerReview
     sim = SimulationManager(
         SimulationManagerCfg(
             device=device,
             headless=True,
-            render_cfg=RenderCfg(renderer="no-render"),
+            render_cfg=(
+                RenderCfg(renderer="rt", spp=32)
+                if dexsim_camera
+                else RenderCfg(renderer="no-render")
+            ),
             physics_cfg=NewtonPhysicsCfg(
                 device=device,
                 physics_dt=0.01,
@@ -87,9 +98,20 @@ def simulate(out: Path, device: str = "cpu") -> None:
                 ),
             )
         )
+        review = (
+            ManagerReview(sim, "02_gripper_lift", dexsim_camera, out)
+            if dexsim_camera
+            else None
+        )
         sim.prepare()
+        if review:
+            review.bind()
         names = ("cube", "palm", "finger_left", "finger_right")
         tracks = {name: [] for name in names}
+        # Include both neighboring integer steps when a review time falls halfway between them.
+        capture_steps = set(np.floor(np.linspace(0, 410, 61)).astype(int)) | set(
+            np.ceil(np.linspace(0, 410, 61)).astype(int)
+        )
         for step in range(411):
             for name in names:
                 pose = (
@@ -98,6 +120,8 @@ def simulate(out: Path, device: str = "cpu") -> None:
                     else hand.get_link_pose(name)
                 )
                 tracks[name].append(pose[0].cpu().numpy().copy())
+            if review and step in capture_steps:
+                review.capture(step)
             if step == 410:
                 break
             lift = 0.12 * np.clip((step + 1 - 60) / 100, 0.0, 1.0)
@@ -126,5 +150,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--dexsim-camera", type=Path, metavar="ALLOY_CHECKOUT")
     args = parser.parse_args()
-    simulate(args.out, args.device)
+    simulate(args.out, args.device, dexsim_camera=args.dexsim_camera)

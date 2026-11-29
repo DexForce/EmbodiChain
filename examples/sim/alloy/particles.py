@@ -105,9 +105,23 @@ def simulate(
     *,
     camera_checkout: Path | None = None,
     camera_denoise: str | None = None,
+    dexsim_camera: Path | None = None,
 ) -> None:
     """Materialize the published topology and step it with the named Alloy extension."""
     camera = None
+    host_camera = None
+    if dexsim_camera is not None:
+        from render_dexsim import (
+            ReviewCamera,
+            native_material,
+            rigid_geometry,
+            world_config,
+        )
+        from dexsim.spawn import FluidMeshSurfaceRenderDesc
+        from PIL import Image
+
+        if case == "floating_box":
+            raise ValueError("No aligned review view for the buoyancy diagnostic")
     if camera_denoise is not None and camera_checkout is None:
         raise ValueError("camera_denoise requires camera_checkout")
     if camera_checkout is not None:
@@ -121,6 +135,9 @@ def simulate(
     # Ask Alloy for its actual cooked mesh / particle sampling, including card-based fills.
     preview = alloy.build(source, device="cuda:0")
     try:
+        if dexsim_camera is not None:
+            geometry = rigid_geometry(preview)
+            skip_body = preview.index.bodies["ball"] if ball else None
         points = preview.state([name], world=0)[name + ".points"].copy()
         faces = preview.faces(name).copy() if cloth else None
         masses = preview.engine.model.particle_mass.numpy().copy()
@@ -136,26 +153,34 @@ def simulate(
     floating = case == "floating_box"
     if ball or floating:
         options["free_body"] = "ball" if ball else "float"
-    cfg = dexsim.WorldConfig()
-    cfg.open_windows = False
-    cfg.init_ground = False
-    cfg.use_default_physics = False
-    cfg.renderer = dexsim.types.Renderer.NORENDER
+    if dexsim_camera is None:
+        cfg = dexsim.WorldConfig()
+        cfg.open_windows = False
+        cfg.init_ground = False
+        cfg.use_default_physics = False
+        cfg.renderer = dexsim.types.Renderer.NORENDER
+    else:
+        cfg = world_config()
     cfg.newton_cfg = NewtonCfg(
         device="cuda:0",
         dt=source.dt,
         num_substeps=1,
-        sync_to_dexsim=False,
+        sync_to_dexsim=dexsim_camera is not None,
         collision_pipeline_cfg=None,
         solver_cfg=RegisteredNewtonSolverCfg("alloy", options=options),
     )
     cfg.newton_cfg.use_cuda_graph = False
     world = dexsim.World(cfg)
     builder = SceneBuilder(world)
+    if dexsim_camera is not None:
+        host_camera = ReviewCamera(
+            builder, geometry, case, dexsim_camera, skip_body=skip_body
+        )
     if cloth:
         builder.add_clothbody(
             name,
             GeometryDesc.mesh(vertices=points, triangles=faces),
+            material=native_material(world, "towel_linen") if host_camera else None,
             particle_masses=masses,
             particle_radius=radius,
         )
@@ -166,13 +191,41 @@ def simulate(
             density=997.05,
             particle_spacing=2 * radius,
             particle_radius=radius,
-            render_mode=FluidRenderMode.PARTICLES,
+            render_mode=(
+                FluidRenderMode.MESH_SURFACE
+                if host_camera
+                else FluidRenderMode.PARTICLES
+            ),
+            material=native_material(world, "water") if host_camera else None,
+            **(
+                {
+                    "render_radius": radius * 1.3,
+                    "mesh_surface": FluidMeshSurfaceRenderDesc(
+                        gpu_enabled=True,
+                        cell_size=radius,
+                        max_res=192,
+                        kernel_radius=radius * (2.5 if case == "soft_fluid_cup" else 4),
+                        iso_density=0.55 if case == "soft_fluid_cup" else 0.37,
+                        density_smooth_iters=0,
+                        min_component_tris=0,
+                        aabb_trim_fraction=0.0,
+                        laplacian_iters=0,
+                        laplacian_alpha=0.25,
+                    ),
+                }
+                if host_camera
+                else {}
+            ),
         )
     if ball:
         pose = np.eye(4)
         pose[:3, 3] = (0.05, 0, 0.6)
         builder.add_sphere(
-            "ball", 0.03, pose=pose, physics=RigidBodyPhysicsDesc.dynamic(mass=0.05)
+            "ball",
+            0.03,
+            pose=pose,
+            physics=RigidBodyPhysicsDesc.dynamic(mass=0.05),
+            material=native_material(world, "ball_finish") if host_camera else None,
         )
     if floating:
         pose = np.eye(4)
@@ -186,6 +239,10 @@ def simulate(
     scene = builder.finalize()
     try:
         handle = scene.get_particle_set(name)
+        if host_camera:
+            host_camera.bind(scene)
+            dex_dir = out / "dexsim-camera"
+            dex_dir.mkdir(parents=True, exist_ok=True)
         backend = get_newton_backend(world)
         native = backend.solver.sim
         if case == "tilt_pour":
@@ -232,6 +289,12 @@ def simulate(
                 ]
                 write_png(camera_dir / f"{i // camera_stride:04d}.png", rgb)
             if i % interval == 0 or i == round(seconds / source.dt):
+                if host_camera:
+                    rigid = native.engine.state.body_q
+                    rgb = host_camera.render(
+                        rigid.numpy() if host_camera.handles else None
+                    )
+                    Image.fromarray(rgb).save(dex_dir / f"{len(times):04d}.png")
                 times.append(i * source.dt)
                 frames.append(handle.get_particle_positions().numpy().copy())
                 if ball or floating:
@@ -295,6 +358,8 @@ def simulate(
         if not metrics["health_ok"] or not np.isfinite(frames).all():
             raise RuntimeError("Unhealthy or non-finite particle simulation")
     finally:
+        if host_camera and hasattr(host_camera, "camera"):
+            host_camera.close()
         scene.close()
 
 
@@ -308,10 +373,17 @@ if __name__ == "__main__":
         help="Capture live RGB with Alloy camera gate looks from this checkout",
     )
     parser.add_argument("--camera-denoise", choices=("oidn", "learned"))
+    parser.add_argument(
+        "--dexsim-camera",
+        type=Path,
+        metavar="ALLOY_CHECKOUT",
+        help="Render live host geometry with DexSim OfflineRT and the reference camera framing",
+    )
     args = parser.parse_args()
     simulate(
         args.case,
         args.out,
         camera_checkout=args.camera_checkout,
         camera_denoise=args.camera_denoise,
+        dexsim_camera=args.dexsim_camera,
     )

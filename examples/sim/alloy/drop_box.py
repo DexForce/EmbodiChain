@@ -34,7 +34,13 @@ from embodichain.lab.sim.shapes import CubeCfg, SphereCfg
 from embodichain.lab.sim.sim_manager import SimulationManager, SimulationManagerCfg
 
 
-def simulate(out: Path, device: str = "cpu", *, bare_table: bool = False) -> None:
+def simulate(
+    out: Path,
+    device: str = "cpu",
+    *,
+    bare_table: bool = False,
+    dexsim_camera: Path | None = None,
+) -> None:
     """Drop an 8 cm box and save poses in the upstream trajectory convention."""
     dt = 0.01 if bare_table else 0.005
     steps = 100 if bare_table else 300
@@ -44,11 +50,22 @@ def simulate(out: Path, device: str = "cpu", *, bare_table: bool = False) -> Non
     start = (0.05, 0, 0.6) if bare_table else (0, 0, 0.9)
     mass = 0.05 if bare_table else 0.5
     expected = 0.33 if bare_table else 0.74
+    if dexsim_camera and bare_table:
+        raise ValueError("The reference camera is defined for the drop-box example")
+    if dexsim_camera:
+        import os
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
+        from render_dexsim import ManagerReview
     sim = SimulationManager(
         SimulationManagerCfg(
             device=device,
             headless=True,
-            render_cfg=RenderCfg(renderer="no-render"),
+            render_cfg=(
+                RenderCfg(renderer="rt", spp=32)
+                if dexsim_camera
+                else RenderCfg(renderer="no-render")
+            ),
             physics_cfg=NewtonPhysicsCfg(
                 device=device,
                 physics_dt=dt,
@@ -77,11 +94,22 @@ def simulate(out: Path, device: str = "cpu", *, bare_table: bool = False) -> Non
                 attrs=RigidBodyPhysicsCfg(mass_props=MassPropertiesCfg(mass=mass)),
             )
         )
+        review = (
+            ManagerReview(sim, "01_drop_box", dexsim_camera, out)
+            if dexsim_camera
+            else None
+        )
         sim.prepare()
+        if review:
+            review.bind()
         poses = [box.get_local_pose()[0].cpu().numpy().copy()]
-        for _ in range(steps):
+        if review:
+            review.capture(0)
+        for step in range(1, steps + 1):
             sim.update(step=1, render_final_step=False)
             poses.append(box.get_local_pose()[0].cpu().numpy().copy())
+            if review and step % 5 == 0:
+                review.capture(step)
         rows = np.asarray(poses)
         out.mkdir(parents=True, exist_ok=True)
         np.savez(
@@ -105,5 +133,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Ball on table control for the coupled cloth example",
     )
+    parser.add_argument("--dexsim-camera", type=Path, metavar="ALLOY_CHECKOUT")
     args = parser.parse_args()
-    simulate(args.out, args.device, bare_table=args.bare_table)
+    simulate(
+        args.out,
+        args.device,
+        bare_table=args.bare_table,
+        dexsim_camera=args.dexsim_camera,
+    )

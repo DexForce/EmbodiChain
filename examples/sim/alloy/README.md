@@ -80,3 +80,33 @@ World updates. For the pouring clip:
 python examples/sim/alloy/particles.py tilt_pour live-pour --camera-checkout "$ALLOY_SRC" --camera-denoise oidn
 ffmpeg -framerate 25 -i live-pour/native-camera/%04d.png -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart tilt-pour-live.mp4
 ```
+
+### DexSim renderer against the Alloy reference
+
+For a renderer-to-renderer comparison, pass `--dexsim-camera "$ALLOY_SRC"` to
+the EmbodiChain examples. This starts **DexSim OfflineRT** and reads its RGB
+during simulation. The Alloy extension remains the physics solver. The rigid
+examples use SimulationManager camera sensors; the particle examples capture
+a DexSim Scene camera after each selected World update. Cloth uses the live
+host surface and water uses DexSim's GPU mesh-surface reconstruction and
+transmitting PBR material. The renderer-neutral triangles and instance
+transforms of the reference model supply the visual fixtures. The kinematic
+jug's actual body pose drives its render meshes.
+
+```bash
+demo=examples/sim/alloy
+python "$demo/drop_box.py" dexsim-results/01_drop_box --dexsim-camera "$ALLOY_SRC"
+python "$demo/gripper_lift.py" dexsim-results/02_gripper_lift --dexsim-camera "$ALLOY_SRC"
+for name in cloth_on_ball cloth_and_rigid soft_fluid_cup tilt_pour; do
+    python "$demo/particles.py" "$name" "dexsim-results/$name" --dexsim-camera "$ALLOY_SRC"
+done
+python "$demo/compose_official.py" native-frames cross-renderer-video --dexsim dexsim-results
+```
+
+`native-frames` contains the official Alloy camera renders produced above. The
+composer pairs their timestamps with the live DexSim captures and writes
+`dexsim-vs-alloy.mp4` (left DexSim, right Alloy) and `embodichain-dexsim.mp4`
+(DexSim only). Each image is 640 × 400. The cameras share eye, target, up
+direction and vertical field of view. Material response, illumination units,
+denoising and liquid reconstruction vary between these renderers. The material
+and studio settings in `render_dexsim.py` match their appearance approximately.
