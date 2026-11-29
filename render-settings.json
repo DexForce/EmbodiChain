@@ -1,0 +1,721 @@
+{
+  "panels": {
+    "left": "EmbodiChain live DexSim OfflineRT RGB; in-process Alloy physics",
+    "right": "Upstream simulation trajectories rendered with Alloy Camera (full material path tracing)"
+  },
+  "shared": {
+    "size_px": [
+      640,
+      400
+    ],
+    "up": [
+      0,
+      0,
+      1
+    ],
+    "projection": "perspective, vertical FOV",
+    "paired_samples_per_clip": 61,
+    "output_fps": 24,
+    "duration_s": 4
+  },
+  "dexsim": {
+    "samples_per_pixel": 32,
+    "rect_light_intensity_native": 110,
+    "rect_light_color": [
+      1,
+      0.95,
+      0.88
+    ],
+    "environment_emission": [
+      0.85,
+      0.89,
+      0.94
+    ],
+    "environment_intensity_native": 75,
+    "cloth_and_fluid_offscreen_mode": "OptiX denoise",
+    "water_ior": 1.333,
+    "liquid_reconstruction": "GPU density isosurface",
+    "static_cup_kernel_radius_in_particle_radii": 2.5,
+    "static_cup_iso_density": 0.55,
+    "tilt_pour_kernel_radius_in_particle_radii": 4,
+    "tilt_pour_iso_density": 0.37
+  },
+  "alloy": {
+    "samples_per_pixel": 128,
+    "quality": "full",
+    "seed": 17,
+    "backend": "warp"
+  },
+  "examples": [
+    {
+      "example": "01_drop_box",
+      "eye": [
+        1.12,
+        -1.3,
+        1.7
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.49
+      ],
+      "vertical_fov_deg": 40.0,
+      "upstream_denoiser": null,
+      "reference_look": {
+        "materials": {
+          "towel_linen": {
+            "preset": "linen",
+            "texture": null,
+            "tex_tint": false,
+            "base_color": [
+              0.55,
+              0.12,
+              0.1
+            ]
+          },
+          "sand_dry": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.42,
+              0.31,
+              0.19
+            ],
+            "roughness": 0.95
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          },
+          "palm_metal": {
+            "preset": "aluminum_bare"
+          },
+          "finger_pad": {
+            "preset": "rubber_black"
+          },
+          "block_finish": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.5,
+              0.15,
+              0.035
+            ],
+            "roughness": 0.38
+          },
+          "ball_finish": {
+            "preset": "brass"
+          }
+        },
+        "assign": [
+          {
+            "match": "palm",
+            "material": "palm_metal"
+          },
+          {
+            "match": "finger",
+            "material": "finger_pad"
+          },
+          {
+            "match": "cube|box",
+            "material": "block_finish"
+          },
+          {
+            "match": "ball",
+            "material": "ball_finish"
+          },
+          {
+            "match": "cloth|sheet",
+            "material": "towel_linen"
+          },
+          {
+            "match": "sand",
+            "material": "sand_dry"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "floor"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.6,
+              -0.9,
+              1.4
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.3
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "example": "02_gripper_lift",
+      "eye": [
+        0.3,
+        -0.038,
+        0.278
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.1
+      ],
+      "vertical_fov_deg": 42.0,
+      "upstream_denoiser": "oidn",
+      "reference_look": {
+        "materials": {
+          "towel_linen": {
+            "preset": "linen",
+            "texture": null,
+            "tex_tint": false,
+            "base_color": [
+              0.55,
+              0.12,
+              0.1
+            ]
+          },
+          "sand_dry": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.42,
+              0.31,
+              0.19
+            ],
+            "roughness": 0.95
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          },
+          "palm_metal": {
+            "preset": "aluminum_bare",
+            "base_color": [
+              0.2,
+              0.22,
+              0.24
+            ],
+            "roughness": 0.36
+          },
+          "finger_pad": {
+            "preset": "rubber_black",
+            "base_color": [
+              0.032,
+              0.036,
+              0.04
+            ],
+            "roughness": 0.6
+          },
+          "block_finish": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.5,
+              0.15,
+              0.035
+            ],
+            "roughness": 0.38
+          },
+          "ball_finish": {
+            "preset": "brass"
+          }
+        },
+        "assign": [
+          {
+            "match": "finger",
+            "material": "finger_pad"
+          },
+          {
+            "match": "palm",
+            "material": "palm_metal"
+          },
+          {
+            "match": "cube|box",
+            "material": "block_finish"
+          },
+          {
+            "match": "ball",
+            "material": "ball_finish"
+          },
+          {
+            "match": "cloth|sheet",
+            "material": "towel_linen"
+          },
+          {
+            "match": "sand",
+            "material": "sand_dry"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "floor"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.6,
+              -0.9,
+              1.4
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.3
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "example": "cloth_on_ball",
+      "eye": [
+        0.83,
+        -0.88,
+        1.09
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.37
+      ],
+      "vertical_fov_deg": 42.0,
+      "upstream_denoiser": "oidn",
+      "reference_look": {
+        "materials": {
+          "towel_linen": {
+            "preset": "linen",
+            "texture": null,
+            "tex_tint": false,
+            "base_color": [
+              0.55,
+              0.12,
+              0.1
+            ]
+          },
+          "sand_dry": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.42,
+              0.31,
+              0.19
+            ],
+            "roughness": 0.95
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          },
+          "palm_metal": {
+            "preset": "aluminum_bare",
+            "base_color": [
+              0.2,
+              0.22,
+              0.24
+            ],
+            "roughness": 0.36
+          },
+          "finger_pad": {
+            "preset": "rubber_black",
+            "base_color": [
+              0.032,
+              0.036,
+              0.04
+            ],
+            "roughness": 0.6
+          },
+          "block_finish": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.5,
+              0.15,
+              0.035
+            ],
+            "roughness": 0.38
+          },
+          "ball_finish": {
+            "preset": "brass"
+          }
+        },
+        "assign": [
+          {
+            "match": "finger",
+            "material": "finger_pad"
+          },
+          {
+            "match": "palm",
+            "material": "palm_metal"
+          },
+          {
+            "match": "cube|box",
+            "material": "block_finish"
+          },
+          {
+            "match": "ball",
+            "material": "ball_finish"
+          },
+          {
+            "match": "cloth|sheet",
+            "material": "towel_linen"
+          },
+          {
+            "match": "sand",
+            "material": "sand_dry"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "floor"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.6,
+              -0.9,
+              1.4
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.3
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "example": "cloth_and_rigid",
+      "eye": [
+        0.61,
+        -0.68,
+        0.75
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.28
+      ],
+      "vertical_fov_deg": 42.0,
+      "upstream_denoiser": "oidn",
+      "reference_look": {
+        "materials": {
+          "towel_linen": {
+            "preset": "linen",
+            "texture": null,
+            "tex_tint": false,
+            "base_color": [
+              0.55,
+              0.12,
+              0.1
+            ]
+          },
+          "sand_dry": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.42,
+              0.31,
+              0.19
+            ],
+            "roughness": 0.95
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          },
+          "palm_metal": {
+            "preset": "aluminum_bare"
+          },
+          "finger_pad": {
+            "preset": "rubber_black"
+          },
+          "block_finish": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.5,
+              0.15,
+              0.035
+            ],
+            "roughness": 0.38
+          },
+          "ball_finish": {
+            "preset": "brass"
+          }
+        },
+        "assign": [
+          {
+            "match": "palm",
+            "material": "palm_metal"
+          },
+          {
+            "match": "finger",
+            "material": "finger_pad"
+          },
+          {
+            "match": "cube|box",
+            "material": "block_finish"
+          },
+          {
+            "match": "ball",
+            "material": "ball_finish"
+          },
+          {
+            "match": "cloth|sheet",
+            "material": "towel_linen"
+          },
+          {
+            "match": "sand",
+            "material": "sand_dry"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "floor"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.6,
+              -0.9,
+              1.4
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.3
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "example": "soft_fluid_cup",
+      "eye": [
+        0.086,
+        -0.105,
+        0.284
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.045
+      ],
+      "vertical_fov_deg": 34.0,
+      "upstream_denoiser": "oidn",
+      "reference_look": {
+        "materials": {
+          "cup_glaze": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.86,
+              0.84,
+              0.8
+            ],
+            "roughness": 0.35
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          }
+        },
+        "assign": [
+          {
+            "match": "cup",
+            "material": "cup_glaze"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "table_top"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.5,
+              -0.8,
+              1.3
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.35
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "example": "tilt_pour",
+      "eye": [
+        0.19,
+        -0.323,
+        0.371
+      ],
+      "target": [
+        -0.012,
+        0.0,
+        0.113
+      ],
+      "vertical_fov_deg": 41.0,
+      "upstream_denoiser": "oidn",
+      "reference_look": {
+        "materials": {
+          "cup_glaze": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.86,
+              0.84,
+              0.8
+            ],
+            "roughness": 0.35
+          },
+          "table_top": {
+            "preset": "plastic_matte",
+            "base_color": [
+              0.3,
+              0.33,
+              0.36
+            ],
+            "roughness": 0.55
+          },
+          "floor": {
+            "preset": "plaster_paint"
+          }
+        },
+        "assign": [
+          {
+            "match": "cup",
+            "material": "cup_glaze"
+          },
+          {
+            "match": "table",
+            "material": "table_top"
+          },
+          {
+            "match": "ground",
+            "material": "table_top"
+          },
+          {
+            "match": "jug",
+            "material": "cup_glaze"
+          }
+        ],
+        "lights": [
+          {
+            "type": "area",
+            "eye": [
+              0.5,
+              -0.8,
+              1.3
+            ],
+            "target": [
+              0.0,
+              0.0,
+              0.35
+            ],
+            "watts": 120.0,
+            "size_m": 0.6,
+            "kelvin": 5200
+          }
+        ],
+        "world": {
+          "strength": 0.8
+        }
+      }
+    }
+  ]
+}
