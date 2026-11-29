@@ -99,8 +99,22 @@ def recipe(case: str) -> tuple[alloy.Scene, str, float]:
     return scene, "water", 3.5
 
 
-def simulate(case: str, out: Path) -> None:
+def simulate(
+    case: str,
+    out: Path,
+    *,
+    camera_checkout: Path | None = None,
+    camera_denoise: str | None = None,
+) -> None:
     """Materialize the published topology and step it with the named Alloy extension."""
+    camera = None
+    if camera_denoise is not None and camera_checkout is None:
+        raise ValueError("camera_denoise requires camera_checkout")
+    if camera_checkout is not None:
+        from render_official import VIEWS, gate_look
+
+        if case not in VIEWS:
+            raise ValueError(f"No review camera for {case}")
     source, name, seconds = recipe(case)
     cloth = case.startswith("cloth")
     ball = case == "cloth_and_rigid"
@@ -184,11 +198,39 @@ def simulate(case: str, out: Path) -> None:
                 pivot=(-0.031, 0, 0.174),
                 duration=2.25,
             )
+        if camera_checkout is not None:
+            from alloy.camera import Camera, camera_scene, write_png
+
+            eye, target, fov = VIEWS[case]
+            render_scene = camera_scene(
+                native,
+                look=gate_look(camera_checkout, case),
+                quality="full",
+                device="cuda:0",
+            )
+            camera = Camera(
+                "live-review",
+                look_at=(eye, target),
+                fov=fov,
+                width=768,
+                height=480,
+                spp=128,
+                backend="warp",
+                denoise=camera_denoise,
+            )
+            camera_dir = out / "native-camera"
+            camera_dir.mkdir(parents=True, exist_ok=True)
+            camera_stride = max(1, round(0.04 / source.dt))
         times, frames, poses = [], [], []
         interval = max(1, round(0.02 / source.dt))
         for i in range(round(seconds / source.dt) + 1):
             if i:
                 world.update()
+            if camera is not None and i % camera_stride == 0:
+                rgb = camera.render(render_scene, native.engine.state, seed=17).numpy()[
+                    0
+                ]
+                write_png(camera_dir / f"{i // camera_stride:04d}.png", rgb)
             if i % interval == 0 or i == round(seconds / source.dt):
                 times.append(i * source.dt)
                 frames.append(handle.get_particle_positions().numpy().copy())
@@ -260,5 +302,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
     parser.add_argument("out", type=Path)
+    parser.add_argument(
+        "--camera-checkout",
+        type=Path,
+        help="Capture live RGB with Alloy camera gate looks from this checkout",
+    )
+    parser.add_argument("--camera-denoise", choices=("oidn", "learned"))
     args = parser.parse_args()
-    simulate(args.case, args.out)
+    simulate(
+        args.case,
+        args.out,
+        camera_checkout=args.camera_checkout,
+        camera_denoise=args.camera_denoise,
+    )

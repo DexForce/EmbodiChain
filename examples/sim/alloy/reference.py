@@ -40,14 +40,21 @@ def main() -> None:
     parser.add_argument("checkout", type=Path)
     parser.add_argument("case", choices=SCRIPTS)
     parser.add_argument("out", type=Path)
+    parser.add_argument(
+        "--sample-dt",
+        type=float,
+        help="Retain a snapshot every N seconds of simulation time",
+    )
     args = parser.parse_args()
+    if args.sample_dt is not None and args.sample_dt <= 0:
+        parser.error("--sample-dt must be positive")
     checkout = args.checkout.resolve()
     sys.path.insert(0, str(checkout))
     script = checkout / "examples" / SCRIPTS[args.case]
     out = args.out.resolve() / args.case
     out.mkdir(parents=True, exist_ok=True)
     sys.argv = [str(script), str(out)]
-    if args.case != "soft_fluid_cup":
+    if args.case != "soft_fluid_cup" and args.sample_dt is None:
         runpy.run_path(str(script), run_name="__main__")
         return
     # This upstream script accepts a duration and prints metrics. Retain the
@@ -57,11 +64,15 @@ def main() -> None:
     run = Sim.run
 
     def record(sim, *args, **kwargs):
+        if args.sample_dt is not None:
+            kwargs["every"] = max(1, round(args.sample_dt / sim.dt))
         traj = run(sim, *args, **kwargs)
-        traj.world(0).save(out / "traj.npz")
+        if args.case == "soft_fluid_cup":
+            traj.world(0).save(out / "traj.npz")
         return traj
 
-    sys.argv = [str(script), "0.5"]
+    if args.case == "soft_fluid_cup":
+        sys.argv = [str(script), "0.5"]
     with patch.object(Sim, "run", record):
         runpy.run_path(str(script), run_name="__main__")
 

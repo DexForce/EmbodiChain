@@ -1,0 +1,159 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Encode side-by-side native Alloy camera renders and a clean host-only reel."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from collections.abc import Iterator
+from typing import BinaryIO
+from functools import lru_cache
+import json
+from pathlib import Path
+import subprocess
+
+from PIL import Image, ImageDraw, ImageFont
+
+TITLES = {
+    "01_drop_box": "方块落桌",
+    "02_gripper_lift": "双指夹持、提升与保持",
+    "cloth_on_ball": "棉布覆盖静球",
+    "cloth_and_rigid": "自由球落在桌布上",
+    "soft_fluid_cup": "杯中静水",
+    "tilt_pour": "绕壶嘴倾转倒水",
+}
+
+
+@contextmanager
+def encoder(path: Path, size: tuple[int, int], fps: int) -> Iterator[BinaryIO]:
+    w, h = size
+    proc = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{w}x{h}",
+            "-r",
+            str(fps),
+            "-i",
+            "-",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "17",
+            "-preset",
+            "fast",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(path),
+        ],
+        stdin=subprocess.PIPE,
+    )
+    try:
+        yield proc.stdin
+    finally:
+        proc.stdin.close()
+        if proc.wait():
+            raise RuntimeError(f"Encoding failed for {path}")
+
+
+@lru_cache(maxsize=16)
+def read_rgb(path: Path) -> Image.Image:
+    with Image.open(path) as img:
+        return img.convert("RGB")
+
+
+def compose(frames: Path, out: Path) -> None:
+    out.mkdir(exist_ok=True, parents=True)
+    fontroot = Path("/usr/share/fonts/opentype/noto")
+    small = ImageFont.truetype(str(fontroot / "NotoSansCJK-Regular.ttc"), 18)
+    heading = ImageFont.truetype(str(fontroot / "NotoSansCJK-Bold.ttc"), 34)
+    label = ImageFont.truetype(str(fontroot / "NotoSansCJK-Regular.ttc"), 24)
+    first = next(iter(TITLES))
+    first_frame = json.loads((frames / first / "frames.json").read_text())["host"][0][
+        "file"
+    ]
+    w, h = read_rgb(frames / first / first_frame).size
+    size = (2 * w + 80, h + 190)
+    manifest = []
+    with (
+        encoder(out / "alloy-native-camera-comparison.mp4", size, 24) as video,
+        encoder(out / "embodichain-native-camera.mp4", (w, h), 24) as solo,
+    ):
+        for case, title in TITLES.items():
+            d = frames / case
+            spec = json.loads((d / "frames.json").read_text())
+            left, right = spec["host"], spec["upstream"]
+            assert len(left) == len(right) and all(
+                abs(a["time"] - b["time"]) < 1e-5 for a, b in zip(left, right)
+            )
+            manifest.append(spec)
+            base = Image.new("RGB", size, (243, 245, 242))
+            draw = ImageDraw.Draw(base)
+            draw.text(
+                (24, 12), "ALLOY  /  NATIVE CAMERA", font=small, fill=(38, 96, 102)
+            )
+            draw.text((24, 43), title, font=heading, fill=(25, 42, 52))
+            x2 = w + 56
+            for x, txt in ((24, "EmbodiChain · 宿主轨迹"), (x2, "Alloy · 上游轨迹")):
+                draw.text((x, 104), txt, font=label, fill=(25, 42, 52))
+            draw.text(
+                (24, h + 150),
+                f"官方相机  ·  全材质路径追踪  ·  {spec['spp']} spp",
+                font=small,
+                fill=(73, 93, 97),
+            )
+            draw.text(
+                (x2, h + 150), "同一场景资产、机位和灯光", font=small, fill=(73, 93, 97)
+            )
+            for j in range(96):
+                idx = min(len(left) - 1, round((len(left) - 1) * min(1, j / 81)))
+                a = read_rgb(d / left[idx]["file"])
+                b = read_rgb(d / right[idx]["file"])
+                assert a.size == b.size == (w, h)
+                im = base.copy()
+                im.paste(a, (24, 141))
+                im.paste(b, (x2, 141))
+                dr = ImageDraw.Draw(im)
+                dr.text(
+                    (size[0] - 195, 58),
+                    f't = {left[idx]["time"]:.2f} s',
+                    font=small,
+                    fill=(73, 93, 97),
+                )
+                video.write(im.tobytes())
+                solo.write(a.tobytes())
+    (out / "camera-settings.json").write_text(json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("frames", type=Path)
+    p.add_argument("out", type=Path)
+    args = p.parse_args()
+    compose(args.frames, args.out)
