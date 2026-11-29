@@ -228,8 +228,10 @@ def render(args: argparse.Namespace) -> None:
         common = np.intersect1d(*clocks)
         if len(common) < 2 or common[0] != 0 or abs(common[-1] - clocks[0][-1]) > 1e-5:
             raise ValueError("No common timeline covering both recordings")
-        outputs = []
+        outputs = {}
         for side, path in zip(("host", "upstream"), sources):
+            if side == "host" and args.reference_only:
+                continue
             with np.load(path) as npz:
                 data = {k: npz[k] for k in npz.files}
             ts = data["t"] - data["t"][0]
@@ -240,7 +242,7 @@ def render(args: argparse.Namespace) -> None:
                 else [ts[-1] * 0.52]
             )
             cache = {}
-            for i, t in enumerate(times):
+            for t in times:
                 sample = common[np.abs(common - t).argmin()]
                 idx = int(np.abs(ts - sample).argmin())
                 if idx not in cache:
@@ -258,7 +260,7 @@ def render(args: argparse.Namespace) -> None:
                     write_png(file, rgb)
                     cache[idx] = file.name
                 frames.append({"file": cache[idx], "time": float(ts[idx])})
-            outputs.append(frames)
+            outputs[side] = frames
         (dest / ("preview.json" if args.preview else "frames.json")).write_text(
             json.dumps(
                 {
@@ -271,8 +273,7 @@ def render(args: argparse.Namespace) -> None:
                     "target": target,
                     "fov": fov,
                     "look": look,
-                    "host": outputs[0],
-                    "upstream": outputs[1],
+                    **outputs,
                 },
                 indent=2,
             )
@@ -287,6 +288,11 @@ if __name__ == "__main__":
     for name in ("checkout", "results", "reference", "out"):
         p.add_argument(name, type=Path)
     p.add_argument("case", choices=VIEWS)
+    p.add_argument(
+        "--reference-only",
+        action="store_true",
+        help="Render only upstream frames at timestamps shared with the host recording",
+    )
     p.add_argument("--preview", action="store_true")
     p.add_argument("--denoise", choices=("oidn", "learned"))
     p.add_argument("--spp", type=int, default=128)

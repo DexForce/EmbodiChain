@@ -100,9 +100,9 @@ def compose(
     label = ImageFont.truetype(str(fontroot / "DejaVuSans.ttf"), 24)
     titles = {case: TITLES[case]} if case else TITLES
     first = next(iter(titles))
-    first_frame = json.loads((frames / first / "frames.json").read_text())["host"][0][
-        "file"
-    ]
+    first_frame = json.loads((frames / first / "frames.json").read_text())["upstream"][
+        0
+    ]["file"]
     w, h = read_rgb(frames / first / first_frame).size
     size = (2 * w + 80, h + 190)
     manifest = []
@@ -117,10 +117,7 @@ def compose(
         for case, title in titles.items():
             d = frames / case
             spec = json.loads((d / "frames.json").read_text())
-            left, right = spec["host"], spec["upstream"]
-            assert len(left) == len(right) and all(
-                abs(a["time"] - b["time"]) < 1e-5 for a, b in zip(left, right)
-            )
+            right = spec["upstream"]
             left_dir = d
             if dexsim:
                 left_dir = dexsim / case / "dexsim-camera"
@@ -147,6 +144,13 @@ def compose(
                     }
                 )
             else:
+                if "host" not in spec:
+                    raise ValueError(f"{case}: reference-only frames require --dexsim")
+                left = spec["host"]
+                if len(left) != len(right) or any(
+                    abs(a["time"] - b["time"]) >= 1e-5 for a, b in zip(left, right)
+                ):
+                    raise ValueError(f"{case}: host and upstream frame times differ")
                 manifest.append(spec)
             base = Image.new("RGB", size, (243, 245, 242))
             draw = ImageDraw.Draw(base)
@@ -190,7 +194,7 @@ def compose(
             draw.text(
                 (x2, h + 150),
                 (
-                    "Alloy camera RGB  ·  128 spp"
+                    f"Alloy camera RGB  ·  {spec['spp']} spp"
                     if dexsim
                     else "Shared scene assets, view and lighting"
                 ),

@@ -6,7 +6,7 @@ These examples reproduce six simulations from [Alloy 0.1.11, commit 2dd548c](htt
 
 The examples were run on Linux with CPython 3.12, Newton 1.8.0, MuJoCo 3.17.0, MuJoCo Warp 3.17.0, Warp 1.18.0 and the **source/JIT DexSim dev build b817b5c59** on an RTX 5090. Use an isolated environment with a working JIT DexSim installation and its simulation dependencies. Alloy and the host must import the same Warp runtime. The DexSim 0.6.1rc1 AOT package locked by EmbodiChain checks its compiled Warp 1.17 ABI at startup. Use the JIT build for this experiment. The base EmbodiChain installation keeps Alloy optional.
 
-In the isolated JIT environment, install the matched Warp 1.18.0 and Alloy 0.1.11 (or add the pinned Alloy checkout to its Python path). Install this worktree with `python -m pip install --no-deps -e .` to refresh the `dexsim.newton_solvers` entry points while retaining the explicitly prepared dependencies. The review renderer additionally uses NumPy, SciPy, OpenCV, Pillow, FFmpeg with libx264, and the system DejaVu Sans fonts.
+In the isolated JIT environment, install the matched Warp 1.18.0 and Alloy 0.1.11 (or add the pinned Alloy checkout to its Python path). Install this worktree with `python -m pip install --no-deps -e .` to refresh the `dexsim.newton_solvers` entry points while retaining the explicitly prepared dependencies. The review renderer additionally uses NumPy, SciPy, Pillow, FFmpeg with libx264, and the system DejaVu Sans fonts.
 
 ## Execution
 
@@ -39,10 +39,7 @@ for name in 04_cloth_on_ball 10_cloth_and_rigid soft_fluid_cup 06_tilt_pour; do
     python examples/sim/alloy/reference.py "$ALLOY_SRC" "$name" reference
 done
 python examples/sim/alloy/verify.py results reference > acceptance.json
-python examples/sim/alloy/render_review.py results reference comparison.mp4
 ```
-
-The 24-second review shows host trajectories at left and upstream trajectories at right with matching cameras. It draws geometry and particle positions offline. Time is relative to the first recorded frame, including after settling for tilt-pour. Playback selects the nearest recorded frame on each timeline. End-state readouts remain visible throughout each scene.
 
 ### Official camera rendering
 
@@ -91,7 +88,9 @@ a DexSim Scene camera after each selected World update. Cloth uses the live
 host surface and water uses DexSim's GPU mesh-surface reconstruction and
 transmitting PBR material. The renderer-neutral triangles and instance
 transforms of the reference model supply the visual fixtures. The kinematic
-jug's actual body pose drives its render meshes.
+jug's actual body pose drives its render meshes. Use the particle references sampled
+at 0.02 s as described above. The `--reference-only` option renders the upstream
+trajectory at timestamps shared with the live captures.
 
 ```bash
 demo=examples/sim/alloy
@@ -100,11 +99,15 @@ python "$demo/gripper_lift.py" dexsim-results/02_gripper_lift --dexsim-camera "$
 for name in cloth_on_ball cloth_and_rigid soft_fluid_cup tilt_pour; do
     python "$demo/particles.py" "$name" "dexsim-results/$name" --dexsim-camera "$ALLOY_SRC"
 done
-python "$demo/compose_official.py" native-frames cross-renderer-video --dexsim dexsim-results
+for name in 01_drop_box 02_gripper_lift cloth_on_ball cloth_and_rigid soft_fluid_cup tilt_pour; do
+    denoise=()
+    if [[ "$name" != 01_drop_box ]]; then denoise=(--denoise oidn); fi
+    python "$demo/render_official.py" "$ALLOY_SRC" dexsim-results reference reference-frames "$name" --reference-only "${denoise[@]}"
+done
+python "$demo/compose_official.py" reference-frames cross-renderer-video --dexsim dexsim-results
 ```
 
-`native-frames` contains the official Alloy camera renders produced above. The
-composer pairs their timestamps with the live DexSim captures and writes
+The composer pairs their timestamps with the live DexSim captures and writes
 `dexsim-vs-alloy.mp4` (left DexSim, right Alloy) and `embodichain-dexsim.mp4`
 (DexSim only). Each image is 640 × 400. The cameras share eye, target, up
 direction and vertical field of view. Material response, illumination units,
