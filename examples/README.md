@@ -213,3 +213,33 @@ Omit `--headless` to open the native viewer. Use `--viser` on the sand and chute
 examples to view their material points in a browser. The sand column reports
 height and footprint quantiles. The chute reports arrival time, half-collection
 time and the mass in each region.
+
+### W1 V030 material-point manipulation
+
+The W1 examples use EmbodiChain's V030 body and calibrated DexSim reference
+grippers. The native scene uses MuJoCo Warp with two-way DexUni MPM coupling.
+Its material points use the volume object's material-point model. The visual
+workbench uses `DemoStudio` with a shared pair of area lights. Bread retains
+the textured loaf and board from `DexUniMpmDemoAssets`.
+
+```bash
+python -m embodichain run-example sim/mpm/w1_manipulation pour_rice --headless
+python -m embodichain run-example sim/mpm/w1_manipulation scoop_sand --headless
+python -m embodichain run-example sim/mpm/w1_manipulation roll_dough --headless
+python -m embodichain run-example sim/mpm/w1_manipulation cut_bread --headless
+```
+
+The Task Program compiles named, calibrated motion phases to `MoveJoints`.
+The demo bridge dispatches at the native 60 Hz control cadence and checks
+measured material outcomes before moving to the next qualified phase. A full
+run writes its completed phases and acceptance measurements as JSON.
+`--reference-script` runs the original controller loop in the same scene.
+`--snapshots /path/to/frames` saves native OfflineRT checkpoints.
+`cut_bread --verify-reset` also checks intact material, cut history, and clock
+preservation through two complete resets of the native scene after the cut.
+
+The examples discover the matching DexSim checkout. Set `DEXSIM_EXAMPLES` or
+pass `--dexsim-examples` to select its `examples/python/physics/multiphys`
+directory. The DexSim reference asset loader resolves kitchen fixtures and
+grippers. For a local copy, use `--gripper-urdf` with `w1_v030/robot.urdf`
+and `--asset-root` with the extracted MJMPM fixtures.

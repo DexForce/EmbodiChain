@@ -33,6 +33,7 @@ import torch
 import numpy as np
 import gymnasium as gym
 
+from embodichain.lab.sim.cfg.deformable import DeformableObjectCfg
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 
 from dataclasses import MISSING, fields
@@ -327,6 +328,8 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-topology cables declared before simulation preparation."""
     fluid_object: list[FluidObjectCfg] = []
     """Fixed-count fluids owned by the physical environment component."""
+    deformable_object: list[DeformableObjectCfg] = []
+    """Volume and surface deformables declared before simulation preparation."""
 
     events: Union[object, None] = None
     """Event settings. Defaults to None, in which case no events are applied through the event manager.
@@ -529,7 +532,7 @@ class EmbodiedEnv(BaseEnv):
     - background: Kinematic or Static rigid objects, such as obstacles or landmarks.
     - rigid_object: Dynamic objects that can be interacted with.
     - rigid_object_group: Groups of rigid objects that can be interacted with.
-    - deformable_object(TODO: supported in the future): Deformable volumes or surfaces (cloth) that can be interacted with.
+    - deformable_object: Deformable volumes or surfaces declared by the physical environment.
     - articulation: Articulated objects that can be manipulated, such as doors, drawers, etc.
     - event manager: The event manager is used to manage the events in the environment, such as randomization,
         perturbation, etc.
@@ -4162,6 +4165,8 @@ class EmbodiedEnv(BaseEnv):
             self.sim.add_cable_object(cfg=cfg)
         for cfg in self.cfg.fluid_object:
             self.sim.add_fluid_object(cfg)
+        for cfg in self.cfg.deformable_object:
+            self.sim.add_deformable_object(cfg)
 
     def preview_sensor_data(
         self,

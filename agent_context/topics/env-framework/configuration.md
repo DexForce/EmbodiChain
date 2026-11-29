@@ -190,6 +190,13 @@ exactly one backend and its optional `physics_config`; the thin deployment
 cannot repeat either field. `config_to_cfg()` constructs the backend-specific
 typed physics config and rejects fields from the other backend.
 
+`simulation.deformable_object` declares a volume or surface before simulation
+preparation. An MPM declaration keeps `deformable_type: volume` and selects
+`model.kind: material_point`. Its sampling and per-particle physics belong to
+the model, while the object owns its UID and initial pose. See
+[material-point volumes](../simulation-system/deformables.md#material-point-volumes)
+for solver and reset behavior.
+
 The physical environment also owns `enable_ground_plane`. It controls
 creation of the default physical/render plane and can be disabled for
 contact-free scenes; a deployment cannot repeat or override the field.

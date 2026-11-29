@@ -3233,6 +3233,100 @@ def test_fluid_point_files_resolve_from_declaration_owner(
     assert fluid["spawn"]["file_path"] == "water.npz"
 
 
+@pytest.mark.parametrize("owner", ["inline", "environment", "scene"])
+def test_material_point_volume_is_declared_through_gym_scene(owner, tmp_path):
+    """Preserve the volume discriminator and material model through Gym setup."""
+    from unittest.mock import Mock
+
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
+    from embodichain.lab.sim.cfg import MaterialPointModelCfg, VolumeDeformableObjectCfg
+
+    declaration = {
+        "uid": "granules",
+        "deformable_type": "volume",
+        "particle_radius": 0.005,
+        "model": {
+            "kind": "material_point",
+            "sampling": {"kind": "points", "points": [[0.0, 0.0, 0.1]]},
+            "physics": {"particle_masses": 0.001},
+        },
+    }
+    config = {
+        "id": "EmbodiedEnv-v1",
+        "physics": "newton",
+        "env": {},
+        "robot": {"uid": "robot"},
+    }
+    if owner == "inline":
+        config["deformable_object"] = [declaration]
+    else:
+        component = {"simulation": {"deformable_object": [declaration]}}
+        if owner == "environment":
+            component.update(environment_id="material_points", physics="newton", env={})
+            del config["physics"], config["env"]
+        else:
+            component["scene_id"] = "material_points"
+        save_config(tmp_path / "component.yaml", component)
+        config[owner] = {"component": "component.yaml"}
+
+    cfg = config_to_cfg(
+        config,
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    (volume,) = cfg.deformable_object
+    assert isinstance(volume, VolumeDeformableObjectCfg)
+    assert isinstance(volume.model, MaterialPointModelCfg)
+    assert volume.uid == declaration["uid"]
+    assert volume.model.physics == declaration["model"]["physics"]
+    env = SimpleNamespace(cfg=cfg, sim=Mock())
+    EmbodiedEnv._setup_interactive_objects(env)
+    env.sim.add_deformable_object.assert_called_once_with(volume)
+
+
+def test_deformable_model_mesh_resolves_from_environment_component(tmp_path):
+    """Resolve geometry inside the model rather than only the legacy object."""
+    from embodichain.lab.sim.cfg import TriangleSurfaceModelCfg
+
+    physical = tmp_path / "physical"
+    physical.mkdir()
+    mesh = physical / "surface.obj"
+    mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    save_config(
+        physical / "env.yaml",
+        {
+            "environment_id": "surface_sample",
+            "physics": "newton",
+            "env": {},
+            "simulation": {
+                "deformable_object": [
+                    {
+                        "uid": "cloth",
+                        "deformable_type": "surface",
+                        "model": {
+                            "kind": "triangle_surface",
+                            "shape": {"shape_type": "Mesh", "fpath": "./surface.obj"},
+                        },
+                    }
+                ]
+            },
+        },
+    )
+    cfg = config_to_cfg(
+        {
+            "id": "EmbodiedEnv-v1",
+            "robot": {"uid": "robot"},
+            "environment": {"component": "physical/env.yaml"},
+        },
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    assert isinstance(cfg.deformable_object[0].model, TriangleSurfaceModelCfg)
+    assert cfg.deformable_object[0].model.shape.fpath == str(mesh)
+
+
 def test_config_to_cfg_loads_render_only_objects():
     """The production Gym loader keeps visuals outside the physical registries."""
     from embodichain.lab.sim.cfg import VisualObjectCfg

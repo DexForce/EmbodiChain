@@ -76,6 +76,7 @@ _SCENE_SIMULATION_FIELDS = frozenset(
         "replay",
         "cable_object",
         "fluid_object",
+        "deformable_object",
     }
 )
 
@@ -869,6 +870,7 @@ def _resolve_gym_components(
             "rigid_object_group",
             "cable_object",
             "fluid_object",
+            "deformable_object",
         ):
             for item in resolved.get(field, ()):
                 if item.get("uid"):
