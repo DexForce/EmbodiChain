@@ -63,10 +63,10 @@ def main() -> None:
 
     run = Sim.run
 
-    def record(sim, *args, **kwargs):
+    def record(sim, *run_args, **kwargs):
         if args.sample_dt is not None:
             kwargs["every"] = max(1, round(args.sample_dt / sim.dt))
-        traj = run(sim, *args, **kwargs)
+        traj = run(sim, *run_args, **kwargs)
         if args.case == "soft_fluid_cup":
             traj.world(0).save(out / "traj.npz")
         return traj
