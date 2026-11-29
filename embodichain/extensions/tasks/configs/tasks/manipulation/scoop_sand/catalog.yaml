@@ -1,6 +1,6 @@
 task_key: scoop_sand
 title: Scoop Sand
-summary: Transfer sand into the receiving tray with two scoop passes.
+summary: Transfer sand into the receiving tray with three scoop passes.
 tags: [material_point, manipulation]
 default_deployment: w1_v030
 deployments:

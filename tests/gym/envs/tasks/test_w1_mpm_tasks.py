@@ -29,18 +29,19 @@ from embodichain.utils.utility import load_config
 
 
 @pytest.mark.parametrize(
-    ("task", "prefix", "steps", "material_uid"),
+    ("task", "prefix", "steps", "segment_count", "material_uid"),
     [
-        ("pour_rice", "PourRice", 990, "rice"),
-        ("cut_bread", "CutBread", 1200, "bread"),
-        ("scoop_sand", "ScoopSand", 1320, "material"),
-        ("roll_dough", "RollDough", 420, "material"),
+        ("pour_rice", "PourRice", 990, 4, "rice"),
+        ("cut_bread", "CutBread", 1200, 4, "bread"),
+        ("scoop_sand", "ScoopSand", 1980, 12, "material"),
+        ("roll_dough", "RollDough", 420, 3, "material"),
     ],
 )
 def test_w1_workbench_task_resolves_and_preflights(
     task: str,
     prefix: str,
     steps: int,
+    segment_count: int,
     material_uid: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -71,7 +72,7 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert (material_uid, "mass") in cfg.mpm_metrics
     registration = spec.task_program_registration
     compiled = registration.catalog.preflight(cfg.task_program)
-    assert compiled.segment_count >= 3
+    assert compiled.segment_count == segment_count
     assert all(
         (uid, name) in cfg.mpm_metrics
         for evidence in registration.evaluation_conditions.values()

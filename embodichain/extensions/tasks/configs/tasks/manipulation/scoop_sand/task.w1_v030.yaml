@@ -12,7 +12,6 @@ device: cuda:0
 startup_summary: 'off'
 collection:
   target_episodes: 1
-  max_attempts: 1
 enable_entity_gizmo: false
 robot_ik_gizmo: null
 task_program:
