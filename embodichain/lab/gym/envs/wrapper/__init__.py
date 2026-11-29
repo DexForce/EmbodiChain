@@ -16,3 +16,4 @@
 
 from .no_fail import NoFailWrapper
 from .replay import ReplayWrapper
+from .step_observation import StepObservationWrapper

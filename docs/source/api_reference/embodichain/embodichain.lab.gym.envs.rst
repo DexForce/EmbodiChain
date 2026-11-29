@@ -213,3 +213,9 @@ Wrappers
 .. autoclass:: ReplayWrapper
     :members:
     :show-inheritance:
+
+.. currentmodule:: embodichain.lab.gym.envs.wrapper.step_observation
+
+.. autoclass:: StepObservationWrapper
+    :members:
+    :show-inheritance:

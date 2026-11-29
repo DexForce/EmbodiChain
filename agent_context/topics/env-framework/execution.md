@@ -246,6 +246,16 @@ step(action)
 
 ---
 
+### On-demand policy observations
+
+Install `StepObservationWrapper` outside the Gym wrappers and call
+`request_step_observation("proprio")` before a control step to receive just
+the batched `robot` subtree. The request expires on step or reset. The last
+action in a policy chunk should use the default full observation for the next
+query. PushCube declares that its task hooks can advance on robot state.
+Recording, active observation/reward terms and unknown consumers still get
+full frames. Truncated rows retain full observations for bootstrapping.
+
 ## Manager Integration
 
 Managers are **optional** — set the corresponding `EmbodiedEnvCfg` field to

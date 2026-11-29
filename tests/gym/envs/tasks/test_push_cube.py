@@ -249,3 +249,73 @@ def test_expert_segments_take_geometry_and_timing_from_configuration(monkeypatch
     torch.testing.assert_close(
         planned[0][0][0, :3, :3], torch.diag(torch.tensor([-1.0, 1.0, -1.0]))
     )
+
+
+@pytest.mark.requires_sim
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "consumer", ["policy", "rollout", "history", "reward", "termination"]
+)
+def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
+    import gymnasium as gym
+    from embodichain.lab.gym.envs import StepObservationWrapper
+    from embodichain.lab.gym.envs.managers import RewardCfg
+
+    def image_reward(env, obs, action, info):
+        return obs["sensor", "cam_high", "color"][:, 0, 0, 0].float()
+
+    physical, cfg = _configuration("task.franka.visual.yaml")
+    cfg.init_rollout_buffer = consumer == "rollout"
+    cfg.record_trajectory = consumer == "history"
+    cfg.rollout_action_semantics = "policy_request"
+    cfg.max_episode_steps = 8
+    if consumer == "reward":
+        cfg.rewards.image = RewardCfg(func=image_reward)
+    env = StepObservationWrapper(gym.make(physical["id"], cfg=cfg))
+    try:
+        obs, _ = env.reset(seed=41)
+        raw = env.unwrapped
+        camera = raw.sensors["cam_high"]
+        if consumer == "termination":
+
+            def image_timeout(obs, info):
+                return obs["sensor", "cam_high", "color"].flatten(1).any(dim=1).bool()
+
+            monkeypatch.setattr(raw, "check_truncated", image_timeout)
+            raw._replay_no_auto_reset = True
+        qpos = obs["robot", "qpos"]
+        action = torch.cat((qpos[:, :7], torch.full_like(qpos[:, :1], -1)), -1)
+        sequence = camera.get_capture_metadata()["capture_sequence"]
+        env.request_step_observation("proprio")
+        obs, reward, _, truncated, info = env.step(action)
+        assert set(obs.keys()) == {"robot"}
+        expected_sequence = sequence + int(consumer != "policy")
+        assert camera.get_capture_metadata()["capture_sequence"] == expected_sequence
+        if consumer == "rollout":
+            saved = raw.rollout_buffer["obs", "sensor", "cam_high", "color"][:, 1]
+            torch.testing.assert_close(
+                saved, camera.get_data()["color"].to(saved.device)
+            )
+        elif consumer == "history":
+            assert raw.observation_manager.has_history
+        elif consumer == "reward":
+            torch.testing.assert_close(
+                reward, camera.get_data()["color"][:, 0, 0, 0].float()
+            )
+        elif consumer == "termination":
+            assert truncated.all() and info["terminal_observation_mask"].all()
+            torch.testing.assert_close(
+                info["terminal_observation"]["sensor", "cam_high", "color"],
+                camera.get_data()["color"],
+            )
+            return
+
+        obs, *_ = env.step(action)
+        assert (
+            camera.get_capture_metadata()["capture_sequence"] == expected_sequence + 1
+        )
+        torch.testing.assert_close(
+            obs["sensor", "cam_high", "color"], camera.get_data()["color"]
+        )
+    finally:
+        env.close()
