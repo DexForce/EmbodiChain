@@ -399,11 +399,18 @@ def test_paired_seed_launches_installed_example_outside_checkout(
 
 
 @pytest.mark.parametrize(
-    ("panel", "expected_captures"),
-    [("development", [2, 4]), ("test", [1, 2, 3, 4])],
+    ("has_wrapper", "panel", "expected_captures"),
+    [
+        (True, "development", [2, 4]),
+        (True, "test", [1, 2, 3, 4]),
+        (False, "development", [1, 2, 3, 4]),
+    ],
 )
-def test_study_panel_captures_at_legacy_act_query_boundaries(
-    panel: str, expected_captures: list[int], monkeypatch: pytest.MonkeyPatch
+def test_study_panel_captures_at_act_query_boundaries(
+    has_wrapper: bool,
+    panel: str,
+    expected_captures: list[int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from embodichain.extensions.models.policy import act
     from embodichain.lab.gym.envs import wrapper
@@ -424,13 +431,17 @@ def test_study_panel_captures_at_legacy_act_query_boundaries(
             }
         return obs
 
-    def step(action, *, capture_sensor_obs=True):
-        nonlocal elapsed
+    capture = True
+
+    def step(action):
+        nonlocal elapsed, capture
         elapsed += 1
-        if capture_sensor_obs:
+        if capture:
             captures.append(elapsed)
         info = {"success": flags, "metrics": {"distance_to_goal": torch.zeros(1)}}
-        return observation(capture_sensor_obs), torch.zeros(1), flags, flags, info
+        obs = observation(capture)
+        capture = True
+        return obs, torch.zeros(1), flags, flags, info
 
     class ChunkPolicy:
         metadata = {"schema": {}, "query_period": 2, "policy_sha256": "fixture"}
@@ -459,14 +470,27 @@ def test_study_panel_captures_at_legacy_act_query_boundaries(
             get_rigid_object=lambda uid: SimpleNamespace(get_local_pose=lambda: qpos)
         ),
         goal_pose=torch.eye(4).unsqueeze(0),
-        step=step,
     )
     env = SimpleNamespace(
         unwrapped=raw,
         reset=lambda **kwargs: (observation(True), {}),
-        step=lambda action: step(action),
+        step=step,
     )
-    monkeypatch.delattr(wrapper, "StepObservationWrapper", raising=False)
+
+    def request_step_observation(mode):
+        nonlocal capture
+        assert mode == "proprio"
+        capture = False
+
+    if has_wrapper:
+
+        def wrap(env):
+            env.request_step_observation = request_step_observation
+            return env
+
+        monkeypatch.setattr(wrapper, "StepObservationWrapper", wrap, raising=False)
+    else:
+        monkeypatch.delattr(wrapper, "StepObservationWrapper", raising=False)
     monkeypatch.setattr(act, "load_act_policy", lambda *args, **kwargs: ChunkPolicy())
     monkeypatch.setattr(_study_panel, "schema_for_env", lambda env: {})
     monkeypatch.setattr(

@@ -27,6 +27,13 @@ receipts and the actual physical evaluation panels alongside each checkpoint.
 
 ## Reproduce
 
+For timed development evaluation, install the Gym `StepObservationWrapper`
+introduced in [#1312](https://github.com/DexForce/EmbodiChain/pull/1312).
+ACT requests proprioception on intermediate chunk steps and a fresh image for
+the next query. Older installations capture full observations on every step,
+which can increase development evaluation time. Reserved evaluation always
+requests full observations.
+
 Run the commands from the repository root using the [ACT environment](README.md#environment-and-control-contract).
 Each seed uses one physical GPU for the producer, learner and evaluation.
 Use a fresh output directory. Expert qualification can be reused when the task

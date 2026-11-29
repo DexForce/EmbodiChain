@@ -43,6 +43,7 @@ def score(
 
     from embodichain.lab.gym.envs import wrapper
 
+    # Older installed environments can still evaluate with full observations.
     observation_wrapper = getattr(wrapper, "StepObservationWrapper", None)
     if observation_wrapper is not None:
         env = observation_wrapper(env)
@@ -62,12 +63,6 @@ def score(
         _validate_policy_identity(model.metadata, checkpoint, panel=panel, seeds=seeds)
         if model.metadata["schema"] != schema_for_env(env):
             raise ValueError("ACT state/action schema differs from the live robot")
-    legacy_capture = (
-        observation_wrapper is None
-        and model is not None
-        and panel != "test"
-        and model.metadata.get("query_period", 1) > 1
-    )
     rows = []
     low = torch.as_tensor(raw.single_action_space.low, device=device)
     high = torch.as_tensor(raw.single_action_space.high, device=device)
@@ -102,17 +97,14 @@ def score(
                     else None
                 )
                 action = model.select_action(rgb, obs["robot"]["qpos"]).clamp(low, high)
-            capture = model is None or panel == "test" or model.needs_observation
-            if legacy_capture:
-                # The legacy capture option belongs to the task step, which
-                # also enforces PushCube's episode limit for this evaluator.
-                obs, _, terminated, truncated, info = raw.step(
-                    action, capture_sensor_obs=capture
-                )
-            else:
-                if observation_wrapper is not None and not capture:
-                    env.request_step_observation("proprio")
-                obs, _, terminated, truncated, info = env.step(action)
+            if (
+                observation_wrapper is not None
+                and model is not None
+                and panel != "test"
+                and not model.needs_observation
+            ):
+                env.request_step_observation("proprio")
+            obs, _, terminated, truncated, info = env.step(action)
             term = (
                 torch.as_tensor(terminated, device=device)
                 | torch.as_tensor(truncated, device=device)
