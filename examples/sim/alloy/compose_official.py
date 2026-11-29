@@ -31,12 +31,12 @@ from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 
 TITLES = {
-    "01_drop_box": "方块落桌",
-    "02_gripper_lift": "双指夹持、提升与保持",
-    "cloth_on_ball": "棉布覆盖静球",
-    "cloth_and_rigid": "自由球落在桌布上",
-    "soft_fluid_cup": "杯中静水",
-    "tilt_pour": "绕壶嘴倾转倒水",
+    "01_drop_box": "Box drop",
+    "02_gripper_lift": "Gripper lift and hold",
+    "cloth_on_ball": "Cloth draped over a sphere",
+    "cloth_and_rigid": "Ball dropped onto a cloth-covered table",
+    "soft_fluid_cup": "Water at rest in a cup",
+    "tilt_pour": "Tilt pour",
 }
 
 
@@ -89,14 +89,17 @@ def read_rgb(path: Path) -> Image.Image:
         return img.convert("RGB")
 
 
-def compose(frames: Path, out: Path, dexsim: Path | None = None) -> None:
+def compose(
+    frames: Path, out: Path, dexsim: Path | None = None, *, case: str | None = None
+) -> None:
     """Use native host captures or Alloy-camera replays in the left-hand column."""
     out.mkdir(exist_ok=True, parents=True)
-    fontroot = Path("/usr/share/fonts/opentype/noto")
-    small = ImageFont.truetype(str(fontroot / "NotoSansCJK-Regular.ttc"), 18)
-    heading = ImageFont.truetype(str(fontroot / "NotoSansCJK-Bold.ttc"), 34)
-    label = ImageFont.truetype(str(fontroot / "NotoSansCJK-Regular.ttc"), 24)
-    first = next(iter(TITLES))
+    fontroot = Path("/usr/share/fonts/truetype/dejavu")
+    small = ImageFont.truetype(str(fontroot / "DejaVuSans.ttf"), 18)
+    heading = ImageFont.truetype(str(fontroot / "DejaVuSans-Bold.ttf"), 34)
+    label = ImageFont.truetype(str(fontroot / "DejaVuSans.ttf"), 24)
+    titles = {case: TITLES[case]} if case else TITLES
+    first = next(iter(titles))
     first_frame = json.loads((frames / first / "frames.json").read_text())["host"][0][
         "file"
     ]
@@ -111,7 +114,7 @@ def compose(frames: Path, out: Path, dexsim: Path | None = None) -> None:
         encoder(out / comparison_name, size, 24) as video,
         encoder(out / solo_name, (w, h), 24) as solo,
     ):
-        for case, title in TITLES.items():
+        for case, title in titles.items():
             d = frames / case
             spec = json.loads((d / "frames.json").read_text())
             left, right = spec["host"], spec["upstream"]
@@ -161,25 +164,36 @@ def compose(frames: Path, out: Path, dexsim: Path | None = None) -> None:
                     (
                         "EmbodiChain · DexSim OfflineRT"
                         if dexsim
-                        else "EmbodiChain · 宿主轨迹"
+                        else "EmbodiChain · host trajectory"
                     ),
                 ),
-                (x2, "Alloy · 官方原生相机" if dexsim else "Alloy · 上游轨迹"),
+                (
+                    x2,
+                    (
+                        "Alloy · native camera"
+                        if dexsim
+                        else "Alloy · upstream trajectory"
+                    ),
+                ),
             ):
                 draw.text((x, 104), txt, font=label, fill=(25, 42, 52))
             draw.text(
                 (24, h + 150),
                 (
-                    "DexSim 相机 RGB  ·  32 spp"
+                    "DexSim camera RGB  ·  32 spp"
                     if dexsim
-                    else f"官方相机  ·  全材质路径追踪  ·  {spec['spp']} spp"
+                    else f"Alloy camera  ·  Full path tracing  ·  {spec['spp']} spp"
                 ),
                 font=small,
                 fill=(73, 93, 97),
             )
             draw.text(
                 (x2, h + 150),
-                "Alloy 相机 RGB  ·  128 spp" if dexsim else "同一场景资产、机位和灯光",
+                (
+                    "Alloy camera RGB  ·  128 spp"
+                    if dexsim
+                    else "Shared scene assets, view and lighting"
+                ),
                 font=small,
                 fill=(73, 93, 97),
             )
@@ -212,5 +226,8 @@ if __name__ == "__main__":
         type=Path,
         help="Use live DexSim OfflineRT captures from this results directory",
     )
+    p.add_argument(
+        "--case", choices=TITLES, help="Encode one example instead of the full reel"
+    )
     args = p.parse_args()
-    compose(args.frames, args.out, args.dexsim)
+    compose(args.frames, args.out, args.dexsim, case=args.case)

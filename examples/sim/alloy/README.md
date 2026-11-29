@@ -6,7 +6,7 @@ These examples reproduce six simulations from [Alloy 0.1.11, commit 2dd548c](htt
 
 The examples were run on Linux with CPython 3.12, Newton 1.8.0, MuJoCo 3.17.0, MuJoCo Warp 3.17.0, Warp 1.18.0 and the **source/JIT DexSim dev build b817b5c59** on an RTX 5090. Use an isolated environment with a working JIT DexSim installation and its simulation dependencies. Alloy and the host must import the same Warp runtime. The DexSim 0.6.1rc1 AOT package locked by EmbodiChain checks its compiled Warp 1.17 ABI at startup. Use the JIT build for this experiment. The base EmbodiChain installation keeps Alloy optional.
 
-In the isolated JIT environment, install the matched Warp 1.18.0 and Alloy 0.1.11 (or add the pinned Alloy checkout to its Python path). Install this worktree with `python -m pip install --no-deps -e .` to refresh the `dexsim.newton_solvers` entry points while retaining the explicitly prepared dependencies. The review renderer additionally uses NumPy, SciPy, OpenCV, Pillow, FFmpeg with libx264, and the system Noto Sans CJK fonts.
+In the isolated JIT environment, install the matched Warp 1.18.0 and Alloy 0.1.11 (or add the pinned Alloy checkout to its Python path). Install this worktree with `python -m pip install --no-deps -e .` to refresh the `dexsim.newton_solvers` entry points while retaining the explicitly prepared dependencies. The review renderer additionally uses NumPy, SciPy, OpenCV, Pillow, FFmpeg with libx264, and the system DejaVu Sans fonts.
 
 ## Execution
 
@@ -110,3 +110,5 @@ composer pairs their timestamps with the live DexSim captures and writes
 direction and vertical field of view. Material response, illumination units,
 denoising and liquid reconstruction vary between these renderers. The material
 and studio settings in `render_dexsim.py` match their appearance approximately.
+
+Add `--case tilt_pour` (or another example ID) to the composer command to export one labeled comparison. Use a separate output directory for each case.

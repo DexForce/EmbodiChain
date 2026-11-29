@@ -29,26 +29,40 @@ from scipy.spatial.transform import Rotation
 
 # Positions and dimensions below describe the static fixtures in the upstream examples.
 CASES = [
-    ("01_drop_box", "01_drop_box", "01_drop_box", "方块落桌", (0.0, 0.0, 0.46), 280),
+    ("01_drop_box", "01_drop_box", "01_drop_box", "Box drop", (0.0, 0.0, 0.46), 280),
     (
         "02_gripper_lift",
         "02_gripper_lift",
         "02_gripper_lift",
-        "双指夹持、提升与保持",
+        "Gripper lift and hold",
         (0, 0, 0.10),
         1280,
     ),
-    ("cloth_on_ball", "04_cloth_on_ball", "cloth", "棉布覆盖静球", (0, 0, 0.40), 455),
+    (
+        "cloth_on_ball",
+        "04_cloth_on_ball",
+        "cloth",
+        "Cloth draped over a sphere",
+        (0, 0, 0.40),
+        455,
+    ),
     (
         "cloth_and_rigid",
         "10_cloth_and_rigid",
         "sheet",
-        "自由球落在桌布上",
+        "Ball dropped onto a cloth-covered table",
         (0, 0, 0.29),
         550,
     ),
-    ("soft_fluid_cup", "soft_fluid_cup", "water", "杯中静水", (0, 0, 0.044), 3050),
-    ("tilt_pour", "06_tilt_pour", "water", "绕壶嘴倾转倒水", (-0.018, 0, 0.105), 1500),
+    (
+        "soft_fluid_cup",
+        "soft_fluid_cup",
+        "water",
+        "Water at rest in a cup",
+        (0, 0, 0.044),
+        3050,
+    ),
+    ("tilt_pour", "06_tilt_pour", "water", "Tilt pour", (-0.018, 0, 0.105), 1500),
 ]
 HORIZ = np.array([0.86, -0.51, 0.0])
 EYE = np.array([0.51, 0.86, 0.55])
@@ -253,14 +267,11 @@ def panel(case, data, source, t):
 
 def render(results: Path, reference: Path, out: Path) -> None:
     """Encode six pairs of scenes with a common simulation-time cursor."""
-    fontroot = Path("/usr/share/fonts/opentype/noto")
+    fontroot = Path("/usr/share/fonts/truetype/dejavu")
 
     def font(size, bold=False):
         return ImageFont.truetype(
-            str(
-                fontroot
-                / ("NotoSansCJK-Bold.ttc" if bold else "NotoSansCJK-Regular.ttc")
-            ),
+            str(fontroot / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")),
             size,
         )
 
@@ -311,14 +322,14 @@ def render(results: Path, reference: Path, out: Path) -> None:
 
             def metric(d):
                 if obj == "01_drop_box":
-                    return f'末帧箱体中心高度  {d["box.pos"][-1].ravel()[2]:.5f} m'
+                    return f'Final box height  {d["box.pos"][-1].ravel()[2]:.5f} m'
                 if obj == "02_gripper_lift":
                     v = d["cube"] if "cube" in d else d["cube.pos"][:, 0]
-                    return f"实际提升量  {(v[-1,2]-v[0,2])*1000:.2f} mm"
+                    return f"Cube lift  {(v[-1,2]-v[0,2])*1000:.2f} mm"
                 if obj == "cloth":
-                    return f'末帧布面最高点  {d["cloth.points"][-1,:,2].max():.5f} m'
+                    return f'Final cloth crest  {d["cloth.points"][-1,:,2].max():.5f} m'
                 if obj == "sheet":
-                    return f'末帧球心高度  {d["ball.pos"][-1].ravel()[2]:.5f} m'
+                    return f'Final ball height  {d["ball.pos"][-1].ravel()[2]:.5f} m'
                 p = d["water.points"][-1]
                 inside = (
                     (np.hypot(p[:, 0], p[:, 1]) < 0.0388) & (p[:, 2] > 0.0015)
@@ -326,7 +337,7 @@ def render(results: Path, reference: Path, out: Path) -> None:
                     else (np.hypot(p[:, 0] - 0.009, p[:, 1]) < 0.035)
                     & (p[:, 2] < 0.064)
                 )
-                return f"末帧杯中粒子占比  {inside.mean()*100:.1f}%"
+                return f"Particles in cup  {inside.mean()*100:.1f}%"
 
             base = Image.new("RGB", (1280, 720), (247, 248, 244))
             draw = ImageDraw.Draw(base)
@@ -335,14 +346,14 @@ def render(results: Path, reference: Path, out: Path) -> None:
             )
             draw.text((32, 50), caption, font=title, fill=(28, 44, 53))
             for x, lab, data in [
-                (32, "EmbodiChain · 同进程 Provider", ec),
-                (646, "Alloy · 上游基线", up),
+                (32, "EmbodiChain · in-process provider", ec),
+                (646, "Alloy · upstream baseline", up),
             ]:
                 draw.text((x, 121), lab, font=body, fill=(30, 57, 69))
                 draw.text((x, 575), metric(data), font=body, fill=(28, 66, 80))
             draw.text(
                 (32, 663),
-                "基于实际状态轨迹离线绘制  ·  相同视角与长度比例  ·  时间以各自记录起点为零",
+                "Recorded trajectories  ·  Shared view and scale  ·  Time relative to the first sample",
                 font=small,
                 fill=(88, 103, 111),
             )
