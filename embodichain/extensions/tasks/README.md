@@ -60,6 +60,35 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 | `workspace_pose_pick_place` | Place a cuboid at a scene-relative position and yaw, with an optional obstacle. |
 | `gaussian_pick_place` | Record physical pick and place from two cameras in three captured Gaussian scenes. |
 
+## W1 V030 material-point tasks
+
+The four workbench tasks use the V030 body with the calibrated DexSim
+grippers, MuJoCo Warp, and two-way DexUni MPM. Task Program runs the
+calibrated phases at 60 Hz and gates completion on measured material
+outcomes. The workbench uses DemoStudio and shared area lights. Bread
+retains the textured loaf and board from `DexUniMpmDemoAssets`.
+
+| Task key | W1 deployment |
+| --- | --- |
+| `pour_rice` | `PourRice-DexforceW1V030-DexUni-v1` |
+| `cut_bread` | `CutBread-DexforceW1V030-DexUni-v1` |
+| `scoop_sand` | `ScoopSand-DexforceW1V030-DexUni-v1` |
+| `roll_dough` | `RollDough-DexforceW1V030-DexUni-v1` |
+
+```bash
+embodichain show-task pour_rice
+embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/pour_rice/task.w1_v030.yaml --headless
+```
+
+The tasks load the matching DexSim source checkout. Set `DEXSIM_EXAMPLES`
+to its `examples/python/physics/multiphys` directory when it cannot be
+discovered from the installed SDK. For cached reference geometry, set
+`DEXSIM_W1_MJMPM_GRIPPER_URDF` to the reference `w1_v030/robot.urdf` and
+`DEXSIM_MJMPM_ASSET_ROOT` to the extracted MJMPM fixture directory.
+Reset restores the native arena and the task evidence. Bread also restores
+its cohesion and damage buffers. Gym's `render_mode="rgb_array"` captures
+the native workbench view in a headless run.
+
 ## Task layout
 
 Tasks are organized by task family, optional subdomain, and task identity, not

@@ -1,0 +1,8 @@
+task_key: scoop_sand
+title: Scoop Sand
+summary: Move sand from the source region into a receiving tray.
+tags: [material_point, manipulation]
+default_deployment: w1_v030
+deployments:
+  w1_v030:
+    config: task.w1_v030.yaml

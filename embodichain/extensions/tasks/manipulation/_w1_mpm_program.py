@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Execute the calibrated W1 tool paths through the Task Program action bridge."""
+"""Task Program bindings for the calibrated W1 tool paths."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 import torch
-import warp as wp
+from tensordict import TensorDict
 
 from embodichain.lab.evaluation import (
     EvaluationSpec,
@@ -86,7 +86,7 @@ from embodichain.lab.task_program.semantics import (
     SkillPolicyPreset,
 )
 
-__all__ = ["run_task_program"]
+__all__: list[str] = []
 
 _CALL = "simulation.joint_trajectory_phase"
 _PHASES = {
@@ -115,12 +115,12 @@ _PHASES = {
 class _W1Robot:
     """Expose measured W1 joint rows in the authored drive order."""
 
-    device = torch.device("cpu")
     uid = "w1"
 
-    def __init__(self, demo: Any, phases: dict[str, torch.Tensor]) -> None:
+    def __init__(self, demo: Any, *, device: torch.device) -> None:
         self.native = demo.robot
-        self.phases = phases
+        self.device = device
+        self.phases: dict[str, torch.Tensor] = {}
         rows = {
             joint.name.rsplit("/", 1)[-1]: joint.dof_start
             for joint in self.native.joint_dof_layout
@@ -136,13 +136,20 @@ class _W1Robot:
         return list(range(self.dof))
 
     def get_qpos(self) -> torch.Tensor:
-        return torch.from_numpy(self.native.get_current_qpos()[self._rows]).reshape(
-            1, -1
-        )
+        return torch.as_tensor(
+            self.native.get_current_qpos()[self._rows], device=self.device
+        ).reshape(1, -1)
 
     def get_qvel(self) -> torch.Tensor:
-        return torch.from_numpy(self.native.get_current_qvel()[self._rows]).reshape(
-            1, -1
+        return torch.as_tensor(
+            self.native.get_current_qvel()[self._rows], device=self.device
+        ).reshape(1, -1)
+
+    def get_proprioception(self) -> TensorDict:
+        return TensorDict(
+            {"qpos": self.get_qpos(), "qvel": self.get_qvel()},
+            batch_size=[1],
+            device=self.device,
         )
 
 
@@ -151,72 +158,16 @@ class _W1Ports:
     robot_profile_id = "w1_v030_calibrated"
 
     def __init__(
-        self, robot: _W1Robot, simulation: Any, acceptance: _MaterialAcceptance
+        self,
+        robot: _W1Robot,
+        simulation: Any,
+        acceptance: _MaterialAcceptance,
+        registration: SimulationTaskProgramRegistration,
     ) -> None:
         self.robot = robot
         self.simulation = simulation
         self.acceptance = acceptance
-        profile = SimulationRobotSkillProfileBinding(
-            profile_id=self.robot_profile_id,
-            resources=(
-                RobotResource(
-                    resource_id="w1",
-                    endpoints={
-                        "motion": ControlPartEndpoint(
-                            control_part="w1_drives",
-                            capabilities=frozenset({JOINT_POSITION_CAPABILITY}),
-                        )
-                    },
-                ),
-            ),
-            presets=(
-                SkillPolicyPreset(
-                    "calibrated",
-                    skill_option_templates={_CALL: MoveJointsOptions()},
-                    effect_assurance=EffectAssurance.PROJECTED,
-                    motion_policy=MotionPolicy(
-                        dynamic_collision_mode=DynamicCollisionMode.OFF
-                    ),
-                    tracking_policy=TrackingPolicy.timed(),
-                    recovery_policy=RecoveryPolicy(max_replans=0, max_skill_retries=0),
-                    runner_cfg=ExecutionRunnerCfg(
-                        minimum_cycle_time=0.0,
-                        hold_on_completion=False,
-                        hold_during_effect_verification=False,
-                    ),
-                ),
-            ),
-            default_preset="calibrated",
-        )
-        predicates = builtin_predicates()
-        conditions = {
-            name: predicates.compile(
-                EvaluationSpec(
-                    {
-                        name: PredicateSpec(
-                            "scalar_range",
-                            {"value": name},
-                            {"minimum": 1.0, "maximum": 1.0},
-                        )
-                    },
-                    (name,),
-                )
-            )
-            for name in acceptance.checks
-        }
-        self.task_program_registration = SimulationTaskProgramRegistration(
-            scene_binding=SimulationSceneBinding(self.scene_registry_id),
-            robot_profile_binding=profile,
-            call_catalog=SemanticCallCatalog(
-                (
-                    SemanticCallDescriptor(
-                        _CALL, RegisteredSemanticCall, MoveJoints.descriptor()
-                    ),
-                )
-            ),
-            registered_semantic_lowerer_factories=(_PhaseFactory(tuple(robot.phases)),),
-            evaluation_conditions=conditions,
-        )
+        self.task_program_registration = registration
 
     def create_scene_registry(self) -> SceneRegistry:
         return SceneRegistry(())
@@ -284,7 +235,10 @@ class _PhaseLowerer(RegisteredSemanticLowerer):
     ) -> SemanticLowering:
         positions = self.phases[call.arguments["phase"]]
         dt = torch.full(
-            positions.shape[:2], context.require_control_dt(), dtype=torch.float64
+            positions.shape[:2],
+            context.require_control_dt(),
+            dtype=torch.float64,
+            device=positions.device,
         )
         return SemanticLowering(
             goal=JointPositionGoal(
@@ -345,6 +299,8 @@ class _MaterialAcceptance:
 
 def _joint_samples(demo: Any, steps: int) -> tuple[torch.Tensor, np.ndarray]:
     """Sample IK targets without advancing or modifying any native physics state."""
+    import warp as wp
+
     desired_joint_rows = []
     desired_tcp_rows = []
     dt = demo.frame_dt
@@ -398,105 +354,141 @@ def _check_phase(task: str, name: str, demo: Any) -> dict[str, Any]:
     return {}
 
 
-def run_task_program(
-    demo: Any,
-    task: str,
-    after_step: Callable[[], None],
-    final_acceptance: Callable[[], dict[str, Any]],
-) -> tuple[list[str], dict[str, Any]]:
-    """Compile distinct motion phases, then consume their actions and validators."""
-    joint_samples, tcp_samples = _joint_samples(demo, demo.args.steps)
-    phases = {}
-    steps = []
-    checks = {}
-    start = 0
-    for index, (name, end) in enumerate(_PHASES[task]):
-        last = index == len(_PHASES[task]) - 1
-        stop = demo.args.steps if last else min(end, demo.args.steps)
-        complete = stop >= end
-        phases[name] = joint_samples[:, start:stop]
-        validate = complete and (last or task != "scoop_sand" or name == "lift_scoop")
-        if validate:
-            checks[name] = (
-                final_acceptance if last else partial(_check_phase, task, name, demo)
-            )
-        steps.append(
-            SegmentCfg(
-                name=name,
-                steps=InvokeCfg(
-                    call=RegisteredSemanticCallCfg(
-                        call_id=_CALL,
-                        arguments={"phase": name},
-                        resources={"primary": "w1"},
-                    )
-                ),
-                validators=(ConditionValidatorCfg(ref=name),) if validate else (),
-            )
+class _W1ProgramFactory:
+    """Own one task extension registration and construct its live episode bridge."""
+
+    def __init__(self, task: str) -> None:
+        self.task = task
+        phases = _PHASES[task]
+        names = tuple(name for name, _ in phases)
+        validators = tuple(
+            name
+            for name in names
+            if name == names[-1] or task != "scoop_sand" or name == "lift_scoop"
         )
-        start = stop
-        if stop == demo.args.steps:
-            break
-    acceptance = _MaterialAcceptance(checks)
-    robot = _W1Robot(demo, phases)
-    factory = _W1Ports(robot, demo.scene, acceptance)
-    adapter = TaskProgramEnvironmentAdapter(
-        factory,
-        step_dt=demo.frame_dt,
-        registration=factory.task_program_registration,
-    )
-    program = TaskProgramCfg(
-        program_id=f"w1_{task}",
-        integration=TaskProgramIntegrationCfg(
-            robot_profile=factory.robot_profile_id,
-            scene_registry=factory.scene_registry_id,
-            runtime_preset="calibrated",
-        ),
-        program=SequenceCfg(items=tuple(steps)),
-    )
-
-    def dispatch(command: torch.Tensor | dict[str, torch.Tensor]) -> None:
-        if isinstance(command, dict):
-            command = command["qpos"]
-        demo.control.set_target(command[0].cpu().numpy())
-        demo.world.update(demo.frame_dt)
-
-    completed: list[str] = []
-    try:
-        bridge = adapter.create_bridge(adapter.compile(program))
-        for segment in bridge.iter_segments():
-            for action in segment.actions:
-                if not demo.args.headless and not demo.world.is_window_initialized():
-                    assert segment.abort_actions is not None
-                    for hold in segment.abort_actions(
-                        "Native viewer closed.", last_action_consumed=False
-                    ):
-                        dispatch(hold.value)
-                    return completed, {}
-                dispatch(action.value)
-                demo.frame += 1
-                demo.sim_time = demo.frame * demo.frame_dt
-                demo.targets = tcp_samples[demo.frame - 1]
-                if demo.tracks_freely(demo.sim_time):
-                    error = np.linalg.norm(
-                        demo.tcp_positions() - demo.targets, axis=1
-                    ).max()
-                    demo.peak_free_tcp_error = max(
-                        demo.peak_free_tcp_error, float(error)
-                    )
-                demo.after_step()
-                after_step()
-            if not bool(segment.validator().all()):
-                detail = acceptance.results.get(segment.name, {}).get("failure")
-                detail = detail or segment.metadata.get("runtime", {}).get("message")
-                raise RuntimeError(
-                    f"Task Program phase {segment.name!r} failed at frame {demo.frame}: {detail}"
+        profile = SimulationRobotSkillProfileBinding(
+            profile_id=_W1Ports.robot_profile_id,
+            resources=(
+                RobotResource(
+                    resource_id="w1",
+                    endpoints={
+                        "motion": ControlPartEndpoint(
+                            control_part="w1_drives",
+                            capabilities=frozenset({JOINT_POSITION_CAPABILITY}),
+                        )
+                    },
+                ),
+            ),
+            presets=(
+                SkillPolicyPreset(
+                    "calibrated",
+                    skill_option_templates={_CALL: MoveJointsOptions()},
+                    effect_assurance=EffectAssurance.PROJECTED,
+                    motion_policy=MotionPolicy(
+                        dynamic_collision_mode=DynamicCollisionMode.OFF
+                    ),
+                    tracking_policy=TrackingPolicy.timed(),
+                    recovery_policy=RecoveryPolicy(max_replans=0, max_skill_retries=0),
+                    runner_cfg=ExecutionRunnerCfg(
+                        minimum_cycle_time=0.0,
+                        hold_on_completion=False,
+                        hold_during_effect_verification=False,
+                    ),
+                ),
+            ),
+            default_preset="calibrated",
+        )
+        predicates = builtin_predicates()
+        conditions = {
+            name: predicates.compile(
+                EvaluationSpec(
+                    {
+                        name: PredicateSpec(
+                            "scalar_range",
+                            {"value": name},
+                            {"minimum": 1.0, "maximum": 1.0},
+                        )
+                    },
+                    (name,),
                 )
-            completed.append(segment.name)
-            print(f"Task Program {segment.name}: frame={demo.frame}", flush=True)
-        if demo.frame != demo.args.steps or not bool(bridge.completion_mask.all()):
-            raise RuntimeError(
-                f"Task Program stopped at frame {demo.frame} of {demo.args.steps}."
             )
-    finally:
-        adapter.close()
-    return completed, acceptance.results.get(_PHASES[task][-1][0], {})
+            for name in validators
+        }
+        self.registration = SimulationTaskProgramRegistration(
+            scene_binding=SimulationSceneBinding(_W1Ports.scene_registry_id),
+            robot_profile_binding=profile,
+            call_catalog=SemanticCallCatalog(
+                (
+                    SemanticCallDescriptor(
+                        _CALL, RegisteredSemanticCall, MoveJoints.descriptor()
+                    ),
+                )
+            ),
+            registered_semantic_lowerer_factories=(_PhaseFactory(names),),
+            evaluation_conditions=conditions,
+        )
+
+        self.steps = phases[-1][1]
+        self.program = TaskProgramCfg(
+            program_id=f"w1_{task}",
+            integration=TaskProgramIntegrationCfg(
+                robot_profile=_W1Ports.robot_profile_id,
+                scene_registry=_W1Ports.scene_registry_id,
+                runtime_preset="calibrated",
+            ),
+            program=SequenceCfg(
+                items=tuple(
+                    SegmentCfg(
+                        name=name,
+                        steps=InvokeCfg(
+                            call=RegisteredSemanticCallCfg(
+                                call_id=_CALL,
+                                arguments={"phase": name},
+                                resources={"primary": "w1"},
+                            )
+                        ),
+                        validators=(
+                            (ConditionValidatorCfg(ref=name),)
+                            if name in validators
+                            else ()
+                        ),
+                    )
+                    for name in names
+                )
+            ),
+        )
+
+    def create_adapter(self, environment: Any) -> TaskProgramEnvironmentAdapter:
+        demo = environment.sim.demo
+        if demo.frame != 0 or demo.minimum_task_frames != self.steps:
+            raise ValueError(
+                "The calibrated Task Program requires a freshly reset workbench."
+            )
+        samples, tcp_samples = _joint_samples(demo, self.steps)
+        start = 0
+        phases = {}
+        for name, stop in _PHASES[self.task]:
+            phases[name] = samples[:, start:stop].to(environment.device)
+            start = stop
+        environment.robot.phases = phases
+        environment._tcp_samples = tcp_samples
+        final = _PHASES[self.task][-1][0]
+        checks = {
+            name: (
+                environment._measure_completion
+                if name == final
+                else partial(_check_phase, self.task, name, demo)
+            )
+            for name in self.registration.catalog.evaluation_conditions
+        }
+        ports = _W1Ports(
+            environment.robot,
+            demo.scene,
+            _MaterialAcceptance(checks),
+            self.registration,
+        )
+        return TaskProgramEnvironmentAdapter(
+            ports,
+            step_dt=environment.step_dt,
+            registration=self.registration,
+        )

@@ -18,19 +18,22 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import dexsim
 import numpy as np
-from pxr import UsdGeom
+from pxr import Usd, UsdGeom, UsdShade
 from scipy.spatial import cKDTree
 import torch
 from trimesh.intersections import slice_faces_plane
 import warp as wp
 
-from ._scene import DemoScene, preview_material
+from embodichain.data import get_data_path
+from embodichain.lab.sim.material import VisualMaterialCfg
 
-__all__ = ["textured_bread_example"]
+__all__ = ["with_bread_skin"]
 
 _PHASES = (
     {"intact_crust"},
@@ -45,6 +48,58 @@ _PHASES = (
         "end_crumb",
     },
 )
+
+
+class _BreadAssets:
+    def __init__(self) -> None:
+        manifest_path = Path(
+            get_data_path("DexUniMpmDemoAssets/manifest.json")
+        ).resolve()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest["schema_version"] != 1:
+            raise ValueError("Unsupported bread asset manifest revision.")
+        self.root = manifest_path.parent
+        self.spec = manifest["scenes"]["bread_cut"]
+        self.stage = Usd.Stage.Open(str(self.path("scene")))
+        if (
+            UsdGeom.GetStageMetersPerUnit(self.stage) != 1
+            or UsdGeom.GetStageUpAxis(self.stage) != UsdGeom.Tokens.z
+        ):
+            raise ValueError("The bread asset must use metres and Z-up.")
+        self.pose = np.asarray(self.spec["pose"], dtype=np.float32)
+        with np.load(self.path("material_points"), allow_pickle=False) as data:
+            self.positions = data["positions"]
+
+    def path(self, key: str) -> Path:
+        path = (self.root / self.spec[key]).resolve()
+        if not path.is_relative_to(self.root) or not path.is_file():
+            raise ValueError(f"Invalid bread asset path for {key!r}: {path}")
+        return path
+
+
+def _preview_material(prim: Usd.Prim, uid: str) -> VisualMaterialCfg:
+    material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+    shader, _, _ = material.ComputeSurfaceSource()
+    color = shader.GetInput("diffuseColor")
+    texture_source = color.GetConnectedSource()
+    texture = None
+    if texture_source is None:
+        rgb = list(color.Get())
+    else:
+        image = UsdShade.Shader(texture_source[0].GetPrim())
+        texture = image.GetInput("file").Get().resolvedPath
+        if not texture:
+            raise FileNotFoundError(
+                f"Texture for {prim.GetPath()} could not be resolved."
+            )
+        rgb = [1.0, 1.0, 1.0]
+    return VisualMaterialCfg(
+        uid=uid,
+        base_color=[*rgb, 1.0],
+        base_color_texture=texture,
+        metallic=shader.GetInput("metallic").Get(),
+        roughness=shader.GetInput("roughness").Get(),
+    )
 
 
 class _Surface(NamedTuple):
@@ -91,7 +146,7 @@ def _bind(
 
 class _LoafSkin:
     def __init__(
-        self, demo: Any, asset: DemoScene, cut_planes: tuple[float, float]
+        self, demo: Any, asset: _BreadAssets, cut_planes: tuple[float, float]
     ) -> None:
         self.world = demo.world
         rest = demo.rest
@@ -143,7 +198,7 @@ class _LoafSkin:
         self.names = tuple(surfaces)
         self.ids = list(range(len(self.names)))
         for layer, source in (("crust", "intact_crust"), ("crumb", "loaf_crumb")):
-            config = preview_material(prims[source], "w1_bread_" + layer)
+            config = _preview_material(prims[source], "w1_bread_" + layer)
             material = self.world.get_env().create_pbr_material(config.uid).get_inst()
             material.set_pbr_param("baseColor", *config.base_color[:3])
             material.set_pbr_param("metallic", config.metallic)
@@ -201,29 +256,27 @@ class _LoafSkin:
             raise RuntimeError(f"Bread mesh publication failed: {result}")
 
 
-def textured_bread_example(example: type) -> type:
+def with_bread_skin(example: type) -> type:
     """Keep the W1 expert and material physics with its packaged loaf visuals."""
     from demo_dexuni_mjmpm_w1_bread_three_pieces import CUT_Y, SECOND_CUT_Y
 
     class WithPackagedBread(example):
         def __init__(self, world: Any, args: Any) -> None:
-            self.loaf_asset = DemoScene("bread_cut")
+            self.loaf_asset = _BreadAssets()
             super().__init__(world, args)
             try:
                 self.loaf_skin = _LoafSkin(self, self.loaf_asset, (CUT_Y, SECOND_CUT_Y))
-                if args.verify_reset:
-                    cohesive = self.cut.cohesion
-                    history = (
-                        self.cut.damage,
-                        cohesive.active,
-                        cohesive.lengths,
-                        cohesive.previous_tool,
-                        *(array for pair in self.cut.materials for array in pair),
-                    )
-                    self.initial_history = tuple(
-                        (array, wp.clone(array)) for array in history
-                    )
-                    self.initial_joint_target = self._public_joint_row().copy()
+                cohesive = self.cut.cohesion
+                history = (
+                    self.cut.damage,
+                    cohesive.active,
+                    cohesive.lengths,
+                    cohesive.previous_tool,
+                    *(array for pair in self.cut.materials for array in pair),
+                )
+                self.initial_history = tuple(
+                    (array, wp.clone(array)) for array in history
+                )
             except BaseException:
                 self.scene.close()
                 raise
@@ -237,7 +290,7 @@ def textured_bread_example(example: type) -> type:
                 .GetChild("Environment")
                 .GetChild("board")
             )
-            config = preview_material(board, "chopping_board_material")
+            config = _preview_material(board, "chopping_board_material")
             builder.materials[config.uid] = dexsim.spawn.MaterialDesc(
                 name=config.uid,
                 base_color=tuple(config.base_color),
@@ -249,38 +302,10 @@ def textured_bread_example(example: type) -> type:
         def publish_bread_skin(self) -> None:
             self.loaf_skin.publish(self)
 
-        def verify_bread_reset(self) -> int:
-            """Restore the scene and cut history twice on the same native World."""
-            for attempt in range(2):
-                before = self.scene.get_solver_diagnostics()
-                self.scene.reset(reset_clock=False)
-                for live, initial in self.initial_history:
-                    wp.copy(live, initial)
-                wp.synchronize_device(self.args.device)
-                self.control.set_target(self.initial_joint_target)
-                after = self.scene.get_solver_diagnostics()
-                if (before["sim_time"], before["step_index"]) != (
-                    after["sim_time"],
-                    after["step_index"],
-                ):
-                    raise RuntimeError("Bread episode reset changed the native clock.")
-                np.testing.assert_allclose(
-                    self.bread_positions(), self.rest, atol=1e-6, rtol=0
-                )
-                for live, initial in self.initial_history:
-                    np.testing.assert_array_equal(live.numpy(), initial.numpy())
-                if self.cut.cohesion.components()[1].tolist() != [len(self.rest)]:
-                    raise RuntimeError(
-                        "Restored bread should have one connected component."
-                    )
-                print(
-                    f"Bread arena reset {attempt + 1}: intact loaf, solver time {after['sim_time']:.6f}",
-                    flush=True,
-                )
-                if attempt == 0:
-                    self.world.update(self.frame_dt)
-            self.observed_piece_counts.clear()
-            self.publish_bread_skin()
-            return 2
+        def restore_bread_history(self) -> None:
+            """Restore cohesion and damage buffers in place after the scene reset."""
+            for live, initial in self.initial_history:
+                wp.copy(live, initial)
+            wp.synchronize_device(self.args.device)
 
     return WithPackagedBread

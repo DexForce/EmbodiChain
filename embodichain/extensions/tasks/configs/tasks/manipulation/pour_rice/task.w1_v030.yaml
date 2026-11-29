@@ -1,0 +1,9 @@
+id: PourRice-DexforceW1V030-DexUni-v1
+environment:
+  component: env.yaml
+embodiment:
+  component: ../../../components/embodiments/dexforce_w1_030_mpm.yaml
+device: cuda:0
+startup_summary: "off"
+collection:
+  target_episodes: 1
