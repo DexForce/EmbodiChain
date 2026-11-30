@@ -4,13 +4,13 @@ environment:
 embodiment:
   component: ../../../components/embodiments/dexforce_w1_030_mpm.yaml
   overrides:
-    init_qpos_joint_names: [ANKLE, KNEE, BUTTOCK, WAIST, RIGHT_J1, RIGHT_J2, RIGHT_J3, RIGHT_J4, RIGHT_J5, RIGHT_J6, RIGHT_J7, RIGHT_FINGER1_JOINT, RIGHT_FINGER2_JOINT, LEFT_J1, LEFT_J2, LEFT_J3, LEFT_J4, LEFT_J5, LEFT_J6, LEFT_J7, LEFT_FINGER1_JOINT, LEFT_FINGER2_JOINT, NECK1, NECK2]
+    init_qpos_joint_names: [ANKLE, KNEE, BUTTOCK, WAIST, RIGHT_J1, RIGHT_J2, RIGHT_J3, RIGHT_J4, RIGHT_J5, RIGHT_J6, RIGHT_J7, RIGHT_JOINT7, RIGHT_JOINT8, LEFT_J1, LEFT_J2, LEFT_J3, LEFT_J4, LEFT_J5, LEFT_J6, LEFT_J7, LEFT_JOINT7, LEFT_JOINT8, NECK1, NECK2]
     init_qpos: [0, 0, 0, 0, 0.107984714, 1.115543604, -0.178675503, 1.085384488, -0.524548113, 0.457499862, 0.396322519, 0.045000002, 0.045000002, 0.321564227, -1.357857466, 0.040746219, -1.670523763, -0.193825617, -0.232099757, 0.062372319, 0.045000002, 0.045000002, 0, 0]
     urdf_attachments:
     - file_path: ./tool.urdf
     joint_drive_props:
       stiffness:
-        .*FINGER.*: 2500.0
+        (?:LEFT|RIGHT)_JOINT[78]: 2500.0
     link_attrs:
       knife_handle:
         link_names_expr: [knife_handle]

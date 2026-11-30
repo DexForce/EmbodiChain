@@ -2221,6 +2221,50 @@ def test_add_robot_resolves_backend_preset_before_declaration() -> None:
     assert resolved_cfg.uid == "selected"
 
 
+def test_add_robot_validates_grippers_with_the_movable_tool_attached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import xml.etree.ElementTree as ET
+
+    source = tmp_path / "body.urdf"
+    source.write_text('<robot name="arm"><link name="gripper"/></robot>')
+    tool = tmp_path / "tool.urdf"
+    tool.write_text(
+        '<robot name="tool"><link name="roller"/>'
+        '<joint name="axle" type="continuous"><parent link="gripper"/>'
+        '<child link="roller"/><axis xyz="0 1 0"/></joint></robot>'
+    )
+    validate_grippers = MagicMock()
+    monkeypatch.setattr(
+        "embodichain.lab.sim.utility.gripper_binding.prepare_robot_grippers",
+        validate_grippers,
+    )
+    sim = _make_sim_manager()
+    sim.device = torch.device("cpu")
+    sim._robots = {}
+    sim._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(is_finalized=False), declare=MagicMock()
+    )
+    sim._validate_visual_config = MagicMock()
+    sim.notify_visualization_topology_changed = MagicMock()
+
+    robot = sim.add_robot(
+        RobotCfg(
+            uid="arm",
+            fpath=str(source),
+            gripper_bindings={"eef": {}},
+            urdf_attachments=[{"file_path": str(tool)}],
+            init_qpos_joint_names=["axle"],
+            init_qpos=[0.1],
+        )
+    )
+
+    validate_grippers.assert_called_once()
+    validated = validate_grippers.call_args.args[0]
+    assert validated.fpath == robot.cfg.fpath
+    assert ET.parse(validated.fpath).find("./joint[@name='axle']") is not None
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("stereo", [False, True])
 def test_robot_mounted_camera_creation_and_local_parent_binding(

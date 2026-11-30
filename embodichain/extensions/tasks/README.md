@@ -62,8 +62,8 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 
 ## W1 V030 material-point tasks
 
-The four workbench tasks use the V030 body with the calibrated DexSim
-grippers, MuJoCo Warp, and two-way DexUni MPM. Task Program runs the
+The four workbench tasks use the V030 body with CobotMagic V100 grippers,
+MuJoCo Warp, and two-way DexUni MPM. Task Program runs the
 calibrated phases at 60 Hz and gates completion on measured material
 outcomes. The workbench uses DemoStudio and shared area lights. Bread
 retains the textured loaf and board from `DexUniMpmDemoAssets`.
@@ -82,14 +82,13 @@ embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/man
 
 Each deployment selects its physical environment, W1 embodiment, Task
 Program, and evaluation graph from configuration. The shared embodiment
-selects the registered `DexforceW1` V030 bare-body preset and supplies the
-reference grippers, drive calibration, and joint-position skill profile.
-Task deployments own their mounted tools and tool-specific physics.
+selects the registered `DexforceW1` V030 bare-body preset and mounts two
+`CobotMagicV100Gripper` instances through `grippers`. This embodiment owns the
+gripper installation, drive calibration, and joint-position skill profile.
+Each task deployment owns its tools and tool-specific physics.
 The installed DexSim SDK provides the simulator and renderer.
-EmbodiChain's asset cache resolves the
-published loaf and studio, and downloads the pinned grippers and cooker
-fixtures from the DexSim asset server when needed. Access to that server is
-required for the first download of those reference assets.
+EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.
+The rice cooker fixtures download from the DexSim asset server.
 
 An episode reset restores the native arena, joint-target interpolation, and
 material evidence. The cuttable loaf also restores its cohesive connections

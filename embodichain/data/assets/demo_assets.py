@@ -199,14 +199,6 @@ class DexSimMpmFixtures(_DexSimReferenceBundle):
     _required_file = "dexuni_mjmpm_assets/rice_cooker/body.obj"
 
 
-class DexSimW1ParallelGrippers(_DexSimReferenceBundle):
-    """Pinned W1 gripper geometry reused from the DexSim bag-packing assets."""
-
-    _archive = "dexuni_w1_bag_packing_assets.zip"
-    _digest = "d0dd0a2bb0943fffbeb22a151bdb8457"
-    _required_file = "dexuni_w1_bag_packing_assets/w1_v030/robot.urdf"
-
-
 class CoordinatedPlacementAndPickment(EmbodiChainDataset):
     """Downloadable meshes for coordinated placement and pickment tutorials."""
 

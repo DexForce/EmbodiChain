@@ -51,7 +51,17 @@ def test_w1_workbench_task_resolves_and_preflights(
 
     repository = Path(__file__).resolve().parents[4]
     reference_body = repository / "tests/fixtures/kinematics/w1_v030_body.urdf"
-    monkeypatch.setattr(simulation_cfg, "get_data_path", lambda path: path)
+
+    def resolve_asset(path: str) -> str:
+        if path.startswith("CobotMagicArm/"):
+            return str(reference_body)
+        return path
+
+    monkeypatch.setattr(simulation_cfg, "get_data_path", resolve_asset)
+    monkeypatch.setattr(
+        "embodichain.data.urdf.materialize_urdf_subtree",
+        lambda *args, **kwargs: reference_body,
+    )
     monkeypatch.setattr("embodichain.data.get_data_path", lambda path: path)
     monkeypatch.setattr(
         "embodichain.extensions.robots.dexforce.w1.utils.get_data_path",
@@ -82,8 +92,18 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert {"left_arm", "right_arm", "w1_drives"} <= cfg.robot.control_parts.keys()
     assert cfg.robot.uid == "w1"
     assert cfg.robot.interpolate_joint_targets
+    for side in ("left", "right"):
+        part = f"{side}_eef"
+        binding = cfg.robot.gripper_bindings[part]
+        assert binding["defaults"]["catalog_id"] == "CobotMagicV100Gripper"
+        assert binding["declaration"]["mode"] == "mounted"
+        assert binding["root_link"] == f"{side}_gripper_base"
+        assert cfg.robot.control_parts[part] == [
+            f"{side.upper()}_JOINT7",
+            f"{side.upper()}_JOINT8",
+        ]
     assert [Path(item["file_path"]).name for item in cfg.robot.urdf_attachments] == (
-        ["robot.urdf"] if task == "pour_rice" else ["robot.urdf", "tool.urdf"]
+        [] if task == "pour_rice" else ["tool.urdf"]
     )
     drives = cfg.robot.joint_drive_props
     assert drives.target_mode == (
@@ -93,7 +113,7 @@ def test_w1_workbench_task_resolves_and_preflights(
     )
     if task == "roll_dough":
         assert drives.passive_damping == {
-            ".*FINGER.*": 50.0,
+            "(?:LEFT|RIGHT)_JOINT[78]": 50.0,
             "dough_roller_axle": 0.00015,
         }
     if task == "cut_bread":

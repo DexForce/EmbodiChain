@@ -4,9 +4,9 @@ simulation:
   version: v030
   with_default_eef: false
   uid: w1
-  urdf_attachments:
-  - file_path: DexSimW1ParallelGrippers/dexuni_w1_bag_packing_assets/w1_v030/robot.urdf
-    root_links: [left_hand_base, right_hand_base]
+  urdf_cfg:
+    fname: DexforceW1V030_cobotmagic_v100
+    name_case: {joint: upper, link: lower}
   urdf_read_inertia: false
   interpolate_joint_targets: true
   asset_physics_mode: overlay
@@ -30,22 +30,22 @@ simulation:
     target_mode:
       w1_drives: 3
     stiffness:
-      (?!.+FINGER).*: 12000.0
-      .*FINGER.*: 1000.0
+      (?!(?:LEFT|RIGHT)_JOINT[78]$).*: 12000.0
+      (?:LEFT|RIGHT)_JOINT[78]: 1000.0
     damping:
-      (?!.+FINGER).*: 350.0
-      .*FINGER.*: 20.0
+      (?!(?:LEFT|RIGHT)_JOINT[78]$).*: 350.0
+      (?:LEFT|RIGHT)_JOINT[78]: 20.0
     max_effort:
       ANKLE|KNEE|BUTTOCK: 194.0
       WAIST|(?:LEFT|RIGHT)_J[12]: 102.0
       (?:LEFT|RIGHT)_J[34]: 67.0
       NECK[12]|(?:LEFT|RIGHT)_J[567]: 24.0
-      .*FINGER.*: 10.0
+      (?:LEFT|RIGHT)_JOINT[78]: 10.0
     friction: 0.0
     armature:
-      .*FINGER.*: 0.3
+      (?:LEFT|RIGHT)_JOINT[78]: 0.3
     passive_damping:
-      .*FINGER.*: 50.0
+      (?:LEFT|RIGHT)_JOINT[78]: 50.0
 sensor: []
 skill_profile:
   contract_id: dexforce_w1_030_mpm
@@ -57,3 +57,22 @@ skill_profile:
     - endpoint_id: motion
       control_part: w1_drives
       capabilities: [motion.joint_position]
+grippers:
+  left_eef:
+    class_type: CobotMagicV100Gripper
+    mode: mounted
+    motion_part: left_arm
+    control_part: left_eef
+    component_type: left_hand
+    transform: &gripper_mount
+    - [-1, 0, 0, 0]
+    - [0, -1, 0, 0]
+    - [0, 0, 1, 0]
+    - [0, 0, 0, 1]
+  right_eef:
+    class_type: CobotMagicV100Gripper
+    mode: mounted
+    motion_part: right_arm
+    control_part: right_eef
+    component_type: right_hand
+    transform: *gripper_mount

@@ -4698,12 +4698,6 @@ class SimulationManager:
                 newton_solver_type=self._active_newton_solver_type,
             )
 
-        if cfg.gripper_bindings:
-            from embodichain.lab.sim.utility.gripper_binding import (
-                prepare_robot_grippers,
-            )
-
-            prepare_robot_grippers(cfg)
         uid = cfg.uid
         source_path = _asset_file_path(cfg)
         if source_path is None:
@@ -4716,11 +4710,10 @@ class SimulationManager:
             cfg.fpath = cfg.urdf_cfg.assemble_urdf()
             source_path = cfg.fpath
 
-            if cfg.solver_cfg is not None:
-                if isinstance(cfg.solver_cfg, dict):
-                    for key, value in cfg.solver_cfg.items():
-                        if hasattr(value, "urdf_path") and value.urdf_path is None:
-                            value.urdf_path = cfg.fpath
+            if isinstance(cfg.solver_cfg, dict) and not cfg.gripper_bindings:
+                for solver in cfg.solver_cfg.values():
+                    if hasattr(solver, "urdf_path") and solver.urdf_path is None:
+                        solver.urdf_path = cfg.fpath
 
         if uid is None:
             uid = os.path.splitext(os.path.basename(source_path))[0]
@@ -4772,6 +4765,13 @@ class SimulationManager:
             if not hasattr(self, "_urdf_attachment_dirs"):
                 self._urdf_attachment_dirs = []
             self._urdf_attachment_dirs.append(directory)
+        if isinstance(cfg, RobotCfg) and cfg.gripper_bindings:
+            from embodichain.lab.sim.utility.gripper_binding import (
+                prepare_robot_grippers,
+            )
+
+            # Bound grippers validate the complete assembly's joint layout.
+            prepare_robot_grippers(cfg)
         materials = {}
         constraints = []
         if _is_usd_path(_asset_file_path(cfg)):

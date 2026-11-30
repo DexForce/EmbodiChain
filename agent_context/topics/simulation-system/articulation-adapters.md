@@ -13,6 +13,11 @@ resolves source metadata before its first immutable build. Do not implement
 initial configuration as finalize-then-rebuild or duplicate descriptor writes
 inside `Articulation._apply_spawn_config()`.
 
+For robots with mounted gripper bindings and task-owned `urdf_attachments`,
+the manager attaches the tools before validating the grippers. Gripper
+validation uses the complete URDF to resolve joint limits and initial positions,
+including movable tool joints.
+
 URDF continuous joints retain unbounded source limits during resolution. Native
 Skeleton metadata may expose zero-filled limits; those must not become a locked
 joint at the Newton boundary. Caller-authored limits and later config overlays
