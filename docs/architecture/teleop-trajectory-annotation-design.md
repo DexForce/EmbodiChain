@@ -1,10 +1,6 @@
 # 遥操轨迹图像序列原子技能标注工具设计
 
-状态：方案已确认，首版已实现。日期：2026-11-09。
-
-实现位置：`embodichain/toolkits/trajectory_annotator/`。工具接收一段本地遥操视频、HDF5 相机图像或已有 RGB 图像序列，让用户逐帧查看、标注原子技能区间、检查和删除标注，并保存为可继续编辑的 JSON。
-
-本文记录已确认的设计约定；启动方式和快捷键见工具的 [README](../../embodichain/toolkits/trajectory_annotator/README.md)。稳定使用入口包括 CLI、版本化 JSON，以及 `frames.py` 的帧输入协议和 `app.py` 的启动接口。
+> 本文记录 2026 年 11 月的首版设计。交互工作台现由 DexEChain 维护，从 `dexechain-annotate-trajectory` 启动。EmbodiChain 提供标注读写、校验和无界面拟合。当前用法见[标注交接与拟合](../../examples/toolkits/skill_fitting/annotations.md)。
 
 ## 1. 目标与首版范围
 

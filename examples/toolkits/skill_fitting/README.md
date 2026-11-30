@@ -285,7 +285,7 @@ SHA-256. Moving the resulting folder requires no source lookup. Repackaging an
 existing video-enabled bundle preserves its video by default. ZIP the folder to
 upload/share it; extract it before passing the folder to `--bundle`.
 
-`annotate-trajectory --bundle` saves mutable work to `annotations.edited.json`,
+`dexechain-annotate-trajectory --bundle` saves mutable work to `annotations.edited.json`,
 outside the sealed inventory; `--annotations` selects another work file. The web
 fit uses the current edited document. The standalone `fit-trajectory --bundle`
 command uses the sealed annotation seed. Do not overwrite sealed resource files

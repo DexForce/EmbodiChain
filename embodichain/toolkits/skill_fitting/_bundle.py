@@ -209,8 +209,8 @@ def pack_inputs(
             "The installed EmbodiChain/py312_bk runtime is required. No original source directory, "
             "Blender project, export report, USDA or prior fit is required.\n"
             + (
-                "\nThe original encoded video is included with its recorded frame timing. Start the web workflow with:\n\n"
-                "```bash\nembodichain annotate-trajectory --bundle . --port 8898 --no-browser\n```\n\n"
+                "\nThe original encoded video is included with its recorded frame timing. Open the bundle in the DexEChain annotation workbench:\n\n"
+                "```bash\ndexechain-annotate-trajectory --bundle . --port 8898 --no-browser\n```\n\n"
                 "The web editor saves `annotations.edited.json`, independently of the sealed annotation seed. "
                 "Fit the full sequence and download its run-task ZIP in the webpage. The runtime bundle includes "
                 "`expansion.yaml`; execute it with `--skill-sequence skills.yaml --expansion-profile expansion.yaml`. "
