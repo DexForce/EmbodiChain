@@ -2,7 +2,7 @@ id: PourRice-DexforceW1V030-DexUni-v1
 environment:
   component: env.yaml
 embodiment:
-  component: ../../../components/embodiments/dexforce_w1_030_mpm.yaml
+  component: ../../../components/embodiments/dexforce_w1_030_cobotmagic_v100.yaml
   overrides:
     init_qpos_joint_names: [ANKLE, KNEE, BUTTOCK, WAIST, RIGHT_J1, RIGHT_J2, RIGHT_J3, RIGHT_J4, RIGHT_J5, RIGHT_J6, RIGHT_J7, RIGHT_JOINT7, RIGHT_JOINT8, LEFT_J1, LEFT_J2, LEFT_J3, LEFT_J4, LEFT_J5, LEFT_J6, LEFT_J7, LEFT_JOINT7, LEFT_JOINT8, NECK1, NECK2]
     init_qpos: [0, 0, 0, 0, 0.627411962, 1.379137754, -0.008007476, 1.670555115, -0.184993044, 0.527918398, -0.012911116, 0.045000002, 0.045000002, 0.724119782, -1.340114594, -0.038780931, -1.938416958, -0.211637855, -0.357001424, 0.050134871, 0.045000002, 0.045000002, 0, 0]

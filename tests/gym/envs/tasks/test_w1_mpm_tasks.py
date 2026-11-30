@@ -74,9 +74,9 @@ def test_w1_workbench_task_resolves_and_preflights(
     declaration = load_config(path)
     env_id = f"{prefix}-DexforceW1V030-DexUni-v1"
     assert declaration["id"] == env_id
-    assert (
-        Path(declaration["embodiment"]["component"]).name == "dexforce_w1_030_mpm.yaml"
-    )
+    embodiment_path = path.parent / declaration["embodiment"]["component"]
+    assert embodiment_path.stem == "dexforce_w1_030_cobotmagic_v100"
+    assert load_config(embodiment_path)["embodiment_id"] == embodiment_path.stem
     cfg = config_to_cfg(declaration, source_path=path)
     spec = get_env_spec(env_id)
     assert spec.cls is EmbodiedEnv

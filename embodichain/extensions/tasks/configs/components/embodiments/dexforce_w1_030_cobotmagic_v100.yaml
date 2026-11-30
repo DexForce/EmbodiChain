@@ -1,4 +1,4 @@
-embodiment_id: dexforce_w1_030_mpm
+embodiment_id: dexforce_w1_030_cobotmagic_v100
 simulation:
   class_type: DexforceW1
   version: v030
