@@ -537,7 +537,7 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
 
 
 def _run_case(spec, method, source, root, out, args):
-    from embodichain.lab.sim.grasp_validation import GraspValidator
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 
     work = _case_trials(spec, method, source, root, out, args)
     try:
@@ -549,6 +549,7 @@ def _run_case(spec, method, source, root, out, args):
         batch = work.send(validator)
         while True:
             batch = work.send(validator.validate(batch))
+            validator.restore_placement(validator.initial)
     except StopIteration as done:
         return done.value
     finally:

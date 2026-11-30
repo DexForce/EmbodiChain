@@ -53,7 +53,7 @@ def _grid_order(jobs):
 
 def _advance_trials(sim, trials, view_extent):
     """Write every active hand's targets before advancing the common scene clock."""
-    from embodichain.lab.sim.grasp_validation import DT
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import DT
 
     results = {}
     active = trials.copy()
@@ -109,7 +109,7 @@ def _offset_target(cfg, x, y):
 
 def _prepare_stations(sim, temp, pending, args):
     import torch
-    from embodichain.lab.sim.grasp_validation import (
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import (
         _GraspStation,
         _settled_poses,
     )
@@ -150,8 +150,7 @@ def _prepare_stations(sim, temp, pending, args):
             ),
         )
     sim.prepare()
-    placements = {}
-    rotated = []
+    rotated = {}
     for i, station in stations.items():
         # PhysX suppresses non-global pairs with distinct filter group IDs.
         group = torch.tensor([[i + 1, 1, 0, 0]], dtype=torch.int32)
@@ -160,45 +159,26 @@ def _prepare_stations(sim, temp, pending, args):
         station.obj.set_collision_filter(group)
         # Native scene preparation can advance overlapping targets before the
         # filters exist. Start the settling window from the declared USD/config pose.
-        placements[i] = station._tensor(station.obj.cfg.init_local_pose)[None].clone()
-        station._reset_target(placements[i])
+        station._reset_target(station._tensor(station.obj.cfg.init_local_pose)[None])
         station._read_geometry()
         if station._rotation is not None:
-            placements[i] = station._separate_rotated_target(station._rotation)
-            rotated.append(i)
+            rotated[i] = station._separate_rotated_target(station._rotation)
     if rotated:
         sim.update(step=2)
-        for i in rotated:
-            stations[i]._reset_target(placements[i])
+        for i, pose in rotated.items():
+            stations[i]._reset_target(pose)
     initial = _settled_poses(sim, stations.values())
     for station, pose in zip(stations.values(), initial):
         station.initial = pose.clone()
         station._bind_trial(args.physics)
-    return stations, placements
+    return stations
 
 
-def _resettle_targets(sim, active, stations, placements):
-    """Rebuild the resting contacts after the preceding grasp moved the objects."""
-    import torch
-    from embodichain.lab.sim.grasp_validation import _settled_poses
+def _run_candidates(sim, stations, pending, cases, args):
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import (
+        _restore_placements,
+    )
 
-    for i in active:
-        station = stations[i]
-        placement = placements[i]
-        parked = torch.eye(4, device=placement.device, dtype=placement.dtype)
-        parked[:2, 3] = placement[0, :2, 3]
-        parked[2, 3] = 1.5
-        station.hand.set_local_pose(parked[None])
-        separated = placement.clone()
-        separated[:, 2, 3] += 0.5
-        station._reset_target(separated)
-    sim.update(step=2, render_final_step=False)
-    for i in active:
-        stations[i]._reset_target(placements[i])
-    _settled_poses(sim, [stations[i] for i in active])
-
-
-def _run_candidates(sim, stations, placements, pending, cases, args):
     view_extent = None if args.headless else args.grid_side * args.grid_spacing
     replies = stations.copy()
     first_batch = True
@@ -213,7 +193,9 @@ def _run_candidates(sim, stations, placements, pending, cases, args):
             trials[i] = stations[i]._trial_steps(batch)
         if trials:
             if not first_batch:
-                _resettle_targets(sim, trials, stations, placements)
+                _restore_placements(
+                    sim, {stations[i]: stations[i].initial for i in trials}
+                )
             first_batch = False
             print(f"Grid: {len(trials)} simultaneous grasp trials", flush=True)
         replies = _advance_trials(sim, trials, view_extent)
@@ -247,16 +229,16 @@ def _run_page(jobs, root, args):
             continue
         pending[i] = (work, options, x, y)
     if pending:
-        from embodichain.lab.sim.grasp_validation import (
-            SimulationManager,
+        from embodichain.lab.sim import SimulationManager
+        from embodichain.lab.sim.affordance.grasp.grasp_validation import (
             _validation_scene,
         )
 
         with TemporaryDirectory() as temp:
             sim = _validation_scene(1, args.physics, args.headless)
             try:
-                stations, placements = _prepare_stations(sim, temp, pending, args)
-                _run_candidates(sim, stations, placements, pending, cases, args)
+                stations = _prepare_stations(sim, temp, pending, args)
+                _run_candidates(sim, stations, pending, cases, args)
             finally:
                 sim.destroy(exit_process=False)
                 SimulationManager.flush_cleanup_queue()

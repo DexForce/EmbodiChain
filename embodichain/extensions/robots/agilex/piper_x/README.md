@@ -14,9 +14,9 @@ embodichain preview-robot --robot AgilexPiperX
 The catalog's portable URDF removes the source's virtual world joint and adds
 the PiPER-X flange link and fixed joint from the official tool Xacro. It
 retains the source arm kinematics, inertials, DAE visual meshes and STL
-collision meshes. The simulation preset caps J6 at ±165° and uses the
-manual's per-axis speed ratings. Drive gains and the initial pose are
-simulation settings.
+collision meshes. Simulation and IK use the source J6 position limits of
+±2.9670597 rad (±170°). The simulation preset uses the manual's per-axis speed
+ratings. Drive gains and the initial pose are simulation settings.
 
 Both assets fetch only the required source files from
 [AgileX agx_arm_urdf at 680fa92](https://github.com/agilexrobotics/agx_arm_urdf/tree/680fa925cd00db7e2628563d2edc5540963045de).

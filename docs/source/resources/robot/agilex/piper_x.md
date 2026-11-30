@@ -15,6 +15,8 @@ The `AgilexPiperX` catalog preset provides six revolute joints in the `arm`
 control group. Its numerical FK and IK use the portable URDF through the
 mounting flange. The source models and their MIT license are pinned to the
 [official AgileX description](https://github.com/agilexrobotics/agx_arm_urdf/tree/680fa925cd00db7e2628563d2edc5540963045de).
+The preset uses the URDF's J6 position limits of ±2.9670597 rad (±170°)
+in simulation and IK.
 
 ```bash
 embodichain data download --name AgilexPiperX

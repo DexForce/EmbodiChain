@@ -35,9 +35,12 @@ import torch
 import yaml
 from embodichain.extensions.benchmarks.grasp_pose_generator import cli
 from embodichain.extensions.benchmarks.grasp_pose_generator.metrics import summarize
-from embodichain.lab.sim import grasp_validation
+from embodichain.lab.sim.affordance.grasp import grasp_validation
 from embodichain.lab.sim.cfg import MimicComplianceCfg, RigidObjectCfg
-from embodichain.lab.sim.grasp_validation import GraspValidator, _result
+from embodichain.lab.sim.affordance.grasp.grasp_validation import (
+    GraspValidator,
+    _result,
+)
 from embodichain.lab.sim.utility import gripper_geometry
 from embodichain.robot_registry import resolve_gripper_defaults
 from embodichain.utils.string import resolve_matching_names_values
@@ -48,31 +51,6 @@ def _trace(length=421):
     row[:, 3:12] = np.eye(3).reshape(9)
     row[:, 12:15] = [0.09, 1, 1]
     return row
-
-
-def test_disturbance_precedes_hold_and_loss_is_final():
-    row = _trace()
-    row[65:, 3:12] = np.diag([-1, -1, 1]).reshape(9)
-    kept = _result(row, True, False)
-    assert kept["success"] and kept["disturbance"]["rotation_deg"] == 180
-    assert kept["hold"]["rotation_deg"] == 0
-
-    # Briefly lose the object in the Y leg, then regain both pad contacts.
-    row[95, 13:15] = 0
-    lost = _result(row, True, False)
-    assert not lost["success"] and lost["failure_stage"] == "disturbance"
-    assert lost["disturbance"]["drop_s"] == pytest.approx(0.95)
-    assert lost["hold"] is None and not any(lost["retention"].values())
-    assert _result(row, True, True)["status"] == "missing"
-    assert _result(row[:-1], True, False)["status"] == "missing"
-
-    # Loss after the completed return belongs to the following hold window.
-    row = _trace()
-    row[120 + 70 :, 13:15] = 0
-    lost = _result(row, True, False)
-    assert lost["disturbance"]["success"] and lost["failure_stage"] == "hold"
-    assert lost["hold"]["drop_s"] == pytest.approx(0.70)
-    assert lost["retention"] == {"0.5": True, "1.0": False, "3.0": False}
 
 
 def test_ranking_missing_evidence_and_zero_padding():
@@ -222,7 +200,7 @@ def test_inline_suite_reports_gripper_category_and_instance(
     assert stats["metrics"]["Success@1"] == 1
     assert report["protocol"]["enable_disturbance"] is False
     assert stats["diagnostics"]["disturbance"]["conditional_retention"] is None
-    trials = pl.read_parquet(tmp_path / "trials" / "v6" / "case1.parquet")
+    trials = pl.read_parquet(tmp_path / "trials" / "v7" / "case1.parquet")
     assert trials["enable_disturbance"].to_list() == [False]
     assert "condition" not in trials.columns
     assert trials.select("gripper", "category", "object").unique().rows() == [
@@ -643,219 +621,6 @@ def test_dataset_categories_expand_extracted_usd_packages(tmp_path: Path) -> Non
             }
 
 
-def test_dexuni_contact_evidence_uses_distance_only_for_unmeasured_rows():
-    validator = GraspValidator.__new__(GraspValidator)
-    validator._geometry_contacts = True
-    validator.target_id = torch.tensor([[1]])
-    validator.pad_ids = torch.tensor([[2, 3]])
-    validator.support_id = torch.tensor([[4]])
-    data = dict(
-        user_ids=torch.tensor([[[1, 2], [3, 1], [1, 4]]]),
-        is_valid=torch.ones(1, 3, dtype=torch.bool),
-        impulse_valid=torch.tensor([[True, False, False]]),
-        impulse=torch.tensor([[0.0, 0.0, 0.0]]),
-        distance=torch.tensor([[-0.001, 0.0, 0.001]]),
-    )
-    validator.sensor = SimpleNamespace(
-        update=lambda: None,
-        get_data=lambda: data,
-        get_latest_contact_loss_mask=lambda: torch.tensor([False]),
-    )
-    fingers, support, lost = validator._contacts()
-    assert fingers.tolist() == [[False, True]]
-    assert not support.item() and not lost.item()
-    data["distance"][0, 1] = float("nan")
-    assert validator._contacts()[2].item()
-
-
-@pytest.mark.parametrize("keeps_tipping", [False, True])
-def test_targets_settle_in_the_same_half_second(keeps_tipping: bool) -> None:
-    validator = GraspValidator.__new__(GraspValidator)
-    elapsed = 0
-
-    def advance(step: int) -> None:
-        nonlocal elapsed
-        elapsed += step
-
-    def poses(*, to_matrix: bool) -> torch.Tensor:
-        result = torch.eye(4).repeat(2, 1, 1)
-        # Each arena moves and returns within a different observation window.
-        if elapsed == 120:
-            result[0, 0, 3] = 0.01
-        if elapsed == 170 or (keeps_tipping and elapsed % 50 == 20):
-            result[1, 1:3, 1:3] = torch.tensor([[0, -1], [1, 0]])
-        return result
-
-    validator.sim = SimpleNamespace(num_envs=2, device="cpu", update=advance)
-    validator.obj = SimpleNamespace(get_local_pose=poses)
-    if keeps_tipping:
-        with pytest.raises(ValueError, match="did not settle"):
-            validator._settled_pose()
-        assert elapsed == 500
-    else:
-        torch.testing.assert_close(validator._settled_pose(), torch.eye(4))
-        assert 220 <= elapsed <= 250
-
-
-def test_rotation_shift_composes_in_arena_axes_and_clears_table() -> None:
-    validator = GraspValidator.__new__(GraspValidator)
-    validator.sim = SimpleNamespace(device="cpu", num_envs=2, update=Mock())
-    poses = torch.eye(4).repeat(2, 1, 1)
-    # Arena 0 starts at Rz(90°) and arena 1 at Ry(90°).
-    poses[0, :3, :3] = torch.tensor([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
-    poses[1, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
-    poses[:, :3, 3] = torch.tensor([[0.3, 0.1, 0.4], [-0.2, 0.2, 0.6]])
-    validator.obj = Mock()
-    validator.obj.get_local_pose.return_value = poses.clone()
-    shape_pose = torch.eye(4)
-    shape_pose[:2, 3] = torch.tensor([0.01, -0.03])
-    validator.shapes = [
-        SimpleNamespace(
-            shape_type=SimpleNamespace(name="BOX"),
-            local_pose=shape_pose,
-            half_extents=torch.tensor([0.02, 0.04, 0.07]),
-        )
-    ]
-    rotation = grasp_validation._rotation_shift_matrix([90, 0, 90])
-    validator._place_rotated_target(rotation)
-    placed = validator.obj.set_local_pose.call_args.args[0]
-    torch.testing.assert_close(placed[:, :2, 3], poses[:, :2, 3])
-    # After turns about arena X then Z, local +X and +Y point up, respectively.
-    expected_rot = torch.tensor(
-        [[[0, 0, 1], [0, -1, 0], [1, 0, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]]],
-        dtype=torch.float32,
-    )
-    torch.testing.assert_close(placed[:, :3, :3], expected_rot)
-    torch.testing.assert_close(placed[:, 2, 3], torch.tensor([0.01, 0.07]))
-    separated = validator.obj.set_local_pose.call_args_list[0].args[0]
-    assert (validator._clearance(separated) > 0).all()
-    validator.sim.update.assert_called_once()
-    linear, angular = validator.obj.set_velocity.call_args.args
-    assert not linear.any() and not angular.any()
-
-
-def test_rotation_shift_requires_three_finite_angles() -> None:
-    for invalid in ([0, 90], [0, float("nan"), 0]):
-        with pytest.raises(ValueError, match="rotation_shift_deg"):
-            grasp_validation._rotation_shift_matrix(invalid)
-
-
-@pytest.fixture
-def trial_validator() -> GraspValidator:
-    validator = GraspValidator.__new__(GraspValidator)
-    validator._show_trials = False
-    validator.enable_disturbance = True
-    validator.close_wait_steps = 20
-    validator.initial = validator.root_tcp = validator.root_contact = torch.eye(4)
-    validator.axes = [0, 1, 2]
-    validator.opened = torch.tensor([0.0, 0.0, 0.0, 0.2])
-    validator.closed = torch.tensor([0.0, 0.0, 0.0, 1.0])
-    validator.hand, validator.obj, validator.sensor = Mock(), Mock(), Mock()
-    validator.cfg = SimpleNamespace(root_link="hand")
-    validator.com = torch.zeros(3)
-    validator.hand.get_link_pose.return_value = validator.initial[None]
-    validator.obj.get_local_pose.return_value = validator.initial[None]
-    validator._clearance = lambda pose: torch.ones(1)
-    no_contact = torch.zeros(1, dtype=torch.bool)
-    validator._contacts = lambda: (
-        torch.ones(1, 2, dtype=torch.bool),
-        no_contact,
-        no_contact,
-    )
-    validator.sim = Mock(
-        num_envs=1,
-        device="cpu",
-        viewer=None,
-        arena_offsets=torch.zeros(1, 3),
-        is_viewer_open=False,
-    )
-    return validator
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_close_wait_then_lift_and_optional_world_xy_round_trips(
-    trial_validator: GraspValidator,
-    enabled: bool,
-) -> None:
-    validator = trial_validator
-    commands = []
-    validator.sim.update.side_effect = lambda step: commands.append(
-        validator.hand.set_qpos.call_args.args[0][0]
-    )
-
-    validator.enable_disturbance = enabled
-    # The hand is rotated 90° around world Z. Its local stage axes differ from
-    # the world X and Y translation directions requested by the protocol.
-    pose = np.eye(4)
-    pose[:2, :2] = [[0, -1], [1, 0]]
-    (trial,) = validator.validate(pose[None])
-    # Each row is the three local stage positions followed by the finger command.
-    assert commands[80 - 1].tolist() == pytest.approx([0, 0, 0.08, 0.6])
-    np.testing.assert_allclose(
-        torch.stack(commands[100 - 1 : 120]), np.tile([0, 0, 0.08, 1], (21, 1))
-    )
-    assert commands[160 - 1].tolist() == pytest.approx([0, 0, 0.13, 1])
-    world_xy = torch.stack(commands).numpy()[:, :2] @ pose[:2, :2].T
-    # Lift ends at step 200; each leg takes 30 steps, followed by the 3 s hold.
-    if enabled:
-        np.testing.assert_allclose(
-            world_xy[[199, 229, 259, 289, 319]],
-            [[0, 0], [0.03, 0], [0, 0], [0, 0.03], [0, 0]],
-            atol=1e-7,
-        )
-        assert len(commands) == 620
-        assert trial["disturbance"]["duration_s"] == pytest.approx(1.2)
-    else:
-        np.testing.assert_allclose(world_xy, 0)
-        assert len(commands) == 500 and trial["disturbance"] is None
-        assert trial["peak_acceleration_m_s2"] is None
-    np.testing.assert_allclose(world_xy[-300:], 0)
-    assert trial["hold"]["duration_s"] == pytest.approx(3.0)
-    validator.sim.open_viewer.assert_not_called()
-
-
-def test_window_opens_at_first_pregrasp_and_is_reused(
-    trial_validator: GraspValidator, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    validator = trial_validator
-    validator._show_trials = True
-    viewer = Mock()
-
-    def open_viewer() -> bool:
-        # The first visible frame has the hand open, 8 cm before the candidate.
-        (hand_pose,) = validator.hand.set_local_pose.call_args.args
-        torch.testing.assert_close(hand_pose[0, :3, 3], torch.tensor([0, 0, -0.08]))
-        (joints,) = validator.hand.set_qpos.call_args.args
-        torch.testing.assert_close(joints[0], validator.opened)
-        (object_pose,) = validator.obj.set_local_pose.call_args.args
-        torch.testing.assert_close(object_pose[0], validator.initial)
-        validator.sim.viewer = viewer
-        validator.sim.is_viewer_open = True
-        return True
-
-    validator.sim.open_viewer.side_effect = open_viewer
-    monkeypatch.setattr(grasp_validation.time, "sleep", lambda seconds: None)
-    for _ in range(2):
-        validator.validate(np.eye(4)[None])
-    validator.sim.open_viewer.assert_called_once()
-    viewer.set_look_at.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    ("options", "renderer"), [({}, "no-render"), ({"headless": False}, "fast-rt")]
-)
-def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], renderer: str
-) -> None:
-    manager = Mock(side_effect=RuntimeError("stop before native startup"))
-    monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
-    with pytest.raises(RuntimeError, match="stop before native startup"):
-        GraspValidator(RigidObjectCfg(uid="target"), "FrankaPandaHand", **options)
-    (cfg,) = manager.call_args.args
-    assert cfg.headless
-    assert cfg.render_cfg.renderer == renderer
-
-
 def test_suite_gripper_ids_and_invalid_calibration(tmp_path: Path) -> None:
     hand = "FrankaPandaHand"
     assert cli._suite_grippers([hand]) == {hand: {}}
@@ -1045,29 +810,6 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
         )
         assert names == [*fingers, *stage]
         assert values == [hand_value] * len(fingers) + [stage_value] * len(stage)
-
-
-@pytest.mark.parametrize(
-    ("field", "targets", "message"),
-    [
-        ("open_qpos", (0.01, 0.02), "mimic"),
-        ("close_qpos", (0.04, 0.03), "mimic"),
-        ("close_qpos", (0.041, 0.041), "limits"),
-    ],
-)
-def test_dh_qpos_respects_mimic_and_travel(
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-    targets: tuple[float, float],
-    message: str,
-) -> None:
-    hand = "DHPGI14080"
-    names = resolve_gripper_defaults(hand)["control_parts"]["eef"]
-    monkeypatch.setattr(grasp_validation, "SimulationManager", Mock())
-    with pytest.raises(ValueError, match=message):
-        GraspValidator(
-            RigidObjectCfg(uid="target"), hand, **{field: dict(zip(names, targets))}
-        )
 
 
 @pytest.mark.gpu

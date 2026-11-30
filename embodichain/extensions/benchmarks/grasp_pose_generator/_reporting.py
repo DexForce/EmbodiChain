@@ -26,7 +26,7 @@ import tempfile
 
 from .metrics import _METRICS
 
-_PROTOCOL_VERSION = 6
+_PROTOCOL_VERSION = 7
 
 
 def _export_trials(out, cases):

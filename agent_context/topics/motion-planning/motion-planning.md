@@ -148,29 +148,32 @@ For stale obstacles inspect identity/capabilities; for duration or acceleration
 changes inspect normalization and the destination clock before tuning limits.
 Tests target production owners rather than importing tutorial implementations.
 
-For physical single-object grasp evaluation, the installed
-`embodichain.extensions.benchmarks.grasp_pose_generator` runner freezes ranked object-local
-TCPs and delegates one physical trial per candidate to
-`embodichain.lab.sim.grasp_validation.GraspValidator`. The
-[physical suite](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
-owns per-hand TCP, drive stiffness, effort limits and open/closed joint targets, the pre-lift
-closure wait, dataset discovery, initial rotations by category and attempt budgets.
-Candidate collision geometry uses the same open command as the physical approach.
-The suite sets the open-hand clearance for generated candidates. External
-candidate files go directly to physical validation.
-Results are grouped by gripper, object category and their combination.
-When disturbance is enabled, the lifted gripper makes consecutive round trips
-along world +X and +Y before the stationary hold. The visual-check preset
-inherits this setting for one grasp per gripper and category. The validator
-applies hard coupling to gripper mimic joints on PhysX.
-Generation and execution share the catalog variant and frames, and use the
-same standalone URDF. Suite asset roots can reference registered datasets
-through `get_data_path()` or directories relative to the suite file.
-For a downloaded DexTrove tabletop subset, `run --dextrove-root DIR` discovers
-the exclusive categories, records backend-specific single-rigid eligibility
-and runs all eligible objects with the bundled grippers.
-For simultaneous evaluation of unlike hand/object pairs, the suite runner's
-`run --grid COUNT` places up to COUNT pairs on a square grid with
-isolated collision groups and one shared PhysX
-scene clock. The default runner batches candidates for one pair across arenas.
-The legacy CoffeeCup sweep measures geometric sampling and selection.
+## Physical grasp validation
+
+`embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
+one object-from-TCP pose per replicated arena. The hand closes, lifts, optionally
+moves 3 cm out and back along world +X and then +Y, and holds for three seconds.
+`drop_objects()` and `restore_placement()` support replay from measured resting
+poses, including a different pose in each arena.
+
+`embodichain affordance label-grasps` samples settled placements and world-space
+approaches to qualify object-local TCPs. Sampling parameters live in
+`embodichain/lab/sim/affordance/grasp/config.py`. See the
+[CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md) for
+mixed-placement batches, checkpoints and pose NMS. Before `run-task`,
+`affordance precompute-grasp-cache` prepares labels for each deployment's
+resolved hand commands and final TCP. Atomic Skills key labels on the hand's
+drives, contacts, backend and open/grasp commands, then filter by the live
+approach and calibrated closing axis before ranking and batch IK. A missing
+cache is reported during planning.
+
+The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
+freezes ranked object-local TCPs and records one physical trial per candidate.
+Its suite configures the hand, drives, open/closed commands, pre-lift wait,
+disturbance, object placements and attempt budgets. Generation and execution
+share the hand URDF, variant, frames and open command. External candidates
+go directly to physical validation. Results are grouped by gripper and object
+category. `run --grid COUNT` advances up to COUNT isolated hand/object pairs
+on one PhysX clock. The ordinary runner batches candidates for one pair
+across arenas. `run --dextrove-root DIR` discovers the downloaded subset's
+exclusive categories and records single-rigid eligibility for the chosen backend.

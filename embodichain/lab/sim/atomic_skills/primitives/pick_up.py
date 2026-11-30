@@ -18,6 +18,11 @@
 
 from __future__ import annotations
 
+from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    pickup_adjustment,
+    grasp_commands,
+    select_ranked_grasp,
+)
 from embodichain.lab.sim.atomic_skills.continuation import PlanContinuationResult
 from embodichain.lab.sim.atomic_skills.primitives.contact import (
     ContactPickUpGoal,
@@ -26,11 +31,14 @@ from embodichain.lab.sim.atomic_skills.primitives.contact import (
     _begin_contact_phase,
 )
 
+from collections.abc import Callable
 import math
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 import torch
+
+from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
 
 from embodichain.lab.sim.motion.planners.utils import interpolate_xpos_batched
 from embodichain.utils import logger
@@ -47,8 +55,8 @@ from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     require_shared_task_state_key,
     split_joint_trajectory_at_pose,
 )
-from embodichain.lab.sim.atomic_skills.affordance import AntipodalAffordance
-from embodichain.lab.sim.atomic_skills.affordance_sampling import (
+from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+from embodichain.lab.sim.affordance.sampling import (
     AffordancePoseCandidates,
     AffordanceSample,
 )
@@ -240,7 +248,8 @@ class PickUpOptions(SkillOptions):
     grasp_variant: str = "closest"
     """Symmetric TCP-roll variant to select after feasibility screening.
 
-    The default ``"closest"`` preserves selection of the feasible original or
+    Physical labels preserve the exact tested TCP. An explicit mirror is applied
+    before physical validation. For a geometry-only service, ``"closest"`` uses selection of the feasible original or
     mirrored grasp with the smallest rotation error from the current TCP.
     ``"original"`` and ``"mirrored"`` force one side and report an infeasible
     pickup when that side cannot pass the kinematic checks. Explicit goal
@@ -798,20 +807,53 @@ class PickUp(
             grasp,
             participant="PickUp primary participant",
         )
-        hand_open_qpos = grasp.joint_positions(
-            OPEN_COMMAND,
-            num_envs=context.batch_size,
-            device=self.device,
-            dtype=context.robot.qpos.dtype,
-        )
-        hand_grasp_qpos = grasp.joint_positions(
-            GRASP_COMMAND,
+        hand_open_qpos, hand_grasp_qpos = grasp_commands(
+            grasp,
             num_envs=context.batch_size,
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
         state = context
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
+
+        checked_trajectory = None
+
+        def pickup_trajectory(
+            poses: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            return self._get_full_pickup_trajectory(
+                poses,
+                start_arm_qpos,
+                state.last_qpos,
+                request.motion_policy,
+                options,
+                approach_direction,
+                manipulator,
+                end_effector,
+                hand_open_qpos,
+                hand_grasp_qpos,
+                context.require_control_dt(),
+                contact_grasp=isinstance(target, ContactGraspGoal),
+                env_ids=context.env_ids,
+            )
+
+        sampling = context.affordance_sampling
+        check_path = sampling.check_grasp_approach if sampling is not None else None
+
+        def check_selection(poses: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
+            nonlocal checked_trajectory
+            checked_trajectory = pickup_trajectory(poses)
+            success, full, lengths = checked_trajectory
+            selected = active & success.reshape_as(active)
+            clear = selected.clone()
+            if context.planning_mask is not None:
+                selected = selected & context.planning_mask
+            if selected.any():
+                clear[selected] = check_path(
+                    context.env_ids[selected], full[selected, : lengths["approach"]]
+                )
+            return clear
+
         if isinstance(target, ContactGraspGoal):
             object_pose = None
             affordance_sample = None
@@ -860,6 +902,12 @@ class PickUp(
                         options,
                         approach_direction,
                         context,
+                        hand_commands=(hand_open_qpos, hand_grasp_qpos),
+                        **(
+                            {"check_selection": check_selection}
+                            if check_path is not None
+                            else {}
+                        ),
                         sample_key=(request.invocation_id or self.skill_id) + ":grasp",
                     )
                     is_success = affordance_sample.success
@@ -902,20 +950,8 @@ class PickUp(
                 request, context, message="Failed to resolve a grasp pose."
             )
 
-        trajectory_success, full, segment_lengths = self._get_full_pickup_trajectory(
-            grasp_xpos,
-            start_arm_qpos,
-            state.last_qpos,
-            request.motion_policy,
-            options,
-            approach_direction,
-            manipulator,
-            end_effector,
-            hand_open_qpos,
-            hand_grasp_qpos,
-            context.require_control_dt(),
-            contact_grasp=isinstance(target, ContactGraspGoal),
-            env_ids=context.env_ids,
+        trajectory_success, full, segment_lengths = (
+            checked_trajectory or pickup_trajectory(grasp_xpos)
         )
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
@@ -1216,12 +1252,41 @@ class PickUp(
         approach_direction: torch.Tensor,
         context: PlanningContext,
         *,
+        hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
+        check_selection: (
+            Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
+        ) = None,
     ) -> AffordanceSample:
         affordance = semantics.affordance
         if not isinstance(affordance, AntipodalAffordance):
             raise ValueError("PickUp grasp sampling requires AntipodalAffordance.")
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
+        validated_labels = validated_label_provider(generator, hand_commands)
+        if validated_labels is not None:
+            local, order, cache_key = validated_labels(
+                affordance.mesh_vertices,
+                affordance.mesh_triangles,
+                affordance.validation_attrs,
+                object_pose,
+                approach_direction,
+                options.pick_object_part,
+                on_support=affordance.mesh_scope == "object",
+                pose_adjustment=pickup_adjustment(options),
+            )
+            return self._select_validated_grasp(
+                local,
+                order,
+                cache_key,
+                object_pose,
+                start_qpos,
+                manipulator,
+                options,
+                approach_direction,
+                context,
+                sample_key,
+                check_selection=check_selection,
+            )
         obj_longest_axis = None
         is_positive_part = True
         if options.pick_object_part != "center":
@@ -1283,6 +1348,108 @@ class PickUp(
         )
         grasp_variants = torch.matmul(grasp_variants, grasp_frame_to_eef)
 
+        pickup_success = self._grasp_path_feasibility(
+            grasp_variants,
+            object_poses,
+            start_qpos,
+            manipulator,
+            options,
+            approach_direction,
+        )
+
+        start_xpos = self.robot.compute_fk(
+            qpos=start_qpos,
+            name=manipulator.control_part,
+            to_matrix=True,
+            **(
+                {"env_ids": self.planning_services.env_ids}
+                if self.planning_services.env_ids is not None
+                else {}
+            ),
+        )
+        start_quat = quat_from_matrix(start_xpos[:, :3, :3])
+        # Preserve the established preference between symmetric roll variants;
+        # use the upright-adjusted pose only for feasibility and execution.
+        selection_eef_variants = torch.matmul(
+            selection_variants,
+            grasp_frame_to_eef,
+        )
+        variant_quat = quat_from_matrix(selection_eef_variants[..., :3, :3])
+        start_quat = start_quat[:, None, None, :].expand_as(variant_quat)
+        rotation_error = quat_error_magnitude(
+            variant_quat.reshape(-1, 4),
+            start_quat.reshape(-1, 4),
+        ).reshape(num_envs, n_pose, 2)
+        if options.grasp_variant == "closest":
+            feasible_rotation_error = torch.where(
+                pickup_success,
+                rotation_error,
+                torch.full_like(rotation_error, torch.inf),
+            )
+            best_variant_idx = feasible_rotation_error.argmin(dim=2)
+        else:
+            # A forced variant keeps its own feasibility result instead of
+            # falling back to the other side after screening.
+            variant_index = 0 if options.grasp_variant == "original" else 1
+            best_variant_idx = torch.full(
+                (num_envs, n_pose),
+                variant_index,
+                dtype=torch.long,
+                device=self.device,
+            )
+
+        env_idx = torch.arange(num_envs, device=self.device)[:, None]
+        pose_idx = torch.arange(n_pose, device=self.device)[None, :]
+        selected_grasp_xpos = grasp_variants[env_idx, pose_idx, best_variant_idx]
+        ik_success = pickup_success[env_idx, pose_idx, best_variant_idx]
+        return selected_grasp_xpos, ik_success
+
+    def _select_validated_grasp(
+        self,
+        local: torch.Tensor,
+        order: torch.Tensor,
+        cache_key: str,
+        object_pose: torch.Tensor,
+        start_qpos: torch.Tensor,
+        manipulator: JointPositionTarget,
+        options: PickUpOptions,
+        direction: torch.Tensor,
+        context: PlanningContext,
+        sample_key: str,
+        *,
+        check_selection: (
+            Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
+        ) = None,
+    ) -> AffordanceSample:
+        """Screen physical labels in cost/alignment order without changing the TCP."""
+        return select_ranked_grasp(
+            (local, order, cache_key),
+            object_pose,
+            context.env_ids,
+            sample_key,
+            lambda poses: self._grasp_path_feasibility(
+                poses.unsqueeze(2),
+                object_pose,
+                start_qpos,
+                manipulator,
+                options,
+                direction,
+            ).squeeze(2),
+            sampling=context.affordance_sampling,
+            check_selection=check_selection,
+        )
+
+    def _grasp_path_feasibility(
+        self,
+        grasp_variants: torch.Tensor,
+        object_poses: torch.Tensor,
+        start_qpos: torch.Tensor,
+        manipulator: JointPositionTarget,
+        options: PickUpOptions,
+        approach_direction: torch.Tensor,
+    ) -> torch.Tensor:
+        """Check the approach, close, lift and any requested transport waypoints."""
+        num_envs = len(object_poses)
         pre_grasp_variants = grasp_variants.clone()
         candidate_approach = (
             approach_direction[:, None, None, :]
@@ -1353,52 +1520,7 @@ class PickUp(
                 f"downstream={downstream_success_counts}."
             )
 
-        start_xpos = self.robot.compute_fk(
-            qpos=start_qpos,
-            name=manipulator.control_part,
-            to_matrix=True,
-            **(
-                {"env_ids": self.planning_services.env_ids}
-                if self.planning_services.env_ids is not None
-                else {}
-            ),
-        )
-        start_quat = quat_from_matrix(start_xpos[:, :3, :3])
-        # Preserve the established preference between symmetric roll variants;
-        # use the upright-adjusted pose only for feasibility and execution.
-        selection_eef_variants = torch.matmul(
-            selection_variants,
-            grasp_frame_to_eef,
-        )
-        variant_quat = quat_from_matrix(selection_eef_variants[..., :3, :3])
-        start_quat = start_quat[:, None, None, :].expand_as(variant_quat)
-        rotation_error = quat_error_magnitude(
-            variant_quat.reshape(-1, 4),
-            start_quat.reshape(-1, 4),
-        ).reshape(num_envs, n_pose, 2)
-        if options.grasp_variant == "closest":
-            feasible_rotation_error = torch.where(
-                pickup_success,
-                rotation_error,
-                torch.full_like(rotation_error, torch.inf),
-            )
-            best_variant_idx = feasible_rotation_error.argmin(dim=2)
-        else:
-            # A forced variant keeps its own feasibility result instead of
-            # falling back to the other side after screening.
-            variant_index = 0 if options.grasp_variant == "original" else 1
-            best_variant_idx = torch.full(
-                (num_envs, n_pose),
-                variant_index,
-                dtype=torch.long,
-                device=self.device,
-            )
-
-        env_idx = torch.arange(num_envs, device=self.device)[:, None]
-        pose_idx = torch.arange(n_pose, device=self.device)[None, :]
-        selected_grasp_xpos = grasp_variants[env_idx, pose_idx, best_variant_idx]
-        ik_success = pickup_success[env_idx, pose_idx, best_variant_idx]
-        return selected_grasp_xpos, ik_success
+        return pickup_success
 
     def _approach_alignment_mask(
         self,

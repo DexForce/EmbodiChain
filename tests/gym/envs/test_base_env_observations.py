@@ -69,3 +69,148 @@ def test_proprioception_selects_joints_without_adding_batch_dims(num_envs: int) 
                 proprioception[key], joint_values + env_offsets + offset
             )
         assert proprioception.batch_size == torch.Size([num_envs])
+
+
+class _CountingEnv(BaseEnv):
+    """Use the production step and acquisition paths with a two-row frame clock."""
+
+    def __init__(self):
+        self._num_envs = 2
+        self.active_joint_ids = [0]
+        self._elapsed_steps = torch.zeros(2, dtype=torch.long)
+        self.max_episode_steps = 30
+        self.cfg = SimpleNamespace(ignore_terminations=False)
+        self.episode_context = SimpleNamespace(episode_ids=(0, 0))
+        self.clock = torch.zeros(2, 1)
+        self.robot = SimpleNamespace(
+            get_proprioception=lambda: TensorDict({"qpos": self.clock}, [2])
+        )
+        self.sim = SimpleNamespace(
+            device=torch.device("cpu"),
+            render_frame=nullcontext,
+            render_camera_group=Mock(),
+        )
+        self._camera_group_ids = [1]
+        self.camera = SimpleNamespace(
+            update=Mock(),
+            get_data=Mock(side_effect=lambda: self.clock.clone()),
+            requires_substep_update=False,
+        )
+        self.sensors = {"camera": self.camera}
+        self._profiler = SimpleNamespace(section=lambda *args, **kwargs: nullcontext())
+        self.finish = torch.tensor([False, False])
+        self.require_camera = False
+
+    def _can_skip_step_sensors(self):
+        return not self.require_camera
+
+    def _advance_physics(self):
+        self.clock += 1
+
+    def reset(self, *, seed=None, options=None):
+        rows = (options or {}).get("reset_ids", slice(None))
+        self.clock[rows] = 0
+        self._elapsed_steps[rows] = 0
+        return self.get_obs(), {}
+
+    def get_reward(self, obs, action, info):
+        if self.require_camera:
+            return obs["sensor", "camera"].flatten()
+        return super().get_reward(obs, action, info)
+
+    def get_info(self):
+        return {"success": self.finish.clone()}
+
+
+def test_one_step_request_consumes_only_requested_camera_frames():
+    import gymnasium as gym
+    from embodichain.lab.gym.envs import StepObservationWrapper
+
+    raw = _CountingEnv()
+    env = StepObservationWrapper(gym.wrappers.OrderEnforcing(raw))
+    env.request_step_observation("proprio")
+    with pytest.raises(gym.error.ResetNeeded):
+        env.step(None)
+    assert "sensor" in env.reset()[0]
+    assert "sensor" in env.step(None)[0]
+
+    env.request_step_observation("proprio")
+    before = raw.camera.get_data.call_count
+    obs = env.step(None)[0]
+    assert set(obs.keys()) == {"robot"} and obs.batch_size == torch.Size([2])
+    assert (
+        raw.camera.get_data.call_count
+        == raw.sim.render_camera_group.call_count
+        == before
+    )
+    assert torch.all(env.step(None)[0]["sensor", "camera"] == 3)
+
+    env.request_step_observation("proprio")
+    assert "sensor" in env.reset()[0]
+    assert "sensor" in env.step(None)[0]
+
+    env.request_step_observation("proprio")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            raw, "_advance_physics", Mock(side_effect=RuntimeError("physics"))
+        )
+        with pytest.raises(RuntimeError, match="physics"):
+            env.step(None)
+    assert "sensor" in env.step(None)[0]
+
+    raw.require_camera = True
+    env.request_step_observation("proprio")
+    obs, reward, *_ = env.step(None)
+    assert set(obs.keys()) == {"robot"}
+    torch.testing.assert_close(reward, torch.tensor([3.0, 3.0]))
+
+
+def test_proprio_request_preserves_terminal_rows_at_inner_and_outer_deadlines():
+    import gymnasium as gym
+    from embodichain.lab.gym.envs import StepObservationWrapper
+
+    raw = _CountingEnv()
+    pixels = torch.empty_like(raw.clock)
+
+    def image():
+        # A capture can depend on the whole batch and reuse its storage.
+        return pixels.copy_(raw.clock + 10 * raw.clock[:1])
+
+    raw.camera.get_data.side_effect = image
+    env = StepObservationWrapper(gym.wrappers.TimeLimit(raw, max_episode_steps=2))
+    env.reset()
+    raw.finish[0] = True
+    env.request_step_observation("proprio")
+    obs, _, _, _, info = env.step(None)
+    assert set(obs.keys()) == {"robot"}
+    assert obs["robot", "qpos"].flatten().tolist() == [0, 1]
+    assert info["terminal_env_ids"].tolist() == [0]
+    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[11]]
+
+    # Gym now times out both rows; the host resets the successful first row.
+    env.request_step_observation("proprio")
+    obs, _, terminated, truncated, info = env.step(None)
+    assert bool(truncated) and terminated.tolist() == [True, False]
+    assert info["terminal_observation_mask"].tolist() == [False, True]
+    assert info["terminal_env_ids"].tolist() == [0, 1]
+    assert pixels.tolist() == [[0], [2]]
+    assert info["terminal_observation"]["sensor", "camera"].tolist() == [[11], [12]]
+    assert obs["robot", "qpos"].flatten().tolist() == [0, 2]
+
+
+def test_unknown_wrapper_receives_fresh_sensor_frame_before_policy_projection():
+    import gymnasium as gym
+    from embodichain.lab.gym.envs import StepObservationWrapper
+
+    class ImageConsumer(gym.Wrapper):
+        def step(self, action):
+            obs, reward, terminated, truncated, info = self.env.step(action)
+            info["recorded"] = obs["sensor", "camera"].clone()
+            return obs["robot", "qpos"], reward, terminated, truncated, info
+
+    env = StepObservationWrapper(ImageConsumer(_CountingEnv()))
+    env.reset()
+    env.request_step_observation("proprio")
+    obs, _, _, _, info = env.step(None)
+    assert set(obs.keys()) == {"robot"}
+    assert info["recorded"].tolist() == [[1], [1]]

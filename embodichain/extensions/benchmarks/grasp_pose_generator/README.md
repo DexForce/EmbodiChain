@@ -84,7 +84,7 @@ The override also works for the ordinary sequential runner.
 The grid uses the default PhysX backend and one native arena. Candidate
 generation runs per pair. Candidate rank, grasp outcome and checkpoint are
 recorded separately for each pair. Between candidate ranks, the grid parks
-the hands and lets the targets settle again at the configured placement.
+the hands, restores each target's measured resting pose and checks support contact.
 Reuse the same suite, grid count, spacing and output directory when resuming.
 Grid runs report wall-clock time for the
 whole run because the pairs share their physics steps. Contact-sensitive grasps
@@ -219,6 +219,9 @@ The gripper then holds still for 3 s. Setting `enable_disturbance: false`
 starts the same hold immediately after lift.
 
 The protocol and the disturbance setting are part of the checkpoint identity.
+Protocol v7 uses the shared validator's URDF mount calibration, hand drive
+settings and resting-pose restoration. Cases measured with earlier protocols
+are run again on resume.
 `--resume` reuses trials from the matching protocol. Changing the wait or
 target mass also selects a new checkpoint.
 Labels use collision clearance, support contact, continuous retention and
@@ -237,7 +240,7 @@ Conditional disturbance retention uses the trials that entered the combined
 X/Y motion. The JSON includes case inventory, stage diagnostics, bootstrap
 intervals over object instances and paired method differences.
 
-Each Parquet trial in `trials/v6/` records one candidate rank, its gripper,
+Each Parquet trial in `trials/v7/` records one candidate rank, its gripper,
 object instance, category and disturbance setting. Use a
 fresh output directory when switching datasets or replacing referenced USD
 layers. Checkpoints retain user-supplied candidate metadata such as score
