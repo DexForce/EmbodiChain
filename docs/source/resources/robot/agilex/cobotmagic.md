@@ -76,6 +76,36 @@ sim.update(step=1)
 - **joint_drive_props**: Joint drive properties (stiffness, damping, max effort, etc.)
 - **attrs**: Rigid body physical attributes (mass, friction, damping, etc.)
 
+### Arm variants
+
+Set `arm_variant` to select the J6 position limits for both arms.
+
+| Variant | Source | J6 (rad) |
+| --- | --- | --- |
+| `legacy` (default) | CobotMagic V100 URDF | −2.0944 to 2.0944 |
+| `new` | [Official AgileX PiPER URDF](https://github.com/agilexrobotics/agx_arm_urdf/blob/680fa925cd00db7e2628563d2edc5540963045de/piper/urdf/piper_description.urdf#L179-L185) | −2.9670597 to 2.9670597 |
+
+`new` uses a cached copy of the V100 URDF with the PiPER J6 limits. Both
+variants use the selected URDF for simulation and inverse kinematics.
+
+In Python, select the variant when constructing the configuration.
+
+```python
+from embodichain.extensions.robots import CobotMagicCfg
+
+legacy_cfg = CobotMagicCfg.from_dict({"arm_variant": "legacy"})
+new_cfg = CobotMagicCfg.from_dict({"arm_variant": "new"})
+```
+
+In a task embodiment YAML, set the same field under `simulation`.
+
+```yaml
+simulation:
+  class_type: CobotMagic
+  uid: CobotMagic
+  arm_variant: new
+```
+
 ### 2. Custom Usage Example
 
 ```python

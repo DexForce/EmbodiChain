@@ -98,13 +98,22 @@ class TestAgilexPiperX:
             if mounted
             else {"arm": _ARM_JOINTS}
         )
-        assert (
-            cfg.build_pk_serial_chain()["arm"].get_joint_parameter_names()
-            == _ARM_JOINTS
-        )
+        chain = cfg.build_pk_serial_chain()["arm"]
+        assert chain.get_joint_parameter_names() == _ARM_JOINTS
+        j6_limits = [-2.9670597, 2.9670597]
+        assert [chain.low[-1], chain.high[-1]] == pytest.approx(j6_limits)
 
         robot = self.sim.add_robot(cfg)
         self.sim.prepare()
+        assert robot.get_qpos_limits(name="arm")[0, -1].tolist() == pytest.approx(
+            j6_limits
+        )
+        solver = robot.get_solver("arm")
+        assert solver is not None
+        assert [
+            solver.lower_qpos_limits[-1].item(),
+            solver.upper_qpos_limits[-1].item(),
+        ] == pytest.approx(j6_limits)
         home = robot.get_qpos(name="arm").clone()
         qpos = home + torch.tensor([[0.14, 0.10, -0.08, 0.11, -0.12, 0.18]])
         robot.set_qpos(qpos, name="arm", target=False)

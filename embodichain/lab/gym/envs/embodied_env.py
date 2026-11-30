@@ -547,6 +547,95 @@ class EmbodiedEnv(BaseEnv):
         ("DatasetManager", "dataset_manager"),
     )
 
+    _proprio_step_task: type[EmbodiedEnv] | None = None
+
+    @classmethod
+    def declare_proprio_step_support(cls) -> None:
+        """Declare that this exact task class can run its step hooks on robot state.
+
+        The runtime separately checks configured managers and recording on each
+        request. Subclasses with additional hooks must qualify independently.
+        """
+        cls._proprio_step_task = cls
+
+    def _can_skip_step_sensors(self) -> bool:
+        """Check live consumers before omitting an otherwise optional camera frame."""
+        from .managers.actions import JointPositionAction, ParallelGripperAction
+        from .managers.events import set_visual_object_pose_from_env
+        from .managers.randomization.spatial import (
+            randomize_rigid_object_pose,
+            randomize_target_pose,
+        )
+
+        if type(self) is not self._proprio_step_task:
+            return False
+        if self.rollout_buffer is not None or self.cfg.record_trajectory:
+            return False
+        if (
+            any(
+                consumer is not None
+                for consumer in (
+                    self.dataset_manager,
+                    self.termination_manager,
+                    self.physical_objective,
+                    self._task_program_adapter,
+                    self._active_task_program_bridge,
+                    self._physical_replay,
+                )
+            )
+            or self._evaluation_recording
+        ):
+            return False
+        # Empty managers are part of the normal YAML deployment.
+        obs = self.observation_manager
+        if obs is not None and (
+            type(obs) is not ObservationManager
+            or obs.has_history
+            or obs.has_raw_channels
+            or any(obs.active_functors.values())
+        ):
+            return False
+        reward = self.reward_manager
+        if reward is not None and (
+            type(reward) is not RewardManager or any(reward.active_functors.values())
+        ):
+            return False
+        events = self.event_manager
+        if events is not None and (
+            type(events) is not EventManager
+            or any(mode != "reset" for mode in events.available_modes)
+            or any(
+                events.get_functor_cfg(name).func
+                not in (
+                    randomize_rigid_object_pose,
+                    randomize_target_pose,
+                    set_visual_object_pose_from_env,
+                )
+                for name in events.active_functors.get("reset", ())
+            )
+        ):
+            return False
+        actions = self.action_manager
+        if actions is not None and (
+            type(actions) is not ActionManager
+            or any(
+                type(actions.get_term(name))
+                not in (JointPositionAction, ParallelGripperAction)
+                for name in actions.active_functors
+            )
+        ):
+            return False
+        # A callback installed on this instance can override a qualified class hook.
+        if any(
+            callable(value) and callable(getattr(type(self), name, None))
+            for name, value in vars(self).items()
+        ):
+            return False
+        return bool(self.sensors) and all(
+            type(sensor) is Camera and sensor.cfg.sample_phase is None
+            for sensor in self.sensors.values()
+        )
+
     @classmethod
     def __init_subclass__(cls, **kwargs):
         """Automatically wrap subclass demo-action builders with shape checks.
