@@ -52,11 +52,16 @@ skill_profile:
   profile_id: w1_030_calibrated
   command_presets: []
   resources:
-  - resource_id: w1
+  - resource_id: right
     endpoints:
     - endpoint_id: motion
-      control_part: w1_drives
-      capabilities: [motion.joint_position]
+      control_part: right_arm
+      capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities: [interaction.grasp]
+      gripper: right_eef
+      command_preset: right_parallel_gripper
 grippers:
   left_eef:
     class_type: CobotMagicV100Gripper

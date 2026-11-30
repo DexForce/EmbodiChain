@@ -90,33 +90,8 @@ class _Feedback:
 
 
 @dataclass(frozen=True, slots=True)
-class _JointTrack:
-    """A calibrated position stream on the environment control grid."""
-
-    step_dt: float
-    joint_names: tuple[str, ...]
-    positions: tuple[tuple[float, ...], ...]
-
-    @property
-    def steps(self) -> int:
-        return len(self.positions) - 1
-
-    def for_robot(self, robot: Robot) -> np.ndarray:
-        source = {name: index for index, name in enumerate(self.joint_names)}
-        names = tuple(robot.joint_names)
-        if set(source) != set(names) or len(names) != robot.dof:
-            raise ValueError(
-                "The authored joint track must cover the robot's movable joints."
-            )
-        positions = np.asarray(self.positions, dtype=np.float32)
-        if not np.isfinite(positions).all():
-            raise ValueError("Joint track values must be representable as float32.")
-        return np.ascontiguousarray(positions[:, [source[name] for name in names]])
-
-
-@dataclass(frozen=True, slots=True)
 class _TrajectoryPhaseFactory:
-    motion: _CartesianTrack | _JointTrack
+    motion: _CartesianTrack
     phases: tuple[_Phase, ...]
     feedback: _Feedback | None
 
@@ -132,8 +107,7 @@ class _TrajectoryPhaseFactory:
 
     def validate_scene_declaration(self, scene: SceneManifest) -> None:
         """Validate the trajectory's bound pose references before assembly."""
-        if isinstance(self.motion, _CartesianTrack):
-            self.motion.validate_scene(scene)
+        self.motion.validate_scene(scene)
 
     def create(
         self,
@@ -171,23 +145,18 @@ class _TrajectoryPhaseFactory:
             raise ValueError(
                 "The planned path exceeds the environment episode horizon."
             )
-        if isinstance(self.motion, _JointTrack):
-            source = _TrajectorySource(
-                robot, self.phases, self.motion.for_robot(robot), None, dt
-            )
-        else:
-            plan = _resolve_and_plan_track(self.motion, robot, scene_registry)
-            source = _TrajectorySource(
-                robot, self.phases, plan.positions, plan.poses, dt, limits=plan.limits
-            )
-            if self.feedback is not None:
-                feedback = self.feedback
-                obj = simulation.get_articulation(feedback.articulation_uid)
-                if obj is None:
-                    raise ValueError(
-                        f"Trajectory feedback articulation {feedback.articulation_uid!r} is missing."
-                    )
-                source.set_feedback(feedback, obj, self.motion.tool_link, plan)
+        plan = _resolve_and_plan_track(self.motion, robot, scene_registry)
+        source = _TrajectorySource(
+            robot, self.phases, plan.positions, plan.poses, dt, limits=plan.limits
+        )
+        if self.feedback is not None:
+            feedback = self.feedback
+            obj = simulation.get_articulation(feedback.articulation_uid)
+            if obj is None:
+                raise ValueError(
+                    f"Trajectory feedback articulation {feedback.articulation_uid!r} is missing."
+                )
+            source.set_feedback(feedback, obj, self.motion.tool_link, plan)
         source_id = uuid4().hex
         engine.planning_services.register_joint_trajectory_source(source_id, source)
         # Registrations retain lowerer identities. The engine owns each source.
@@ -237,7 +206,7 @@ class _TrajectorySource:
         robot: Robot,
         phases: tuple[_Phase, ...],
         positions: np.ndarray,
-        poses: np.ndarray | None,
+        poses: np.ndarray,
         dt: float,
         *,
         limits: _TrackLimits | None = None,
@@ -327,7 +296,6 @@ class _TrajectorySource:
                 return self._last_chunk[2]
             feedback = self._feedback
             assert feedback is not None
-            assert self._poses is not None
             corrected = np.empty_like(positions)
             corrected[:1] = (
                 self._robot.get_qpos(target=True).cpu().numpy()
@@ -390,53 +358,16 @@ class _TrajectorySource:
         )
 
 
-def _decode_joint_track(value: object, *, path: str) -> _JointTrack:
-    from .configured import _finite_tuple, _identifier, _integer, _mapping, _sequence
-
-    cfg = _mapping(
-        value,
-        path=path,
-        required=frozenset({"control_hz", "joint_names", "positions"}),
-    )
-    frequency = _integer(cfg["control_hz"], path=f"{path}.control_hz", minimum=1)
-    names = tuple(
-        _identifier(name, path=f"{path}.joint_names")
-        for name in _sequence(cfg["joint_names"], path=f"{path}.joint_names")
-    )
-    if not names or len(set(names)) != len(names):
-        raise ValueError(f"{path}.joint_names must contain unique joint names.")
-    positions = tuple(
-        _finite_tuple(
-            row, expected_length=len(names), path=f"{path}.positions[{index}]"
-        )
-        for index, row in enumerate(
-            _sequence(cfg["positions"], path=f"{path}.positions")
-        )
-    )
-    if len(positions) < 2:
-        raise ValueError(
-            f"{path}.positions needs an initial row and at least one command."
-        )
-    return _JointTrack(1 / frequency, names, positions)
-
-
 def _decode_trajectory_phase(value: object, *, path: str) -> _TrajectoryPhaseFactory:
     from .configured import _boolean, _identifier, _integer, _mapping, _sequence
 
     cfg = _mapping(
         value,
         path=path,
-        required=frozenset({"kind", "phases"}),
-        optional=frozenset({"feedback", "motion", "joint_track"}),
+        required=frozenset({"kind", "motion", "phases"}),
+        optional=frozenset({"feedback"}),
     )
-    if ("joint_track" in cfg) == ("motion" in cfg):
-        raise ValueError(f"{path} requires exactly one of motion and joint_track.")
-    if "joint_track" in cfg:
-        if "feedback" in cfg:
-            raise ValueError(f"{path}.feedback requires a Cartesian track.")
-        motion = _decode_joint_track(cfg["joint_track"], path=f"{path}.joint_track")
-    else:
-        motion = _decode_cartesian_track(cfg["motion"], path=f"{path}.motion")
+    motion = _decode_cartesian_track(cfg["motion"], path=f"{path}.motion")
     if not isinstance(cfg["phases"], dict) or not cfg["phases"]:
         raise ValueError(f"{path}.phases must be a nonempty mapping.")
     phases = []
@@ -463,15 +394,16 @@ def _decode_trajectory_phase(value: object, *, path: str) -> _TrajectoryPhaseFac
             raise ValueError(f"{key} cannot join current state and use grasp feedback.")
         phases.append(_Phase(_identifier(name, path=key), start, end, join, adaptive))
         previous = end
-    feedback = None
-    if "feedback" in cfg:
-        assert isinstance(motion, _CartesianTrack)
-        feedback = _decode_feedback(
+    feedback = (
+        None
+        if "feedback" not in cfg
+        else _decode_feedback(
             cfg["feedback"],
             f"{path}.feedback",
             motion.steps + 1,
             {"home", *(name for name, _ in motion.targets)},
         )
+    )
     if feedback is None and any(phase.feedback for phase in phases):
         raise ValueError(f"{path} declares feedback phases with no feedback source.")
     return _TrajectoryPhaseFactory(motion, tuple(phases), feedback)

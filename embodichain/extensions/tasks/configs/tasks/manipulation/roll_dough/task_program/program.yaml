@@ -7,9 +7,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: first_pass
+        target: first_pass
   validators:
   - kind: condition
     ref: first_pass
@@ -18,9 +18,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: second_pass
+        target: second_pass
   validators:
   - kind: condition
     ref: passive_rotation
@@ -29,9 +29,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: lift_and_settle
+        target: lift_and_settle
   validators:
   - kind: condition
     ref: rolling_complete

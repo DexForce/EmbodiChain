@@ -63,9 +63,9 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 ## W1 V030 material-point tasks
 
 The four workbench tasks use the V030 body with CobotMagic V100 grippers,
-MuJoCo Warp, and two-way DexUni MPM. Task Program runs the
-calibrated phases at 60 Hz and gates completion on measured material
-outcomes. The workbench uses DemoStudio and shared area lights. Bread
+MuJoCo Warp, and two-way DexUni MPM. Task Program plans with existing Atomic
+Skills, dispatches at 60 Hz, and qualifies each episode with measured
+material outcomes. The workbench uses DemoStudio and shared area lights. Bread
 retains the textured loaf and board from `DexUniMpmDemoAssets`.
 
 | Task key | W1 deployment |
@@ -84,7 +84,7 @@ Each deployment selects its physical environment, W1 embodiment, Task
 Program, and evaluation graph from configuration. The shared embodiment
 selects the registered `DexforceW1` V030 bare-body preset and mounts two
 `CobotMagicV100Gripper` instances through `grippers`. This embodiment owns the
-gripper installation, drive calibration, and joint-position skill profile.
+gripper installation, drive calibration, and right-arm manipulation skill profile.
 Each task deployment owns its tools and tool-specific physics.
 The installed DexSim SDK provides the simulator and renderer.
 EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.

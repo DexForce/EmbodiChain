@@ -10,26 +10,30 @@ program:
         kind: invoke
         call:
           kind: registered
-          call_id: simulation.joint_trajectory_phase
-          arguments: {phase: enter_sand}
+          call_id: simulation.move_end_effector
+          arguments:
+            target: enter_sand
     - segment: lift_scoop
       steps:
         kind: invoke
         call:
           kind: registered
-          call_id: simulation.joint_trajectory_phase
-          arguments: {phase: lift_scoop}
+          call_id: simulation.move_end_effector
+          arguments:
+            target: lift_scoop
     - segment: transfer_and_unload
       steps:
         kind: invoke
         call:
           kind: registered
-          call_id: simulation.joint_trajectory_phase
-          arguments: {phase: transfer_and_unload}
+          call_id: simulation.move_end_effector
+          arguments:
+            target: transfer_and_unload
     - segment: settle_sand
       steps:
         kind: invoke
         call:
           kind: registered
-          call_id: simulation.joint_trajectory_phase
-          arguments: {phase: settle_sand}
+          call_id: simulation.move_end_effector
+          arguments:
+            target: settle_sand

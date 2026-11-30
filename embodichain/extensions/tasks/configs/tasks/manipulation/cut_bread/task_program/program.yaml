@@ -7,9 +7,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: approach_loaf
+        target: approach_loaf
   validators:
   - kind: condition
     ref: intact
@@ -18,9 +18,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: cut_first_slice
+        target: cut_first_slice
   validators:
   - kind: condition
     ref: split_once
@@ -29,9 +29,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: cut_second_slice
+        target: cut_second_slice
   validators:
   - kind: condition
     ref: split_twice
@@ -40,9 +40,9 @@ program:
   - kind: invoke
     call:
       kind: registered
-      call_id: simulation.joint_trajectory_phase
+      call_id: simulation.move_end_effector
       arguments:
-        phase: settle_three_pieces
+        target: settle_three_pieces
   validators:
   - kind: condition
     ref: cutting_complete

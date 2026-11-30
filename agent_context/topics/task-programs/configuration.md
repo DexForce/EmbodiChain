@@ -308,12 +308,6 @@ before dispatch. Joint-space return-to-home segments use the embodiment's
 configured home. TCP errors are checked against the emitted samples, while
 joint position and velocity limits also cover feedback and handoff commands.
 
-Calibrated deployments can supply `joint_track` in place of `motion`.
-It declares `control_hz`, the complete ordered `joint_names`, and
-`positions` starting with the initial pose. Phase indices remain control
-steps. The runtime reorders the columns to match the bound robot and checks
-the environment cadence before dispatching the authored positions.
-
 An arc declares its observed axis, radius, signed sweep, endpoint heights,
 and arena-frame tool offset and orientation. Arc keyframes reference that
 arc's unshifted endpoints. Wrap pickup uses `simulation.cable_pickup`; the

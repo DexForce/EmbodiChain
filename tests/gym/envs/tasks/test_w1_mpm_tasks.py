@@ -30,18 +30,18 @@ from embodichain.utils.utility import load_config
 
 
 @pytest.mark.parametrize(
-    ("task", "prefix", "steps", "segment_count", "material_uid"),
+    ("task", "prefix", "budget", "segment_count", "material_uid"),
     [
-        ("pour_rice", "PourRice", 990, 4, "rice"),
-        ("cut_bread", "CutBread", 1200, 4, "bread"),
-        ("scoop_sand", "ScoopSand", 1980, 12, "material"),
-        ("roll_dough", "RollDough", 420, 3, "material"),
+        ("pour_rice", "PourRice", 2001, 4, "rice"),
+        ("cut_bread", "CutBread", 2401, 4, "bread"),
+        ("scoop_sand", "ScoopSand", 4201, 12, "material"),
+        ("roll_dough", "RollDough", 1201, 3, "material"),
     ],
 )
 def test_w1_workbench_task_resolves_and_preflights(
     task: str,
     prefix: str,
-    steps: int,
+    budget: int,
     segment_count: int,
     material_uid: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -77,6 +77,12 @@ def test_w1_workbench_task_resolves_and_preflights(
     embodiment_path = path.parent / declaration["embodiment"]["component"]
     assert embodiment_path.stem == "dexforce_w1_030_cobotmagic_v100"
     assert load_config(embodiment_path)["embodiment_id"] == embodiment_path.stem
+    integration = load_config(path.parent / "task_program/integration.yaml")
+    lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
+    assert {item["kind"] for item in lowerers} == (
+        {"move_held_object", "pour"} if task == "pour_rice" else {"move_end_effector"}
+    )
+    assert all("joint_track" not in item for item in lowerers)
     cfg = config_to_cfg(declaration, source_path=path)
     spec = get_env_spec(env_id)
     assert spec.cls is EmbodiedEnv
@@ -84,7 +90,7 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert str(cfg.sim_cfg.physics_cfg.device).startswith("cuda")
     assert cfg.sim_cfg.physics_dt == pytest.approx(1 / 60)
     assert cfg.sim_steps_per_control == 1
-    assert cfg.max_episode_steps == steps + 1
+    assert cfg.max_episode_steps == budget
     assert isinstance(cfg.robot, DexforceW1Cfg)
     assert cfg.robot.version.value == "v030"
     assert cfg.robot.with_default_eef is False
@@ -136,30 +142,3 @@ def test_w1_workbench_task_resolves_and_preflights(
         for root, uid, name in [field.split("/")]
         if root == "material_points"
     )
-
-
-def test_fixed_cadence_joint_track_validates_and_reorders() -> None:
-    """A track with named columns keeps the authored command under native reordering."""
-    from types import SimpleNamespace
-
-    import numpy as np
-
-    from embodichain.lab.task_program.integrations._trajectory_phase import (
-        _decode_joint_track,
-    )
-
-    config = {
-        "control_hz": 60,
-        "joint_names": ["b", "a"],
-        "positions": [[0.1, 0.2], [0.3, 0.4]],
-    }
-    track = _decode_joint_track(config, path="joint_track")
-    assert track.steps == 1
-    np.testing.assert_allclose(
-        track.for_robot(SimpleNamespace(dof=2, joint_names=("a", "b"))),
-        [[0.2, 0.1], [0.4, 0.3]],
-    )
-    with pytest.raises(ValueError, match="unique"):
-        _decode_joint_track({**config, "joint_names": ["a", "a"]}, path="joint_track")
-    with pytest.raises(ValueError, match="exactly 2"):
-        _decode_joint_track({**config, "positions": [[0.1], [0.2]]}, path="joint_track")

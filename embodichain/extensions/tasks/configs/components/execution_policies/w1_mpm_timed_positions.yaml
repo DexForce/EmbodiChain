@@ -5,6 +5,8 @@ requires:
 motion:
   strategy: ik_interp
   sample_count: 90
+  acceleration_limit: 5.0
+  ik_seed_mode: sequential
   dynamic_collision_mode: 'off'
 tracking:
   kind: timed
