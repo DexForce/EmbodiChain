@@ -511,16 +511,23 @@ def test_contact_loss_is_latched_before_terminal_success():
     assert not monitor.terminal_passed
 
 
-def test_held_demo_preserves_other_grippers_loaded_command():
+@pytest.mark.parametrize("mode", ["preserve", "retarget", "vary", "no_snapshot"])
+def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
     from embodichain.data_pipeline.real2sim import DemoSkillRole
-    from embodichain.lab.sim.atomic_skills.state import EntityState
+    from embodichain.lab.sim.atomic_skills.core import Affordance, ObjectSemantics
+    from embodichain.lab.sim.atomic_skills.state import EntityState, HeldObjectState
 
     original = _asset()
     recorded = np.zeros((6, 3))
+    recorded[:, 0] = np.linspace(0.0019, 0.0014, len(recorded))
     recorded[:, 2] = 0.006
     observed = recorded[0].copy()
     observed[0] = 0.002
     observed[2] = 0.014
+    if mode == "retarget":
+        recorded[:, 2] = 0.014
+    elif mode == "vary":
+        recorded[3:, 2] = 0.010
     artifact = build_demo_skill(
         replace(
             original.demonstration,
@@ -544,7 +551,14 @@ def test_held_demo_preserves_other_grippers_loaded_command():
         joints=(*original.joint_specs, JointSpec("other_hand", "prismatic")),
         control_dt=DT,
     )
-    generator = SimpleNamespace(robot=SimpleNamespace(mimic_ids=(), mimic_parents=()))
+    engine, _, invocation, _ = _setup()
+    generator = engine.motion_generator
+    generator.robot.dof = 3
+    generator.robot.joint_names = ("a", "h", "other_hand")
+    generator.robot.get_qpos.side_effect = lambda name=None: torch.zeros(
+        2, 1 if name else 3
+    )
+    generator.robot.get_qvel.return_value = torch.zeros(2, 3)
     provider = DemoSkillMotionProvider(
         artifact,
         role_bindings={"tool": "tool"},
@@ -555,20 +569,48 @@ def test_held_demo_preserves_other_grippers_loaded_command():
         ),
         motion_generator=generator,
     )
-    binding = Mock()
-    binding.endpoint.return_value.require_target.return_value = SimpleNamespace(
-        joint_ids=(0,)
+    invocation = replace(
+        invocation, goal=DemoSkillGoal(artifact.content_sha256, {"tool": "tool"})
     )
-    request = SimpleNamespace(
-        goal=DemoSkillGoal(artifact.content_sha256, {"tool": "tool"}),
-        binding=binding,
-    )
+    task_key = invocation.binding.endpoint("primary", "motion").task_state_key
     qpos = torch.tensor(observed[None], dtype=torch.float32)
+    command = qpos.clone()
+    command[0, 2] = 0.006
+    pose = torch.eye(4)[None]
     context = replace(
         _context(),
-        robot=RobotObservation(0.0, qpos, torch.zeros_like(qpos)),
-        scene=SceneSnapshot(0.0, 0, {"tool": EntityState(torch.eye(4)[None])}),
+        robot=RobotObservation(
+            0.0,
+            qpos,
+            torch.zeros_like(qpos),
+            command_qpos=None if mode == "no_snapshot" else command,
+        ),
+        task=TaskState(
+            1,
+            "cpu",
+            held_objects={
+                task_key: HeldObjectState(
+                    ObjectSemantics(Affordance(), {}, "tool"), pose, pose
+                ),
+                "other_arm": HeldObjectState(
+                    ObjectSemantics(Affordance(), {}, "other_payload"), pose, pose
+                ),
+            },
+        ),
+        scene=SceneSnapshot(0.0, 0, {"tool": EntityState(pose)}),
     )
-    trajectory = provider.instantiate(request, context).trajectory
-    torch.testing.assert_close(trajectory.positions[:, 0, 0], qpos[:, 0])
-    torch.testing.assert_close(trajectory.positions[:, :, 2], torch.full((1, 6), 0.006))
+    if mode != "preserve":
+        with pytest.raises(
+            ValueError, match="external motion cannot command unowned joints"
+        ):
+            engine.plan(invocation, context, nominal_source=provider)
+        return
+    plan = engine.plan(invocation, context, nominal_source=provider)
+    assert plan.success_all
+    assert all(
+        2 not in command.target.joint_ids
+        for frame in plan.commands.frames
+        for command in frame.commands
+    )
+    assert (plan.joint_trajectory.positions[:, :, 2] == 0.006).all()
+    torch.testing.assert_close(plan.joint_trajectory.positions[:, 0, 0], qpos[:, 0])

@@ -161,7 +161,10 @@ become DemoSkill spans with original DOF-by-frame tensors.
 `run-task --skill-sequence skills.yaml` is a direct engine host that plans native
 object-bound goals from live state. It preserves closing preload on unbound
 joints. A matching Expansion Profile transforms only native free phases;
-DemoSkill commands remain unchanged. Execution completion is separate from
+DemoSkill commands remain unchanged. A held-entry DemoSkill can repeat the
+controller's synchronized targets on joints outside its skill binding. It
+cannot initiate a new target on those joints, even if contact has deflected them
+away from the existing command. Execution completion is separate from
 physical success. See [fitting contracts and resource ownership](trajectory-fitting.md)
 and the [runnable guide](../../../examples/toolkits/skill_fitting/README.md)
 for pose frames, grasp symmetry, boundary qualification, collision caches,
