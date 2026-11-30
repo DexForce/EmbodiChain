@@ -334,12 +334,13 @@ def main(argv: Sequence[str] | None = None) -> None:
             source.check_unchanged()
         finally:
             source.close()
+        segment_bindings = selected or {}
         inputs = FitInputs(
             joints=str(args.joints),
             robot_profile=str(args.robot_profile),
             scene="" if args.scene is None else str(args.scene),
-            object_id=args.object_id,
-            participant=args.participant,
+            object_id=segment_bindings.get("object_id", args.object_id),
+            participant=segment_bindings.get("participant", args.participant),
             qpos_semantics=args.qpos_semantics,
             time_offset=args.time_offset,
             qpos_key=args.qpos_key,

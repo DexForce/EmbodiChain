@@ -509,3 +509,66 @@ def test_contact_loss_is_latched_before_terminal_success():
     with pytest.raises(ValueError, match="contact_maintained"):
         monitor.observe(_context(3 * DT), 2)
     assert not monitor.terminal_passed
+
+
+def test_held_demo_preserves_other_grippers_loaded_command():
+    from embodichain.data_pipeline.real2sim import DemoSkillRole
+    from embodichain.lab.sim.atomic_skills.state import EntityState
+
+    original = _asset()
+    recorded = np.zeros((6, 3))
+    recorded[:, 2] = 0.006
+    observed = recorded[0].copy()
+    observed[0] = 0.002
+    observed[2] = 0.014
+    artifact = build_demo_skill(
+        replace(
+            original.demonstration,
+            joint_names=("a", "h", "other_hand"),
+            joint_units=("rad", "m", "m"),
+            qpos=recorded,
+            initial_observed_qpos=observed,
+        ),
+        replace(
+            original.spec,
+            roles=(DemoSkillRole("tool", "c" * 64, tuple(np.eye(4).flat), "held"),),
+            initial_held_role="tool",
+            constraints=(
+                *original.spec.constraints,
+                DemoSkillConstraint(
+                    "released", "no_contact", "terminal", subject="tcp", other="tool"
+                ),
+            ),
+            release_on_exit=True,
+        ),
+        joints=(*original.joint_specs, JointSpec("other_hand", "prismatic")),
+        control_dt=DT,
+    )
+    generator = SimpleNamespace(robot=SimpleNamespace(mimic_ids=(), mimic_parents=()))
+    provider = DemoSkillMotionProvider(
+        artifact,
+        role_bindings={"tool": "tool"},
+        robot_geometry_sha256="a" * 64,
+        role_geometry_sha256={"tool": "c" * 64},
+        evidence_provider=SimpleNamespace(
+            observe=lambda _: DemoSkillObservation(0.0, 0, {"tool": np.eye(4)})
+        ),
+        motion_generator=generator,
+    )
+    binding = Mock()
+    binding.endpoint.return_value.require_target.return_value = SimpleNamespace(
+        joint_ids=(0,)
+    )
+    request = SimpleNamespace(
+        goal=DemoSkillGoal(artifact.content_sha256, {"tool": "tool"}),
+        binding=binding,
+    )
+    qpos = torch.tensor(observed[None], dtype=torch.float32)
+    context = replace(
+        _context(),
+        robot=RobotObservation(0.0, qpos, torch.zeros_like(qpos)),
+        scene=SceneSnapshot(0.0, 0, {"tool": EntityState(torch.eye(4)[None])}),
+    )
+    trajectory = provider.instantiate(request, context).trajectory
+    torch.testing.assert_close(trajectory.positions[:, 0, 0], qpos[:, 0])
+    torch.testing.assert_close(trajectory.positions[:, :, 2], torch.full((1, 6), 0.006))

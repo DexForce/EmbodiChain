@@ -629,3 +629,69 @@ def test_sequence_trace_keeps_submitted_commands_and_measured_states_causal(
         )
         assert data.attrs["completed"] == completed
         assert data.attrs["command_count"] == 300
+
+
+def test_single_segment_cli_honors_annotation_bindings(tmp_path, monkeypatch):
+    from embodichain.data_pipeline import skill_fitting, trajectory_annotations
+    from embodichain.data_pipeline.trajectory_annotations import hdf5
+    from embodichain.toolkits.skill_fitting import _pipeline, cli
+
+    source = SimpleNamespace(
+        prepare=lambda *_: SimpleNamespace(
+            kind="hdf5", frame_count=6, fps=30, identity={}, timing={}
+        ),
+        check_unchanged=lambda: None,
+        close=lambda: None,
+    )
+    segment = dict(
+        id="pickup",
+        label="Pickup",
+        start_frame=1,
+        end_frame=4,
+        participant="right_arm",
+        object_id="brown_book",
+    )
+    document = {"revision": 1, "segments": [segment]}
+    store = SimpleNamespace(
+        initialize=lambda _: None, snapshot=lambda: {"document": document}
+    )
+    monkeypatch.setattr(hdf5, "Hdf5FrameSource", lambda *a, **k: source)
+    monkeypatch.setattr(trajectory_annotations, "AnnotationStore", lambda *_: store)
+    monkeypatch.setattr(skill_fitting, "save_skill_fit", lambda *_: None)
+    annotation = tmp_path / "annotations.json"
+    annotation.write_text(json.dumps(document))
+
+    def fit(inputs, **kwargs):
+        assert (inputs.participant, inputs.object_id) == ("right_arm", "brown_book")
+        assert kwargs["provenance"]["annotation_segment"] == segment
+        return {}, dict(
+            accepted=True,
+            parameters={},
+            native_joint_rmse=0,
+            tcp_errors={},
+            failures=[],
+        )
+
+    monkeypatch.setattr(_pipeline, "fit_recording", fit)
+    cli.main(
+        [
+            "--hdf5",
+            str(tmp_path / "recording.hdf5"),
+            "--joints",
+            str(tmp_path / "joints.npz"),
+            "--robot-profile",
+            str(tmp_path / "robot.yaml"),
+            "--annotations",
+            str(annotation),
+            "--segment-id",
+            "pickup",
+            "--skill",
+            "pickup",
+            "--time-offset",
+            "0",
+            "--qpos-semantics",
+            "measured_state",
+            "--output",
+            str(tmp_path / "fit.npz"),
+        ]
+    )

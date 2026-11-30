@@ -482,25 +482,6 @@ class DemoSkillMotionProvider:
             self.monitor.spec = spec
             self.monitor.sample_count = path.shape[1]
         if entry_matches and spec.initial_held_role is not None:
-            hand = request.binding.endpoint("primary", "grasp").require_target(
-                JointPositionTarget
-            )
-            controlled = set(arm.joint_ids) | set(hand.joint_ids)
-            for child, parent in zip(
-                getattr(generator.robot, "mimic_ids", ()),
-                getattr(generator.robot, "mimic_parents", ()),
-                strict=True,
-            ):
-                if parent in controlled:
-                    controlled.add(child)
-            unowned = sorted(set(range(path.shape[-1])) - controlled)
-            if unowned and torch.allclose(
-                path[:, :, unowned],
-                path[:, :1, unowned].expand(-1, path.shape[1], -1),
-                atol=1e-6,
-                rtol=0,
-            ):
-                path[:, :, unowned] = context.robot.qpos[:, None, unowned]
             # The held-entry guard first qualified the measured posture. Use that
             # exact posture for the zero-time arm sample while keeping gripper load.
             ids = list(arm.joint_ids)
