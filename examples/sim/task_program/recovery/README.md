@@ -25,9 +25,10 @@ embodichain run-example sim/task_program/recovery hand-over \
 ```
 
 Use a new or empty output directory for each run. Pass `--no-video` to skip
-writing video while retaining the checks. Office recordings use the deployment's
-native third-person camera with Hybrid and DLSS Ray Reconstruction. HandOver
-video recording can buffer several GB of host memory.
+writing video while retaining the checks. The single-fault HandOver reference
+run takes about 31 seconds of simulation time. HandOver video recording can
+buffer several GB of host memory. Office recordings use the deployment's native
+third-person camera with Hybrid and DLSS Ray Reconstruction.
 
 `dynamic-obstacle` and the two parallel motion modes require
 [cuRobo V2-Fast v0.9.0](https://github.com/NVlabs/curobo/releases/tag/v0.9.0)

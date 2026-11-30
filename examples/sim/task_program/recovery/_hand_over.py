@@ -489,7 +489,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     declaration = load_config(deployment)
     task_program = declaration["task_program"]
     integration = load_config(deployment.parent / task_program["integration"])
-    integration["profile"]["skill_options"]["hand_over"]["arm_selection"] = "bound"
+    hand_over_options = integration["profile"]["skill_options"]["hand_over"]
+    hand_over_options.update(arm_selection="bound", hand_interp_steps=24)
     generators = integration["runtime_services"]["grasp_pose_generator_overrides"]
     for hand in ("left_eef", "right_eef"):
         generators[hand].update(
@@ -497,9 +498,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     task_program["integration"] = {"inline": integration}
     policy = load_config(deployment.parent / task_program["execution_policy"])
+    policy["motion"].update(velocity_limit=0.8, acceleration_limit=2.0)
     if args.mode in ("once", "disabled"):
         policy["workflow_recovery"]["max_recovery_attempts"] = int(args.mode == "once")
-        task_program["execution_policy"] = {"inline": policy}
+    task_program["execution_policy"] = {"inline": policy}
     declaration.update(
         headless=True,
         enable_sensor=False,
