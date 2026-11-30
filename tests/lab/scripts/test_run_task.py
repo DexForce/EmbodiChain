@@ -1478,8 +1478,11 @@ def test_cli_aborts_before_closing_environment_once(monkeypatch) -> None:
     assert env.events == [abort_event, ("reset", None), abort_event, ("close", None)]
 
 
+@pytest.mark.parametrize("sealed_bindings", [False, True])
 def test_cli_uses_loaded_program_with_scoped_renderer_default(
     monkeypatch,
+    tmp_path,
+    sealed_bindings,
 ) -> None:
     """The CLI attaches the strict program config to the environment config."""
     env = _LifecycleTrackingEnv()
@@ -1491,6 +1494,15 @@ def test_cli_uses_loaded_program_with_scoped_renderer_default(
         preview=True,
         task_program="program.yaml",
     )
+    bindings = (object(),)
+    if sealed_bindings:
+        from embodichain.lab.task_program.integrations import fitted
+
+        deployment = tmp_path / "deployment.yaml"
+        deployment.write_text("{}")
+        args.gym_config = str(deployment)
+        load_bindings = MagicMock(return_value=bindings)
+        monkeypatch.setattr(fitted, "load_invocation_bindings", load_bindings)
     parser = MagicMock()
     parser.parse_args.return_value = args
     from embodichain.lab.sim import cfg
@@ -1513,7 +1525,10 @@ def test_cli_uses_loaded_program_with_scoped_renderer_default(
     def build(parsed_args):
         assert parsed_args is args
         env_cfg.task_program = decoded_program
-        return env_cfg, {"id": GYM_ID}, {}
+        config = {"id": GYM_ID}
+        if sealed_bindings:
+            config["task_program"] = {}
+        return env_cfg, config, {}
 
     monkeypatch.setattr(run_task, "build_env_cfg_from_args", build)
     monkeypatch.setattr(run_task.gymnasium, "make", make)
@@ -1526,6 +1541,9 @@ def test_cli_uses_loaded_program_with_scoped_renderer_default(
     run_task.cli([])
 
     assert env_cfg.task_program is decoded_program
+    if sealed_bindings:
+        load_bindings.assert_called_once_with(deployment)
+        assert env_cfg.task_program_invocation_policy_bindings == bindings
     make.assert_called_once_with(id=GYM_ID, cfg=env_cfg)
     assert select_default_renderer() == "hybrid"
 

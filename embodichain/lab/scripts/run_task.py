@@ -2258,25 +2258,25 @@ def _run_gym_task(
 
     from embodichain.utils.config_paths import resolve_config_path
 
-    deployment_path = resolve_config_path(args.gym_config).resolve()
-    if getattr(args, "skill_sequence", None):
+    skill_sequence = getattr(args, "skill_sequence", None)
+    if skill_sequence:
         from embodichain.lab.gym.fitted_sequence import verify_fitted_sequence_config
 
-        verify_fitted_sequence_config(Path(args.skill_sequence), deployment_path)
+        verify_fitted_sequence_config(
+            Path(skill_sequence), resolve_config_path(args.gym_config)
+        )
     env_cfg, gym_config, action_config = build_env_cfg_from_args(args)
+    if skill_sequence and any(k in gym_config for k in ("task_program", "real2sim")):
+        raise ValueError(
+            "Native fitted sequences require a plain physical Gym configuration."
+        )
     if "task_program" in gym_config:
         from embodichain.lab.task_program.integrations.fitted import (
             load_invocation_bindings,
         )
 
         env_cfg.task_program_invocation_policy_bindings = load_invocation_bindings(
-            deployment_path
-        )
-    if getattr(args, "skill_sequence", None) and any(
-        k in gym_config for k in ("task_program", "real2sim")
-    ):
-        raise ValueError(
-            "Native fitted sequences require a plain physical Gym configuration."
+            resolve_config_path(args.gym_config)
         )
     if getattr(args, "particle_spacing", None) is not None:
         configure_fluid_spacing(env_cfg, args.particle_spacing)

@@ -469,8 +469,9 @@ class EmbodiedEnvCfg(EnvCfg):
     """
 
     task_program_execution: Literal["expert", "policy"] = "expert"
-    task_program_invocation_policy_bindings: tuple = ()
     """Action producer; policy mode loads declarations without an expert adapter."""
+    task_program_invocation_policy_bindings: tuple = ()
+    """Invocation policies verified against the selected fitted deployment."""
     task_program_action_owners: dict[str, str] = {}
     """Explicit policy ownership of the declared robot resource IDs."""
 
