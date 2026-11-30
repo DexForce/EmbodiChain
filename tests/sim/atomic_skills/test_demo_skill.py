@@ -511,7 +511,9 @@ def test_contact_loss_is_latched_before_terminal_success():
     assert not monitor.terminal_passed
 
 
-@pytest.mark.parametrize("mode", ["preserve", "retarget", "vary", "no_snapshot"])
+@pytest.mark.parametrize(
+    "mode", ["preserve", "measured_placeholder", "retarget", "vary", "no_snapshot"]
+)
 def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
     from embodichain.data_pipeline.real2sim import DemoSkillRole
     from embodichain.lab.sim.atomic_skills.core import Affordance, ObjectSemantics
@@ -524,10 +526,12 @@ def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
     observed = recorded[0].copy()
     observed[0] = 0.002
     observed[2] = 0.014
-    if mode == "retarget":
+    if mode == "measured_placeholder":
         recorded[:, 2] = 0.014
+    elif mode == "retarget":
+        recorded[:, 2] = 0.010
     elif mode == "vary":
-        recorded[3:, 2] = 0.010
+        recorded[3:, 2] = 0.014
     artifact = build_demo_skill(
         replace(
             original.demonstration,
@@ -599,7 +603,7 @@ def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
         ),
         scene=SceneSnapshot(0.0, 0, {"tool": EntityState(pose)}),
     )
-    if mode != "preserve":
+    if mode not in {"preserve", "measured_placeholder"}:
         with pytest.raises(
             ValueError, match="external motion cannot command unowned joints"
         ):
@@ -612,5 +616,6 @@ def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
         for frame in plan.commands.frames
         for command in frame.commands
     )
-    assert (plan.joint_trajectory.positions[:, :, 2] == 0.006).all()
+    expected = 0.006 if mode == "preserve" else 0.014
+    assert (plan.joint_trajectory.positions[:, :, 2] == expected).all()
     torch.testing.assert_close(plan.joint_trajectory.positions[:, 0, 0], qpos[:, 0])

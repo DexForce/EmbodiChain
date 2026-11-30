@@ -690,9 +690,9 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
     ) -> InstantiatedSkillMotion:
         """Validate a single-slot external reference before skill assembly.
 
-        A held-entry demonstration may repeat synchronized controller targets
-        on unowned joints. Repeating a target must never change its value over
-        the trajectory or widen the skill's command ownership.
+        A held-entry demonstration may also carry a controller target as a
+        constant placeholder for an unowned joint. Neither this value nor a
+        measured-position placeholder grants the skill command ownership.
         """
         from .nominal import InstantiatedSkillMotion
 
@@ -779,16 +779,20 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
                 if len(pending) == previous:
                     break
         unowned = [index for index in range(timed.robot_dof) if index not in owned]
-        inactive_reference = context.robot.qpos
-        if preserve_unowned_commands and context.robot.command_qpos is not None:
-            inactive_reference = context.robot.command_qpos
-        if unowned and not torch.allclose(
-            timed.positions[:, :, unowned],
-            inactive_reference[:, None, unowned].expand(-1, timed.waypoint_count, -1),
-            atol=1e-6,
-            rtol=0,
-        ):
-            raise ValueError("external motion cannot command unowned joints")
+        if unowned:
+            placeholders = timed.positions[:, :, unowned]
+            unchanged = torch.isclose(
+                placeholders, context.robot.qpos[:, None, unowned], atol=1e-6, rtol=0
+            ).all(dim=1)
+            if preserve_unowned_commands and context.robot.command_qpos is not None:
+                unchanged |= torch.isclose(
+                    placeholders,
+                    context.robot.command_qpos[:, None, unowned],
+                    atol=1e-6,
+                    rtol=0,
+                ).all(dim=1)
+            if not bool(unchanged.all()):
+                raise ValueError("external motion cannot command unowned joints")
         other_ids = sorted(owned - hand_ids - set(mimic_ids))
         if not torch.allclose(
             timed.positions[:, 0, other_ids],
