@@ -469,6 +469,7 @@ class EmbodiedEnvCfg(EnvCfg):
     """
 
     task_program_execution: Literal["expert", "policy"] = "expert"
+    task_program_invocation_policy_bindings: tuple = ()
     """Action producer; policy mode loads declarations without an expert adapter."""
     task_program_action_owners: dict[str, str] = {}
     """Explicit policy ownership of the declared robot resource IDs."""
@@ -4447,6 +4448,9 @@ class EmbodiedEnv(BaseEnv):
             kwargs["plan_transform_factory"] = plan_transform_factory
         if self.num_envs > 1:
             kwargs["isolate_policy_sessions"] = True
+        bindings = getattr(self.cfg, "task_program_invocation_policy_bindings", ())
+        if bindings:
+            kwargs["invocation_policy_bindings"] = bindings
         bridge = self._checked_task_program_adapter().create_bridge(
             program,
             expansion_profile=expansion_profile,

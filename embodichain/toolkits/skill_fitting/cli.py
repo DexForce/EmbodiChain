@@ -258,17 +258,23 @@ def main(argv: Sequence[str] | None = None) -> None:
             "Single-segment fitting requires --skill; --run-task-output requires --all-segments."
         )
     from embodichain.data_pipeline.skill_fitting import file_digest, save_skill_fit
-    from embodichain.toolkits.trajectory_annotator._storage import AnnotationStore
-    from embodichain.toolkits.trajectory_annotator._skills import _canonical_skill_id
+    from embodichain.data_pipeline.trajectory_annotations import AnnotationStore
+    from embodichain.data_pipeline.trajectory_annotations._skills import (
+        _canonical_skill_id,
+    )
     from ._pipeline import FitInputs, fit_recording
 
     try:
         if args.hdf5:
-            from embodichain.toolkits.trajectory_annotator.hdf5 import Hdf5FrameSource
+            from embodichain.data_pipeline.trajectory_annotations.hdf5 import (
+                Hdf5FrameSource,
+            )
 
             source = Hdf5FrameSource(args.hdf5, image_key=args.image_key, fps=args.fps)
         else:
-            from embodichain.toolkits.trajectory_annotator.video import VideoFrameSource
+            from embodichain.data_pipeline.trajectory_annotations.video import (
+                VideoFrameSource,
+            )
 
             source = VideoFrameSource(args.video, stream_index=args.video_stream)
         annotation_digest = (

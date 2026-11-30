@@ -92,3 +92,62 @@ def test_npz_header_budget_is_checked_before_materializing_arrays(
 def test_joint_recording_rejects_ambiguous_instantaneous_jumps() -> None:
     with pytest.raises(ValueError, match="clock"):
         JointRecording(np.zeros(20), np.zeros((20, 1)), ("x",), "actual_submission")
+
+
+def test_agent_annotation_roundtrip_preserves_grounding_without_simulation(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+    import sys
+
+    from embodichain.data_pipeline.trajectory_annotations import (
+        AnnotationStore,
+        FrameSourceInfo,
+    )
+
+    path = tmp_path / "annotations.json"
+    info = FrameSourceInfo(
+        kind="array",
+        name="recording",
+        identity="content-key",
+        frame_count=20,
+        width=64,
+        height=64,
+        fps=15.0,
+        timing="constant_fps",
+    )
+    store = AnnotationStore(path, 8 * 1024**2)
+    store.initialize(info)
+    proposal = store.save(
+        [
+            {
+                "id": "pick",
+                "label": "pick_up",
+                "start_frame": 3,
+                "end_frame": 12,
+                "core_interval": {"start_frame": 5, "end_frame": 10},
+                "participant": "right_arm",
+                "object_id": "book",
+                "source_event_ticks": {"grasp_contact": 8},
+            }
+        ],
+        0,
+    )
+    browser = AnnotationStore(path, 8 * 1024**2)
+    browser.initialize(info)
+    loaded = browser.snapshot()["document"]
+    assert loaded == proposal
+    saved = browser.save(loaded["segments"], loaded["revision"])
+    assert saved == {**proposal, "revision": 2}
+    assert saved["schema_version"] == 4
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; "
+            "from embodichain.data_pipeline.trajectory_annotations import AnnotationStore; "
+            "from embodichain.toolkits.skill_fitting import load_annotation_inputs; "
+            "assert not any(p.startswith('embodichain.lab') for p in sys.modules)",
+        ],
+        check=True,
+    )

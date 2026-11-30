@@ -150,8 +150,8 @@ Reward configuration does not implement a learned-policy execution backend.
 
 ## Trajectory annotation and fitting
 
-`embodichain annotate-trajectory --bundle` opens the portable input package's
-video, joints, calibrated robot and reconstructed scene. `fit-trajectory` and
+`dexechain-annotate-trajectory --bundle` opens the portable input package's
+video, joints, calibrated robot and reconstructed scene in DexEChain. `fit-trajectory` and
 the website's whole-trajectory fitting panel share `toolkits/skill_fitting/`;
 `atomic_skills/fitting.py` adapts the ordinary native planners. Explicit bindings
 and observed closing motion select participating control parts; names infer none.

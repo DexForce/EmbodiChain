@@ -32,10 +32,16 @@ import torch
 import yaml
 
 from embodichain.data_pipeline.skill_fitting import file_digest
-from ._bundle import _contained
-from ._robot import RobotProfile
+from embodichain.data_pipeline.skill_fitting import (
+    _contained_fit_resource as _contained,
+)
+from embodichain.data_pipeline.fitting_profile import RobotProfile
 
-__all__: list[str] = []
+__all__ = ["execute_sequence", "verify_fitted_sequence_config"]
+
+
+class NativePlanRejected(RuntimeError):
+    """One native candidate could not produce a feasible plan."""
 
 
 def _connection(
@@ -181,6 +187,53 @@ def _bound_command_path(
     return command
 
 
+def _checked_manifest(path: Path) -> dict[str, Any]:
+    root = path.parent
+    data = yaml.safe_load(path.read_text())
+    allowed = {
+        "schema",
+        "execution",
+        "task_config",
+        "robot_profile",
+        "layout",
+        "joint_names",
+        "step_dt",
+        "timeline",
+        "physical_success",
+        "scene_collision",
+        "initial_qpos",
+        "connection",
+        "files",
+    }
+    if data.keys() - allowed or data.get("schema") != "native-skill-sequence/v1":
+        raise ValueError("Unsupported native skill sequence schema.")
+    for filename, digest in data["files"].items():
+        if file_digest(_contained(root, filename)) != digest:
+            raise ValueError(f"Runtime bundle resource changed: {filename}")
+    return data
+
+
+def verify_fitted_sequence_config(manifest: Path, selected_config: Path) -> None:
+    """Check the selected Gym config against the sealed sequence before spawning.
+
+    Relative asset paths are owned by the sealed configuration's directory.
+    Calling with both paths inside a relocated whole bundle is supported.
+
+    Args:
+        manifest: Runtime skills.yaml in the bundle.
+        selected_config: Resolved Gym configuration selected for execution.
+    """
+    path = manifest.resolve(strict=True)
+    data = _checked_manifest(path)
+    filename = data["task_config"]
+    if filename not in data["files"] or selected_config.resolve(
+        strict=True
+    ) != _contained(path.parent, filename):
+        raise ValueError(
+            "Selected Gym configuration differs from the sealed fitted sequence."
+        )
+
+
 def execute_sequence(
     env: Any,
     manifest_path: Path,
@@ -208,27 +261,7 @@ def execute_sequence(
     root = path.parent
     destination = root if output_dir is None else output_dir
     destination.mkdir(parents=True, exist_ok=True)
-    data = yaml.safe_load(path.read_text())
-    allowed = {
-        "schema",
-        "execution",
-        "task_config",
-        "robot_profile",
-        "layout",
-        "joint_names",
-        "step_dt",
-        "timeline",
-        "physical_success",
-        "scene_collision",
-        "initial_qpos",
-        "connection",
-        "files",
-    }
-    if data.keys() - allowed or data.get("schema") != "native-skill-sequence/v1":
-        raise ValueError("Unsupported native skill sequence schema.")
-    for filename, digest in data["files"].items():
-        if file_digest(_contained(root, filename)) != digest:
-            raise ValueError(f"Runtime bundle resource changed: {filename}")
+    data = _checked_manifest(path)
     profile = RobotProfile.load(_contained(root, data["robot_profile"]))
     if target.num_envs != 1 or set(target.robot.joint_names) != set(
         profile.joint_names
@@ -311,7 +344,7 @@ def execute_sequence(
             if obj["kind"] == "atomic_skill" and obj["goal"]["kind"] == "object_grasp"
         }
         if record_trajectory:
-            from ._sequence_trace import _SequenceTrace
+            from ._fitted_sequence_trace import _SequenceTrace
 
             recorder = _SequenceTrace(
                 destination / "trajectory.h5", target, profile, dt
@@ -343,7 +376,7 @@ def execute_sequence(
                 )
                 plan = engine.plan(invocation, context, plan_transform=transform)
                 if not bool(plan.plan_success.all()) or plan.joint_trajectory is None:
-                    raise RuntimeError(
+                    raise NativePlanRejected(
                         f"Native {span['skill_id']} planning failed: {plan.diagnostics}"
                     )
                 trajectory = plan.joint_trajectory

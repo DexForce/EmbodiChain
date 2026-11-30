@@ -37,6 +37,7 @@ __all__ = [
     "save_skill_fit",
     "load_skill_fit",
     "file_digest",
+    "partition_fitted_timeline",
 ]
 
 _MAX_BYTES = 256 * 1024 * 1024
@@ -338,3 +339,61 @@ def load_skill_fit(path: str | Path) -> tuple[dict[str, np.ndarray], dict[str, A
     if not required <= data.keys():
         raise ValueError("Fit bundle is missing trajectory arrays.")
     return data, metadata
+
+
+def partition_fitted_timeline(timeline: list[dict], size: int) -> list[dict]:
+    """Partition a fit report into native cores and original-command spans.
+
+    Args:
+        timeline: Ordered half-open source sample spans from the fitter.
+        size: Total number of source control samples.
+
+    Returns:
+        A complete, ordered partition preserving samples around fitted cores.
+    """
+    result = []
+    cursor = 0
+    for span in timeline:
+        start, stop = span["start"], span["stop"]
+        if start != cursor or not cursor < stop <= size:
+            raise ValueError("Fit does not partition all original control samples.")
+        cursor = stop
+        if span["kind"] == "demo_skill":
+            result.append(dict(span))
+            continue
+        if span["kind"] != "atomic_skill":
+            raise ValueError(f"Unknown fitted timeline span kind: {span['kind']}.")
+        left, right = span["fit_start"], span["fit_stop"]
+        if not start <= left < right <= stop:
+            raise ValueError("Fit core lies outside its source annotation.")
+        for begin, end, fitted in (
+            (start, left, False),
+            (left, right, True),
+            (right, stop, False),
+        ):
+            if begin == end:
+                continue
+            if fitted:
+                result.append({**span, "start": begin, "stop": end})
+            else:
+                result.append(
+                    {
+                        "kind": "demo_skill",
+                        "label": "DemoSkill",
+                        "skill_id": "execute_demo_skill",
+                        "start": begin,
+                        "stop": end,
+                        "source": "annotation_transition",
+                        "annotation": span["annotation"],
+                    }
+                )
+    if cursor != size:
+        raise ValueError("Fit dropped source samples.")
+    return result
+
+
+def _contained_fit_resource(root: Path, value: str) -> Path:
+    path = (root / value).resolve(strict=True)
+    if Path(value).is_absolute() or not path.is_relative_to(root):
+        raise ValueError("Bundle resources must use contained relative paths.")
+    return path

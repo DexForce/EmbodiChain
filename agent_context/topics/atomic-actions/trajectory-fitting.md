@@ -21,7 +21,7 @@ without TCP offsets. One latest-time slot bounds playback work; replacing the fi
 or closing the host stops its viewer. The downloadable NPZ retains full samples.
 `_export.py` packages accepted episodes for `run-task --skill-sequence skills.yaml`.
 `_native_export.py` writes object-bound Pickup goals, actual participant bindings,
-native options/policy and a sealed local resource inventory. `_execution.py` is a
+native options/policy and a sealed local resource inventory. `lab/gym/fitted_sequence.py` is a
 direct AtomicSkillEngine caller: each native invocation plans from measured robot
 state and current object pose, then submits ControllerAction commands through Gym.
 Only explicitly bound motion/grasp parts take new native-plan commands. Unbound
@@ -34,13 +34,13 @@ PT matrices and source timestamps; there is no atomic/full-episode trajectory PT
 The host resamples demo clocks and inserts derivative-bounded quintic connections
 between adjacent postures. Its execution report separates command completion from
 measured object heights and leaves physical success unqualified.
-`_sequence_expansion.py` accepts a matching Combined Expansion Profile with
+`lab/expansion/_fitted_sequence.py` accepts a matching Combined Expansion Profile with
 `source.kind=skill_sequence`. This B=1 fixed-scene host applies shared
 `atomic_skills/_plan_expansion.py` transforms only to native spans; DemoSkill
 source tensors and resampled command paths are excluded. The timeline indices
 include every span. Native free-phase permissions, bound motion joints and
 protected boundary stencils constrain perturbations. Each recipe resets physics,
-and rejected proposals retry without nominal substitution. `_sequence_trace.py`
+and rejected proposals retry without nominal substitution. `lab/gym/_fitted_sequence_trace.py`
 streams T submitted commands and T+1 measured robot/object states into bounded
 HDF5 chunks. These artifacts record command completion with unknown physical
 success, not verified Expansion Engine dataset receipts. Editable `expansion.yaml`
@@ -52,7 +52,7 @@ explicit poses, calibrated robot model/profile, original joints, annotations and
 frame presentation clock. `fit-trajectory --bundle` requires no image pixels or
 original exporter directory; `--package-output` creates portable input resources.
 Optional `frame_source` adds a content-bound local video for
-`annotate-trajectory --bundle`. This entry resolves all fitting defaults from the
+`dexechain-annotate-trajectory --bundle`. This entry resolves all fitting defaults from the
 same inventory and persists mutable `annotations.edited.json` separately from
 the sealed annotation seed. `--package-video` creates video-enabled resources;
 the web fit and exported native runtime need no original recording directory.
@@ -69,7 +69,8 @@ and scoped evidence. The output links recorded event ticks and asset hashes to
 compiled calls. The Expansion Engine owns physical qualification and writes a
 new receipt before dataset conversion.
 `_collision.py` prepares content-addressed scene convex parts; web import and
-packaging supply precomputed files for decomposition-free runtime startup.
+packaging supply precomputed files for USD export. Each prepared hull is authored as a separate collision prim
+under the body and loaded through the USD rigid-object path.
 Scene-owned Z compensation precedes fitting; the existing pickup interpolation
 factor becomes native duration scaling at an unchanged control cadence.
 `RobotProfile.simulation` carries explicit physics overlays without changing

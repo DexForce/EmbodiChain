@@ -14,13 +14,17 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Allow ``python -m embodichain.toolkits.trajectory_annotator``."""
+"""Public headless format shared by trajectory proposals and annotators."""
 
 from __future__ import annotations
 
-from ._cli import cli
+from ._models import ConflictError, validate_skill_intervals
+from ._storage import AnnotationStore
+from .frames import FrameSourceInfo
 
-__all__ = []
-
-if __name__ == "__main__":
-    cli()
+__all__ = [
+    "AnnotationStore",
+    "ConflictError",
+    "FrameSourceInfo",
+    "validate_skill_intervals",
+]

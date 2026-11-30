@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -55,10 +56,10 @@ def fit_episode(
         load_joint_recording,
         map_video_interval,
     )
-    from embodichain.toolkits.trajectory_annotator._models import (
+    from embodichain.data_pipeline.trajectory_annotations import (
         validate_skill_intervals,
     )
-    from embodichain.toolkits.trajectory_annotator._skills import (
+    from embodichain.data_pipeline.trajectory_annotations._skills import (
         RECONSTRUCTION_SKILLS,
         _canonical_skill_id,
     )
@@ -149,6 +150,13 @@ def fit_episode(
             source="annotation",
             annotation=segment,
         )
+        if any(
+            not start <= tick < stop
+            for tick in segment.get("source_event_ticks", {}).values()
+        ):
+            raise ValueError(
+                "Annotation event tick falls outside the source control interval."
+            )
         if skill != "execute_demo_skill":
             core = segment.get("core_interval", segment)
             ft, fd = clock(core["start_frame"], core["end_frame"])
@@ -156,7 +164,11 @@ def fit_episode(
                 f"[{number}/{len(segments)}] {segment['label']} · 帧 {core['start_frame']}–{core['end_frame']}"
             )
             fitted, report = fit_recording(
-                inputs,
+                replace(
+                    inputs,
+                    participant=segment.get("participant", inputs.participant),
+                    object_id=segment.get("object_id", inputs.object_id),
+                ),
                 skill_id=skill,
                 frame_times=ft,
                 frame_durations=fd,

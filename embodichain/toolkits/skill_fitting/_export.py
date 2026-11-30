@@ -30,6 +30,8 @@ import zipfile
 
 import numpy as np
 
+from embodichain.data_pipeline.skill_fitting import partition_fitted_timeline
+
 from ._pipeline import FitInputs
 
 __all__ = []
@@ -157,6 +159,10 @@ def _write_run_task(
         raise FileExistsError(archive)
     directory.mkdir(parents=True, exist_ok=False)
     profile = report["robot_profile"]
+    if profile.get("simulation"):
+        from embodichain.lab.sim.cfg import RobotCfg
+
+        RobotCfg.from_dict(profile["simulation"])
     profile_path = Path(inputs.robot_profile).expanduser().resolve()
     if file_digest(profile_path) != report["robot_profile_sha256"]:
         raise ValueError("拟合后机器人配置发生变化，请重新拟合。")
@@ -189,7 +195,7 @@ def _write_run_task(
     times = arrays["timestamps"]
     _, dof = arrays["original_qpos"].shape
     dt = float((times[-1] - times[0]) / (len(times) - 1))
-    timeline = deepcopy(report["timeline"])
+    timeline = partition_fitted_timeline(report["timeline"], len(times))
     (directory / "skills").mkdir()
     for i, span in enumerate(timeline):
         if span["kind"] == "atomic_skill":
@@ -250,43 +256,51 @@ def _write_run_task(
                 and np.all((other_lower[:2] + other_upper[:2]) / 2 <= upper[:2])
                 for other, (other_lower, other_upper) in boxes.items()
             )
-            path = (
-                directory
-                / "scene"
-                / f"{len(physical_objects):03d}{obj.mesh_path.suffix}"
-            )
-            path.parent.mkdir(exist_ok=True)
-            shutil.copy2(obj.mesh_path, path)
+            index = len(physical_objects)
+            scene_dir = directory / "scene"
+            scene_dir.mkdir(exist_ok=True)
             shape = deepcopy(declaration["shape"])
-            shape["fpath"] = "./" + path.relative_to(directory).as_posix()
+            body_scale = np.broadcast_to(shape.pop("scale", 1), (3,)).tolist()
+            body_type = declaration.get(
+                "body_type", "static" if supports else "dynamic"
+            )
             if obj.identifier in prepared["objects"]:
+                from ._collision_usd import _write_compound_usd
+
                 cached = prepared["objects"][obj.identifier]
-                collision_path = path
-                if file_digest(path) != cached["sha256"]:
-                    collision_path = path.with_name(f"{path.stem}.convex.obj")
-                    shutil.copyfile(cached["fpath"], collision_path)
-                if file_digest(collision_path) != cached["sha256"]:
-                    raise ValueError("缓存碰撞网格在打包期间发生变化，请重新加载场景。")
-                relative = "./" + collision_path.relative_to(directory).as_posix()
-                shape["collision"]["decomposition_fpath"] = relative
+                parts = Path(cached["fpath"])
+                if file_digest(parts) != cached["sha256"]:
+                    raise ValueError("Prepared collision pieces changed before export.")
+                path = scene_dir / f"{index:03d}.usdc"
+                _write_compound_usd(path, obj.mesh_path, parts, body_type=body_type)
+                if file_digest(parts) != cached["sha256"]:
+                    raise ValueError("Prepared collision pieces changed during export.")
+                relative = "./" + path.relative_to(directory).as_posix()
+                geometry = dict(
+                    source=dict(file_path=relative, source_prim_path="/Body"),
+                    source_pose_mode="config",
+                    asset_physics_mode="overlay",
+                )
                 collision_assets[obj.identifier] = dict(
                     fpath=relative,
-                    sha256=cached["sha256"],
+                    sha256=file_digest(path),
                     hull_count=cached["hull_count"],
                     recipe=cached["recipe"],
                 )
-            body_scale = np.broadcast_to(shape.pop("scale", 1), (3,)).tolist()
+            else:
+                path = scene_dir / f"{index:03d}{obj.mesh_path.suffix}"
+                shutil.copy2(obj.mesh_path, path)
+                shape["fpath"] = "./" + path.relative_to(directory).as_posix()
+                geometry = dict(shape=shape)
             physical_objects.append(
                 dict(
                     uid=obj.identifier,
-                    shape=shape,
+                    **geometry,
                     init_pos=obj.pose[:3, 3].tolist(),
                     init_rot=Rotation.from_matrix(obj.pose[:3, :3])
                     .as_euler("xyz", degrees=True)
                     .tolist(),
-                    body_type=declaration.get(
-                        "body_type", "static" if supports else "dynamic"
-                    ),
+                    body_type=body_type,
                     attrs=declaration.get("attrs", {}),
                     body_scale=body_scale,
                 )

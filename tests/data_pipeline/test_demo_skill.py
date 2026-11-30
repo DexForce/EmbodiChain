@@ -114,7 +114,9 @@ def _build(source=None, spec=None, **kwargs):
 
 
 def test_fitted_source_slice_keeps_controls_and_measured_events(tmp_path):
-    from embodichain.toolkits.skill_fitting.task_program import _build_source_slice
+    from embodichain.lab.task_program.integrations.fitted_export import (
+        _build_source_slice,
+    )
 
     raw = _source()
     raw = replace(

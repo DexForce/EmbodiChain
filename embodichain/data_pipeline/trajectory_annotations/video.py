@@ -29,7 +29,6 @@ from typing import Any
 
 import av
 
-from ._cfg import AnnotationCfg
 from ._file import source_identity
 from .frames import FrameSourceInfo, ImageFrame
 
@@ -55,9 +54,14 @@ class VideoFrameSource:
         index_bytes: int = 64 * 1024**2,
     ) -> None:
         self.path = Path(path).resolve()
-        self.cfg = AnnotationCfg(
-            decoder_threads=decoder_threads, index_bytes=index_bytes
-        )
+        for name, value in (
+            ("decoder_threads", decoder_threads),
+            ("index_bytes", index_bytes),
+        ):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+        self.decoder_threads = decoder_threads
+        self.index_bytes = index_bytes
         self.stream_index = stream_index
         self.cancelled = threading.Event()
         self.pts = array("q")
@@ -100,7 +104,7 @@ class VideoFrameSource:
             raise ValueError(
                 f"找不到视频流 {self.stream_index}，可选：{[stream.index for stream in streams]}。"
             )
-        self._stream.codec_context.thread_count = self.cfg.decoder_threads
+        self._stream.codec_context.thread_count = self.decoder_threads
         self._iterator = None
         self._cursor = -1
 
@@ -146,7 +150,7 @@ class VideoFrameSource:
                 raise ValueError("首版不支持中途改变分辨率的视频。")
             if (len(self.pts) + 1) * (
                 self.pts.itemsize + self.anchors.itemsize
-            ) > self.cfg.index_bytes:
+            ) > self.index_bytes:
                 raise ValueError("帧索引超过配置的内存预算。")
             if frame.key_frame:
                 anchor = len(self.pts)

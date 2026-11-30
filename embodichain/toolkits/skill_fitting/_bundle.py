@@ -29,18 +29,14 @@ from typing import Any
 import numpy as np
 import yaml
 
+from embodichain.data_pipeline.skill_fitting import (
+    _contained_fit_resource as _contained,
+)
 from embodichain.data_pipeline.skill_fitting import file_digest, load_joint_recording
 from ._pipeline import FitInputs
-from ._robot import RobotProfile
+from embodichain.data_pipeline.fitting_profile import RobotProfile
 
 __all__: list[str] = []
-
-
-def _contained(root: Path, value: str) -> Path:
-    path = (root / value).resolve(strict=True)
-    if Path(value).is_absolute() or not path.is_relative_to(root):
-        raise ValueError("Bundle resources must use contained relative paths.")
-    return path
 
 
 def pack_inputs(
@@ -139,19 +135,18 @@ def pack_inputs(
         )
         frame_source = None
         if video is not None:
-            from embodichain.toolkits.trajectory_annotator._cfg import AnnotationCfg
-            from embodichain.toolkits.trajectory_annotator._storage import (
+            from embodichain.data_pipeline.trajectory_annotations import (
                 AnnotationStore,
             )
-            from embodichain.toolkits.trajectory_annotator.video import VideoFrameSource
+            from embodichain.data_pipeline.trajectory_annotations.video import (
+                VideoFrameSource,
+            )
             import threading
 
             # Validate content, selected stream and image timing against the
             # annotation seed before publishing a portable web project.
             source = VideoFrameSource(video, stream_index=video_stream)
-            store = AnnotationStore(
-                root / "annotations.json", AnnotationCfg().document_bytes
-            )
+            store = AnnotationStore(root / "annotations.json", 8 * 1024**2)
             try:
                 info = source.prepare(threading.Event(), lambda **_: None)
                 store.initialize(info)

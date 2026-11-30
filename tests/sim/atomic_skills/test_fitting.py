@@ -41,7 +41,7 @@ from embodichain.lab.sim.motion.planners import (
 def test_annotation_choices_cover_builtin_skills() -> None:
     """Annotation-only users can choose every built-in skill, including DemoSkill."""
     from embodichain.lab.sim.atomic_skills.primitives import BUILTIN_SKILL_TYPES
-    from embodichain.toolkits.trajectory_annotator._skills import SKILL_CHOICES
+    from embodichain.data_pipeline.trajectory_annotations._skills import SKILL_CHOICES
 
     assert {identifier for identifier, _ in SKILL_CHOICES} == {
         skill.skill_id for skill in BUILTIN_SKILL_TYPES
@@ -446,7 +446,7 @@ def test_sequence_expansion_preserves_gripper_contact_and_unbound_joints(
         MotionPolicy,
     )
     from embodichain.lab.sim.motion.expansion import load_expansion_profile
-    from embodichain.toolkits.skill_fitting._sequence_expansion import (
+    from embodichain.lab.expansion._fitted_sequence import (
         _transform_factory,
         write_sequence_expansion_profile,
     )

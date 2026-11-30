@@ -485,8 +485,7 @@ topics:
   - embodichain/cli/run_example.py
   - examples/sim/atomic_skill/
   watch_paths: [embodichain/lab/sim/atomic_skills/, embodichain/lab/sim/atomic_actions/, tests/sim/atomic_skills/,
-    scripts/tutorials/atomic_skill/, examples/toolkits/trajectory_annotation/,
-    tests/toolkits/trajectory_annotator/, tests/examples/atomic_skill/]
+    scripts/tutorials/atomic_skill/, examples/toolkits/skill_fitting/, tests/examples/atomic_skill/]
   related_topics: [simulation-system, motion-planning, robot-system, ik-solvers, task-programs]
   status: active
 - id: task-programs

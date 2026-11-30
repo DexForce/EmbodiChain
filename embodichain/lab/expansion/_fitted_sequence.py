@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.atomic_skills.invocation import ResolvedSkillRequest
     from embodichain.lab.sim.atomic_skills.plans import SkillPlan
     from embodichain.lab.sim.atomic_skills.state import PlanningContext
-    from ._robot import RobotProfile
+    from embodichain.data_pipeline.fitting_profile import RobotProfile
 
 __all__: list[str] = []
 
@@ -253,9 +253,11 @@ def run_sequence_expansion(env: Any, args: Any, gym_config: dict[str, Any]) -> N
     from embodichain.lab.scripts.run_task import (
         _resolve_expansion_request,
     )
-    from ._execution import execute_sequence
-    from ._robot import RobotProfile
-    from ._bundle import _contained
+    from embodichain.lab.gym.fitted_sequence import NativePlanRejected, execute_sequence
+    from embodichain.data_pipeline.fitting_profile import RobotProfile
+    from embodichain.data_pipeline.skill_fitting import (
+        _contained_fit_resource as _contained,
+    )
 
     resolved = _resolve_expansion_request(args, gym_config)
     if resolved is None:
@@ -323,7 +325,7 @@ def run_sequence_expansion(env: Any, args: Any, gym_config: dict[str, Any]) -> N
                 )
                 episode["completed"] = True
                 record["command_completed_episodes"] += 1
-            except ValueError as error:
+            except (NativePlanRejected, ValueError) as error:
                 attempt_record.update(completed=False, error=str(error))
             finally:
                 publish()

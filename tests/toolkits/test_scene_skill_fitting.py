@@ -39,7 +39,7 @@ from embodichain.toolkits.skill_fitting._scene import (
 
 
 def test_task_program_keeps_annotation_shoulders_and_unmarked_spans():
-    from embodichain.toolkits.skill_fitting.task_program import _execution_timeline
+    from embodichain.data_pipeline.skill_fitting import partition_fitted_timeline
 
     spans = [
         {"kind": "demo_skill", "start": 0, "stop": 3},
@@ -54,7 +54,7 @@ def test_task_program_keeps_annotation_shoulders_and_unmarked_spans():
         {"kind": "demo_skill", "start": 13, "stop": 20},
     ]
     assert [
-        (s["kind"], s["start"], s["stop"]) for s in _execution_timeline(spans, 20)
+        (s["kind"], s["start"], s["stop"]) for s in partition_fitted_timeline(spans, 20)
     ] == [
         ("demo_skill", 0, 3),
         ("demo_skill", 3, 5),
@@ -63,7 +63,9 @@ def test_task_program_keeps_annotation_shoulders_and_unmarked_spans():
         ("demo_skill", 13, 20),
     ]
     with pytest.raises(ValueError, match="outside its source annotation"):
-        _execution_timeline([spans[0], {**spans[1], "fit_start": 2}, spans[2]], 20)
+        partition_fitted_timeline(
+            [spans[0], {**spans[1], "fit_start": 2}, spans[2]], 20
+        )
 
 
 def test_scene_pickup_defaults_are_explicit_validated_and_digest_bound(
@@ -172,7 +174,7 @@ def test_ambiguous_participants_require_explicit_selection(dual_profile) -> None
 def test_runtime_transition_connects_postures_with_bounded_joint_derivatives(
     dual_profile,
 ) -> None:
-    from embodichain.toolkits.skill_fitting._execution import _connection
+    from embodichain.lab.gym.fitted_sequence import _connection
 
     start = torch.zeros(6, dtype=torch.float64)
     stop = torch.tensor([0.6, 0.02, 0.02, -0.4, 0.01, 0.01], dtype=torch.float64)
@@ -197,7 +199,7 @@ def test_runtime_transition_connects_postures_with_bounded_joint_derivatives(
 
 
 def test_native_pickup_grounds_relative_grasp_against_current_object_pose() -> None:
-    from embodichain.toolkits.skill_fitting._execution import _invocation
+    from embodichain.lab.gym.fitted_sequence import _invocation
 
     pose = torch.eye(4)
     pose[:3, :3] = torch.tensor([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
@@ -238,7 +240,7 @@ def test_native_pickup_grounds_relative_grasp_against_current_object_pose() -> N
 def test_native_sequence_holds_loaded_gripper_command_during_other_arm_motion(
     dual_profile, both_participants
 ) -> None:
-    from embodichain.toolkits.skill_fitting._execution import _bound_command_path
+    from embodichain.lab.gym.fitted_sequence import _bound_command_path
 
     # The first hand is loaded: its actual opening is 0.02, while the commanded
     # full closure is 0.03. The second manipulator must not release that preload.
@@ -588,7 +590,7 @@ def test_sequence_trace_keeps_submitted_commands_and_measured_states_causal(
     tmp_path, completed
 ) -> None:
     import h5py
-    from embodichain.toolkits.skill_fitting._sequence_trace import _SequenceTrace
+    from embodichain.lab.gym._fitted_sequence_trace import _SequenceTrace
 
     robot = SimpleNamespace(joint_names=["a", "b"], step=0)
     robot.get_qpos = lambda: torch.tensor(

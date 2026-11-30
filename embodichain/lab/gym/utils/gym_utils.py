@@ -743,11 +743,6 @@ def config_to_cfg(
         if isinstance(shape, MeshCfg):
             if isinstance(shape.fpath, (str, Path)) and shape.fpath:
                 shape.fpath = get_data_path(shape.fpath)
-            collision = shape.collision
-            if collision is not None and collision.decomposition_fpath is not None:
-                collision.decomposition_fpath = get_data_path(
-                    collision.decomposition_fpath
-                )
         elif isinstance(shape, CompoundShapeCfg):
             for part in shape.parts:
                 resolve_shape_paths(part.shape)

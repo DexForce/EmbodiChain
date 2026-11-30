@@ -179,8 +179,8 @@ COMMANDS = (
     ),
     Command(
         name="annotate-trajectory",
-        target="embodichain.toolkits.trajectory_annotator._cli:cli",
-        help="Annotate atomic skill frame intervals in an image sequence.",
+        target="embodichain.cli._trajectory_annotation:main",
+        help="Find the DexEChain trajectory annotation workbench.",
     ),
     Command(
         name="decompose-urdf",

@@ -518,6 +518,17 @@ embodichain.data_pipeline.depth_video
    DEPTH_MILLIMETER_UNIT
    DEPTH_QMAX
 
+embodichain.data_pipeline.fitting_profile
+-----------------------------------------
+
+.. currentmodule:: embodichain.data_pipeline.fitting_profile
+
+Explicit joint layout, calibration and endpoint commands for native fitting.
+
+.. autosummary::
+
+   RobotProfile
+
 embodichain.data_pipeline.recording.media
 -----------------------------------------
 
@@ -545,6 +556,20 @@ Simulation-independent camera dimensions used to reconstruct recording features 
 .. autosummary::
 
    RecordedCamera
+
+embodichain.data_pipeline.trajectory_annotations
+------------------------------------------------
+
+.. currentmodule:: embodichain.data_pipeline.trajectory_annotations
+
+Shared, simulator-free annotation documents for agent proposals and human review.
+
+.. autosummary::
+
+   AnnotationStore
+   ConflictError
+   FrameSourceInfo
+   validate_skill_intervals
 
 embodichain.extensions.models.policy.partymimic
 -----------------------------------------------
@@ -1803,6 +1828,7 @@ and durable episode-boundary recovery. See the offline expansion example.
 
 .. autosummary::
 
+   resolve_task_program_expansion_bindings
    ExpansionEngine
    ExpansionJobCfg
    ExpansionAssignment
@@ -2448,6 +2474,18 @@ Measure skill goals independently of their planner or policy, including occurren
 
 
 
+embodichain.lab.gym.fitted_sequence
+-----------------------------------
+
+.. currentmodule:: embodichain.lab.gym.fitted_sequence
+
+Preflight and direct execution for a sealed, standalone fitted sequence.
+
+.. autosummary::
+
+   execute_sequence
+   verify_fitted_sequence_config
+
 embodichain.lab.sim.atomic_skills.reward_profiles
 -------------------------------------------------
 
@@ -2780,6 +2818,28 @@ remain NaN. Pure transformed mesh envelopes live in
 ``compute.geometry.rigid.support_mesh_envelope`` and establish no contact.
 
 .. autofunction:: qualified_support_heights
+
+embodichain.lab.task_program.integrations.fitted
+------------------------------------------------
+
+.. currentmodule:: embodichain.lab.task_program.integrations.fitted
+
+Verified per-invocation bindings shared by ordinary execution and expansion.
+
+.. autosummary::
+
+   load_invocation_bindings
+
+embodichain.lab.task_program.integrations.fitted_export
+-------------------------------------------------------
+
+.. currentmodule:: embodichain.lab.task_program.integrations.fitted_export
+
+Compile an accepted fit and explicit context into a sealed Task Program.
+
+.. autosummary::
+
+   export_task_program
 
 embodichain.lab.task_program.integrations.simulation.grip_evidence
 ------------------------------------------------------------------
@@ -4249,6 +4309,23 @@ embodichain.lab.sim.motion.planners.trapezoidal_planner
    TrapezoidalPlanOptions
    TrapezoidalPlanner
    TrapezoidalPlannerCfg
+
+embodichain.toolkits.skill_fitting
+----------------------------------
+
+.. currentmodule:: embodichain.toolkits.skill_fitting
+
+Headless fitting entry points used by the CLI and the DexEChain workbench.
+
+.. autosummary::
+
+   FitInputs
+   fit_recording
+   fit_episode
+   load_annotation_inputs
+   export_run_task
+   prepare_scene_collision
+   resolve_scene_path
 
 embodichain.utils.warp.kinematics.trapezoidal_warp
 --------------------------------------------------

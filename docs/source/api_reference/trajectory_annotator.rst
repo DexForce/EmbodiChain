@@ -11,7 +11,7 @@ Frame indices are zero-based and action intervals include both endpoints.
 Frame input contract
 --------------------
 
-.. currentmodule:: embodichain.toolkits.trajectory_annotator.frames
+.. currentmodule:: embodichain.data_pipeline.trajectory_annotations.frames
 
 .. autosummary::
 
@@ -39,7 +39,7 @@ Video uses presentation timestamps and a full presentation-order index. HDF5
 reads a selected camera dataset on demand; its display time is derived from an
 explicit or recorded FPS. Neither adapter preloads the full RGB sequence.
 
-.. currentmodule:: embodichain.toolkits.trajectory_annotator.hdf5
+.. currentmodule:: embodichain.data_pipeline.trajectory_annotations.hdf5
 
 .. autosummary::
 
@@ -48,7 +48,7 @@ explicit or recorded FPS. Neither adapter preloads the full RGB sequence.
 .. autoclass:: Hdf5FrameSource
    :members:
 
-.. currentmodule:: embodichain.toolkits.trajectory_annotator.video
+.. currentmodule:: embodichain.data_pipeline.trajectory_annotations.video
 
 .. autosummary::
 
@@ -64,23 +64,5 @@ Pass a factory returning a fresh source. Construction, preparation, reads and
 cleanup run on the same worker thread. Caller-owned image arrays must remain
 unchanged for the application's lifetime.
 
-.. currentmodule:: embodichain.toolkits.trajectory_annotator.app
-
-.. autosummary::
-
-   create_annotation_app
-   launch_annotation
-
-.. autofunction:: create_annotation_app
-
-.. autofunction:: launch_annotation
-
-For example::
-
-   from embodichain.toolkits.trajectory_annotator.app import launch_annotation
-   from embodichain.toolkits.trajectory_annotator.hdf5 import Hdf5FrameSource
-
-   launch_annotation(
-       lambda: Hdf5FrameSource("episode.hdf5"),
-       "episode.cam_high.segments.json",
-   )
+The interactive workbench is maintained in DexEChain. Its CLI is
+``dexechain-annotate-trajectory``. Both tools read the same annotation JSON.

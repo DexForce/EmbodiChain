@@ -572,7 +572,9 @@ def resolve_task_program_expansion_bindings(
     """
     deployment = Path(deployment).resolve(strict=True)
     sources = dict(source_artifacts or {})
-    from embodichain.toolkits.skill_fitting.task_program import load_invocation_bindings
+    from embodichain.lab.task_program.integrations.fitted import (
+        load_invocation_bindings,
+    )
 
     sealed = load_invocation_bindings(deployment)
     if sealed:

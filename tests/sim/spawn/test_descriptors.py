@@ -1386,78 +1386,50 @@ def test_spawn_forwards_convex_decomposition_algorithm(
     assert collision.decomp_algorithm == expected
 
 
-@pytest.mark.parametrize("render_enabled", [True, False])
-def test_precomputed_decomposition_keeps_separate_colliders_and_original_visual(
-    tmp_path,
-    render_enabled,
-) -> None:
-    """Two disjoint tetrahedra remain two colliders, preserving the empty gap."""
-    parts = tmp_path / "parts.obj"
-    parts.write_text(
-        "o left\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
-        "f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
-        "o right\nv 3 0 0\nv 4 0 0\nv 3 1 0\nv 3 0 1\n"
-        "f 5 7 6\nf 5 6 8\nf 5 8 7\nf 6 7 8\n"
-    )
+@pytest.mark.parametrize("solver", [None, "xpbd"])
+def test_usd_compound_shelf_preserves_the_slot_on_reload(tmp_path, solver) -> None:
+    """The authored convex hulls stay distinct under the loaded body scale."""
+    import trimesh
+    from dexsim.types import ActorType
+    from embodichain.lab.sim.spawn.usd import rigid_desc_from_usd
+    from embodichain.toolkits.skill_fitting._collision_usd import _write_compound_usd
+
+    parts = trimesh.Scene()
+    for name, x in (("left", -0.023), ("right", 0.023)):
+        piece = trimesh.creation.box(extents=(0.01, 0.1, 0.09))
+        piece.apply_translation((x, 0.0, 0.045))
+        parts.add_geometry(piece, geom_name=name)
+    obj = tmp_path / "shelf.obj"
+    obj.write_text(trimesh.exchange.obj.export_obj(parts, include_color=False))
+    usd = tmp_path / "shelf.usdc"
+    _write_compound_usd(usd, obj, obj, body_type="static")
     cfg = RigidObjectCfg.from_dict(
-        dict(
-            uid="cup",
-            body_type="dynamic",
-            render_enabled=render_enabled,
-            body_scale=[2.0, 2.0, 2.0],
-            shape=dict(
-                shape_type="Mesh",
-                fpath="original.glb",
-                collision=dict(
-                    approximation="convex_decomposition",
-                    max_hulls=8,
-                    decomposition_fpath=str(parts),
-                ),
-            ),
-            attrs=dict(material_props=dict(static_friction=0.9, dynamic_friction=0.8)),
-        )
+        {
+            "uid": "shelf",
+            "source": {"file_path": str(usd), "source_prim_path": "/Body"},
+            "source_pose_mode": "config",
+            "asset_physics_mode": "overlay",
+            "body_type": "static",
+            "init_pos": [0.2, 0.1, 0.0],
+            "body_scale": [0.9, 1.1, 1.0],
+        }
     )
-    descriptor, _ = rigid_desc_from_cfg(cfg)
-    assert [render.file_path for render in descriptor.renders] == (
-        ["original.glb"] if render_enabled else []
-    )
-    np.testing.assert_array_equal(descriptor.body_scale, (2.0, 2.0, 2.0))
-    assert len(descriptor.collisions) == 2
-    for collider, expected_minimum in zip(
-        descriptor.collisions, ([0, 0, 0], [3, 0, 0])
-    ):
-        assert collider.approximation == CollisionApproximation.CONVEX_HULL
-        assert collider.file_path is None
-        np.testing.assert_array_equal(
-            np.min(collider.vertices, axis=0), expected_minimum
-        )
-        np.testing.assert_array_equal(
-            np.max(collider.vertices, axis=0), np.asarray(expected_minimum) + 1
-        )
-        assert collider.dexsim == descriptor.collisions[0].dexsim
-        assert collider.newton == descriptor.collisions[0].newton
-
-
-def test_precomputed_decomposition_missing_or_empty_fails_without_recooking(
-    tmp_path,
-) -> None:
-    parts = tmp_path / "parts.obj"
-    cfg = RigidObjectCfg(
-        uid="cup",
-        shape=MeshCfg(
-            fpath="visual.obj",
-            collision=MeshCollisionCfg(
-                approximation="convex_decomposition",
-                max_hulls=8,
-                decomposition_fpath=str(parts),
-            ),
-        ),
-    )
-    with pytest.raises(FileNotFoundError):
-        rigid_desc_from_cfg(cfg)
-    parts.write_text("# interrupted or empty input\n")
-    with pytest.raises(ValueError, match="no convex parts"):
-        rigid_desc_from_cfg(cfg)
+    desc, _ = rigid_desc_from_usd(cfg, newton_solver_type=solver)
+    assert len(desc.renders) == 1
+    assert desc.physics.actor_type == ActorType.STATIC
+    assert len(desc.collisions) == 2
+    np.testing.assert_allclose(desc.body_scale, [0.9, 1.1, 1.0])
+    np.testing.assert_allclose(desc.pose[:3, 3], [0.2, 0.1, 0.0])
+    # The swept volume of a 30 mm wide book remains between both side walls.
+    x_bounds = []
+    for hull in desc.collisions:
+        assert hull.approximation == CollisionApproximation.CONVEX_HULL
+        np.testing.assert_allclose(hull.local_transform, np.eye(4), atol=1e-7)
+        xs = np.asarray(hull.vertices)[:, 0] * desc.body_scale[0]
+        x_bounds.append((xs.min(), xs.max()))
+    left, right = sorted(x_bounds)
+    np.testing.assert_allclose([left[1], right[0]], [-0.0162, 0.0162], atol=1e-6)
+    assert left[1] < -0.015 and right[0] > 0.015
 
 
 def test_spawn_rejects_unsupported_convex_decomposition_method() -> None:

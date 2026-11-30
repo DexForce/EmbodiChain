@@ -1686,13 +1686,13 @@ def main(
 ) -> None:
     """Run the selected workflow without taking ownership of ``env``."""
     if getattr(args, "skill_sequence", None):
-        from embodichain.toolkits.skill_fitting._execution import execute_sequence
+        from embodichain.lab.gym.fitted_sequence import execute_sequence
 
         if (
             getattr(args, "expansion_profile", None) is not None
             or "expansion" in gym_config
         ):
-            from embodichain.toolkits.skill_fitting._sequence_expansion import (
+            from embodichain.lab.expansion._fitted_sequence import (
                 run_sequence_expansion,
             )
 
@@ -2256,7 +2256,22 @@ def _run_gym_task(
     # Step 2: Execute init hooks (register managers, asset resolvers, etc.)
     execute_init_hooks()
 
+    from embodichain.utils.config_paths import resolve_config_path
+
+    deployment_path = resolve_config_path(args.gym_config).resolve()
+    if getattr(args, "skill_sequence", None):
+        from embodichain.lab.gym.fitted_sequence import verify_fitted_sequence_config
+
+        verify_fitted_sequence_config(Path(args.skill_sequence), deployment_path)
     env_cfg, gym_config, action_config = build_env_cfg_from_args(args)
+    if "task_program" in gym_config:
+        from embodichain.lab.task_program.integrations.fitted import (
+            load_invocation_bindings,
+        )
+
+        env_cfg.task_program_invocation_policy_bindings = load_invocation_bindings(
+            deployment_path
+        )
     if getattr(args, "skill_sequence", None) and any(
         k in gym_config for k in ("task_program", "real2sim")
     ):
@@ -2343,7 +2358,7 @@ def _run_gym_task(
     ):
         expansion_request = _resolve_expansion_request(args, gym_config)
     if expansion_request is not None and getattr(args, "skill_sequence", None):
-        from embodichain.toolkits.skill_fitting._sequence_expansion import (
+        from embodichain.lab.expansion._fitted_sequence import (
             validate_sequence_expansion,
             validate_sequence_collection,
         )

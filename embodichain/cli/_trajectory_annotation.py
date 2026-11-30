@@ -14,13 +14,20 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Browser annotation of indexed RGB frame sequences.
-
-Use :mod:`.frames` for the input protocol and in-memory arrays, :mod:`.video`
-and :mod:`.hdf5` for file adapters, and :mod:`.app` to create or launch the app.
-Optional server and codec dependencies are loaded only by those modules.
-"""
+"""Compatibility notice for the relocated editing workbench."""
 
 from __future__ import annotations
 
-__all__ = []
+from collections.abc import Sequence
+
+__all__: list[str] = []
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    print(
+        "The interactive workbench now ships in DexEChain. "
+        "Run dexechain-annotate-trajectory with the same arguments. "
+        "Saved annotation JSON and portable bundles can be reused. "
+        "For headless fitting, run embodichain fit-trajectory --help."
+    )
+    return 0 if argv is not None and "--help" in argv else 2

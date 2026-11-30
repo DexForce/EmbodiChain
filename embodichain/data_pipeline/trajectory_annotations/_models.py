@@ -50,7 +50,17 @@ def validate_skill_intervals(value: object, frame_count: int) -> list[dict[str, 
             raise ValueError(
                 f"第 {position} 段缺少 id、label、start_frame 或 end_frame。"
             )
-        if item.keys() - required - {"note", "core_interval"}:
+        if (
+            item.keys()
+            - required
+            - {
+                "note",
+                "core_interval",
+                "participant",
+                "object_id",
+                "source_event_ticks",
+            }
+        ):
             raise ValueError(f"第 {position} 段包含未知字段。")
         identifier, label, note = item["id"], item["label"], item.get("note", "")
         if (
@@ -82,6 +92,23 @@ def validate_skill_intervals(value: object, frame_count: int) -> list[dict[str, 
                 note=note,
             )
         )
+        for field in ("participant", "object_id"):
+            if field in item:
+                value = item[field]
+                if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                    raise ValueError(f"Invalid annotation {field} for {identifier}.")
+                result[-1][field] = value.strip()
+        if "source_event_ticks" in item:
+            ticks = item["source_event_ticks"]
+            if not isinstance(ticks, dict) or any(
+                not isinstance(key, str)
+                or not key.strip()
+                or type(tick) is not int
+                or tick < 0
+                for key, tick in ticks.items()
+            ):
+                raise ValueError(f"Invalid source control ticks for {identifier}.")
+            result[-1]["source_event_ticks"] = dict(ticks)
         if "core_interval" in item:
             core = item["core_interval"]
             if (

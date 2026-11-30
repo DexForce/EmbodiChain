@@ -18,4 +18,30 @@
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from importlib import import_module
+
+_EXPORTS = {
+    "FitInputs": "_pipeline",
+    "fit_recording": "_pipeline",
+    "fit_episode": "_episode",
+    "load_annotation_inputs": "_bundle",
+    "export_run_task": "_export",
+    "prepare_scene_collision": "_collision",
+    "resolve_scene_path": "_collision",
+}
+
+__all__ = [
+    "FitInputs",
+    "fit_recording",
+    "fit_episode",
+    "load_annotation_inputs",
+    "export_run_task",
+    "prepare_scene_collision",
+    "resolve_scene_path",
+]
+
+
+def __getattr__(name: str) -> object:
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    return getattr(import_module(f".{_EXPORTS[name]}", __name__), name)

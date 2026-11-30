@@ -10,36 +10,26 @@ is not part of this command.
 
 ## Fit a reconstructed scene
 
-For a complete portable web project, start with only the extracted resource folder:
+For a headless run, use an extracted portable fitting bundle and an optional
+annotation file from an agent or the DexEChain workbench.
 
 ```bash
-conda activate py312_bk
-embodichain annotate-trajectory --bundle /data/pickup-workflow.inputs --port 8898 --no-browser
+embodichain fit-trajectory --bundle /data/pickup-workflow.inputs \
+  --annotations /data/pickup-workflow.inputs/annotations.edited.json \
+  --output /data/pickup-workflow.fit.npz
 ```
 
-Its manifest supplies the video and all joint, robot and scene defaults. Edit skill
-intervals, fit the whole recording and download the run-task ZIP in the webpage.
-No original recording directory is needed. The resource contract and packaging
-commands are below. Individual recording inputs remain supported:
+Omit the annotation override to use the sealed seed. An annotation producer can
+call the public APIs described in [the handoff contract](annotations.md). The
+interactive workbench moved to DexEChain. Run
+`dexechain-annotate-trajectory --bundle /data/pickup-workflow.inputs`
+there to reopen an existing bundle and save edits in the same format.
 
-Set `TRAJ_EP` to your recording folder. The cup and pen frame ranges below are
-examples of two independent pickup intervals.
-
-```bash
-conda activate py312_bk
-TRAJ_EP=/path/to/recording
-
-python -m embodichain annotate-trajectory \
-  --video "$TRAJ_EP/main.mp4" --annotations "$TRAJ_EP/cup.segments.json" \
-  --joints "$TRAJ_EP/joints.npz" --robot-profile "$TRAJ_EP/robot_profile.json" \
-  --scene "$TRAJ_EP/blender_scene/physical_export" \
-  --participant auto --qpos-semantics design_reference --time-offset 0 \
-  --device cpu --port 8898 --no-browser
-```
+Set `TRAJ_EP=/path/to/recording` for the individual-file example below.
+For raw input, the command can also select explicit frame boundaries.
 
 Use the same robot profile for the right-hand cup segment `[45,148]` and the
-left-hand pen segment `[196,299]`. The webpage displays the selected motion/hand
-groups and object. A standalone fit of the first segment is:
+left-hand pen segment `[196,299]`. The fitting report records the selected motion and hand groups and object. A standalone fit of the first segment is:
 
 ```bash
 python -m embodichain fit-trajectory \

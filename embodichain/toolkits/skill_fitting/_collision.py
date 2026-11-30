@@ -139,7 +139,17 @@ def prepare_scene_collision(
     prepared = {}
     for obj in objects:
         shape = declarations[obj.identifier]["shape"]
-        cfg = MeshCollisionCfg.from_dict(shape.get("collision") or {})
+        collision = dict(shape.get("collision") or {})
+        source_parts = collision.pop("decomposition_fpath", None)
+        cfg = MeshCollisionCfg.from_dict(collision)
+        if source_parts is not None and (
+            cfg.approximation != "convex_decomposition"
+            or not isinstance(source_parts, str)
+            or not source_parts.strip()
+        ):
+            raise ValueError(
+                "Precomputed fitting hulls require a convex decomposition source."
+            )
         if cfg.approximation != "convex_decomposition":
             continue
         # Decompose before body scaling, matching the runtime collision adapter.
@@ -147,8 +157,8 @@ def prepare_scene_collision(
         vertices = np.ascontiguousarray(obj.vertices / scale, dtype=np.float32)
         triangles = np.ascontiguousarray(obj.triangles, dtype=np.int32)
         supplied = None
-        if cfg.decomposition_fpath is not None:
-            supplied = (source.parent / cfg.decomposition_fpath).resolve(strict=True)
+        if source_parts is not None:
+            supplied = (source.parent / source_parts).resolve(strict=True)
             source_files[str(supplied)] = file_digest(supplied)
         recipe = dict(
             schema=1,

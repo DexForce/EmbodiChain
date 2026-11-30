@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-from ._robot import RobotProfile
+from embodichain.data_pipeline.fitting_profile import RobotProfile
 
 __all__: list[str] = []
 

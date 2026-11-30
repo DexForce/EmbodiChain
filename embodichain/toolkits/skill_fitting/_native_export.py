@@ -107,7 +107,9 @@ def write_native_files(
     (directory / "skills.yaml").write_text(
         yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True)
     )
-    from ._sequence_expansion import write_sequence_expansion_profile
+    from embodichain.lab.expansion._fitted_sequence import (
+        write_sequence_expansion_profile,
+    )
 
     # Expansion settings are editable and intentionally outside the sealed
     # physical-input inventory. A changed profile does not change the recording.

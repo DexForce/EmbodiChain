@@ -864,11 +864,21 @@ def fit_skill_segment(
             )
             mapped[:, untouched] = q[:, untouched]
             score = float(np.sqrt(np.mean((mapped[:, owned] - q[:, owned]) ** 2)))
-            check = (
-                None
-                if scene_grasps is None
-                else qualify_scene(connect_scene(mapped, fit_phases))
-            )
+            check = None
+            if scene_grasps is not None:
+                try:
+                    connected = connect_scene(mapped, fit_phases)
+                except ValueError as error:
+                    candidate_checks.append(
+                        {
+                            "rank": candidate,
+                            "plan_success": True,
+                            "phases": fit_phases,
+                            "splice_error": str(error),
+                        }
+                    )
+                    continue
+                check = qualify_scene(connected)
             qualifies = check is None or bool(check["accepted"])
             penalty = (
                 0.0
@@ -905,7 +915,8 @@ def fit_skill_segment(
                 )
             if qualifies or time.monotonic() - began > cfg.max_seconds:
                 break
-        assert selected_trial is not None
+        if selected_trial is None:
+            continue
         qualifies = selected_trial[8]
         candidates.append(selected_trial)
         if scene_grasps is not None and qualifies:
@@ -1062,7 +1073,7 @@ def fit_skill_segment(
         "native_options": serializable(asdict(selected_options)),
         "native_goal": (
             serializable(asdict(goal))
-            if scene_grasps is None
+            if scene_grasps is None or skill_id != "pick_up"
             else {
                 "object_id": params["object_id"],
                 "object_pose": params["object_pose"],

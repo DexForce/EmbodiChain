@@ -423,7 +423,7 @@ def test_native_skill_sequence_and_expansion_profile_coexist_without_task_progra
     tmp_path, unsupported
 ):
     import yaml
-    from embodichain.toolkits.skill_fitting._sequence_expansion import (
+    from embodichain.lab.expansion._fitted_sequence import (
         validate_sequence_expansion,
         validate_sequence_collection,
         write_sequence_expansion_profile,

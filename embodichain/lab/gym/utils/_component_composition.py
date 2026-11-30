@@ -189,7 +189,6 @@ def _resolve_local_resource_paths(value: object, *, base_dir: Path) -> None:
                     "xml_path",
                     "trajectory",
                     "assembly_manifest",
-                    "decomposition_fpath",
                 }
                 and isinstance(child, str)
                 and child.startswith(("./", "../"))
