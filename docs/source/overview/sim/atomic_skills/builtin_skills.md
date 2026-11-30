@@ -36,6 +36,9 @@ multi-stage in-hand manipulation require additional command types and segments.
 
 ## Visual catalog
 
+<link rel="stylesheet" href="../../../_static/atomic_actions/playback.css" />
+<script src="../../../_static/atomic_actions/playback.js" defer></script>
+
 The animations below are the runnable simulator demonstrations under
 `examples/sim/atomic_skill/`. The teaching walkthroughs are described in
 {doc}`/tutorial/atomic_skills`.
@@ -49,7 +52,13 @@ The animations below are the runnable simulator demonstrations under
 
 `move_end_effector` · free-space EEF pose motion
 
-<img src="../../../_static/atomic_actions/move_end_effector.gif" alt="MoveEndEffector demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/move_end_effector.gif">
+    <img src="../../../_static/atomic_actions/posters/move_end_effector.webp" alt="MoveEndEffector demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `MoveJoints`
@@ -58,7 +67,13 @@ The animations below are the runnable simulator demonstrations under
 
 `move_joints` · explicit or named joint-space motion
 
-<img src="../../../_static/atomic_actions/move_joints.gif" alt="MoveJoints demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/move_joints.gif">
+    <img src="../../../_static/atomic_actions/posters/move_joints.webp" alt="MoveJoints demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `PickUp`
@@ -67,7 +82,13 @@ The animations below are the runnable simulator demonstrations under
 
 `pick_up` · approach, close, and lift
 
-<img src="../../../_static/atomic_actions/pickup.gif" alt="PickUp demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/pickup.gif">
+    <img src="../../../_static/atomic_actions/posters/pickup.webp" alt="PickUp demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `AxisAlign`
@@ -76,8 +97,22 @@ The animations below are the runnable simulator demonstrations under
 
 `axis_align` · grasp, lift, and align an object-local axis
 
-<img src="../../../_static/atomic_actions/axis_align_horizontal.gif" alt="Axis align horizontal demo" width="480" style="max-width: 100%;" />
-<img src="../../../_static/atomic_actions/axis_align_upright.gif" alt="Axis align upright demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/axis_align_horizontal.gif">
+    <img src="../../../_static/atomic_actions/posters/axis_align_horizontal.webp" alt="Axis align horizontal demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Horizontal alignment</figcaption>
+</figure>
+
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/axis_align_upright.gif">
+    <img src="../../../_static/atomic_actions/posters/axis_align_upright.webp" alt="Axis align upright demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Upright alignment</figcaption>
+</figure>
+
 :::
 
 :::{grid-item-card} `MoveHeldObject`
@@ -86,7 +121,13 @@ The animations below are the runnable simulator demonstrations under
 
 `move_held_object` · object-centric transport
 
-<img src="../../../_static/atomic_actions/move_held_object.gif" alt="MoveHeldObject demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/move_held_object.gif">
+    <img src="../../../_static/atomic_actions/posters/move_held_object.webp" alt="MoveHeldObject demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `Pour`
@@ -95,7 +136,13 @@ The animations below are the runnable simulator demonstrations under
 
 `pour` · rotate an already-held object about its local internal axis
 
-<img src="../../../_static/atomic_actions/pour.gif" alt="Pour demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/pour.gif">
+    <img src="../../../_static/atomic_actions/posters/pour.webp" alt="Pour demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `PushObject`
@@ -111,7 +158,13 @@ The animations below are the runnable simulator demonstrations under
 
 `place` · approach, release, and retract
 
-<img src="../../../_static/atomic_actions/place.gif" alt="Place demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/place.gif">
+    <img src="../../../_static/atomic_actions/posters/place.webp" alt="Place demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} Assembly through `Place`
@@ -120,7 +173,13 @@ The animations below are the runnable simulator demonstrations under
 
 `place` + `AssembleGoal` · base-relative placement
 
-<img src="../../../_static/atomic_actions/assemble.gif" alt="Assembly demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/assemble.gif">
+    <img src="../../../_static/atomic_actions/posters/assemble.webp" alt="Assembly demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `Press`
@@ -129,7 +188,13 @@ The animations below are the runnable simulator demonstrations under
 
 `press` · close, approach, press, and retract
 
-<img src="../../../_static/atomic_actions/press.gif" alt="Press demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/press.gif">
+    <img src="../../../_static/atomic_actions/posters/press.webp" alt="Press demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `Slide`
@@ -138,8 +203,22 @@ The animations below are the runnable simulator demonstrations under
 
 `slide` · grasped translation along a constrained axis
 
-<img src="../../../_static/atomic_actions/slide_pull.gif" alt="Slide pull demo" width="480" style="max-width: 100%;" />
-<img src="../../../_static/atomic_actions/slide_push.gif" alt="Slide push demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/slide_pull.gif">
+    <img src="../../../_static/atomic_actions/posters/slide_pull.webp" alt="Slide pull demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Pull open</figcaption>
+</figure>
+
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/slide_push.gif">
+    <img src="../../../_static/atomic_actions/posters/slide_push.webp" alt="Slide push demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Push closed</figcaption>
+</figure>
+
 :::
 
 :::{grid-item-card} `OpenDoor`
@@ -147,7 +226,13 @@ The animations below are the runnable simulator demonstrations under
 :link-type: ref
 
 `open_door` · sampled handle grasp and parent-hinge rotation
-<img src="../../../_static/atomic_actions/open_door.gif" alt="OpenDoor demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/open_door.gif">
+    <img src="../../../_static/atomic_actions/posters/open_door.webp" alt="OpenDoor demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `Twist`
@@ -156,7 +241,13 @@ The animations below are the runnable simulator demonstrations under
 
 `twist` · grasped rotation about a configured axis
 
-<img src="../../../_static/atomic_actions/twist.gif" alt="Twist demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/twist.gif">
+    <img src="../../../_static/atomic_actions/posters/twist.webp" alt="Twist demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `CoordinatedPickment`
@@ -165,7 +256,13 @@ The animations below are the runnable simulator demonstrations under
 
 `coordinated_pickment` · dual-arm shared-object pick
 
-<img src="../../../_static/atomic_actions/coordinated_pickment.gif" alt="CoordinatedPickment demo" width="480" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/coordinated_pickment.gif">
+    <img src="../../../_static/atomic_actions/posters/coordinated_pickment.webp" alt="CoordinatedPickment demo" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `CoordinatedPlacement`
@@ -174,7 +271,13 @@ The animations below are the runnable simulator demonstrations under
 
 `coordinated_placement` · align two held objects
 
-<img src="../../../_static/atomic_actions/coordinated_placement.gif" alt="CoordinatedPlacement demo" width="640" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/coordinated_placement.gif">
+    <img src="../../../_static/atomic_actions/posters/coordinated_placement.webp" alt="CoordinatedPlacement demo" width="640" height="480" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 :::
 
 :::{grid-item-card} `HandOver`
@@ -183,8 +286,22 @@ The animations below are the runnable simulator demonstrations under
 
 `hand_over` · pick, transfer, place, and release with two arms
 
-<img src="../../../_static/atomic_actions/handover_horizontal.gif" alt="Handover horizontal demo" width="640" style="max-width: 100%;" />
-<img src="../../../_static/atomic_actions/handover_vertical.gif" alt="Handover horizontal demo" width="640" style="max-width: 100%;" />
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/handover_horizontal.gif">
+    <img src="../../../_static/atomic_actions/posters/handover_horizontal.webp" alt="Horizontal HandOver demo" width="640" height="480" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Horizontal HandOver</figcaption>
+</figure>
+
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/handover_vertical.gif">
+    <img src="../../../_static/atomic_actions/posters/handover_vertical.webp" alt="Vertical HandOver trajectory replay" width="640" height="480" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+  <figcaption>Vertical HandOver · trajectory replay</figcaption>
+</figure>
+
 :::
 
 ::::
@@ -551,9 +668,13 @@ Rubik's cube whose `top_turn` joint is locked with a stiff position drive so the
 two layers grasp as one body. Grasps are sampled from the `lower_two_layers`
 link, the joint's parent.
 
-<p align="center">
-<img src="../../../_static/atomic_actions/pickup_rubiks_cube.gif" alt="PickUp on an articulated Rubik's cube" width="480" style="max-width: 100%;" />
-</p>
+<figure class="atomic-skill-preview">
+  <a class="atomic-skill-clip" href="../../../_static/atomic_actions/pickup_rubiks_cube.gif">
+    <img src="../../../_static/atomic_actions/posters/pickup_rubiks_cube.webp" alt="PickUp on an articulated Rubik's cube" width="480" height="360" loading="lazy" decoding="async" />
+    <span class="atomic-skill-clip__action">Play</span>
+  </a>
+</figure>
+
 
 (builtin-axis-align)=
 
