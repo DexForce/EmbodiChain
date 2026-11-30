@@ -50,6 +50,24 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
 
+The same package supplies DexSim `ControlHub` controllers for one session robot
+each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`
+(`AtomicSkillAdapter`) plans move, PickUp and Place Atomic Skills per command and
+plays them on the control grid (objects are session rigid bodies observed by
+path; grasps are fixed object-relative or explicit, not mesh-sampled), and `act.py` (`ACTAdapter`) runs a native ACT directory on a
+session camera posed like an EmbodiChain `Camera` sensor. Session robots bind
+through `Articulation.bind_existing` (no spawn configuration applied) and reach
+planners through `MotionGenerator(robot=...)`, which sets
+`base_planner.planner_robot` for planner construction; Warp is initialized
+explicitly because no SimulationManager exists. `pyproject.toml` declares the
+skill and ACT adapters as `embodichain.atomic_skills` / `embodichain.act` in
+DexSim's `dexsim.policy_adapters` entry-point group, so `dexsim_list_controllers`
+lists them and attach accepts the names; their class docstrings' first
+paragraphs are the listed summaries and the module docstrings are the full
+usage. Motion Profiles stay SDK-attached (their adapter comes from the Spec). Guide:
+`docs/source/guides/dexsim_session_controllers.md`; tests:
+`tests/lab/test_dexsim_session_{policies,skills,act}.py`.
+
 ## Configuration resolution
 
 The lightweight catalog is the selection boundary for Gym, preview, workspace
