@@ -440,16 +440,9 @@ narrowing. When omitted, runtime assembly scopes the embodiment service to the
 selected scene's graspable rigid objects, so reusable embodiments do not name
 task-local objects.
 
-Deployment embodiment robot installation overrides are restricted to `uid`,
-`init_pos`, `init_rot`, and `init_qpos`, plus bounded task calibration.
-`joint_drive_props.stiffness` and `damping` may replace finite, nonnegative
-values of entries the component already names, and
-`grippers.<instance>.commands.open` or `grasp` may replace a declared hand's
-command with positions for every native hand joint within the hand limits.
-New drive entries, other drive fields and structural hand changes are
-rejected. Sensor membership remains owned by the embodiment; the separate
-UID-keyed `camera_overrides` permits only explicitly declared ordinary-camera
-calibration, under the
+Deployments can apply bounded embodiment overrides for robot installation,
+mounted tools, and physical calibration. The separate UID-keyed
+`camera_overrides` selects declared ordinary cameras. Both selectors follow the
 [physical composition contract](../env-framework/configuration.md#reusable-gym-deployment-components).
 Task grasp-generator overrides
 are similarly allowlisted. This gives one embodiment to many tasks and one

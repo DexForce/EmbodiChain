@@ -112,6 +112,47 @@ def test_gaussian_task_backgrounds_allow_replication_with_original_coordinates(
     assert cfg.sim_cfg.render_cfg.gaussian.apply_display_srgb is False
 
 
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        (
+            {"joint_drive_props": {"target_mode": {"axle": "invalid"}}},
+            "Unsupported joint target mode",
+        ),
+        (
+            {"joint_drive_props": {"passive_damping": {"axle": -1}}},
+            "finite and nonnegative",
+        ),
+        ({"joint_drive_props": {"stiffness": {"axle": 0}}}, "names no existing entry"),
+        (
+            {"link_attrs": {"finger": {"link_names_expr": ["blade"]}}},
+            "repeats component link groups",
+        ),
+    ],
+)
+def test_embodiment_tool_overrides_reject_invalid_rules(
+    tmp_path: Path, overrides: dict, error: str
+) -> None:
+    """Reject invalid tool calibration before constructing a robot or world."""
+    component = {
+        "embodiment_id": "test_robot",
+        "sensor": [],
+        "simulation": {
+            "joint_drive_props": {
+                "target_mode": {"arm": 3},
+                "passive_damping": {"finger": 1},
+                "stiffness": {"arm": 10},
+            },
+            "link_attrs": {"finger": {"link_names_expr": ["finger"]}},
+        },
+    }
+    config = {"embodiment": {"component": "robot.yaml", "overrides": overrides}}
+    with pytest.raises(ValueError, match=error):
+        resolve_gym_components(
+            config, base_dir=tmp_path, component_sources={"robot.yaml": component}
+        )
+
+
 @pytest.fixture
 def camera_component(tmp_path: Path) -> tuple[dict, dict]:
     """An embodiment with independently calibrated world and mounted cameras."""

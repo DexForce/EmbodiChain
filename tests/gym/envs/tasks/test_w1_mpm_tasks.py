@@ -58,6 +58,9 @@ def test_w1_workbench_task_resolves_and_preflights(
     declaration = load_config(path)
     env_id = f"{prefix}-DexforceW1V030-DexUni-v1"
     assert declaration["id"] == env_id
+    assert (
+        Path(declaration["embodiment"]["component"]).name == "dexforce_w1_030_mpm.yaml"
+    )
     cfg = config_to_cfg(declaration, source_path=path)
     spec = get_env_spec(env_id)
     assert spec.cls is EmbodiedEnv
@@ -68,6 +71,28 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert cfg.max_episode_steps == steps + 1
     assert cfg.robot.uid == "w1"
     assert cfg.robot.interpolate_joint_targets
+    assert [Path(item["file_path"]).name for item in cfg.robot.urdf_attachments] == (
+        ["robot.urdf"] if task == "pour_rice" else ["robot.urdf", "tool.urdf"]
+    )
+    drives = cfg.robot.joint_drive_props
+    assert drives.target_mode == (
+        {"w1_drives": 3, "dough_roller_axle": 0}
+        if task == "roll_dough"
+        else {"w1_drives": 3}
+    )
+    if task == "roll_dough":
+        assert drives.passive_damping == {
+            ".*FINGER.*": 50.0,
+            "dough_roller_axle": 0.00015,
+        }
+    if task == "cut_bread":
+        assert set(cfg.robot.link_attrs) == {"knife_handle", "knife_blade"}
+        blade = cfg.robot.link_attrs["knife_blade"].attrs
+        assert blade.mass_props.mass == pytest.approx(0.17488333110803905)
+        assert blade.collision_props.has_particle_collision is True
+        assert blade.material_props.dynamic_friction == pytest.approx(0.03)
+    else:
+        assert not cfg.robot.link_attrs
     assert [volume.uid for volume in cfg.deformable_object] == [material_uid]
     assert (material_uid, "mass") in cfg.mpm_metrics
     registration = spec.task_program_registration

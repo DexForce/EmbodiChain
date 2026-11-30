@@ -25,7 +25,8 @@ simulation:
     - .*
   joint_drive_props:
     backend: newton
-    target_mode: 3
+    target_mode:
+      w1_drives: 3
     stiffness:
       (?!.+FINGER).*: 12000.0
       .*FINGER.*: 1000.0

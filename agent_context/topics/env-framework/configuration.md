@@ -140,17 +140,22 @@ inline counterparts are mutually exclusive; without a selector, the original
 inline `robot`, `sensor`, and scene fields continue to parse unchanged.
 
 An embodiment selector permits robot installation `overrides` (`uid`,
-`init_pos`, `init_rot`, `init_qpos`), bounded robot calibration in the same
-mapping, and a separate `camera_overrides` mapping keyed by camera UID.
-Newton embodiments can opt into follower-drive stabilization for existing mimic joints through
-`root_props.newton_mimic_stabilizer`.
+`init_pos`, `init_rot`, `init_qpos`, `init_qpos_joint_names`) and bounded
+calibration in the same mapping. A deployment can append task-owned
+`urdf_attachments` and add named `link_attrs` groups. Link groups use
+the articulation's ordinary link matching rules and must have distinct names.
+Newton embodiments can enable follower-drive stabilization for existing mimic
+joints through `root_props.newton_mimic_stabilizer`.
 Calibration may replace finite, nonnegative `joint_drive_props.stiffness` or
-`damping` values for entries the component already names, and a declared
-hand's `grippers.<instance>.commands.open` or `grasp` with positions for every
-native hand joint within the hand limits; new entries, other drive fields and
-structural hand changes are rejected. The latter selects ordinary `Camera` entries explicitly
-declared in the component's independent `sensor` or mounted
-`simulation.sensors` list. It changes only `intrinsics: [fx, fy, cx, cy]` and
+`damping` values for entries named in the component. When the component declares named
+`target_mode` or `passive_damping` rules, a task can extend or replace those
+rules. A declared hand's `grippers.<instance>.commands.open` or `grasp` may be
+replaced with positions for every native hand joint within the hand limits.
+
+The separate `camera_overrides` mapping is keyed by camera UID. It selects
+ordinary `Camera` entries explicitly declared in the component's independent
+`sensor` or mounted `simulation.sensors` list. It changes only
+`intrinsics: [fx, fy, cx, cy]` and
 `extrinsics`; it cannot add sensors, change type, parent, resolution or outputs,
 or implicitly materialize model-owned sensor defaults. Unknown/duplicate UIDs
 and non-camera targets fail during physical component expansion, including

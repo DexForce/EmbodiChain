@@ -35,11 +35,11 @@ __all__: list[str] = []
 _EMBODIMENT_OVERRIDE_FIELDS = frozenset(
     {"uid", "init_pos", "init_rot", "init_qpos", "init_qpos_joint_names"}
 )
-# Bounded task calibration: replace existing named drive gains and hand commands.
 _EMBODIMENT_CALIBRATION_FIELDS = frozenset(
-    {"joint_drive_props", "grippers", "root_props", "urdf_attachments"}
+    {"joint_drive_props", "link_attrs", "grippers", "root_props", "urdf_attachments"}
 )
 _DRIVE_GAIN_OVERRIDE_FIELDS = frozenset({"stiffness", "damping"})
+_DRIVE_RULE_OVERRIDE_FIELDS = frozenset({"target_mode", "passive_damping"})
 _GRIPPER_COMMAND_OVERRIDE_NAMES = frozenset({"open", "grasp"})
 _ENVIRONMENT_COMPONENT_FIELDS = frozenset(
     {
@@ -327,29 +327,41 @@ def _resolve_environment_component(
     return resolved
 
 
-def _override_drive_gains(simulation: dict[str, object], value: object) -> None:
-    """Replace existing named drive gains with finite nonnegative values."""
-    gains = _mapping(
+def _override_drive_properties(simulation: dict[str, object], value: object) -> None:
+    """Replace existing gains and merge named actuator and passive-damping rules."""
+    overrides = _mapping(
         value,
         path="embodiment.overrides.joint_drive_props",
         required=frozenset(),
-        optional=_DRIVE_GAIN_OVERRIDE_FIELDS,
+        optional=_DRIVE_GAIN_OVERRIDE_FIELDS | _DRIVE_RULE_OVERRIDE_FIELDS,
     )
     drives = simulation.get("joint_drive_props")
     if isinstance(drives, Mapping):
         # YAML aliases may share one mapping between gains; rebind owned copies.
         drives = dict(drives)
         simulation["joint_drive_props"] = drives
-    for field_name, entries in gains.items():
+    for field_name, entries in overrides.items():
         path = f"embodiment.overrides.joint_drive_props.{field_name}"
         replacements = _owned_mapping(entries, path=path)
         existing = drives.get(field_name) if isinstance(drives, dict) else None
         if not isinstance(existing, Mapping) or not replacements:
-            raise ValueError(f"{path} must replace named entries of the component.")
+            raise ValueError(
+                f"{path} requires nonempty rules and a named component mapping."
+            )
         existing = dict(existing)
         drives[field_name] = existing
+        if field_name == "target_mode":
+            from embodichain.lab.sim.cfg.articulation import (
+                _normalize_joint_target_mode,
+            )
+
+            existing.update(
+                (name, _normalize_joint_target_mode(mode))
+                for name, mode in replacements.items()
+            )
+            continue
         for name, gain in replacements.items():
-            if name not in existing:
+            if field_name in _DRIVE_GAIN_OVERRIDE_FIELDS and name not in existing:
                 raise ValueError(f"{path} names no existing entry {name!r}.")
             if (
                 isinstance(gain, bool)
@@ -462,7 +474,27 @@ def _resolve_embodiment_component(
             raise ValueError("newton_mimic_stabilizer must be a boolean")
         simulation["root_props"] = {**simulation.get("root_props", {}), **root}
     if "joint_drive_props" in overrides:
-        _override_drive_gains(simulation, overrides["joint_drive_props"])
+        _override_drive_properties(simulation, overrides["joint_drive_props"])
+    if "link_attrs" in overrides:
+        path = "embodiment.overrides.link_attrs"
+        groups = _owned_mapping(overrides["link_attrs"], path=path)
+        existing = simulation.get("link_attrs")
+        if existing is None:
+            existing = {}
+        existing = _owned_mapping(
+            existing, path="embodiment component.simulation.link_attrs"
+        )
+        conflicts = sorted(existing.keys() & groups.keys())
+        if conflicts:
+            raise ValueError(f"{path} repeats component link groups {conflicts}.")
+        for name, group in groups.items():
+            _mapping(
+                group,
+                path=f"{path}.{name}",
+                required=frozenset({"link_names_expr"}),
+                optional=frozenset({"attrs"}),
+            )
+        simulation["link_attrs"] = {**existing, **groups}
     grippers = component.get("grippers")
     if "grippers" in overrides:
         grippers = _override_gripper_commands(grippers, overrides["grippers"])
