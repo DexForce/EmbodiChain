@@ -18,10 +18,9 @@
 
 Drop the object into stable table placements, sample antipodal candidates from
 upper-hemisphere approach directions and test them in parallel with GraspValidator.
-Pose NMS retains distinct successful grasps. The output PyTorch file pairs each
-4×4 grasp_pose with its open_length in metres and records the source placement
-and world-frame approach direction. Each original trial keeps its measured
-hold and disturbance evidence and its assignment to an NMS representative.
+Pose NMS retains distinct successful grasps as object-local 4×4 TCP transforms.
+The full evidence output includes opening widths in metres, source placements,
+world-frame approach directions and each trial's hold and disturbance measurements.
 """
 
 from __future__ import annotations
@@ -485,10 +484,11 @@ def label_grasps(
     num_envs: int,
     resume: bool = False,
     *,
+    save_evidence: bool = True,
     generator_settings: dict | None = None,
     candidate_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> None:
-    """Validate sampled TCPs and write their evidence to a PyTorch file.
+    """Validate sampled TCPs and write object-local grasp poses to a PyTorch file.
 
     Args:
         config: Resolved object, gripper and physics settings.
@@ -499,6 +499,8 @@ def label_grasps(
         checkpoints: Working directory for placements and completed trials.
         num_envs: Maximum number of simultaneous physical trials.
         resume: Continue compatible checkpoints.
+        save_evidence: Include opening widths, placements and trial measurements.
+            When False, the file contains only ``grasp_pose`` with shape (N, 4, 4).
         generator_settings: Effective mounted generator settings, when available.
         candidate_transform: Invocation-specific TCP adjustment applied before validation.
     """
@@ -515,6 +517,7 @@ def label_grasps(
             checkpoints,
             num_envs,
             resume,
+            save_evidence,
             generator_settings,
             candidate_transform,
         )
@@ -529,6 +532,7 @@ def _validate_and_save(
     checkpoints,
     num_envs,
     resume,
+    save_evidence,
     generator_settings,
     candidate_transform,
 ):
@@ -566,6 +570,15 @@ def _validate_and_save(
     resumed = state is not None
     if output.exists():
         if state is not None:
+            completed = torch.load(
+                output, map_location="cpu", weights_only=True, mmap=True
+            )
+            has_evidence = completed.keys() != {"grasp_pose"}
+            if has_evidence != save_evidence:
+                raise FileExistsError(
+                    f"Completed output {output} uses a different format. "
+                    "Choose a fresh --output to save the requested format."
+                )
             print(f"Already completed: {output}")
             return
         raise FileExistsError(output)
@@ -668,7 +681,7 @@ def _validate_and_save(
             engine_version=version("dexsim-engine"),
             sampling=sampling.to_dict(),
         )
-        _save(output, labels)
+        _save(output, labels if save_evidence else {"grasp_pose": labels["grasp_pose"]})
         elapsed = time.perf_counter() - started
         count = len(labels["grasp_pose"])
         print(f"Support coverage: {json.dumps(stats['support_coverage'])}")

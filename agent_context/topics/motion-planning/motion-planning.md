@@ -160,10 +160,16 @@ filtered by the live approach direction and the calibrated closing axis before
 ranking and batch IK.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements and
-world-space approaches, then uses the validator to qualify object-local TCPs.
+world-space approaches, then saves validated object-relative TCP poses under
+`grasp_pose`. Use `--save-evidence` for opening widths, placements and trial measurements.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
-representative. `affordance precompute-grasp-cache` lowers the deployment's matching calls and prepares labels from their resolved
-hand commands and final TCP before `run-task`. Skill planning reads prepared
-labels and reports a missing cache without starting a validation scene.
+representative. Both deployment labeling commands discover the mounted hands
+and targets from the Task Program's sampled-grasp calls. Resolved hand
+commands and final TCP adjustments enter the physical cache key.
+`affordance label-grasps --gym-config` writes one object-relative pose file
+per key to `--output-dir`. `run-task --grasp-labels` finds the matching key in
+the supplied directories or files. `affordance precompute-grasp-cache` prepares full
+evidence in the default cache. Planning reports missing keys before starting
+a grasp trajectory.

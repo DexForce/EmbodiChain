@@ -97,6 +97,9 @@ def prepare_grasp_request(
     request: ResolvedSkillRequest,
     generators: Mapping[str, GraspPoseGenerator],
     context: PlanningContext,
+    *,
+    output_dir: Path | None = None,
+    require_all_hands: bool = False,
 ) -> dict[str, tuple[Path, ...]]:
     """Prepare the physical labels read when planning this resolved invocation.
 
@@ -105,6 +108,9 @@ def prepare_grasp_request(
         generators: Mounted grasp services keyed by target ID. Hosts may select
             a subset of hands to prepare.
         context: Planning batch defining command row count, dtype and device.
+        output_dir: Optional external directory for keyed pose-only label files.
+        require_all_hands: Require a generator for each sampled grasp endpoint
+            when preparing a complete deployment.
 
     Returns:
         Cache paths per hand, one for each distinct effective open/grasp pair.
@@ -144,7 +150,11 @@ def prepare_grasp_request(
         if endpoint.endpoint_id != "grasp":
             continue
         part = endpoint.target.target_id
-        cache = getattr(generators.get(part), "validated_labels", None)
+        if require_all_hands and part not in generators:
+            raise KeyError(
+                f"No grasp-pose generator is installed for endpoint target {part!r}."
+            )
+        cache = validated_label_provider(generators.get(part))
         if isinstance(cache, ValidatedGraspCache):
             commands = grasp_commands(
                 endpoint,
@@ -160,6 +170,7 @@ def prepare_grasp_request(
                     affordance.validation_attrs,
                     hand_commands=(opened, closed),
                     pose_adjustment=adjustment,
+                    output_dir=output_dir,
                 )
                 for opened, closed in pairs
             )

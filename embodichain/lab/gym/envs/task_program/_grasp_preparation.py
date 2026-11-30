@@ -19,15 +19,12 @@
 from __future__ import annotations
 
 import argparse
-import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 
-from embodichain.lab.sim.affordance import AntipodalAffordance
-from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     SAMPLED_GRASP_SKILLS,
     prepare_grasp_request,
@@ -41,15 +38,14 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-_Pair = tuple[str, str, str]
-
 
 def prepare_deployment_grasps(
     gym_config_path: str,
     physics: str | None,
-    pairs: Sequence[Sequence[str]],
-) -> Iterator[tuple[_Pair, Path]]:
-    """Open a single no-render deployment and report the labels prepared for each pair."""
+    *,
+    output_dir: Path | None = None,
+) -> Iterator[tuple[str, str, Path]]:
+    """Prepare the deployment's sampled grasps and report their hands, targets and paths."""
     import gymnasium
     from embodichain.lab.gym.envs.managers.record import (
         record_camera_data,
@@ -92,32 +88,19 @@ def prepare_deployment_grasps(
         adapter = env.unwrapped.task_program_adapter
         program = adapter.compile(cfg.task_program)
         assembly = adapter.assemble_runtime(program.integration)
-        yield from _prepare_pairs(assembly, program, pairs)
+        yield from _prepare_program_grasps(assembly, program, output_dir=output_dir)
     finally:
         env.unwrapped.close(exit_process=False)
         SimulationManager.flush_cleanup_queue()
 
 
-def _prepare_pairs(
+def _prepare_program_grasps(
     assembly: TaskProgramRuntimeAssembly,
     program: CompiledTaskProgram,
-    pairs: Sequence[Sequence[str]],
-) -> Iterator[tuple[_Pair, Path]]:
-    registry, engine = assembly.scene_registry, assembly.engine
-    requested = {}
-    for part, obj, affordance_id in pairs:
-        semantics = registry.object_semantics(obj, affordance=affordance_id)
-        cache = getattr(
-            engine.grasp_pose_generators.get(part), "validated_labels", None
-        )
-        if not isinstance(semantics.affordance, AntipodalAffordance) or not isinstance(
-            cache, ValidatedGraspCache
-        ):
-            raise ValueError(
-                f"{part}/{affordance_id} requires a validated antipodal hand and affordance"
-            )
-        requested[(part, obj, affordance_id)] = semantics
-
+    *,
+    output_dir: Path | None = None,
+) -> Iterator[tuple[str, str, Path]]:
+    engine = assembly.engine
     context = assembly.observation_provider.observe(assembly.runtime.task_state)
     eligible = torch.ones_like(context.env_ids, dtype=torch.bool)
     reported = set()
@@ -128,20 +111,6 @@ def _prepare_pairs(
         for index, call in enumerate(workflow.calls):
             if call.bound.linked.descriptor.skill_id not in SAMPLED_GRASP_SKILLS:
                 continue
-            endpoints = {
-                e.target.target_id
-                for e in call.bound.binding.skill_binding.endpoints
-                if e.endpoint_id == "grasp"
-            }
-            linked = {ref.entity_id for ref in call.bound.linked.affordances.values()}
-            selected = {
-                pair: sem
-                for pair, sem in requested.items()
-                if pair[0] in endpoints
-                and (not linked or registry.resolve(pair[2]).entity_id in linked)
-            }
-            if not selected:
-                continue
             invocation, _ = assembly.compiler.lower_invocation(
                 call,
                 context,
@@ -150,51 +119,18 @@ def _prepare_pairs(
                 invocation_id=f"{workflow.workflow_id}:{index}",
             )
             request = engine.resolve(invocation)
-            target = getattr(request.goal, "semantics", None)
-            matching_pairs = [
-                pair
-                for pair, sem in selected.items()
-                if target is not None
-                and sem.entity_id == target.entity_id
-                and isinstance(target.affordance, AntipodalAffordance)
-                and (linked or _same_physical_target(sem.affordance, target.affordance))
-            ]
-            if not matching_pairs:
-                continue
-            services = {
-                pair[0]: engine.grasp_pose_generators[pair[0]]
-                for pair in matching_pairs
-            }
-            paths = prepare_grasp_request(request, services, context)
-            for pair in matching_pairs:
-                for path in paths.get(pair[0], ()):
-                    if (pair, path) not in reported:
-                        reported.add((pair, path))
-                        yield pair, path
-
-    missing = requested.keys() - {pair for pair, _ in reported}
-    if missing:
-        raise ValueError(
-            f"No sampled grasp invocation in this deployment uses {sorted(missing)}"
-        )
-
-
-def _same_physical_target(
-    left: AntipodalAffordance, right: AntipodalAffordance
-) -> bool:
-    """Match a registered lowerer's target when its descriptor has no affordance reference."""
-
-    def attrs(affordance: AntipodalAffordance) -> str:
-        return json.dumps(
-            affordance.validation_attrs or {},
-            sort_keys=True,
-            default=lambda value: value.tolist(),
-        )
-
-    return (
-        left.mesh_vertices is not None
-        and right.mesh_vertices is not None
-        and torch.equal(left.mesh_vertices, right.mesh_vertices)
-        and torch.equal(left.mesh_triangles, right.mesh_triangles)
-        and attrs(left) == attrs(right)
-    )
+            paths = prepare_grasp_request(
+                request,
+                engine.grasp_pose_generators,
+                context,
+                output_dir=output_dir,
+                require_all_hands=True,
+            )
+            for hand, hand_paths in paths.items():
+                for path in hand_paths:
+                    item = hand, request.goal.semantics.entity_id, path
+                    if item not in reported:
+                        reported.add(item)
+                        yield item
+    if not reported and output_dir is not None:
+        output_dir.expanduser().mkdir(parents=True, exist_ok=True)

@@ -6,11 +6,24 @@ mass, friction, scale, collision mesh and support axis. The registered hand
 supplies its TCP and open/close commands. The example overrides hand stiffness
 (200) and maximum effort (30). Sampling, validation and pose NMS use their
 defaults. Run from the repository root with the PhysX/CUDA environment active.
+Both `label-grasps` and `affordance label-grasps` accept the same arguments.
 
 ```bash
 python -m embodichain affordance label-grasps \
   --config examples/toolkits/grasp_labeling/cobotmagic_cup.yaml \
   --output outputs/grasp-labeling/cobotmagic_cup.pt
+```
+
+By default the file contains a dictionary with a single entry, `grasp_pose`.
+Its CPU tensor has shape `[N, 4, 4]`. Each matrix gives the gripper TCP pose
+in the object's frame, with translation in metres. To express a grasp in a
+scene, left-multiply it by the object's current world pose.
+
+```python
+import torch
+
+labels = torch.load("outputs/grasp-labeling/cobotmagic_cup.pt", weights_only=True)
+object_from_tcp = labels["grasp_pose"]
 ```
 
 ## Sample a smaller set
@@ -64,34 +77,19 @@ parallel-jaw URDF, replace `model` with a `description` mapping containing
 Set `root_from_tcp`, `open_qpos` and `close_qpos` alongside `description`.
 Both commands must cover every moving hand joint, including mimic followers.
 
-The command checkpoints frozen placements, candidate poses and trial outcomes
-alongside the output. Add `--resume` to the same command after an interruption
-or incomplete contact observations. The final file contains CPU tensors.
-Successful candidates are sorted by generator cost and deduplicated across
-placements in the object frame (3 mm, 5 degrees by default).
-
-```python
-import torch
-
-labels = torch.load("outputs/grasp-labeling/cobotmagic_cup.pt", weights_only=True)
-object_from_tcp = labels["grasp_pose"]              # [N, 4, 4], translation in metres
-opening_m = labels["open_length"]                   # [N], antipodal contact-point distance
-placement = labels["object_pose_index"]             # [N]
-world_from_object = labels["object_pose"][placement]
-world_from_tcp = world_from_object @ object_from_tcp
-directions = labels["approach_direction_world"]     # [N, 3], inward unit vectors
-```
-
-The width is a geometric contact distance. During physics the hand starts at
-`open_qpos` and closes towards `close_qpos`. Each retained label passed in
-its indexed placement. A completed run with zero successes saves an empty
-`[0, 4, 4]` pose tensor and an empty width vector.
+Both output modes save frozen placements, candidate poses and trial outcomes
+in a sibling `.checkpoints` directory. Add `--resume` to the same command after
+an interruption or incomplete contact observations. To produce the other output
+format after a run has completed, choose a new output path. Successful candidates
+are sorted by generator cost and deduplicated across placements in the object frame
+(3 mm, 5 degrees by default). A completed run with zero successes saves an empty
+`[0, 4, 4]` grasp tensor.
 
 ## Validate a supplied TCP
 
 `GraspValidator.validate` takes one object-from-TCP matrix per arena. All
-translations are in metres. For a replay, use the saved object-relative TCP
-and the arena-from-object transform where it was tested. A different hand
+translations are in metres. To replay a labeled grasp, save the evidence with
+`--save-evidence` and use the recorded table placement for that TCP. A different hand
 calibration, object scale, friction or mass changes the physical experiment.
 This standalone example checks two top-down poses on a small block.
 
@@ -139,7 +137,29 @@ measurements when comparing borderline grasps or different backends.
 
 ## Inspect validation evidence
 
-The file records `physics`, `engine_version`, the mounted `root_from_tcp`,
+To save opening widths, placements and per-trial measurements, run the CLI
+with `--save-evidence` and a separate output path.
+
+```bash
+python -m embodichain affordance label-grasps \
+  --config examples/toolkits/grasp_labeling/cobotmagic_cup.yaml \
+  --save-evidence --output outputs/grasp-labeling/cobotmagic_cup_evidence.pt
+```
+
+```python
+import torch
+
+labels = torch.load("outputs/grasp-labeling/cobotmagic_cup_evidence.pt", weights_only=True)
+opening_m = labels["open_length"]                    # [N], antipodal contact-point distance
+placement = labels["object_pose_index"]              # [N], placement of each retained grasp
+arena_from_object = labels["object_pose"][placement]
+arena_from_tcp = arena_from_object @ labels["grasp_pose"]
+directions = labels["approach_direction_world"]      # [N, 3], inward unit vectors
+```
+
+During validation the hand starts at `open_qpos` and closes towards
+`close_qpos`. Each retained grasp passed in its indexed placement.
+The evidence file records `physics`, `engine_version`, the mounted `root_from_tcp`,
 `sampling`, and each placement's `support_mode`, `support_region`,
 `support_normal_object` and measured `support_center_object`. Every completed
 candidate has a row in `trials`, including failures and poses suppressed by NMS.
@@ -150,7 +170,7 @@ t = labels["trials"]
 k = 0  # First retained label in a nonempty result.
 members = (t["label_index"] == k).nonzero().flatten()
 rep = labels["representative_trial_index"][k]
-tested_world_tcp = labels["object_pose"][t["object_pose_index"][members]] @ t["poses"][members]
+tested_arena_tcp = labels["object_pose"][t["object_pose_index"][members]] @ t["poses"][members]
 print(labels["quality_fields"], t["hold"][members], t["disturbance"][members])
 print(t["widths"][rep], t["direction_index"][rep], t["candidate_index"][rep])
 ```
@@ -168,25 +188,33 @@ in that invocation. The CLI prints wall time through the final file write. The p
 `run_stats["support_coverage"]` counts placements, tested candidates, passes
 and retained representatives.
 
+## Use labels with a Task Program
+
+Use `label-grasps --gym-config "$task" --output-dir "$labels"` to create
+portable pose files for a deployment. The command discovers the mounted hand
+and target used by each sampled-grasp call in the Task Program. The scaled
+target mesh, physical settings, effective hand commands and final TCP determine
+the cache key. Calls with the same key share one file.
+
+Pass the output directory to `run-task --grasp-labels "$labels"`. At each
+pick, the planner finds the matching key in that directory, transforms the
+stored object-local TCPs using the object's current pose and checks reachability.
+To select individual files, supply their paths or use `"$labels"/*.pt`.
+The [Franka example](../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md#validated-franka-pickup)
+shows both commands. A standalone `--config` export with a freely chosen
+filename has no deployment key.
+
 ## Precompute the atomic-skill planning cache
 
-Run the following from the checkout before the first planning call. It uses the
-deployment's mounted hand, open/grasp commands, backend, scaled affordance mesh
-and material parameters. It prints the cache file in
-`~/.cache/embodichain/grasp_annotator_cache/validated/`. Repeat `--pair` for
-additional hand/object/affordance triples from the same deployment.
+To use the default cache, precompute the deployment's grasp labels from the
+checkout before the first planning call. The command uses the same Task
+Program calls and prints the paths of the full evidence files in
+`~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
 ```bash
 python -m embodichain affordance precompute-grasp-cache \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --pair eef cube cube_grasp
+  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
 ```
-
-The deployment host lowers the selected program calls using the same compiler as
-`run-task`. Each matching invocation supplies its mounted hand, effective open
-and grasp commands, target mesh and final TCP adjustment. Each distinct command
-pair in the batch gets its own labels. The CLI reports a pair that has no
-matching sampled-grasp invocation.
 
 For a standalone host, resolve the invocation once, prepare its labels, and
 pass the same request to the planner:
@@ -201,8 +229,8 @@ plan = engine.plan_request(request, context)
 
 Both preparation paths use the same cache identity as planning. A cache miss
 during planning reports the missing key and the preparation command. The
-ordinary `affordance label-grasps --output` command writes a standalone dataset. Warming
-a deployment through `precompute-grasp-cache` resolves its own physical identity.
+standalone CLI writes the dataset at `--output`. The Python `label_grasps()`
+function defaults to the full evidence format, which the deployment cache also uses.
 
 ## CobotMagic cup reference run
 

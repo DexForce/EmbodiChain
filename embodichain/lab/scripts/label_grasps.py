@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Write a standalone dataset of physically validated object-local TCPs."""
+"""Write physically validated object-local TCPs for a hand and mesh or a deployment."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import yaml
 
+from embodichain.cli.affordance import _add_physics_option, _prepare_deployment
 from embodichain.data import get_data_path
 from embodichain.robot_registry import resolve_robot_cfg
 from embodichain.lab.sim.affordance.grasp.config import (
@@ -47,24 +48,45 @@ def _asset(value: str | None, root: Path) -> Path:
 
 
 def cli(argv: Sequence[str] | None = None) -> None:
-    """Save physically validated object-local grasp poses and opening widths.
+    """Save physically validated object-local grasp poses.
 
     Args:
         argv: Command-line arguments, or None to read the process arguments.
             Use ``--config`` for the mesh, gripper and sampling settings and
-            ``--output`` for the destination PyTorch file.
+            ``--output`` for the destination PyTorch file. Add ``--save-evidence``
+            to include opening widths, object placements and trial measurements.
+            Use ``--gym-config`` and ``--output-dir`` to discover the deployment's
+            sampled grasps and save their labels under the planning cache keys.
     """
     parser = argparse.ArgumentParser(
         prog="embodichain affordance label-grasps",
         description=__doc__,
     )
-    parser.add_argument("--config", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--config", type=Path, help="Standalone hand and mesh configuration."
+    )
+    source.add_argument("--gym-config", help="Task Program deployment YAML.")
+    _add_physics_option(parser)
     parser.add_argument("--mesh", help="Override the target mesh path in the YAML.")
     parser.add_argument(
         "--gripper-urdf", help="Override the standalone hand URDF in the YAML."
     )
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument(
+        "--output",
+        type=Path,
+        help="Destination .pt for a standalone configuration.",
+    )
+    destination.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Directory for <cache-key>.pt pose files from a deployment.",
+    )
     parser.add_argument(
-        "--output", required=True, type=Path, help="Destination .pt file."
+        "--save-evidence",
+        action="store_true",
+        help="Also save opening widths, object placements and validation evidence.",
     )
     parser.add_argument(
         "--num-envs",
@@ -87,6 +109,24 @@ def cli(argv: Sequence[str] | None = None) -> None:
     for name in budgets:
         parser.add_argument("--" + name.replace("_", "-"), type=int)
     args = parser.parse_args(argv)
+    if args.gym_config is not None:
+        if args.output_dir is None:
+            parser.error("--gym-config requires --output-dir")
+        overrides = ("mesh", "gripper_urdf", "num_envs", *budgets)
+        if (
+            any(getattr(args, key) is not None for key in overrides)
+            or args.resume
+            or args.save_evidence
+        ):
+            parser.error(
+                "Hand, mesh and sampling overrides, --resume and --save-evidence require --config"
+            )
+        _prepare_deployment(args, output_dir=args.output_dir)
+        return
+    if args.output is None or args.physics:
+        parser.error(
+            "--config requires --output. Use --gym-config for deployment options."
+        )
     if args.output.suffix != ".pt":
         parser.error("Use a .pt output path")
     config = yaml.safe_load(args.config.read_text())
@@ -138,4 +178,5 @@ def cli(argv: Sequence[str] | None = None) -> None:
         checkpoints,
         num_envs,
         args.resume,
+        save_evidence=args.save_evidence,
     )

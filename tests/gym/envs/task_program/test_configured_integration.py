@@ -545,6 +545,44 @@ def test_handover_physical_labels_use_mounted_drives_and_pad_contacts(
     assert key("left_eef") != baseline
 
 
+def test_exported_grasp_labels_use_planning_key_in_external_directory(
+    tmp_path: Path, handover_label_jobs
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import _external_grasp_label_files
+
+    cache = handover_label_jobs.cache_for("left_eef")
+    vertices = torch.eye(3) * 0.02
+    faces = torch.tensor([[0, 1, 2]])
+    output_dir = tmp_path / "external"
+    external = cache.precompute(vertices, faces, output_dir=output_dir)
+    jobs = handover_label_jobs.jobs
+    assert len(jobs) == 1 and jobs[0]["save_evidence"] is False
+    assert cache.precompute(vertices, faces, output_dir=output_dir) == external
+    assert len(jobs) == 1
+    other_hand = handover_label_jobs.cache_for("right_eef")
+    heavy_target = {"mass_props": {"mass": 0.5}}
+    other = other_hand.precompute(vertices, faces, heavy_target, output_dir=output_dir)
+    assert other != external
+    with _external_grasp_label_files(sorted(output_dir.glob("*.pt"))):
+        for hand, attrs, path in (
+            (cache, None, external),
+            (other_hand, heavy_target, other),
+        ):
+            _, _, key = hand(
+                vertices,
+                faces,
+                attrs,
+                torch.eye(4)[None],
+                torch.tensor([[0.0, 0.0, -1.0]]),
+            )
+            assert path.stem == key
+    internal = cache.precompute(vertices, faces)
+    assert len(jobs) == 3 and jobs[-1]["save_evidence"] is True
+    assert external == output_dir / internal.name
+    with pytest.raises(ValueError, match="external --output-dir"):
+        cache.precompute(vertices, faces, output_dir=internal.parent)
+
+
 def test_mounted_leader_override_moves_native_mimic_in_validation(
     handover_label_jobs,
 ) -> None:

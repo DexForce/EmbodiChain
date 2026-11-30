@@ -44,24 +44,35 @@ embodichain show-task embodichain.extensions.tasks:repeated_pick_place
 
 ## Validated Franka pickup
 
-Prepare the Franka/cube cache once from the repository root, then run one
-repeated pick-and-place episode in the native simulator window.
+Run the following from the repository root to save the Franka hand's grasp poses
+for this cube and use them in the native simulator window.
 
 ```bash
-python -m embodichain affordance precompute-grasp-cache \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --pair eef cube cube_grasp
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+labels=outputs/grasp-labeling/franka_cube
 
-python -m embodichain run-task \
-  --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
+python -m embodichain affordance label-grasps \
+  --gym-config "$task" --output-dir "$labels"
+
+python -m embodichain.lab.scripts.run_task \
+  --gym_config "$task" --grasp-labels "$labels" \
   --no-headless --renderer fast-rt --max_episodes 1 --filter-dataset-saving
 ```
 
-The preparation command runs `GraspValidator` for the mounted hand and scaled
-object mesh. Every pick reads the object-local TCPs and opening widths in
-`~/.cache/embodichain/grasp_annotator_cache/validated/<urdf-md5>-<object-md5>.pt`.
-The object digest includes vertex and face bytes and a canonical JSON signature
-of sampling, hand calibration and physics parameters.
+The labeling command finds the Franka hand and its cube target from the
+program's PickUp calls. It writes one `<key>.pt` per distinct combination of
+mounted hand, scaled object geometry, physical settings, hand commands and
+final TCP. Repeated calls with the same key reuse one file.
+Each file contains a single `grasp_pose` tensor
+of shape `[N, 4, 4]` in object coordinates. Keep its filename when moving it.
+`--grasp-labels "$labels"` finds each required key in the output directory.
+It also accepts individual files and multiple paths, including the shell
+expansion `"$labels"/*.pt`. A missing key is reported during planning.
+
+For the default cache location, use
+`affordance precompute-grasp-cache --gym-config "$task"`
+and omit `--grasp-labels` when running the task. This uses the full evidence
+file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
 For each placement, PickUp checks support clearance, recomputes the antipodal
 cost over eligible labels, then breaks equal costs by alignment of the runtime

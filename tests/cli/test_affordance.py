@@ -26,6 +26,29 @@ import pytest
 from embodichain.cli import affordance
 
 
+def test_label_grasps_uses_deployment_settings_for_external_files(
+    tmp_path: Path,
+) -> None:
+    args = [
+        "label-grasps",
+        "--gym-config",
+        "task.yaml",
+        "--physics",
+        "newton",
+        "--output-dir",
+        str(tmp_path),
+    ]
+    with patch(
+        "embodichain.lab.gym.envs.task_program._grasp_preparation.prepare_deployment_grasps"
+    ) as prepare:
+        affordance.main(args)
+        prepare.assert_called_once_with("task.yaml", "newton", output_dir=tmp_path)
+        with pytest.raises(SystemExit) as error:
+            affordance.main([*args, "--directions", "1"])
+        assert error.value.code == 2
+        prepare.assert_called_once()
+
+
 def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:
     """Offline labeling must keep the physics reset event and omit the video camera."""
     deployment = (
@@ -38,17 +61,7 @@ def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:
         ) as make,
         pytest.raises(RuntimeError, match="scene configuration captured"),
     ):
-        affordance.main(
-            [
-                "precompute-grasp-cache",
-                "--gym-config",
-                str(deployment),
-                "--pair",
-                "eef",
-                "cube",
-                "cube_grasp",
-            ]
-        )
+        affordance.main(["precompute-grasp-cache", "--gym-config", str(deployment)])
 
     cfg = make.call_args.kwargs["cfg"]
     assert cfg.sim_cfg.render_cfg.renderer == "no-render"
