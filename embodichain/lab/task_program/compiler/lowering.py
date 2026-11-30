@@ -2788,6 +2788,11 @@ class SemanticCallCompiler:
                     ),
                 )
             else:
+                preset = analyzed.bound.preset
+                retry_source_loss = (
+                    preset.recovery_policy.max_skill_retries > 0
+                    or preset.workflow_recovery_policy.max_recovery_attempts == 0
+                )
                 definitions = (
                     (
                         "source_attached",
@@ -2795,7 +2800,7 @@ class SemanticCallCompiler:
                         ("pickup_transport", "receive_approach", "receive_close"),
                         HeldObjectGuardBaseline.PLANNED_EFFECT,
                         (source.task_state_key,),
-                        True,
+                        retry_source_loss,
                     ),
                     (
                         "destination_attached",
