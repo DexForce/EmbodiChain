@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from ._kinematic_replay import _KinematicReplayFactory, _decode_kinematic_replay
 from ._trajectory_phase import _TrajectoryPhaseFactory, _decode_trajectory_phase
+from ._material_slice import _MaterialSliceFactory
 from ._configured_measurements import _EpisodeMeasurementPlan, _decode_measurement_plan
 from ._configured_controls import (
     _PressLowererFactory,
@@ -2731,6 +2732,7 @@ def _decode_registered_lowerer(
     | _CoordinatedTransportLowererFactory
     | _MoveHeldObjectLowererFactory
     | _MoveEndEffectorLowererFactory
+    | _MaterialSliceFactory
     | _ParkLowererFactory
     | RoutedMoveHeldObjectLowererFactory
     | _PourLowererFactory
@@ -2744,6 +2746,59 @@ def _decode_registered_lowerer(
         return _decode_trajectory_phase(value, path=path)
     if isinstance(value, Mapping) and value.get("kind") == "kinematic_joint_replay":
         return _decode_kinematic_replay(value, path=path)
+    if isinstance(value, Mapping) and value.get("kind") == "material_slice":
+        motion_parameters = (
+            "approach_clearance",
+            "retract_clearance",
+            "support_clearance",
+            "draw_distance",
+            "separation_distance",
+            "contact_speed",
+            "transit_speed",
+        )
+        cfg = _mapping(
+            value,
+            path=path,
+            required=frozenset(
+                {
+                    "kind",
+                    "support_id",
+                    "material_uid",
+                    "slice_fractions",
+                    *motion_parameters,
+                }
+            ),
+        )
+        fractions = tuple(
+            _real(item, path=f"{path}.slice_fractions", minimum=0.0, maximum=1.0)
+            for item in _sequence(
+                cfg["slice_fractions"], path=f"{path}.slice_fractions"
+            )
+        )
+        if (
+            not fractions
+            or any(not 0 < item < 1 for item in fractions)
+            or any(b <= a for a, b in zip(fractions, fractions[1:]))
+        ):
+            raise ValueError(
+                f"{path}.slice_fractions must increase strictly between 0 and 1."
+            )
+        motion = {
+            name: _real(
+                cfg[name], path=f"{path}.{name}", minimum=0.0, strict_minimum=True
+            )
+            for name in motion_parameters
+        }
+        if motion["retract_clearance"] < motion["approach_clearance"]:
+            raise ValueError(
+                f"{path}.retract_clearance must cover the approach height."
+            )
+        return _MaterialSliceFactory(
+            support_id=_identifier(cfg["support_id"], path=f"{path}.support_id"),
+            material_uid=_identifier(cfg["material_uid"], path=f"{path}.material_uid"),
+            slice_fractions=fractions,
+            **motion,
+        )
     if isinstance(value, Mapping) and value.get("kind") in {
         "press",
         "twist",
@@ -3242,6 +3297,7 @@ class _DecodedRuntimeServices:
         | _CoordinatedTransportLowererFactory
         | _MoveHeldObjectLowererFactory
         | _MoveEndEffectorLowererFactory
+        | _MaterialSliceFactory
         | _ParkLowererFactory
         | RoutedMoveHeldObjectLowererFactory
         | _PourLowererFactory

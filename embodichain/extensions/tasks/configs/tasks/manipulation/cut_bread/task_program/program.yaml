@@ -9,7 +9,7 @@ program:
       kind: registered
       call_id: simulation.move_end_effector
       arguments:
-        target: approach_loaf
+        target: approach
   validators:
   - kind: condition
     ref: intact
@@ -20,7 +20,7 @@ program:
       kind: registered
       call_id: simulation.move_end_effector
       arguments:
-        target: cut_first_slice
+        target: slice_1
   validators:
   - kind: condition
     ref: split_once
@@ -31,7 +31,7 @@ program:
       kind: registered
       call_id: simulation.move_end_effector
       arguments:
-        target: cut_second_slice
+        target: slice_2
   validators:
   - kind: condition
     ref: split_twice
@@ -42,7 +42,7 @@ program:
       kind: registered
       call_id: simulation.move_end_effector
       arguments:
-        target: settle_three_pieces
+        target: settle
   validators:
   - kind: condition
     ref: cutting_complete

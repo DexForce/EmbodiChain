@@ -382,6 +382,16 @@ contract above. The lowerer declares `requires_unoccupied_slots = ("primary",)`,
 so grounding rejects the call with `unoccupied_resource_required` when the bound
 manipulator holds a verified object in any eligible environment.
 
+The configured `material_slice` route grounds the same Cartesian call. It
+selects a semantic cuboid support and a native cuttable volume. The live support
+pose and material particle bounds locate each slice fraction. The blade link
+and cutting edge come from the volume's cohesion binding. Blade poses become
+TCP samples through the mounted tool transform. The cut deployment preserves
+these samples on the control grid with sequential IK and checks the robot's
+joint speed limits. Later slices align the original material footprint to the
+remaining connected piece. Task Programs qualify each completed slice with
+material measurements from the same cohesion graph.
+
 Container affordances may declare a local-z release clearance while retaining
 their original semantic target for final acceptance.
 

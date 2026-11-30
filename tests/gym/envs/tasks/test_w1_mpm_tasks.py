@@ -79,9 +79,11 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert load_config(embodiment_path)["embodiment_id"] == embodiment_path.stem
     integration = load_config(path.parent / "task_program/integration.yaml")
     lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
-    assert {item["kind"] for item in lowerers} == (
-        {"move_held_object", "pour"} if task == "pour_rice" else {"move_end_effector"}
-    )
+    expected = {
+        "pour_rice": {"move_held_object", "pour"},
+        "cut_bread": {"material_slice"},
+    }.get(task, {"move_end_effector"})
+    assert {item["kind"] for item in lowerers} == expected
     assert all("joint_track" not in item for item in lowerers)
     cfg = config_to_cfg(declaration, source_path=path)
     spec = get_env_spec(env_id)
