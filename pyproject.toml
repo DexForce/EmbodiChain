@@ -99,6 +99,10 @@ embodichain = "embodichain.__main__:main"
 nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
 
+[project.entry-points."dexsim.policy_adapters"]
+"embodichain.atomic_skills" = "embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter"
+"embodichain.act" = "embodichain.lab.sim.dexsim_session.act:ACTAdapter"
+
 [project.entry-points."embodichain.tasks"]
 official_tasks = "embodichain.extensions.tasks"
 

@@ -23,6 +23,7 @@ from .profile import (
     MotionProfile,
     MotionProfileRequest,
     build_motion_profile,
+    motion_profile_names,
     register_motion_profile,
 )
 
@@ -31,5 +32,6 @@ __all__ = [
     "MotionProfile",
     "MotionProfileRequest",
     "build_motion_profile",
+    "motion_profile_names",
     "register_motion_profile",
 ]
