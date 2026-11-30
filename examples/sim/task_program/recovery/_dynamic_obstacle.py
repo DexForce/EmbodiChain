@@ -26,6 +26,11 @@ import os
 from pathlib import Path
 from typing import ClassVar, TYPE_CHECKING
 
+from embodichain.lab.visualization.cli import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
+
 if TYPE_CHECKING:
     from embodichain.lab.sim.atomic_skills import AtomicSkillEngine
     from embodichain.lab.task_program.compiler.lowering import SemanticCallCompiler
@@ -190,6 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Use a larger blocker and require a measured detour of at least 8 cm.",
     )
     parser.add_argument("--no-video", action="store_true")
+    add_viser_args_to_parser(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
@@ -248,6 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             width=1280,
             height=720,
             render_cfg=RenderCfg(renderer="fast-rt"),
+            visualization=visualization_cfg_from_args(args),
         ),
         requires_native_renderer=not args.no_video,
     )

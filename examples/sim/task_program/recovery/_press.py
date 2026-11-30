@@ -76,6 +76,10 @@ from embodichain.lab.task_program.semantics.scene import (
     SceneEntityRegistration,
     SceneObjectRef,
 )
+from embodichain.lab.visualization.cli import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
 from embodichain.utils import set_seed
 from examples.sim.atomic_skill.press import (
     BUTTON_LINK_NAME,
@@ -326,6 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--no-video", action="store_true")
+    add_viser_args_to_parser(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
@@ -342,6 +347,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             height=720,
             physics_dt=0.01,
             render_cfg=RenderCfg(renderer="fast-rt"),
+            visualization=visualization_cfg_from_args(args),
         ),
         requires_native_renderer=not args.no_video,
     )

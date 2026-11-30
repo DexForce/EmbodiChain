@@ -77,6 +77,10 @@ from embodichain.lab.task_program.semantics import (
     SceneRegistry,
     SkillPolicyPreset,
 )
+from embodichain.lab.visualization.cli import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
 from embodichain.utils import set_seed
 from embodichain.utils.utility import load_config
 from examples.sim.atomic_skill.support import create_toppra_motion_generator
@@ -569,6 +573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--no-video", action="store_true")
+    add_viser_args_to_parser(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
@@ -587,6 +592,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             physics_dt=_PHYSICS_DT,
             arena_space=2.8,
             render_cfg=RenderCfg(renderer="fast-rt"),
+            visualization=visualization_cfg_from_args(args),
         ),
         requires_native_renderer=not args.no_video,
     )
