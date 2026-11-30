@@ -81,9 +81,11 @@ embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/man
 ```
 
 Each deployment selects its physical environment, W1 embodiment, Task
-Program, and evaluation graph from configuration. The four tasks share one W1
-embodiment. Task deployments own their mounted tools and tool-specific
-physics. The installed DexSim SDK provides the simulator and renderer.
+Program, and evaluation graph from configuration. The shared embodiment
+selects the registered `DexforceW1` V030 bare-body preset and supplies the
+reference grippers, drive calibration, and joint-position skill profile.
+Task deployments own their mounted tools and tool-specific physics.
+The installed DexSim SDK provides the simulator and renderer.
 EmbodiChain's asset cache resolves the
 published loaf and studio, and downloads the pinned grippers and cooker
 fixtures from the DexSim asset server when needed. Access to that server is

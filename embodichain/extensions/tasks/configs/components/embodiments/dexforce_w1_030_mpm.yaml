@@ -1,7 +1,9 @@
 embodiment_id: dexforce_w1_030_mpm
 simulation:
+  class_type: DexforceW1
+  version: v030
+  with_default_eef: false
   uid: w1
-  fpath: DexforceW1V030/w1/robot.urdf
   urdf_attachments:
   - file_path: DexSimW1ParallelGrippers/dexuni_w1_bag_packing_assets/w1_v030/robot.urdf
     root_links: [left_hand_base, right_hand_base]
@@ -39,6 +41,7 @@ simulation:
       (?:LEFT|RIGHT)_J[34]: 67.0
       NECK[12]|(?:LEFT|RIGHT)_J[567]: 24.0
       .*FINGER.*: 10.0
+    friction: 0.0
     armature:
       .*FINGER.*: 0.3
     passive_damping:

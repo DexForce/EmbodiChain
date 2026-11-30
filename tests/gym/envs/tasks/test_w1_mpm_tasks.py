@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from embodichain.extensions.robots.dexforce.w1 import DexforceW1Cfg
 from embodichain.lab.gym.envs import EmbodiedEnv
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import get_env_spec
@@ -48,9 +49,14 @@ def test_w1_workbench_task_resolves_and_preflights(
     """The packaged task binds the standard host and validates physical outputs."""
     from embodichain.lab.sim import cfg as simulation_cfg
 
+    repository = Path(__file__).resolve().parents[4]
+    reference_body = repository / "tests/fixtures/kinematics/w1_v030_body.urdf"
     monkeypatch.setattr(simulation_cfg, "get_data_path", lambda path: path)
     monkeypatch.setattr("embodichain.data.get_data_path", lambda path: path)
-    repository = Path(__file__).resolve().parents[4]
+    monkeypatch.setattr(
+        "embodichain.extensions.robots.dexforce.w1.utils.get_data_path",
+        lambda _: str(reference_body),
+    )
     path = (
         repository
         / f"embodichain/extensions/tasks/configs/tasks/manipulation/{task}/task.w1_v030.yaml"
@@ -69,6 +75,11 @@ def test_w1_workbench_task_resolves_and_preflights(
     assert cfg.sim_cfg.physics_dt == pytest.approx(1 / 60)
     assert cfg.sim_steps_per_control == 1
     assert cfg.max_episode_steps == steps + 1
+    assert isinstance(cfg.robot, DexforceW1Cfg)
+    assert cfg.robot.version.value == "v030"
+    assert cfg.robot.with_default_eef is False
+    assert cfg.robot.fpath is None
+    assert {"left_arm", "right_arm", "w1_drives"} <= cfg.robot.control_parts.keys()
     assert cfg.robot.uid == "w1"
     assert cfg.robot.interpolate_joint_targets
     assert [Path(item["file_path"]).name for item in cfg.robot.urdf_attachments] == (
