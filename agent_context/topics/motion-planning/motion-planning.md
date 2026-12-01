@@ -163,7 +163,9 @@ Use `--save-evidence` for opening widths, placements and trial measurements.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
-representative.
+representative. Standalone `label-grasps --record-video` captures the validation
+batches with one 128 × 128 camera per arena. The recording default of 64 arenas
+produces an 8 × 8 mosaic alongside the label file.
 
 Both deployment labeling commands discover mounted hands and targets from the
 Task Program's sampled-grasp calls. The physical cache key includes hand drives,
@@ -185,6 +187,3 @@ category. `run --grid COUNT` advances up to COUNT isolated hand/object pairs
 on one PhysX clock. The ordinary runner batches candidates for one pair
 across arenas. `run --dextrove-root DIR` discovers the downloaded subset's
 exclusive categories and records single-rigid eligibility for the chosen backend.
-Add `--record-grid` to capture the top-ranked trial per pair with synchronized
-64 × 64 cameras. The [DexTrove grid example](../../../examples/benchmarks/grasp_pose_generator/README.md)
-uses 256 stations per page and can limit a recording to its first page.

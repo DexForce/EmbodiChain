@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from contextlib import nullcontext
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from copy import copy
@@ -52,7 +51,7 @@ def _grid_order(jobs):
     return sorted(jobs, key=key)
 
 
-def _advance_trials(sim, trials, view_extent, recorder=None, cell_errors=None):
+def _advance_trials(sim, trials, view_extent):
     """Write every active hand's targets before advancing the common scene clock."""
     from embodichain.lab.sim.affordance.grasp.grasp_validation import DT
 
@@ -66,11 +65,6 @@ def _advance_trials(sim, trials, view_extent, recorder=None, cell_errors=None):
             except StopIteration as done:
                 results[index] = done.value
                 del active[index]
-            except (ValueError, RuntimeError) as exc:
-                if cell_errors is None:
-                    raise
-                cell_errors[index] = f"Physical trial: {exc}"
-                del active[index]
         if active:
             if view_extent is not None and sim.viewer is None:
                 if not sim.open_viewer():
@@ -80,11 +74,7 @@ def _advance_trials(sim, trials, view_extent, recorder=None, cell_errors=None):
                 )
             if view_extent is not None and not sim.is_viewer_open:
                 raise KeyboardInterrupt("Grasp grid window closed")
-            if recorder is None:
-                sim.update(step=1)
-            else:
-                sim.update(step=1, render_final_step=False)
-                recorder.step()
+            sim.update(step=1)
             if view_extent is not None:
                 time.sleep(max(0, DT - (time.monotonic() - began)))
     return results
@@ -117,9 +107,12 @@ def _offset_target(cfg, x, y):
     return cfg
 
 
-def _prepare_stations(sim, temp, pending, args, cell_errors=None):
+def _prepare_stations(sim, temp, pending, args):
     import torch
-    from embodichain.lab.sim.affordance.grasp.grasp_validation import _GraspStation
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import (
+        _GraspStation,
+        _settled_poses,
+    )
 
     if not args.headless:
         from embodichain.lab.sim.cfg import VisualObjectCfg
@@ -174,47 +167,20 @@ def _prepare_stations(sim, temp, pending, args, cell_errors=None):
         sim.update(step=2)
         for i, pose in rotated.items():
             stations[i]._reset_target(pose)
-    _bind_settled_stations(sim, stations, args.physics, cell_errors)
+    initial = _settled_poses(sim, stations.values())
+    for station, pose in zip(stations.values(), initial):
+        station.initial = pose.clone()
+        station._bind_trial(args.physics)
     return stations
 
 
-def _bind_settled_stations(sim, stations, physics, cell_errors):
-    """Keep all recording views while quarantining individual invalid starts."""
-    from embodichain.lab.sim.affordance.grasp.grasp_validation import (
-        _measure_settling,
-        _settled_poses,
-    )
-
-    if cell_errors is None:
-        initial = _settled_poses(sim, stations.values())
-    else:
-        initial, settled = _measure_settling(sim, stations.values())
-        for i, good in zip(stations, settled.tolist(), strict=True):
-            if not good:
-                cell_errors[i] = "Target did not settle within 5 simulated seconds"
-    for (i, station), pose in zip(stations.items(), initial, strict=True):
-        station.initial = pose.clone()
-        if cell_errors is not None and i in cell_errors:
-            continue
-        try:
-            station._bind_trial(physics)
-        except ValueError as exc:
-            if cell_errors is None:
-                raise
-            cell_errors[i] = str(exc)
-
-
-def _run_candidates(
-    sim, stations, pending, cases, args, recorder=None, cell_errors=None
-):
+def _run_candidates(sim, stations, pending, cases, args):
     from embodichain.lab.sim.affordance.grasp.grasp_validation import (
         _restore_placements,
     )
 
     view_extent = None if args.headless else args.grid_side * args.grid_spacing
-    replies = {
-        i: s for i, s in stations.items() if cell_errors is None or i not in cell_errors
-    }
+    replies = stations.copy()
     first_batch = True
     while replies:
         trials = {}
@@ -224,11 +190,6 @@ def _run_candidates(
             except StopIteration as done:
                 cases[i] = done.value
                 continue
-            except (ValueError, RuntimeError) as exc:
-                if cell_errors is None:
-                    raise
-                cell_errors[i] = f"Candidate preparation: {exc}"
-                continue
             trials[i] = stations[i]._trial_steps(batch)
         if trials:
             if not first_batch:
@@ -237,33 +198,29 @@ def _run_candidates(
                 )
             first_batch = False
             print(f"Grid: {len(trials)} simultaneous grasp trials", flush=True)
-        replies = _advance_trials(sim, trials, view_extent, recorder, cell_errors)
+        replies = _advance_trials(sim, trials, view_extent)
 
 
-def _grid_cell(i: int, args: argparse.Namespace) -> dict:
-    """Describe the physical cell used in checkpoints, reports and recordings."""
-    side = args.grid_side
-    pitch = args.grid_spacing
-    row, col = divmod(i, side)
-    return dict(
-        capacity=args.grid,
-        rows=side,
-        columns=side,
-        spacing_m=pitch,
-        index=i,
-        xy_m=[(col - (side - 1) / 2) * pitch, ((side - 1) / 2 - row) * pitch],
-        support_size_m=4.0,
-    )
-
-
-def _run_page(jobs, root, args, video_path: Path | None = None):
+def _run_page(jobs, root, args):
     from .cli import _case_trials
 
+    side = args.grid_side
+    pitch = args.grid_spacing
     cases = {}
     pending = {}
     for i, (spec, method, source) in jobs:
-        cell = _grid_cell(i, args)
-        x, y = cell["xy_m"]
+        row, col = divmod(i, side)
+        x = (col - (side - 1) / 2) * pitch
+        y = ((side - 1) / 2 - row) * pitch
+        cell = dict(
+            capacity=args.grid,
+            rows=side,
+            columns=side,
+            spacing_m=pitch,
+            index=i,
+            xy_m=[x, y],
+            support_size_m=4.0,
+        )
         work = _case_trials(spec, method, source, root, args.output, args, cell=cell)
         try:
             options = next(work)
@@ -277,40 +234,11 @@ def _run_page(jobs, root, args, video_path: Path | None = None):
             _validation_scene,
         )
 
-        render_cfg = None
-        if video_path is not None:
-            from ._grid_textures import configure_recording_textures
-            from ._grid_video import (
-                GridVideo,
-                add_recording_table,
-                recording_render_cfg,
-            )
-
-            render_cfg = recording_render_cfg()
         with TemporaryDirectory() as temp:
-            sim = _validation_scene(
-                1, args.physics, args.headless, render_cfg=render_cfg
-            )
+            sim = _validation_scene(1, args.physics, args.headless)
             try:
-                if video_path is not None:
-                    configure_recording_textures(sim, Path(temp))
-                    add_recording_table(sim, args.grid_side, args.grid_spacing)
-                cell_errors = {} if video_path is not None else None
-                stations = _prepare_stations(sim, temp, pending, args, cell_errors)
-                video = (
-                    nullcontext()
-                    if video_path is None
-                    else GridVideo(sim, stations, args.grid_side, video_path)
-                )
-                with video as recorder:
-                    _run_candidates(
-                        sim, stations, pending, cases, args, recorder, cell_errors
-                    )
-                if cell_errors:
-                    cases.update(
-                        (i, dict(finished=False, error=reason, trials=[]))
-                        for i, reason in cell_errors.items()
-                    )
+                stations = _prepare_stations(sim, temp, pending, args)
+                _run_candidates(sim, stations, pending, cases, args)
             finally:
                 sim.destroy(exit_process=False)
                 SimulationManager.flush_cleanup_queue()

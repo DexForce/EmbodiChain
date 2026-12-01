@@ -108,11 +108,8 @@ safe termination, and parallel row isolation.
 The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
 samples stable cup placements and saves physically verified object-local TCP
 poses with `embodichain affordance label-grasps`. Add `--save-evidence` to
-include opening widths and trial measurements.
-
-The [DexTrove grasp grid example](benchmarks/grasp_pose_generator/README.md)
-records 256 synchronized 64 × 64 camera views of physical grasp trials in a
-1024 × 1024 video.
+include opening widths and trial measurements, or `--record-video` to watch
+the validations in an 8 × 8 mosaic of arena cameras.
 
 The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
 six fixed episodes and checks their outcomes in live simulation.

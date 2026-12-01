@@ -408,9 +408,6 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
     if cell is not None:
         protocol["grid"] = cell
         case["protocol"]["grid"] = cell
-    record_grid = getattr(args, "record_grid", False)
-    if record_grid:
-        protocol["candidate_limit"] = case["protocol"]["candidate_limit"] = 1
     case["provenance"] = protocol
     checkpoint_spec = spec
     if args.command == "run" and "open_qpos" in spec:
@@ -484,9 +481,7 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
             )
         )
         if args.command == "run":
-            candidates = (
-                candidates[:1] if visual is not None or record_grid else candidates[:10]
-            )
+            candidates = candidates[:1] if visual is not None else candidates[:10]
         poses = _poses([c["T_object_tcp"] for c in candidates])
         case["candidate_metadata"] = [
             {k: v for k, v in c.items() if k != "T_object_tcp"} for c in candidates
@@ -648,17 +643,6 @@ def main(argv: list[str] | None = None) -> None:
         metavar="METRES",
         help="XY grid pitch in metres (default 1).",
     )
-    run.add_argument(
-        "--record-grid",
-        action="store_true",
-        help="Record one top-ranked physical trial per pair with synchronized 64x64 grid cameras.",
-    )
-    run.add_argument(
-        "--grid-pages",
-        type=int,
-        metavar="N",
-        help="Record the first N grid pages (default: every page).",
-    )
     for p in (run, validate):
         p.add_argument(
             "--physics",
@@ -680,17 +664,6 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--num-envs must be positive")
     if args.command == "run" and args.preflight_only and args.dextrove_root is None:
         parser.error("--preflight-only requires --dextrove-root")
-    if args.command == "run":
-        if args.record_grid and args.grid is None:
-            parser.error("--record-grid requires --grid COUNT")
-        if args.record_grid and args.headless is False:
-            parser.error("--record-grid uses offscreen cameras; use --headless")
-        if args.grid_pages is not None and (
-            not args.record_grid or args.grid_pages < 1
-        ):
-            parser.error(
-                "--grid-pages requires --record-grid and a positive page count"
-            )
     if getattr(args, "grid", None) is not None:
         if args.grid < 1:
             parser.error("--grid COUNT must be a positive integer")
@@ -727,22 +700,11 @@ def main(argv: list[str] | None = None) -> None:
         if not case["finished"]:
             raise SystemExit("Incomplete observations; retry using --resume")
         return
-    if args.record_grid:
-        from ._record_grid import recording_output_lock
-
-        with recording_output_lock(args.output):
-            _run_suite(args, parser)
-    else:
-        _run_suite(args, parser)
-
-
-def _run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """Resolve the suite inputs and dispatch the selected grid or single-pair runner."""
     suite, root, visual = _load_suite(
         args.suite or Path(__file__).with_name("suite.yaml")
     )
     if args.headless is None:
-        args.headless = args.record_grid or visual is None
+        args.headless = visual is None
     if visual is not None and args.num_envs != 1:
         parser.error("A visual check runs in a single arena; use --num-envs 1")
     if args.close_wait_steps is not None:
@@ -858,14 +820,6 @@ def _run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Non
             elif collision_threshold != 0.0:
                 spec["collision_threshold"] = float(collision_threshold)
             jobs.append((spec, method, source))
-    if args.record_grid:
-        from ._record_grid import run_recorded_grid
-
-        recording = run_recorded_grid(jobs, root, args)
-        print(args.output / "recording.json", flush=True)
-        if not recording["complete"]:
-            raise SystemExit("Incomplete grid recording; retry using --resume")
-        return
     if args.grid:
         from ._grid import run_grid
 

@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Generator
+from collections.abc import Callable, Collection, Generator
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
@@ -716,6 +716,7 @@ class GraspValidator(_GraspStation):
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
             then 3 cm along +Y and back, before the three-second hold.
         settle_on_init: Set to False when sampling placements by free fall before validation.
+        render_cfg: Optional renderer settings for offscreen arena cameras.
     """
 
     def __init__(
@@ -737,8 +738,9 @@ class GraspValidator(_GraspStation):
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
         settle_on_init: bool = True,
+        render_cfg: RenderCfg | None = None,
     ) -> None:
-        self.sim = _validation_scene(num_envs, physics, headless)
+        self.sim = _validation_scene(num_envs, physics, headless, render_cfg=render_cfg)
         self.temp = TemporaryDirectory()
         try:
             super().__init__(
@@ -892,11 +894,15 @@ class GraspValidator(_GraspStation):
         SimulationManager.flush_cleanup_queue()
         self.temp.cleanup()
 
-    def validate(self, poses: np.ndarray) -> list[dict]:
+    def validate(
+        self, poses: np.ndarray, *, after_step: Callable[[], None] | None = None
+    ) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
             poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            after_step: Optional observer called after each physics step. The
+                observer controls rendering cadence when supplied.
 
         Returns:
             One result per pose, with measured disturbance and hold windows
@@ -908,7 +914,11 @@ class GraspValidator(_GraspStation):
                 next(steps)
             except StopIteration as done:
                 return done.value
-            self.sim.update(step=1)
+            if after_step is None:
+                self.sim.update(step=1)
+            else:
+                self.sim.update(step=1, render_final_step=False)
+                after_step()
 
 
 def _window(row):

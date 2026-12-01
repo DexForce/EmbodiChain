@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,40 @@ import pytest
 import torch
 
 from embodichain.lab.sim.affordance.grasp import labeling as labels
+
+
+@pytest.mark.parametrize(
+    "options, yaml_envs, expected_envs",
+    [
+        ([], None, 2400),
+        (["--record-video"], None, 64),
+        (["--record-video"], 9, 9),
+        (["--record-video", "--num-envs", "4"], 9, 4),
+    ],
+)
+def test_label_cli_selects_arena_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[str],
+    yaml_envs: int | None,
+    expected_envs: int,
+) -> None:
+    from embodichain.lab.scripts import label_grasps
+
+    asset = tmp_path / "asset"
+    asset.touch()
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "mesh: asset\ngripper_urdf: asset\ngripper: {}\n"
+        + ("" if yaml_envs is None else f"num_envs: {yaml_envs}\n")
+    )
+    run = Mock()
+    monkeypatch.setattr(label_grasps, "label_grasps", run)
+    label_grasps.cli(
+        ["--config", str(config), "--output", str(tmp_path / "out.pt"), *options]
+    )
+    assert run.call_args.args[6] == expected_envs
+    assert run.call_args.kwargs["record_video"] == ("--record-video" in options)
 
 
 def test_label_file_formats_and_completed_resume(
@@ -73,6 +108,30 @@ def test_label_file_formats_and_completed_resume(
     main([*args, str(compact), "--resume"])
     with pytest.raises(FileExistsError):
         main([*args, str(compact), "--resume", "--save-evidence"])
+
+    # Replay a complete, compatible checkpoint when just the movie is missing.
+    from embodichain.lab.sim.affordance.grasp import _arena_video
+
+    recorder = Mock()
+
+    @contextmanager
+    def record(sim, path):
+        yield recorder
+        path.touch()
+
+    def replay(poses, after_step):
+        after_step()
+        return [dict(status="missing")]
+
+    monkeypatch.setattr(_arena_video, "record_arena_video", record)
+    validator.validate.side_effect = replay
+    label_bytes = compact.read_bytes()
+    main([*args, str(compact), "--resume", "--record-video"])
+    main([*args, str(compact), "--resume", "--record-video"])
+    recorder.step.assert_called_once()
+    assert compact.with_suffix(".mp4").is_file()
+    assert compact.read_bytes() == label_bytes
+    validator.validate.side_effect = None
 
     evidence = tmp_path / "evidence.pt"
     main(["affordance", *args, str(evidence), "--save-evidence"])
@@ -158,8 +217,11 @@ def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
     assert empty["grasp_pose"].shape == (0, 4, 4) and empty["open_length"].shape == (0,)
 
 
-def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None:
+@pytest.mark.parametrize("record_video", [False, True])
+def test_partial_batch_resume(tmp_path: Path, record_video: bool) -> None:
     calls, restores = [], []
+    recorder = Mock() if record_video else None
+    filmed = []
     passed = dict(
         status="ok",
         success=True,
@@ -168,8 +230,11 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
         disturbance=None,
     )
 
-    def validate(batch):
+    def validate(batch, after_step=None):
         calls.append(batch[:, 0, 3].tolist())
+        if after_step is not None:
+            after_step()
+            filmed.extend(batch[: recorder.active_rows, 0, 3].tolist())
         if len(calls) == 1:
             return [
                 dict(
@@ -213,17 +278,25 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
     assert labels._validate_groups(v, placements, groups) == dict(
         missing=1, real_trials=3, arena_slots=4
     )
+    assert calls == [[0, 1], [2, 2]]
+    assert restores == [[0, 0.25], [0.25, 0.25]]
     loaded = [
         (p, d, torch.load(path, weights_only=True), path) for p, d, _, path in groups
     ]
-    assert labels._validate_groups(v, placements, loaded) == dict(
-        missing=0, real_trials=1, arena_slots=2
-    )
-    assert calls == [[0, 1], [2, 2], [1, 1]]
-    assert restores == [[0, 0.25], [0.25, 0.25], [0.25, 0.25]]
+    stats = labels._validate_groups(v, placements, loaded, recorder)
+    if record_video:
+        assert stats == dict(missing=0, real_trials=3, arena_slots=4)
+        assert filmed == [0, 1, 2]
+        assert recorder.step.call_count == 2
+        assert calls[2:] == [[0, 1], [2, 2]]
+        assert restores[2:] == [[0, 0.25], [0.25, 0.25]]
+    else:
+        assert stats == dict(missing=0, real_trials=1, arena_slots=2)
+        assert calls[2:] == [[1, 1]]
+        assert restores[2:] == [[0.25, 0.25]]
     assert loaded[0][2]["failure_stage"].tolist() == [1]
     assert loaded[1][2]["success"].tolist() == [True, True]
-    assert loaded[1][2]["arena_index"].tolist() == [0, 0]
+    assert loaded[1][2]["arena_index"].tolist() == [1 if record_video else 0, 0]
     assert loaded[1][2]["hold"][:, 0].tolist() == [5.0, 5.0]
 
 

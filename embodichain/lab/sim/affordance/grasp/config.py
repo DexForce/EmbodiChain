@@ -27,6 +27,7 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
+DEFAULT_VIDEO_ENVS = 64
 VALIDATION_REVISION = 6
 
 
