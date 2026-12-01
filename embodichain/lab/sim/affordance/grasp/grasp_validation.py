@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
@@ -243,9 +242,7 @@ def _smooth(x):
     return x**3 * (10 + x * (6 * x - 15))
 
 
-def _validation_scene(
-    num_envs, physics, headless, *, render_cfg: RenderCfg | None = None
-):
+def _validation_scene(num_envs, physics, headless):
     if physics == "default":
         physics_cfg = DefaultPhysicsCfg(device="cuda:0", physics_dt=DT, num_substeps=4)
     elif physics == "newton":
@@ -265,8 +262,7 @@ def _validation_scene(
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
-            render_cfg=render_cfg
-            or RenderCfg(renderer="no-render" if headless else "fast-rt"),
+            render_cfg=RenderCfg(renderer="no-render" if headless else "fast-rt"),
             physics_cfg=physics_cfg,
         )
     )
@@ -310,7 +306,6 @@ class GraspValidator:
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
             then 3 cm along +Y and back, before the three-second hold.
         settle_on_init: Set to False when sampling placements by free fall before validation.
-        render_cfg: Optional renderer settings for offscreen arena cameras.
     """
 
     _root_from_mount: torch.Tensor | None = None
@@ -334,9 +329,8 @@ class GraspValidator:
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
         settle_on_init: bool = True,
-        render_cfg: RenderCfg | None = None,
     ) -> None:
-        self.sim = _validation_scene(num_envs, physics, headless, render_cfg=render_cfg)
+        self.sim = _validation_scene(num_envs, physics, headless)
         self.temp = TemporaryDirectory()
         try:
             if type(close_wait_steps) is not int or close_wait_steps < 0:
@@ -703,15 +697,11 @@ class GraspValidator:
         SimulationManager.flush_cleanup_queue()
         self.temp.cleanup()
 
-    def validate(
-        self, poses: np.ndarray, *, after_step: Callable[[], None] | None = None
-    ) -> list[dict]:
+    def validate(self, poses: np.ndarray) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
             poses: One object-from-TCP transform per arena, shape (N, 4, 4).
-            after_step: Optional observer called after each physics step. The
-                observer controls rendering cadence when supplied.
 
         Returns:
             One result per pose, with measured disturbance and hold windows
@@ -790,11 +780,7 @@ class GraspValidator:
             ).clone()
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
-            if after_step is None:
-                self.sim.update(step=1)
-            else:
-                self.sim.update(step=1, render_final_step=False)
-                after_step()
+            self.sim.update(step=1)
             if step < lift_end - 1:
                 continue
             tcp = (

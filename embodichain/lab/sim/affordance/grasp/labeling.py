@@ -26,7 +26,6 @@ world-frame approach directions and each trial's hold and disturbance measuremen
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import nullcontext
 import fcntl
 import hashlib
 from itertools import islice
@@ -359,44 +358,31 @@ _QUALITY_FIELDS = ("slip_mm", "rotation_deg", "bilateral_fraction")
 _FAILURE_STAGES = ("passed", "lift", "disturbance", "hold")
 
 
-def _validate_groups(v, placements, groups, video=None):
+def _validate_groups(v, placements, groups):
     # Store only CPU row references between simulations. Indexing both transforms
     # with the same reference keeps candidate and placement paired through retries.
     work = (
         (g, row)
         for g, (_, _, group, _) in enumerate(groups)
-        for row in (
-            range(len(group["tested"]))
-            if video is not None
-            else torch.where(~group["tested"])[0].tolist()
-        )
+        for row in torch.where(~group["tested"])[0].tolist()
     )
     missing = real = slots = 0
     while batch := list(islice(work, v.sim.num_envs)):
         padded = batch + [batch[-1]] * (v.sim.num_envs - len(batch))
         poses = torch.stack([groups[g][2]["poses"][row] for g, row in padded])
         v.restore_placement(placements[[groups[g][0] for g, _ in padded]])
-        if video is None:
-            results = v.validate(poses.numpy())
-        else:
-            # Keep the movie in candidate order, including rows replayed on resume.
-            video.active_rows = len(batch)
-            results = v.validate(poses.numpy(), after_step=video.step)
+        results = v.validate(poses.numpy())
         real += len(batch)
         slots += len(padded)
-        changed = set()
         for arena, ((g, row), result) in enumerate(
             zip(batch, results[: len(batch)], strict=True)
         ):
             group = groups[g][2]
-            if video is not None and group["tested"][row]:
-                continue
             if result["status"] != "ok":
                 missing += 1
                 continue
             group["arena_index"][row] = arena
             group["tested"][row] = True
-            changed.add(g)
             group["success"][row] = result["success"]
             group["failure_stage"][row] = _FAILURE_STAGES.index(
                 result["failure_stage"] or "passed"
@@ -407,7 +393,7 @@ def _validate_groups(v, placements, groups, video=None):
                     group[phase][row] = torch.tensor(
                         [window[key] for key in _QUALITY_FIELDS]
                     )
-        for g in sorted(changed):
+        for g in sorted({g for g, _ in batch}):
             _, _, group, path = groups[g]
             _save(path, group)
     return dict(missing=missing, real_trials=real, arena_slots=slots)
@@ -499,7 +485,6 @@ def label_grasps(
     resume: bool = False,
     *,
     save_evidence: bool = True,
-    record_video: bool = False,
     generator_settings: dict | None = None,
     candidate_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> None:
@@ -516,8 +501,6 @@ def label_grasps(
         resume: Continue compatible checkpoints.
         save_evidence: Include opening widths, placements and trial measurements.
             When False, the file contains only ``grasp_pose`` with shape (N, 4, 4).
-        record_video: Write the validation batches as an arena-camera mosaic
-            to the sibling ``.mp4`` when candidates are available.
         generator_settings: Effective mounted generator settings, when available.
         candidate_transform: Invocation-specific TCP adjustment applied before validation.
     """
@@ -537,7 +520,6 @@ def label_grasps(
             save_evidence,
             generator_settings,
             candidate_transform,
-            record_video,
         )
 
 
@@ -553,7 +535,6 @@ def _validate_and_save(
     save_evidence,
     generator_settings,
     candidate_transform,
-    record_video,
 ):
     started = time.perf_counter()
     hand, options = _resolve_hand(config["gripper"], urdf)
@@ -587,11 +568,7 @@ def _validate_and_save(
                 "Inputs or sampling configuration changed; choose a fresh output"
             )
     resumed = state is not None
-    video_path = output.with_suffix(".mp4")
-    if record_video and video_path.exists() and not resumed:
-        raise FileExistsError(video_path)
-    labels_exist = output.exists()
-    if labels_exist:
+    if output.exists():
         if state is not None:
             completed = torch.load(
                 output, map_location="cpu", weights_only=True, mmap=True
@@ -602,21 +579,13 @@ def _validate_and_save(
                     f"Completed output {output} uses a different format. "
                     "Choose a fresh --output to save the requested format."
                 )
-            if not record_video or video_path.is_file():
-                print(f"Already completed: {output}")
-                return
-        else:
-            raise FileExistsError(output)
+            print(f"Already completed: {output}")
+            return
+        raise FileExistsError(output)
     placement_seed, direction_seed, geometry_seed = np.random.SeedSequence(
         sampling.seed
     ).spawn(3)
     physics = config.get("physics", "default")
-    render_cfg = None
-    if record_video:
-        # DexSim selects the process renderer when the first (drop) world opens.
-        from ._arena_video import recording_render_cfg
-
-        render_cfg = recording_render_cfg()
 
     def scene(size):
         return GraspValidator(
@@ -628,7 +597,6 @@ def _validate_and_save(
             close_wait_steps=config.get("close_wait_steps", 60),
             enable_disturbance=config.get("enable_disturbance", True),
             settle_on_init=False,
-            render_cfg=render_cfg,
             **options,
         )
 
@@ -681,22 +649,11 @@ def _validate_and_save(
                         group["poses"] = candidate_transform(group["poses"])
                     _save(path, group)
                 groups.append((p, d, group, path))
-        capture = nullcontext()
-        if record_video and any(len(group["poses"]) for _, _, group, _ in groups):
-            from ._arena_video import record_arena_video
-
-            capture = record_arena_video(v.sim, video_path)
-        elif record_video:
-            print("No grasp candidates to record.")
-        with capture as video:
-            stats = _validate_groups(v, placements, groups, video)
-            if stats["missing"]:
-                raise RuntimeError(
-                    f"{stats['missing']} trials lack complete observations; retry with --resume"
-                )
-        if labels_exist:
-            # A completed label file can be replayed from the compatible checkpoints.
-            return
+        stats = _validate_groups(v, placements, groups)
+        if stats["missing"]:
+            raise RuntimeError(
+                f"{stats['missing']} trials lack complete observations; retry with --resume"
+            )
         labels = _labels(groups, placements, directions, sampling, physics)
         labels.update(
             {

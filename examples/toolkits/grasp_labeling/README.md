@@ -26,34 +26,6 @@ labels = torch.load("outputs/grasp-labeling/cobotmagic_cup.pt", weights_only=Tru
 object_from_tcp = labels["grasp_pose"]
 ```
 
-## Record and play an 8 × 8 grasp-labeling video
-
-Use `--record-video` with the standalone labeling command. This short cup
-example saves the labels and a sibling MP4. It requires a GPU with DexSim
-FastRT offscreen rendering and FFmpeg with the libx264 encoder.
-
-```bash
-python -m embodichain label-grasps \
-  --config examples/toolkits/grasp_labeling/cobotmagic_cup.yaml \
-  --record-video --stable-poses 2 --max-drops 12 --directions 6 \
-  --candidates-per-direction 12 --sample-count 4000 \
-  --output outputs/grasp-labeling/cobotmagic_video.pt
-
-ffplay outputs/grasp-labeling/cobotmagic_video.mp4
-```
-
-By default the recorder uses 64 validation arenas. Each arena camera renders
-its own hand and object at 128 × 128 pixels. The recorder tiles those views in
-arena order to make a 1024 × 1024 video at 25 fps. Each successive validation
-batch contributes its approach, close, lift, optional disturbance and hold.
-Unused tiles in the final batch are black. An explicit `--num-envs N` or YAML
-`num_envs` selects the physical batch size and the corresponding square layout.
-
-Use the same arguments with `--resume` after an interruption. The recorder
-replays checkpointed candidates in order to rebuild the whole video while
-retaining completed labels. A run with zero candidates produces an empty
-label tensor and skips the video.
-
 ## Sample a smaller set
 
 For a quick end-to-end check, run a smaller budget in a separate output.

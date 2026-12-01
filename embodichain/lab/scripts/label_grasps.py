@@ -29,7 +29,6 @@ from embodichain.data import get_data_path
 from embodichain.robot_registry import resolve_robot_cfg
 from embodichain.lab.sim.affordance.grasp.config import (
     DEFAULT_NUM_ENVS,
-    DEFAULT_VIDEO_ENVS,
     GraspSamplingCfg,
 )
 from embodichain.lab.sim.affordance.grasp.labeling import label_grasps
@@ -90,16 +89,9 @@ def cli(argv: Sequence[str] | None = None) -> None:
         help="Also save opening widths, object placements and validation evidence.",
     )
     parser.add_argument(
-        "--record-video",
-        action="store_true",
-        help="Record each validation batch to an MP4 beside --output. "
-        "The default mosaic has 8 × 8 arena cameras at 128 × 128 pixels each.",
-    )
-    parser.add_argument(
         "--num-envs",
         type=int,
-        help=f"Override the YAML candidate arena count (default {DEFAULT_NUM_ENVS}, "
-        f"or {DEFAULT_VIDEO_ENVS} with --record-video).",
+        help=f"Override the YAML candidate arena count (default {DEFAULT_NUM_ENVS}).",
     )
     parser.add_argument(
         "--resume",
@@ -125,11 +117,9 @@ def cli(argv: Sequence[str] | None = None) -> None:
             any(getattr(args, key) is not None for key in overrides)
             or args.resume
             or args.save_evidence
-            or args.record_video
         ):
             parser.error(
-                "Hand, mesh and sampling overrides, --resume, --save-evidence "
-                "and --record-video require --config"
+                "Hand, mesh and sampling overrides, --resume and --save-evidence require --config"
             )
         _prepare_deployment(args, output_dir=args.output_dir)
         return
@@ -142,9 +132,7 @@ def cli(argv: Sequence[str] | None = None) -> None:
     config = yaml.safe_load(args.config.read_text())
     if not isinstance(config, dict) or not isinstance(config.get("gripper"), dict):
         parser.error("The YAML must contain a gripper settings mapping")
-    configured_envs = config.pop(
-        "num_envs", DEFAULT_VIDEO_ENVS if args.record_video else DEFAULT_NUM_ENVS
-    )
+    configured_envs = config.pop("num_envs", DEFAULT_NUM_ENVS)
     num_envs = configured_envs if args.num_envs is None else args.num_envs
     if type(num_envs) is not int or num_envs < 1:
         parser.error("num_envs must be a positive integer")
@@ -191,5 +179,4 @@ def cli(argv: Sequence[str] | None = None) -> None:
         num_envs,
         args.resume,
         save_evidence=args.save_evidence,
-        record_video=args.record_video,
     )
