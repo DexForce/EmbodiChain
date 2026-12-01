@@ -132,6 +132,39 @@ Invalid inputs and existing destinations fail before service contact. A
 generation failure exits nonzero and retains diagnostics in the new run
 directory. Only a successfully validated mesh is published as `asset.glb`.
 
+### Generate one articulated asset
+
+Use `--prompt` for a nonblank description of the object and its movable parts.
+The optional `--image` takes a PNG or JPEG reference image. Pass a fresh
+directory to `--output-root` for each run.
+
+```bash
+embodichain asset-engine generate-articulation \
+  --prompt "A wooden cabinet with a hinged door and a vertical handle" \
+  --output-root outputs/articulation-text-001
+
+python -m embodichain asset-engine generate-articulation \
+  --prompt "A desk lamp with a swiveling base and an adjustable head" \
+  --image lamp.png --output-root outputs/articulation-image-001
+```
+
+The command uses the existing `articulated_generation` role through GenSim
+service discovery. Configure the role through
+`EMBODICHAIN_MODEL_SERVICES_CONFIG` or the existing environment settings.
+See the [articulation service deployment guide](services/DEPLOYMENT.md).
+
+The command waits for the provider and publishes `asset.usdc` after validating
+it as a self-contained articulated asset. It prints the asset path and the
+paths to `run_manifest.json`, `service_calls.json`, and `asset.request.json`
+when request evidence is available. The manifest records the prompt hash,
+the optional image path and hash, the selected service, and the provider's
+`request_id` when available. `service_calls.json` contains calls for this run.
+Use the request ID to identify the provider job when diagnosing a run.
+
+Invalid inputs and existing destinations fail before service contact. A service
+or validation failure exits nonzero and retains the run records and available
+request evidence. The final USDC is published only after successful validation.
+
 ### Clean a tabletop reference frame
 
 `gensim image clean-robot` accepts a dual-arm head-camera RGB frame with the

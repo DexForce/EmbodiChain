@@ -23,8 +23,12 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from embodichain.gen_sim.services.runtime import GenSimServices, service_entry
+
+if TYPE_CHECKING:
+    from embodichain.gen_sim.asset_engine.pipeline._generation import GenerationResult
 
 
 @service_entry
@@ -88,6 +92,7 @@ def _ingest_main(
         prog=prog,
         description="Convert a raw asset directory into a SimReady asset.",
         epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
     parser.add_argument(
@@ -143,9 +148,46 @@ def _generate_mesh_main(argv: Sequence[str], *, prog: str) -> None:
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{prog}: {error}\n")
 
-    print(f"Mesh written to {result.artifact_path}")
+    _print_generation_result(result, artifact_label="Mesh")
+
+
+def _generate_articulation_main(argv: Sequence[str], *, prog: str) -> None:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Generate one articulated USDC from a text description and optional reference image.",
+    )
+    parser.add_argument(
+        "--prompt", required=True, help="Describe the articulated asset."
+    )
+    parser.add_argument("--image", type=Path, help="Optional reference image.")
+    parser.add_argument(
+        "--output-root",
+        type=Path,
+        required=True,
+        help="New directory for the USDC and run records.",
+    )
+    args = parser.parse_args(argv)
+
+    from embodichain.gen_sim.asset_engine.pipeline._generation import (
+        generate_articulation,
+    )
+
+    try:
+        result = generate_articulation(
+            args.prompt, args.output_root, image_path=args.image
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        parser.exit(1, f"{prog}: {error}\n")
+
+    _print_generation_result(result, artifact_label="Articulated asset")
+
+
+def _print_generation_result(result: GenerationResult, *, artifact_label: str) -> None:
+    print(f"{artifact_label} written to {result.artifact_path}")
     print(f"Run manifest written to {result.manifest_path}")
     print(f"Service calls written to {result.service_calls_path}")
+    if result.evidence_path is not None:
+        print(f"Request evidence written to {result.evidence_path}")
 
 
 def main(
@@ -162,11 +204,18 @@ def main(
     if arguments[:1] == ["generate-mesh"]:
         _generate_mesh_main(arguments[1:], prog=f"{prog} generate-mesh")
         return
+    if arguments[:1] == ["generate-articulation"]:
+        _generate_articulation_main(arguments[1:], prog=f"{prog} generate-articulation")
+        return
 
     _ingest_main(
         arguments,
         prog=prog,
-        epilog=f"Run '{prog} generate-mesh --help' to generate a mesh from an image.",
+        epilog=(
+            "Generation commands\n"
+            f"  {prog} generate-mesh --help\n"
+            f"  {prog} generate-articulation --help"
+        ),
     )
 
 

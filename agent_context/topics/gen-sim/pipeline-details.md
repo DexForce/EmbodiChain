@@ -29,16 +29,20 @@
    consumes the USD file without GenSim manifests or private state restoration.
    Runtime staging assets are removed after export. These files represent a
    scene, not a complete `EmbodiedEnv` deployment.
-6. The Asset Engine CLI routes standalone mesh generation and asset ingest.
-   `asset-engine generate-mesh` uses `asset_engine/pipeline/_generation.py` to
-   validate the image, binary mask and fresh output directory, then calls
-   `geometry_reconstruction` with one object. It publishes the provider's
-   validated GLB bytes as `asset.glb` and records pose, scale and input hashes in
-   `run_manifest.json` alongside `service_calls.json`. A failed generation
-   retains diagnostics without publishing the final asset. Ingest sets
-   `PYOPENGL_PLATFORM=egl`, builds `JsonStore` and `ParserManager`, then calls
-   `ingest_one_asset()`.
-7. Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
+6. Standalone Asset Engine commands share `asset_engine/pipeline/_generation.py`.
+   `asset-engine generate-mesh` sends one image and binary mask to
+   `geometry_reconstruction`, publishes validated provider bytes as `asset.glb`,
+   and records pose and scale. `asset-engine generate-articulation` sends a
+   nonblank prompt and optional PNG or JPEG to `articulated_generation` and
+   publishes a validated, self-contained `asset.usdc`. Both validate inputs and
+   the fresh output directory before service contact. `run_manifest.json`
+   records input hashes, service selection, available `request_id` and terminal
+   outcome alongside run-scoped `service_calls.json`. A failed generation retains
+   its records and any available `asset.request.json` evidence without publishing
+   the asset.
+7. `asset_engine/cli/start.py` sets `PYOPENGL_PLATFORM=egl` for asset ingest,
+   builds `JsonStore` and `ParserManager`, then calls `ingest_one_asset()`.
+   Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
    branches hash and archive the source in a UUID asset directory. The direct-copy branch
    copies raw input and saves immediately; only the unified mesh branch normalizes the mesh,
    injects semantic/user extras, runs parser capabilities, and then saves asset/registry JSON

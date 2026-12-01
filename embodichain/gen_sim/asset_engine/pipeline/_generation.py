@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 import hashlib
 from io import BytesIO
 import json
@@ -27,13 +29,18 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from embodichain.gen_sim.services.compat import reconstruct
-from embodichain.gen_sim.services.contracts import GeometryRequest
-from embodichain.gen_sim.services.errors import ServiceResponseError
-from embodichain.gen_sim.services.runtime import GenSimServices, service_scope
+from embodichain.gen_sim.services.contracts import ArticulationRequest, GeometryRequest
+from embodichain.gen_sim.services.errors import ServiceError, ServiceResponseError
+from embodichain.gen_sim.services.runtime import (
+    GenSimServices,
+    service_scope,
+    validate_service_record_destination,
+)
 
-__all__ = ["GenerationResult", "generate_mesh"]
+__all__ = ["GenerationResult", "generate_articulation", "generate_mesh"]
 
 _GEOMETRY_ROLE = "geometry_reconstruction"
+_ARTICULATION_ROLE = "articulated_generation"
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,7 @@ class GenerationResult:
     artifact_path: Path
     manifest_path: Path
     service_calls_path: Path
+    evidence_path: Path | None = None
 
 
 def generate_mesh(
@@ -72,88 +80,273 @@ def generate_mesh(
     mask_path = Path(mask_path).expanduser().resolve()
     source, source_format, image_size = _read_source_image(image_path)
     mask, provider_mask = _read_mask(mask_path, image_size)
+    inputs = {
+        "image": _input_reference(image_path, source),
+        "mask": _input_reference(mask_path, mask),
+    }
+    with _generation_run(
+        output_root,
+        operation="generate-mesh",
+        artifact_name="asset.glb",
+        role=_GEOMETRY_ROLE,
+        inputs=inputs,
+        services=services,
+    ) as (result, stage, run, manifest):
+        image_snapshot = stage / f"source.{source_format}"
+        mask_snapshot = stage / "mask.png"
+        image_snapshot.write_bytes(source)
+        mask_snapshot.write_bytes(provider_mask)
+        output = stage / "provider"
+        output.mkdir()
+        request = GeometryRequest(image_snapshot, (("asset", mask_snapshot),), output)
+        geometry = run.get(_GEOMETRY_ROLE)
+        (mesh,) = reconstruct(geometry, request).objects
+        staged_asset = _stage_file(mesh.mesh_path, output, "mesh")
+        _validate_glb(staged_asset)
+        staged_asset.replace(stage / result.artifact_path.name)
+        manifest["pose"] = {
+            "position": mesh.position,
+            "quaternion_xyzw": mesh.quaternion_xyzw,
+            "scale": mesh.scale,
+            "coordinate_system": "glb_y_up",
+            "source_quaternion_wxyz": mesh.source_quaternion_wxyz,
+            "source_pose_coordinate_system": mesh.pose_coordinate_system,
+            "source_pose_convention": mesh.pose_convention,
+            "source_pose_convention_source": mesh.pose_convention_source,
+        }
+    return result
+
+
+def generate_articulation(
+    prompt: str,
+    output_root: str | Path,
+    *,
+    image_path: str | Path | None = None,
+    services: GenSimServices | None = None,
+) -> GenerationResult:
+    """Generate one validated articulated USDC from text and an optional image.
+
+    Args:
+        prompt: Nonblank description of the asset and its movable parts.
+        output_root: Fresh destination for the asset and run records.
+        image_path: Optional PNG or JPEG reference image.
+        services: Optional caller-owned service run for injection.
+
+    Returns:
+        Paths to the USDC, run records, and request evidence if available.
+
+    Raises:
+        ValueError: The prompt or reference image is invalid.
+        FileExistsError: The output destination already exists.
+        ServiceResponseError: The service returned an invalid USDC.
+    """
+    prompt = prompt.strip()
+    if not prompt:
+        raise ValueError("Articulation prompt must not be empty.")
+    inputs: dict[str, Any] = {
+        "prompt": {"sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest()},
+        "image": None,
+    }
+    image_data = None
+    image_format = None
+    if image_path is not None:
+        image_path = Path(image_path).expanduser().resolve()
+        image_data, image_format, _ = _read_source_image(image_path)
+        inputs["image"] = _input_reference(image_path, image_data)
+    with _generation_run(
+        output_root,
+        operation="generate-articulation",
+        artifact_name="asset.usdc",
+        evidence_name="asset.request.json",
+        role=_ARTICULATION_ROLE,
+        inputs=inputs,
+        services=services,
+    ) as (result, stage, run, _):
+        reference = None
+        if image_data is not None:
+            reference = stage / f"reference.{image_format}"
+            reference.write_bytes(image_data)
+        output = stage / result.artifact_path.name
+        generated = run.get(_ARTICULATION_ROLE).generate(
+            ArticulationRequest(prompt=prompt, output_path=output, image_path=reference)
+        )
+        if generated.evidence_path is not None:
+            evidence = _stage_file(generated.evidence_path, stage, "request evidence")
+            evidence.replace(stage / "asset.request.json")
+        artifact = _stage_file(generated.path, stage, "USDC")
+        _validate_usdc(artifact)
+        artifact.replace(output)
+    if result.evidence_path is not None and not result.evidence_path.is_file():
+        return replace(result, evidence_path=None)
+    return result
+
+
+def _input_reference(path: Path, content: bytes) -> dict[str, str]:
+    return {"path": str(path), "sha256": hashlib.sha256(content).hexdigest()}
+
+
+@contextmanager
+def _generation_run(
+    output_root: str | Path,
+    *,
+    operation: str,
+    artifact_name: str,
+    role: str,
+    inputs: dict[str, Any],
+    services: GenSimServices | None,
+    evidence_name: str | None = None,
+) -> Iterator[tuple[GenerationResult, Path, GenSimServices, dict[str, Any]]]:
     root = Path(output_root).expanduser().absolute()
+    validate_service_record_destination(root / "service_calls.json")
     root.mkdir(parents=True)
     root = root.resolve()
     result = GenerationResult(
-        root / "asset.glb", root / "run_manifest.json", root / "service_calls.json"
+        root / artifact_name,
+        root / "run_manifest.json",
+        root / "service_calls.json",
+        root / evidence_name if evidence_name else None,
     )
+    outputs = {"artifact": None, "service_calls": result.service_calls_path.name}
+    if evidence_name:
+        outputs["request_evidence"] = None
     manifest: dict[str, Any] = {
         "schema_version": "asset_engine.generation/v1",
-        "operation": "generate-mesh",
-        "inputs": {
-            "image": {
-                "path": str(image_path),
-                "sha256": hashlib.sha256(source).hexdigest(),
-            },
-            "mask": {
-                "path": str(mask_path),
-                "sha256": hashlib.sha256(mask).hexdigest(),
-            },
-        },
-        "outputs": {"artifact": None, "service_calls": result.service_calls_path.name},
+        "operation": operation,
+        "inputs": inputs,
+        "outputs": outputs,
         "services": {},
         "request_id": None,
     }
+    records: list[dict[str, Any]] = []
 
     try:
         with TemporaryDirectory(prefix=".generation-", dir=root) as directory:
             stage = Path(directory)
-            image_snapshot = stage / f"source.{source_format}"
-            mask_snapshot = stage / "mask.png"
-            image_snapshot.write_bytes(source)
-            mask_snapshot.write_bytes(provider_mask)
-            output = stage / "provider"
-            output.mkdir()
-            request = GeometryRequest(
-                image_snapshot, (("asset", mask_snapshot),), output
-            )
-            with service_scope(services) as run:
-                first_call = len(run.records())
+            failure = None
+            try:
+                with service_scope(services) as run, run.capture_records() as records:
+                    yield result, stage, run, manifest
+            except BaseException as error:
+                failure = error
+                raise
+            finally:
+                _record_service_details(manifest, role, records)
                 try:
-                    geometry = run.get(_GEOMETRY_ROLE)
-                    (mesh,) = reconstruct(geometry, request).objects
-                    staged_asset = mesh.mesh_path.resolve()
-                    if not staged_asset.is_relative_to(output):
-                        raise ServiceResponseError(
-                            "Reconstruction returned a mesh outside its output directory."
-                        )
-                    _validate_glb(staged_asset)
-                    manifest["pose"] = {
-                        "position": mesh.position,
-                        "quaternion_xyzw": mesh.quaternion_xyzw,
-                        "scale": mesh.scale,
-                        "coordinate_system": "glb_y_up",
-                        "source_quaternion_wxyz": mesh.source_quaternion_wxyz,
-                        "source_pose_coordinate_system": mesh.pose_coordinate_system,
-                        "source_pose_convention": mesh.pose_convention,
-                        "source_pose_convention_source": mesh.pose_convention_source,
-                    }
-                finally:
-                    selection = run.selections().get(_GEOMETRY_ROLE)
-                    if selection is not None:
-                        manifest["services"][_GEOMETRY_ROLE] = selection
-                    for call in run.records()[first_call:]:
-                        if call["role"] == _GEOMETRY_ROLE and call.get("request_id"):
-                            manifest["request_id"] = call["request_id"]
-                    run.write_records(result.service_calls_path)
-            staged_asset.replace(result.artifact_path)
-        manifest["outputs"]["artifact"] = result.artifact_path.name
+                    _retain_evidence(stage, result, manifest)
+                except (OSError, ServiceError) as evidence_error:
+                    if failure is None:
+                        raise
+                    failure.add_note(
+                        f"Unable to retain request evidence: {evidence_error}"
+                    )
+            validate_service_record_destination(result.service_calls_path)
+            (stage / artifact_name).replace(result.artifact_path)
+        outputs["artifact"] = artifact_name
         manifest["status"] = "succeeded"
-        _write_json(result.manifest_path, manifest)
+        _write_run_records(result, manifest, records)
     except BaseException as error:
-        result.artifact_path.unlink(missing_ok=True)
-        manifest["outputs"]["artifact"] = None
+        outputs["artifact"] = None
         manifest["status"] = "failed"
         manifest["error"] = getattr(error, "code", type(error).__name__)
         try:
-            if not result.service_calls_path.exists():
-                _write_json(result.service_calls_path, {"selections": {}, "calls": []})
-            _write_json(result.manifest_path, manifest)
-        except OSError as record_error:
+            result.artifact_path.unlink(missing_ok=True)
+            _write_run_records(result, manifest, records)
+        except (OSError, ServiceError) as record_error:
             error.add_note(f"Unable to write generation records: {record_error}")
         raise
-    return result
+
+
+def _stage_file(path: Path, directory: Path, label: str) -> Path:
+    path = path.resolve()
+    if not path.is_relative_to(directory) or not path.is_file():
+        raise ServiceResponseError(f"Invalid {label} path in the service result.")
+    return path
+
+
+def _record_service_details(
+    manifest: dict[str, Any], role: str, records: list[dict[str, Any]]
+) -> None:
+    for record in records:
+        if record["role"] != role:
+            continue
+        profile = {
+            key: record[key]
+            for key in ("adapter", "model", "source")
+            if record.get(key) is not None
+        }
+        if profile:
+            manifest["services"][role] = profile
+        if record.get("request_id"):
+            manifest["request_id"] = record["request_id"]
+
+
+def _retain_evidence(
+    stage: Path, result: GenerationResult, manifest: dict[str, Any]
+) -> None:
+    destination = result.evidence_path
+    if destination is None:
+        return
+    evidence = stage / destination.name
+    if not evidence.is_file():
+        return
+    validate_service_record_destination(destination)
+    _stage_file(evidence, stage, "request evidence").replace(destination)
+    manifest["outputs"]["request_evidence"] = destination.name
+    if manifest["request_id"] is None:
+        try:
+            document = json.loads(destination.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(document, dict) and isinstance(document.get("request_id"), str):
+            manifest["request_id"] = document["request_id"]
+
+
+def _write_run_records(
+    result: GenerationResult,
+    manifest: dict[str, Any],
+    records: list[dict[str, Any]],
+) -> None:
+    validate_service_record_destination(result.service_calls_path)
+    artifact = manifest["outputs"]["artifact"]
+    calls = [
+        {
+            **record,
+            "artifacts": (
+                [artifact]
+                if artifact
+                and record["role"] in manifest["services"]
+                and record.get("artifacts")
+                else []
+            ),
+        }
+        for record in records
+    ]
+    _write_json(
+        result.service_calls_path, {"selections": manifest["services"], "calls": calls}
+    )
+    _write_json(result.manifest_path, manifest)
+
+
+def _validate_usdc(path: Path) -> None:
+    from embodichain.gen_sim.services.adapters.articulated_generation import (
+        _validate_articulated_usdc,
+    )
+    from pxr import Tf, UsdUtils
+
+    with path.open("rb") as stream:
+        if stream.read(8) != b"PXR-USDC":
+            raise ServiceResponseError("Articulation service returned a non-USDC file.")
+    try:
+        _validate_articulated_usdc(path)
+        layers, assets, unresolved = UsdUtils.ComputeAllDependencies(str(path))
+    except (RuntimeError, Tf.ErrorException) as error:
+        raise ServiceResponseError(str(error)) from error
+    if (
+        assets
+        or unresolved
+        or any(Path(layer.realPath).resolve() != path for layer in layers)
+    ):
+        raise ServiceResponseError("Standalone USDC must contain all of its resources.")
 
 
 def _read_source_image(path: Path) -> tuple[bytes, str, tuple[int, int]]:
@@ -205,11 +398,23 @@ def _validate_glb(path: Path) -> None:
         raise ServiceResponseError("Reconstruction did not produce a GLB file.")
     try:
         with path.open("rb") as stream:
-            magic, version, length = struct.unpack("<4sII", stream.read(12))
+            magic, version, length, json_length, kind = struct.unpack(
+                "<4sIII4s", stream.read(20)
+            )
             if (magic, version, length) != (b"glTF", 2, path.stat().st_size):
                 raise ValueError("Invalid GLB header.")
+            if kind != b"JSON" or json_length > length - 20:
+                raise ValueError("Invalid GLB JSON chunk.")
+            document = json.loads(stream.read(json_length))
+            for item in document.get("buffers", []) + document.get("images", []):
+                if (uri := item.get("uri")) and not uri.startswith("data:"):
+                    raise ServiceResponseError(
+                        "Standalone GLB must contain all of its resources."
+                    )
             stream.seek(0)
             scene = trimesh.load(stream, file_type="glb", force="scene", process=False)
+    except ServiceResponseError:
+        raise
     except Exception as error:
         raise ServiceResponseError("Reconstruction returned an invalid GLB.") from error
     if not any(

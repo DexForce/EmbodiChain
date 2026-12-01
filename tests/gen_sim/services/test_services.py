@@ -22,6 +22,7 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+from threading import Barrier
 from types import SimpleNamespace
 import pytest
 from PIL import Image
@@ -119,6 +120,32 @@ def test_profiles_and_concurrent_runs_are_isolated():
     assert [client.closed for client in created] == [1, 1]
 
 
+def test_captures_isolate_concurrent_invocations_on_the_same_service_run():
+    role = "task_interpretation"
+    entered = Barrier(2)
+
+    class ConcurrentChat(Chat):
+        def complete(self, request: ChatRequest) -> ChatResponse:
+            entered.wait(timeout=5)
+            return ChatResponse("ok")
+
+    def complete(run: GenSimServices, model: str) -> list[dict[str, object]]:
+        with run.capture_records() as records:
+            run.get(role).complete(ChatRequest((), model=model))
+        return records
+
+    with (
+        GenSimServices(configured(), injected={role: ConcurrentChat()}) as run,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        first = pool.submit(complete, run, "first")
+        second = pool.submit(complete, run, "second")
+        first_records, second_records = first.result(), second.result()
+        assert [record["model"] for record in first_records] == ["first"]
+        assert [record["model"] for record in second_records] == ["second"]
+        assert {record["model"] for record in run.records()} == {"first", "second"}
+
+
 def test_borrowed_instances_bypass_configuration_and_are_not_closed():
     client = Chat()
     cfg = GenSimServicesCfg(
@@ -155,13 +182,33 @@ def test_partial_initialization_closes_owned_clients_on_failure():
         "test", factory, roles=("task_interpretation", "scene_understanding")
     )
     cfg = configured(roles=("task_interpretation", "scene_understanding"))
-    cfg.profiles["bad"] = {"adapter": "test", "model": "bad"}
+    cfg.profiles["bad"] = {
+        "adapter": "test",
+        "model": "bad",
+        "api_key": "hidden",
+        "base_url": "http://internal",
+    }
     cfg.roles["scene_understanding"] = "bad"
-    with pytest.raises(RuntimeError, match="unhealthy"):
-        with GenSimServices(cfg, registry=registry) as run:
-            run.get("task_interpretation")
-            run.get("scene_understanding")
+    with (
+        pytest.raises(RuntimeError, match="unhealthy"),
+        GenSimServices(cfg, registry=registry) as run,
+        run.capture_records() as records,
+    ):
+        run.get("task_interpretation")
+        run.get("scene_understanding")
     assert [client.closed for client in created] == [1, 1]
+    assert records == [
+        {
+            "role": "scene_understanding",
+            "operation": "initialize",
+            "status": "failed",
+            "error": "RuntimeError",
+            "attempts": 0,
+            "adapter": "test",
+            "model": "bad",
+            "source": "python",
+        }
+    ]
 
 
 def test_role_capability_is_checked_before_factory():
@@ -562,6 +609,62 @@ def test_uncertain_generation_submissions_are_never_retried(tmp_path, kind):
     with pytest.raises(SubmissionUnknown):
         invoke()
     assert session.calls == 1
+
+
+@pytest.mark.parametrize("interrupt", [False, True], ids=["failed", "interrupted"])
+def test_articulation_records_submitted_id_after_polling_failure(
+    tmp_path: Path, interrupt: bool
+) -> None:
+    from embodichain.gen_sim.services import ArticulationRequest, ServiceResponseError
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    request_id = "accepted-articulation"
+
+    def response(payload: dict[str, object]) -> SimpleNamespace:
+        return SimpleNamespace(
+            content=json.dumps(payload).encode(), raise_for_status=lambda: None
+        )
+
+    class Session:
+        posts = 0
+
+        def post(self, url: str, **kwargs: object) -> SimpleNamespace:
+            self.posts += 1
+            return response({"request_id": request_id})
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            if url.endswith("/health"):
+                return response({"ok": True})
+            assert url.endswith(f"/tasks/{request_id}")
+            if interrupt:
+                raise KeyboardInterrupt
+            return response({"status": "failed", "error": "provider diagnostic"})
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=3,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    expected = KeyboardInterrupt if interrupt else ServiceResponseError
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        run.capture_records() as records,
+        pytest.raises(expected),
+    ):
+        run.get(role).generate(
+            ArticulationRequest("a hinged box", tmp_path / "box.usdc")
+        )
+
+    (record,) = records
+    assert session.posts == 1
+    assert record["request_id"] == request_id
+    assert record["status"] == "failed"
+    assert not record["artifacts"]
 
 
 def test_contract_import_has_no_configuration_or_provider_side_effects():
@@ -1058,12 +1161,16 @@ def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
     service = run.get("task_interpretation")
     run.close()
     from embodichain.gen_sim.services import ServiceError
+    from embodichain.gen_sim.services.runtime import validate_service_record_destination
 
     with pytest.raises(ServiceError, match="closed"):
         service.complete(ChatRequest(()))
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     (bundle / "integration_fingerprint.json").write_text("{}")
+    with pytest.raises(ServiceConfigurationError, match="sealed"):
+        validate_service_record_destination(bundle / "fresh" / "service_calls.json")
+    assert not (bundle / "fresh").exists()
     with pytest.raises(ServiceConfigurationError, match="sealed"):
         run.write_records(bundle / "service_calls.json")
 

@@ -229,8 +229,9 @@ connection-lost POST with unknown acceptance must not be automatically repeated.
 
 `selections()` reports used role/adapter/model/source without URLs or keys.
 `records()` adds operation, elapsed time, status, transport attempt count and
-artifact paths. When a geometry provider returns a request ID, the record keeps
-it even if polling or downloading fails. Numeric usage is included when supplied.
+artifact paths. When a geometry or articulation provider returns a request ID,
+the record keeps it even if polling or downloading fails. Numeric usage is
+included when supplied.
 No prompts or provider error bodies are recorded. CLI runs write
 `service_calls.json` alongside run outputs. Python users can explicitly call
 `write_records(path)`. Records must remain outside sealed bundle directories.

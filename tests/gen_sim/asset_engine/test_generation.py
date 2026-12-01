@@ -19,11 +19,17 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import struct
 
 import pytest
 
-from embodichain.gen_sim.asset_engine.pipeline._generation import generate_mesh
+from embodichain.gen_sim.asset_engine.pipeline._generation import (
+    generate_articulation,
+    generate_mesh,
+)
 from embodichain.gen_sim.services import (
+    ArticulationRequest,
+    ArticulationResult,
     GenSimServices,
     GenSimServicesCfg,
     GeometryRequest,
@@ -31,7 +37,11 @@ from embodichain.gen_sim.services import (
     ReconstructedObject,
 )
 from embodichain.gen_sim.services._telemetry import record_request_id
-from embodichain.gen_sim.services.errors import ServiceResponseError, ServiceTimeout
+from embodichain.gen_sim.services.errors import (
+    ServiceConfigurationError,
+    ServiceResponseError,
+    ServiceTimeout,
+)
 
 Image = pytest.importorskip("PIL.Image")
 
@@ -153,6 +163,7 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
     telemetry = json.loads(result.service_calls_path.read_text())
     assert manifest["services"] == telemetry["selections"]
     assert telemetry["calls"][0]["request_id"] == _REQUEST_ID
+    assert telemetry["calls"][0]["artifacts"] == ["asset.glb"]
 
 
 @pytest.mark.parametrize(
@@ -222,3 +233,244 @@ def test_failed_generation_keeps_diagnostics_without_publishing_mesh(
     telemetry = json.loads((output / "service_calls.json").read_text())
     assert telemetry["calls"][0]["request_id"] == _REQUEST_ID
     assert telemetry["selections"][_ROLE]["adapter"] == "injected"
+
+
+def test_standalone_mesh_rejects_external_visual_resource(
+    tmp_path: Path, image_and_mask: tuple[Path, Path]
+) -> None:
+    trimesh = pytest.importorskip("trimesh")
+    glb = trimesh.creation.box().export(file_type="glb")
+    json_length = int.from_bytes(glb[12:16], "little")
+    document = json.loads(glb[20 : 20 + json_length])
+    document["images"] = [{"uri": "external-texture.png"}]
+    metadata = json.dumps(document).encode()
+    metadata += b" " * (-len(metadata) % 4)
+    body = (
+        struct.pack("<I4s", len(metadata), b"JSON") + metadata + glb[20 + json_length :]
+    )
+    external_glb = struct.pack("<4sII", b"glTF", 2, len(body) + 12) + body
+    output = tmp_path / "run"
+
+    with _services(_Geometry(external_glb)) as services:
+        with pytest.raises(ServiceResponseError, match="contain all of its resources"):
+            generate_mesh(*image_and_mask, output, services=services)
+
+    assert not (output / "asset.glb").exists()
+
+
+_ARTICULATION_ROLE = "articulated_generation"
+_ARTICULATION_ID = "oven-test-job"
+_ARTICULATION_PROMPT = "A cabinet with one hinged door."
+
+
+class _Articulation:
+    def __init__(self, usdc: bytes = b"", *, timeout: bool = False) -> None:
+        self.usdc = usdc
+        self.timeout = timeout
+        self.health_checks = 0
+        self.requests: list[tuple[str, bytes | None]] = []
+
+    def check_health(self) -> None:
+        self.health_checks += 1
+
+    def generate(self, request: ArticulationRequest) -> ArticulationResult:
+        image = (
+            request.image_path.read_bytes() if request.image_path is not None else None
+        )
+        self.requests.append((request.prompt, image))
+        evidence = request.output_path.with_suffix(".request.json")
+        evidence.write_text(json.dumps({"request_id": _ARTICULATION_ID}))
+        if self.timeout:
+            raise ServiceTimeout("Polling timed out")
+        request.output_path.write_bytes(self.usdc)
+        return ArticulationResult(request.output_path, evidence)
+
+
+def _articulation_services(client: _Articulation) -> GenSimServices:
+    return GenSimServices(GenSimServicesCfg(), injected={_ARTICULATION_ROLE: client})
+
+
+@pytest.fixture
+def hinged_asset(tmp_path: Path) -> bytes:
+    Usd = pytest.importorskip("pxr.Usd")
+    from pxr import UsdGeom, UsdPhysics
+
+    path = tmp_path / "cabinet.usdc"
+    stage = Usd.Stage.CreateNew(str(path))
+    root = UsdGeom.Xform.Define(stage, "/Cabinet")
+    UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
+    base = UsdGeom.Cube.Define(stage, "/Cabinet/Base")
+    door = UsdGeom.Cube.Define(stage, "/Cabinet/Door")
+    for prim in (base.GetPrim(), door.GetPrim()):
+        UsdPhysics.RigidBodyAPI.Apply(prim)
+    joint = UsdPhysics.RevoluteJoint.Define(stage, "/Cabinet/Hinge")
+    joint.CreateBody0Rel().SetTargets([base.GetPath()])
+    joint.CreateBody1Rel().SetTargets([door.GetPath()])
+    joint.CreateAxisAttr("Y")
+    joint.CreateLowerLimitAttr(0.0)
+    joint.CreateUpperLimitAttr(90.0)
+    stage.GetRootLayer().Save()
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "with_image", [False, True], ids=["prompt", "prompt-and-image"]
+)
+def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
+    tmp_path: Path,
+    image_and_mask: tuple[Path, Path],
+    hinged_asset: bytes,
+    with_image: bool,
+) -> None:
+    image = image_and_mask[0] if with_image else None
+    client = _Articulation(hinged_asset)
+    output = tmp_path / "run"
+
+    with _articulation_services(client) as services:
+        result = generate_articulation(
+            f" {_ARTICULATION_PROMPT} ", output, image_path=image, services=services
+        )
+
+    assert client.requests == [
+        (_ARTICULATION_PROMPT, image.read_bytes() if image else None)
+    ]
+    assert result.artifact_path == output / "asset.usdc"
+    assert result.artifact_path.read_bytes() == hinged_asset
+    assert result.evidence_path == output / "asset.request.json"
+    assert (
+        json.loads(result.evidence_path.read_text())["request_id"] == _ARTICULATION_ID
+    )
+    manifest = json.loads(result.manifest_path.read_text())
+    assert manifest["operation"] == "generate-articulation"
+    assert manifest["status"] == "succeeded"
+    assert manifest["request_id"] == _ARTICULATION_ID
+    assert manifest["inputs"]["image"] == (
+        {"path": str(image), "sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
+        if image
+        else None
+    )
+    assert (
+        manifest["inputs"]["prompt"]["sha256"]
+        == hashlib.sha256(_ARTICULATION_PROMPT.encode()).hexdigest()
+    )
+    assert manifest["outputs"] == {
+        "artifact": "asset.usdc",
+        "service_calls": "service_calls.json",
+        "request_evidence": "asset.request.json",
+    }
+    assert json.loads(result.service_calls_path.read_text())["calls"][0][
+        "artifacts"
+    ] == ["asset.usdc"]
+
+
+@pytest.mark.parametrize(
+    ("timeout", "error"),
+    [(True, ServiceTimeout), (False, ServiceResponseError)],
+    ids=["timeout-after-submit", "invalid-usdc"],
+)
+def test_articulation_failure_preserves_evidence_and_omits_final_usdc(
+    tmp_path: Path, timeout: bool, error: type[Exception]
+) -> None:
+    output = tmp_path / "run"
+    client = _Articulation(b"invalid artifact", timeout=timeout)
+
+    with _articulation_services(client) as services, pytest.raises(error):
+        generate_articulation(_ARTICULATION_PROMPT, output, services=services)
+
+    assert not list(output.rglob("*.usdc"))
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["request_id"] == _ARTICULATION_ID
+    assert manifest["outputs"]["artifact"] is None
+    assert manifest["outputs"]["request_evidence"] == "asset.request.json"
+    assert (output / "asset.request.json").is_file()
+    calls = json.loads((output / "service_calls.json").read_text())["calls"]
+    assert calls[0]["artifacts"] == []
+
+
+@pytest.mark.parametrize("invalid", ["prompt", "image", "existing", "sealed"])
+def test_articulation_preflight_runs_before_service_health_check(
+    tmp_path: Path, invalid: str
+) -> None:
+    output = tmp_path / "run"
+    prompt = _ARTICULATION_PROMPT
+    image = None
+    if invalid == "prompt":
+        prompt = "  "
+        error = ValueError
+    elif invalid == "image":
+        image = tmp_path / "invalid.png"
+        image.write_bytes(b"not an image")
+        error = ValueError
+    elif invalid == "existing":
+        output.mkdir()
+        error = FileExistsError
+    else:
+        (tmp_path / "integration_fingerprint.json").write_text("{}")
+        error = ServiceConfigurationError
+    client = _Articulation()
+
+    with _articulation_services(client) as services, pytest.raises(error):
+        generate_articulation(prompt, output, image_path=image, services=services)
+
+    assert client.health_checks == 0
+    assert client.requests == []
+    assert output.exists() == (invalid == "existing")
+
+
+def test_unhealthy_articulation_service_keeps_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    client = ArticulationAdapter(
+        base_url="http://127.0.0.1:1",
+        timeout_s=1,
+        max_attempts=1,
+        health_path="/health",
+        generate_path="/generate_articulation",
+    )
+    calls = []
+
+    def request(method: str, path: str) -> dict[str, bool]:
+        calls.append((method, path))
+        return {"ok": False}
+
+    monkeypatch.setattr(client, "_request_json", request)
+    output = tmp_path / "run"
+    try:
+        with GenSimServices(
+            GenSimServicesCfg(), injected={_ARTICULATION_ROLE: client}
+        ) as services:
+            with pytest.raises(ServiceResponseError):
+                generate_articulation(_ARTICULATION_PROMPT, output, services=services)
+    finally:
+        client.close()
+
+    assert calls == [("get", "/health")]
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["services"][_ARTICULATION_ROLE]["adapter"] == "injected"
+    assert manifest["status"] == "failed"
+    assert not (output / "asset.usdc").exists()
+
+
+def test_standalone_usdc_rejects_an_external_layer(
+    tmp_path: Path, hinged_asset: bytes
+) -> None:
+    from pxr import Sdf
+
+    dependency = Sdf.Layer.CreateNew(str(tmp_path / "shared.usda"))
+    dependency.Save()
+    source = tmp_path / "with_dependency.usdc"
+    source.write_bytes(hinged_asset)
+    authored = Sdf.Layer.FindOrOpen(str(source))
+    authored.subLayerPaths = ["shared.usda"]
+    authored.Save()
+    output = tmp_path / "run"
+
+    with _articulation_services(_Articulation(source.read_bytes())) as services:
+        with pytest.raises(ServiceResponseError, match="contain all of its resources"):
+            generate_articulation(_ARTICULATION_PROMPT, output, services=services)
+
+    assert not (output / "asset.usdc").exists()
+    assert (output / "asset.request.json").is_file()

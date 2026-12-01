@@ -53,6 +53,7 @@ pytestmark = pytest.mark.no_sim
         ["gensim", "ui"],
         ["asset-engine"],
         ["asset-engine", "generate-mesh"],
+        ["asset-engine", "generate-articulation"],
         ["scene-engine"],
         ["task-engine"],
         ["preview-scene"],
@@ -110,12 +111,16 @@ def test_asset_ingest_and_legacy_command_share_parameters(
     assert ingest.call_args_list == [(("raw asset", "simready", "cup"),)] * 2
 
 
-def test_asset_engine_help_lists_mesh_generation(capsys: pytest.CaptureFixture) -> None:
+def test_asset_engine_help_lists_generation_commands(
+    capsys: pytest.CaptureFixture,
+) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(["asset-engine", "--help"])
 
     assert exit_info.value.code == 0
-    assert "asset-engine generate-mesh --help" in capsys.readouterr().out
+    help_text = capsys.readouterr().out
+    assert "asset-engine generate-mesh --help" in help_text
+    assert "asset-engine generate-articulation --help" in help_text
 
 
 def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
@@ -132,6 +137,7 @@ def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
         artifact_path=output / "asset.glb",
         manifest_path=output / "run_manifest.json",
         service_calls_path=output / "service_calls.json",
+        evidence_path=None,
     )
     generate = Mock(return_value=result)
     monkeypatch.setattr(_generation, "generate_mesh", generate)
@@ -156,27 +162,82 @@ def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
     assert str(result.service_calls_path) in stdout
 
 
-def test_asset_engine_mesh_generation_failure_exits_nonzero(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+@pytest.mark.parametrize(
+    "use_image", [False, True], ids=["text-only", "reference-image"]
+)
+def test_asset_engine_routes_articulation_and_reports_run_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    use_image: bool,
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    prompt = "A wooden cabinet with a hinged door"
+    output = tmp_path / "run"
+    image = tmp_path / "reference.png" if use_image else None
+    evidence = output / "request_evidence.json" if use_image else None
+    result = SimpleNamespace(
+        artifact_path=output / "asset.usdc",
+        manifest_path=output / "run_manifest.json",
+        service_calls_path=output / "service_calls.json",
+        evidence_path=evidence,
+    )
+    generate = Mock(return_value=result)
+    monkeypatch.setattr(_generation, "generate_articulation", generate)
+    command = [
+        "asset-engine",
+        "generate-articulation",
+        "--prompt",
+        prompt,
+        "--output-root",
+        str(output),
+    ]
+    if image is not None:
+        command.extend(["--image", str(image)])
+
+    main(command)
+
+    generate.assert_called_once_with(prompt, output, image_path=image)
+    stdout = capsys.readouterr().out
+    assert str(result.artifact_path) in stdout
+    assert str(result.manifest_path) in stdout
+    assert str(result.service_calls_path) in stdout
+    if evidence is not None:
+        assert str(evidence) in stdout
+    else:
+        assert "Request evidence" not in stdout
+
+
+@pytest.mark.parametrize(
+    ("operation", "generate_name", "options"),
+    [
+        (
+            "generate-mesh",
+            "generate_mesh",
+            ["--image", "source.png", "--mask", "mask.png"],
+        ),
+        (
+            "generate-articulation",
+            "generate_articulation",
+            ["--prompt", "A hinged cabinet"],
+        ),
+    ],
+)
+def test_asset_engine_generation_failure_exits_nonzero(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    operation: str,
+    generate_name: str,
+    options: list[str],
 ) -> None:
     from embodichain.gen_sim.asset_engine.pipeline import _generation
 
     generate = Mock(side_effect=RuntimeError("Provider failed request job-42"))
-    monkeypatch.setattr(_generation, "generate_mesh", generate)
+    monkeypatch.setattr(_generation, generate_name, generate)
 
     with pytest.raises(SystemExit) as exit_info:
-        main(
-            [
-                "asset-engine",
-                "generate-mesh",
-                "--image",
-                "source.png",
-                "--mask",
-                "mask.png",
-                "--output-root",
-                "run",
-            ]
-        )
+        main(["asset-engine", operation, *options, "--output-root", "run"])
 
     assert exit_info.value.code == 1
     captured = capsys.readouterr()
@@ -266,6 +327,7 @@ def test_scene_generation_accepts_task_spec_json(monkeypatch) -> None:
             "--output-root",
             "run",
         ],
+        ["asset-engine", "generate-articulation", "--output-root", "run"],
         [
             "scene-engine",
             "--output",

@@ -65,7 +65,7 @@ COMMANDS = (
     Command(
         name="asset-engine",
         target="embodichain.gen_sim.asset_engine.cli.start:main",
-        help="Ingest existing assets or generate a GLB from an image and mask.",
+        help="Ingest existing assets or generate one rigid mesh or articulated asset.",
     ),
     Command(
         name="task-engine",

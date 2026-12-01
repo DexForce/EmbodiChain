@@ -16,7 +16,7 @@
 
 
 from __future__ import annotations
-from .._telemetry import record_attempt
+from .._telemetry import record_attempt, record_request_id
 
 __all__: list[str] = []
 
@@ -126,6 +126,7 @@ class ArticulatedGenerationClient:
             raise TypeError(
                 "Articulated Generation Server response must contain a request_id."
             )
+        record_request_id(request_id)
 
         resolved_output_path = Path(output_path).expanduser().resolve()
         resolved_output_path.parent.mkdir(parents=True, exist_ok=True)
