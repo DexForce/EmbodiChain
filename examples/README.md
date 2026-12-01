@@ -106,8 +106,9 @@ physical fault injections and verifies replanning, retries, workflow recovery,
 safe termination, and parallel row isolation.
 
 The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
-samples stable cup placements and saves physically verified grasp poses and
-opening widths with `embodichain affordance label-grasps`.
+samples stable cup placements and saves physically verified object-local TCP
+poses with `embodichain affordance label-grasps`. Add `--save-evidence` to
+include opening widths and trial measurements.
 
 The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
 six fixed episodes and checks their outcomes in live simulation.

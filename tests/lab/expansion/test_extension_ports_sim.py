@@ -668,14 +668,6 @@ if __name__ == "__main__":
                             root
                             / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
                         ),
-                        "--pair",
-                        "left_eef",
-                        "can",
-                        "can_antipodal_grasp",
-                        "--pair",
-                        "right_eef",
-                        "can",
-                        "can_antipodal_grasp",
                     ]
                 )
             else:

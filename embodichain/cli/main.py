@@ -173,6 +173,11 @@ COMMANDS = (
         help="Label grasps and prepare deployment grasp caches.",
     ),
     Command(
+        name="label-grasps",
+        target="embodichain.lab.scripts.label_grasps:cli",
+        help="Alias for affordance label-grasps.",
+    ),
+    Command(
         name="decompose-urdf",
         target="embodichain.toolkits.acd.cli:main",
         help="Generate convex collision meshes for a URDF.",

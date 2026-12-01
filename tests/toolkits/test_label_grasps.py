@@ -22,11 +22,76 @@ import math
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
+import pytest
 import torch
 
 from embodichain.lab.sim.affordance.grasp import labeling as labels
+
+
+def test_label_file_formats_and_completed_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.cli.main import main
+
+    # A displaced target makes its world-frame TCP distinct from its saved TCP.
+    placement = torch.eye(4)[None]
+    placement[0, 0, 3] = 0.5
+    local_tcp = torch.eye(4)[None]
+    local_tcp[0, 2, 3] = 0.02
+    validator = Mock()
+    validator.sim.num_envs = 1
+    validator.root_tcp = torch.eye(4)
+    validator.obj.get_semantic_mesh.return_value = ([torch.eye(3)], [[[0, 1, 2]]])
+    validator.drop_objects.return_value = (placement, torch.zeros(1, 3))
+    validator.validate.return_value = [
+        dict(status="ok", success=True, failure_stage=None, hold=None, disturbance=None)
+    ]
+    generator = Mock()
+    generator.get_grasp_candidates.return_value = [
+        (placement @ local_tcp, torch.tensor([0.03]), torch.zeros(1))
+    ]
+    monkeypatch.setattr(labels, "GraspValidator", Mock(return_value=validator))
+    monkeypatch.setattr(labels, "_generator", Mock(return_value=generator))
+
+    mesh, hand = tmp_path / "target.obj", tmp_path / "hand.urdf"
+    mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    hand.write_text('<robot name="hand"><link name="root"/></robot>')
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "gripper: {model: FrankaPandaHand}\nmesh: target.obj\ngripper_urdf: hand.urdf\n"
+        "num_envs: 1\nsampling: {stable_poses: 1, max_drops: 1, directions: 1}\n"
+    )
+    args = ["label-grasps", "--config", str(config), "--output"]
+    compact = tmp_path / "compact.pt"
+    main([*args, str(compact)])
+    saved = torch.load(compact, weights_only=True)
+    assert saved.keys() == {"grasp_pose"}
+    torch.testing.assert_close(saved["grasp_pose"], local_tcp)
+    main([*args, str(compact), "--resume"])
+    with pytest.raises(FileExistsError):
+        main([*args, str(compact), "--resume", "--save-evidence"])
+
+    evidence = tmp_path / "evidence.pt"
+    main(["affordance", *args, str(evidence), "--save-evidence"])
+    api_output = tmp_path / "api.pt"
+    labels.label_grasps(
+        {"gripper": {"model": "FrankaPandaHand"}},
+        labels.GraspSamplingCfg(stable_poses=1, max_drops=1, directions=1),
+        mesh,
+        hand,
+        api_output,
+        tmp_path / "api.checkpoints",
+        1,
+    )
+    for path in (evidence, api_output):
+        full = torch.load(path, weights_only=True)
+        torch.testing.assert_close(full["grasp_pose"], local_tcp)
+        torch.testing.assert_close(full["open_length"], torch.tensor([0.03]))
+        torch.testing.assert_close(full["object_pose"], placement)
+        assert full["trials"]["success"].tolist() == [True]
 
 
 def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
@@ -234,6 +299,36 @@ def test_validated_pickup_cache_identity(tmp_path: Path) -> None:
     assert key != _cache_key(hand, vertices, triangles, policy | {"seed": 1})
     hand.write_bytes(b"different hand")
     assert key != _cache_key(hand, vertices, triangles, policy)
+
+
+@pytest.mark.parametrize(
+    ("payload", "field"),
+    [
+        (torch.eye(4), "grasp_pose"),
+        ({"grasp_pose": torch.eye(4)}, "grasp_pose"),
+        ({"grasp_pose": torch.eye(4)[None].int()}, "grasp_pose"),
+        ({"grasp_pose": torch.full((1, 4, 4), torch.nan)}, "grasp_pose"),
+        ({"grasp_pose": torch.diag(torch.tensor([1.0, 1, 1, 2]))[None]}, "grasp_pose"),
+        ({"grasp_pose": torch.diag(torch.tensor([-1.0, 1, 1, 1]))[None]}, "grasp_pose"),
+        (
+            {"grasp_pose": torch.diag(torch.tensor([2.0, 0.5, 1, 1]))[None]},
+            "grasp_pose",
+        ),
+        (
+            {"grasp_pose": torch.eye(4)[None], "open_length": torch.ones(2)},
+            "open_length",
+        ),
+    ],
+)
+def test_external_labels_reject_invalid_pose_or_width_data(
+    tmp_path: Path, payload, field: str
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import _read_external_labels
+
+    path = tmp_path / "labels.pt"
+    torch.save(payload, path)
+    with pytest.raises(ValueError, match=field):
+        _read_external_labels(path)
 
 
 def test_live_cost_precedes_tcp_alignment_and_uses_the_current_support() -> None:
