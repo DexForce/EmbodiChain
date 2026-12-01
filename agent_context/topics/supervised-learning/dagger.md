@@ -46,4 +46,3 @@ for contract checks. The [CPU recipe](../../../examples/learning/dagger/README.m
 exercises the numerical loop. Full robot learning requires an expert covering
 learner-induced states; an intervention-only placement expert does not establish
 that capability.
-
