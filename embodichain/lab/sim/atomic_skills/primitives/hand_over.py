@@ -1327,14 +1327,24 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             device=self.device,
         ).expand(self.num_envs, -1)
 
-        # In vertical mode, point from the pickup TCP toward the observed
-        # object horizontally and tilt down by 45 degrees. In horizontal mode,
-        # approach vertically downward. Only vertical rows require nonzero
-        # horizontal TCP-to-object separation.
+        # A dropped object can be almost directly underneath the source TCP.
+        # Inside the pre-grasp clearance, use the farther arm root to keep the
+        # approach on the source side instead of following the small XY offset.
+        tcp_position = handover_start_eef[:, :3, 3]
+        root_position = handover_root_pose[:, :3, 3]
+        object_position = object_pose[:, :3, 3]
+        tcp_distance = torch.linalg.vector_norm(
+            tcp_position[:, :2] - object_position[:, :2], dim=1
+        )
+        root_distance = torch.linalg.vector_norm(
+            root_position[:, :2] - object_position[:, :2], dim=1
+        )
+        use_root = (tcp_distance < options.pre_grasp_distance) & (
+            root_distance > tcp_distance
+        )
+        approach_origin = torch.where(use_root[:, None], root_position, tcp_position)
         handover_diagonal, handover_diagonal_valid = (
-            self._downward_diagonal_approach_direction(
-                handover_start_eef[:, :3, 3], object_pose[:, :3, 3]
-            )
+            self._downward_diagonal_approach_direction(approach_origin, object_position)
         )
         handover_direction = torch.where(
             vertical_mode[:, None], handover_diagonal, vertical_down
@@ -1492,7 +1502,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             context,
             "pickup_approach_direction",
             active_mask & ~handover_direction_valid,
-            "handover TCP and observed object position have no horizontal "
+            "source approach origin and observed object position have no horizontal "
             f"separation for arm {handover.arm.control_part!r}",
         )
         self._report_waypoint_failure(
@@ -2273,9 +2283,9 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         start_position: torch.Tensor,
         target_position: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Return TCP-to-target horizontal directions tilted down by 30 degrees.
+        """Return horizontal approach directions tilted down by 30 degrees.
 
-        The direction is valid only when the TCP and target have nonzero
+        The direction is valid only when the origin and target have nonzero
         horizontal separation; callers report the corresponding semantic
         approach waypoint when that construction is undefined.
         """

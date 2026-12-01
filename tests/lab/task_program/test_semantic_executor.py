@@ -56,6 +56,7 @@ from embodichain.lab.sim.atomic_skills import (
     ObjectSemantics,
     PhaseEffectGateRequest,
     PlanningContext,
+    PlanningFailure,
     RecoveryPolicy,
     ResolvedSkillRequest,
     RobotObservation,
@@ -683,10 +684,12 @@ class _WorkflowRecoveryCompiler(SemanticCallCompiler):
         decisions: tuple[_WorkflowEffectDecision, ...],
         *,
         max_recovery_attempts: int,
+        handover_from_held: bool,
     ) -> None:
         self._test_integration = _Integration(engine, SceneRegistry())
         self._decisions = decisions
         self._workflow_policy = WorkflowRecoveryPolicy(max_recovery_attempts)
+        self._handover_from_held = handover_from_held
         self.analysis_windows: list[tuple[str, ...]] = []
         self.grounded_calls: list[SemanticCallSpec] = []
         self.grounded_masks: list[torch.Tensor] = []
@@ -838,6 +841,7 @@ class _WorkflowRecoveryCompiler(SemanticCallCompiler):
         analyzed = SimpleNamespace(
             call=call,
             policy_preset_id=None,
+            handover_from_held=self._handover_from_held,
             effect_assurance=EffectAssurance.VERIFIED,
             effect_monitor_ref=None,
             bound=SimpleNamespace(
@@ -1107,6 +1111,7 @@ def _workflow_recovery_system(
     decisions: tuple[_WorkflowEffectDecision, ...],
     *,
     max_recovery_attempts: int = 2,
+    handover_from_held: bool = True,
     task_state: TaskState | None = None,
 ) -> _WorkflowRecoverySystem:
     robot = Mock()
@@ -1126,6 +1131,7 @@ def _workflow_recovery_system(
         engine,
         decisions,
         max_recovery_attempts=max_recovery_attempts,
+        handover_from_held=handover_from_held,
     )
     observation = _ObservationProvider()
     sink = _CommandSink()
@@ -1392,6 +1398,52 @@ def test_runtime_keeps_partial_rows_at_the_shared_call_barrier() -> None:
     assert len(result.failures) == 1
 
 
+def test_runtime_publishes_a_permanent_row_failure_before_peers_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A coordinator can mask a failed row during the surviving motion."""
+    system = _workflow_recovery_system(
+        (_workflow_decision(_mask(False, True), _mask(False, False)),)
+    )
+    original_plan = _WorkflowEffectAction._plan
+
+    def plan_one_row(self, request, context):
+        plan = original_plan(self, request, context)
+        frame = RuntimeCommandFrame(
+            commands=(
+                EndpointCommand(
+                    target=request.binding.endpoint("primary", "motion").target,
+                    payload=JointPositionPayload(positions=torch.ones(BATCH_SIZE, 1)),
+                ),
+            ),
+            active_mask=_mask(False, True),
+            env_ids=context.env_ids,
+            hold_duration=torch.full((BATCH_SIZE,), 0.1),
+        )
+        return replace(
+            plan,
+            plan_success=_mask(False, True),
+            commands=TimedCommandSequence((frame,), context.env_ids),
+            diagnostics=replace(
+                plan.diagnostics,
+                failure=PlanningFailure("test_no_solution", retryable=False),
+            ),
+        )
+
+    monkeypatch.setattr(_WorkflowEffectAction, "_plan", plan_one_row)
+    system.runtime.start(Pick(object=SceneObjectRef("cube")))
+    progress = system.runtime.step()
+
+    assert progress.status is SemanticExecutionStatus.RUNNING
+    assert system.sink.sent == 1
+    assert progress.failure_mask.tolist() == [True, False]
+    assert progress.eligible_mask.tolist() == [False, True]
+
+    cancelled = system.runtime.cancel("operator stopped the remaining motion")
+    assert cancelled.failure_mask.tolist() == [True, False]
+    assert cancelled.cancelled_mask.tolist() == [False, True]
+
+
 def test_runtime_reacquires_a_lost_source_with_a_real_pick_then_retries() -> None:
     system = _workflow_recovery_system(
         (
@@ -1490,6 +1542,42 @@ def test_runtime_reconciles_completed_pick_with_observed_attachment_pose() -> No
     assert call.kwargs["env_ids"] == [0, 1]
     assert call.kwargs["to_matrix"] is True
     torch.testing.assert_close(call.kwargs["qpos"], torch.zeros(BATCH_SIZE, 1))
+
+
+@pytest.mark.parametrize("recovered", [True, False], ids=["reacquired", "exhausted"])
+def test_pickup_handover_recovery_completes_the_original_call_boundary(
+    recovered: bool,
+) -> None:
+    """Full HandOver uses its own pickup and spends one cycle per lost row."""
+    failed_row = _mask(False, True)
+    system = _workflow_recovery_system(
+        (
+            _workflow_decision(_mask(True, False), failed_row),
+            _workflow_decision(_mask(False, recovered), _mask(False, not recovered)),
+        ),
+        handover_from_held=False,
+        max_recovery_attempts=1,
+    )
+
+    result = system.runtime.run(
+        HandOver(
+            object=SceneObjectRef("cube"),
+            resources={"source": "left_actor", "destination": "right_actor"},
+        )
+    )
+
+    assert torch.equal(result.success_mask, _mask(True, recovered))
+    assert torch.equal(result.failure_mask, _mask(False, not recovered))
+    (original,) = result.calls
+    (recovery,) = result.workflow_recoveries
+    assert recovery.role is SkillWorkflowRecoveryRole.REACQUIRE
+    assert recovery.attempt_index == 1
+    assert torch.equal(recovery.entered_mask, failed_row)
+    assert recovery.call is not None
+    assert recovery.call.semantic_id == "hand_over"
+    assert recovery.call.invocation_id != original.invocation_id
+    if not recovered:
+        assert "exhausted" in result.failures[0].message
 
 
 def test_runtime_retries_directly_when_verified_source_relation_remains() -> None:

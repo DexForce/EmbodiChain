@@ -96,14 +96,19 @@ weights and geometry, trains and evaluates the model, and runs an engine demo
 with Newton spheres beside a free model rollout. The demo opens a native window
 or records an engine-camera video with `--headless`.
 
-The [Atomic Skill example catalog](sim/atomic_skill/README.md) owns all per-skill,
-coordinated-manipulation and recovery demonstrations. The two source-checkout
-walkthroughs under `scripts/tutorials/atomic_skill/` teach single-arm and dual-arm
-API composition; they reuse the canonical example setup.
+The [Atomic Skill example catalog](sim/atomic_skill/README.md) contains standalone
+skill, coordinated-manipulation and Atomic Skill recovery demonstrations.
+The two source-checkout walkthroughs under `scripts/tutorials/atomic_skill/`
+teach single-arm and dual-arm API composition using the canonical example setup.
+
+The [Task Program recovery example](sim/task_program/recovery/README.md) runs
+physical fault injections and verifies replanning, retries, workflow recovery,
+safe termination, and parallel row isolation.
 
 The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
-samples stable cup placements and saves physically verified grasp poses and
-opening widths with `embodichain affordance label-grasps`.
+samples stable cup placements and saves physically verified object-local TCP
+poses with `embodichain affordance label-grasps`. Add `--save-evidence` to
+include opening widths and trial measurements.
 
 The [DexTrove grasp grid example](benchmarks/grasp_pose_generator/README.md)
 records 256 synchronized 64 × 64 camera views of physical grasp trials in a

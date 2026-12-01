@@ -7956,6 +7956,38 @@ def test_handover_center_grasp_rejects_lower_cost_outer_candidates(
     assert sample.metadata["valid_candidate_counts"] == [1, 1]
 
 
+def test_handover_uses_source_side_for_pickup_under_the_gripper() -> None:
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    semantics, _ = _handover_semantics()
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    # The test TCP starts at the origin and the left arm root is at (-1, 0, 0).
+    # Only the first object lies inside the 10 cm pre-grasp clearance in XY.
+    near_offset, far_offset = 0.02, 0.20
+    object_pose[:, 1, 3] = torch.tensor([near_offset, far_offset])
+    object_pose[:, 2, 3] = 0.5
+    action._resolve_grasp = Mock(wraps=action._resolve_grasp)
+    invocation = SkillInvocation(
+        skill_id="hand_over",
+        goal=HandOverGoal(semantics, target_pose=torch.eye(4)),
+        binding=_dual_binding(action, "source", "destination"),
+        motion_policy=MotionPolicy(sample_count=24),
+        skill_options=HandOverOptions(
+            arm_selection="bound", pre_grasp_distance=0.1, hand_interp_steps=2
+        ),
+    )
+
+    plan = _plan_action(action, invocation, _handover_context(object_pose))
+
+    assert plan.plan_success.tolist() == [True, True]
+    pickup, _ = action._resolve_grasp.call_args_list
+    horizontal = math.sqrt(3) / 2
+    near_x = horizontal / math.hypot(1.0, near_offset)
+    torch.testing.assert_close(
+        pickup.args[2],
+        torch.tensor([[near_x, near_x * near_offset, -0.5], [0.0, horizontal, -0.5]]),
+    )
+
+
 def test_handover_horizontal_mode_receives_from_side_at_opposite_end() -> None:
     generator = _dual_motion_generator()
     action = _bind_action(generator, HandOver())

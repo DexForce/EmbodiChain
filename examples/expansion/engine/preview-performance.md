@@ -1,11 +1,12 @@
 # Speed up trajectory expansion previews
 
-From the repository root in the `py312` environment, prepare the validated
-grasps for the UR5 gripper and cube once. The collector uses the same cache for every point.
+From the repository root in the `py312` environment, prepare the deployment's
+grasp cache once. Its PickUp calls identify the UR5 gripper and cube.
+The collector uses the same cache for every point.
 
 ```bash
 embodichain affordance precompute-grasp-cache \
-  --gym-config examples/expansion/engine/task.default.yaml --pair eef cube cube_grasp
+  --gym-config examples/expansion/engine/task.default.yaml
 ```
 
 Run four parameter points in one collection World with eight environment rows:

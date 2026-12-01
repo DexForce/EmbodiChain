@@ -21,14 +21,18 @@ from __future__ import annotations
 import fcntl
 import hashlib
 from typing import TYPE_CHECKING
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import copy
 from dataclasses import dataclass, field
+from functools import cache
 import xml.etree.ElementTree as ET
 from importlib.metadata import version
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -36,6 +40,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import torch
 
+from embodichain.compute.geometry.rigid import validate_rigid_pose_batch
 from embodichain.data import get_data_path
 from embodichain.toolkits.graspkit.pg_grasp import (
     AntipodalGraspPoseGeneratorCfg,
@@ -56,6 +61,151 @@ if TYPE_CHECKING:
 __all__ = ["ValidatedGraspCache"]
 
 _LABEL_CACHE_DIR = Path.home() / ".cache/embodichain/grasp_annotator_cache/validated"
+_EXTERNAL_LABELS: ContextVar[Callable[[str], dict[str, torch.Tensor]] | None] = (
+    ContextVar("external_grasp_labels", default=None)
+)
+
+
+def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
+    """Return the object-local TCP tensor or identify the malformed label file."""
+    poses = data.get("grasp_pose") if isinstance(data, dict) else None
+    if (
+        not isinstance(poses, torch.Tensor)
+        or not poses.is_floating_point()
+        or poses.ndim != 3
+        or poses.shape[1:] != (4, 4)
+    ):
+        raise ValueError(
+            f"{path}: expected a dictionary with finite floating grasp_pose [N, 4, 4]."
+        )
+    if len(poses):
+        dtype = torch.float64 if poses.dtype == torch.float64 else torch.float32
+        try:
+            validate_rigid_pose_batch(poses.to(device="cpu", dtype=dtype), len(poses))
+        except ValueError as error:
+            raise ValueError(
+                f"{path}: grasp_pose must contain finite SE(3) transforms."
+            ) from error
+    return poses
+
+
+def _read_external_labels(
+    path: Path, sha256: str | None = None
+) -> dict[str, torch.Tensor]:
+    """Read the TCPs and optional opening widths used by planning."""
+    if sha256 is None:
+        data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+    else:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
+                raise ValueError(
+                    f"External grasp labels changed after preflight: {path}"
+                )
+            stream.seek(0)
+            data = torch.load(stream, weights_only=True, map_location="cpu")
+    poses = _validated_grasp_poses(data, path)
+    labels = {"grasp_pose": poses}
+    if "open_length" in data:
+        widths = data["open_length"]
+        if (
+            not isinstance(widths, torch.Tensor)
+            or not widths.is_floating_point()
+            or widths.shape != (len(poses),)
+            or not torch.isfinite(widths).all()
+            or not (widths > 0).all()
+        ):
+            raise ValueError(f"{path}: expected finite positive open_length [N].")
+        labels["open_length"] = widths
+    print(f"Loaded {len(poses)} validated grasps from {path}", flush=True)
+    return labels
+
+
+_LABEL_FILENAME = re.compile(r"[0-9a-f]{32}-[0-9a-f]{32}\.pt")
+
+
+def _external_sources(paths: Sequence[Path]) -> tuple[dict[str, Path], set[Path]]:
+    files: dict[str, Path] = {}
+    directories: set[Path] = set()
+    for value in paths:
+        path = value.expanduser().resolve()
+        if path.is_dir():
+            directories.add(path)
+            continue
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"--grasp-labels path is not a file or directory: {path}"
+            )
+        key = value.stem
+        if not _LABEL_FILENAME.fullmatch(value.name):
+            raise ValueError(
+                f"--grasp-labels expects an output directory or the original "
+                f"<cache-key>.pt filename: {value}"
+            )
+        if key in files and files[key] != path:
+            raise ValueError(f"--grasp-labels provided different files for {key}")
+        files[key] = path
+    return files, directories
+
+
+def _grasp_label_manifest(paths: Sequence[Path]) -> dict[str, dict[str, str]]:
+    """Snapshot the keyed files available to a resumable cohort."""
+    files, directories = _external_sources(paths)
+    for directory in directories:
+        for candidate in directory.glob("*.pt"):
+            if _LABEL_FILENAME.fullmatch(candidate.name) and candidate.is_file():
+                resolved = candidate.resolve()
+                if files.setdefault(candidate.stem, resolved) != resolved:
+                    raise ValueError(
+                        f"--grasp-labels found different files for {candidate.stem}"
+                    )
+    manifest = {}
+    for key, path in sorted(files.items()):
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        manifest[key] = {"path": str(path), "sha256": digest}
+    return manifest
+
+
+@contextmanager
+def _external_grasp_label_files(
+    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
+) -> Iterator[None]:
+    """Resolve requested physical keys from the files and directories for one run."""
+    files, directories = _external_sources(paths) if manifest is None else ({}, set())
+
+    @cache
+    def load(key: str) -> dict[str, torch.Tensor]:
+        if manifest is not None:
+            if key not in manifest:
+                raise FileNotFoundError(
+                    f"No --grasp-labels file was pinned for {key}.pt"
+                )
+            entry = manifest[key]
+            return _read_external_labels(Path(entry["path"]), entry["sha256"])
+        matches = {
+            candidate.resolve()
+            for directory in directories
+            if (candidate := directory / f"{key}.pt").is_file()
+        }
+        if key in files:
+            matches.add(files[key])
+        if not matches:
+            raise FileNotFoundError(
+                f"No --grasp-labels file matches the requested grasp cache key {key}.pt. "
+                f"Supplied paths: {', '.join(map(str, paths))}"
+            )
+        if len(matches) > 1:
+            raise ValueError(
+                f"--grasp-labels found different files for {key}: "
+                f"{', '.join(map(str, sorted(matches)))}"
+            )
+        return _read_external_labels(matches.pop())
+
+    token = _EXTERNAL_LABELS.set(load)
+    try:
+        yield
+    finally:
+        _EXTERNAL_LABELS.reset(token)
 
 
 def validated_label_provider(
@@ -422,17 +572,25 @@ class ValidatedGraspCache:
         vertices: torch.Tensor,
         triangles: torch.Tensor,
         signature: dict,
+        output_dir: Path | None,
     ) -> Path:
         """Run one isolated validator under the per-key preparation lock."""
-        directory = _LABEL_CACHE_DIR
+        directory = (
+            _LABEL_CACHE_DIR
+            if output_dir is None
+            else output_dir.expanduser().resolve()
+        )
+        if output_dir is not None and directory == _LABEL_CACHE_DIR.resolve():
+            raise ValueError(
+                "Choose an external --output-dir distinct from the built-in validated cache directory."
+            )
+        refresh = self.force_refresh and output_dir is None
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{key}.pt"
-        if not path.exists() or (self.force_refresh and key not in self._refreshed):
+        if not path.exists() or (refresh and key not in self._refreshed):
             with (directory / f"{key}.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                if not path.exists() or (
-                    self.force_refresh and key not in self._refreshed
-                ):
+                if not path.exists() or (refresh and key not in self._refreshed):
                     print(f"Validating antipodal grasps for {path.name}", flush=True)
                     with TemporaryDirectory(dir=directory) as temp:
                         work = Path(temp)
@@ -459,14 +617,27 @@ class ValidatedGraspCache:
                                 },
                             )
                         (work / "job.json").write_text(
-                            json.dumps(signature | {"urdf": str(native_urdf)})
+                            json.dumps(
+                                signature
+                                | {
+                                    "urdf": str(native_urdf),
+                                    "save_evidence": output_dir is None,
+                                }
+                            )
                         )
                         subprocess.run(
                             [sys.executable, "-m", __name__, str(work)], check=True
                         )
                         (work / "labels.pt").replace(path)
-                    if self.force_refresh:
+                    if refresh:
                         self._refreshed.add(key)
+        if output_dir is not None:
+            data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+            _validated_grasp_poses(data, path)
+            if data.keys() != {"grasp_pose"}:
+                raise ValueError(
+                    f"{path} contains extra fields. Choose an output directory for pose-only labels."
+                )
         return path
 
     def precompute(
@@ -477,6 +648,7 @@ class ValidatedGraspCache:
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
         pose_adjustment: dict | None = None,
+        output_dir: Path | None = None,
     ) -> Path:
         """Populate the planning cache for one mesh and one execution command pair.
 
@@ -486,6 +658,8 @@ class ValidatedGraspCache:
             attrs: Physics attributes from the same affordance.
             hand_commands: Optional open and grasp vectors in control-part joint order.
             pose_adjustment: Final TCP adjustments applied by the consuming invocation.
+            output_dir: External directory for pose-only labels named by the same
+                planning key. The default prepares the full internal cache.
 
         Returns:
             Path to the physically tested label file used by the planner.
@@ -498,7 +672,9 @@ class ValidatedGraspCache:
         key, urdf, signature, _ = cache._label_job(
             vertices, triangles, attrs, pose_adjustment
         )
-        return cache._prepare_labels(key, urdf, vertices, triangles, signature)
+        return cache._prepare_labels(
+            key, urdf, vertices, triangles, signature, output_dir
+        )
 
     def _label_job(
         self,
@@ -614,13 +790,20 @@ class ValidatedGraspCache:
         key, _, _, algorithm = self._label_job(
             vertices, triangles, attrs, pose_adjustment
         )
+        external = _EXTERNAL_LABELS.get()
+        if external is not None:
+            labels = external(key)
+            if self.qualify is not None and "open_length" not in labels:
+                raise ValueError(
+                    f"{key}.pt: this grasp qualifier requires open_length. "
+                    "Supply a label file containing opening widths."
+                )
+            return labels, key, algorithm
         path = _LABEL_CACHE_DIR / f"{key}.pt"
         if not path.is_file():
             raise FileNotFoundError(
                 f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
-                "precompute-grasp-cache --gym-config <deployment.yaml> --pair "
-                "<hand> <object> <affordance>' before planning. For invocation-specific "
-                "commands or TCP adjustments, prepare the matching pair with precompute()."
+                "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
             )
         labels = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
         return labels, key, algorithm
@@ -718,6 +901,7 @@ def _generate(work: Path) -> None:
         work,
         job["num_envs"],
         False,
+        save_evidence=job.get("save_evidence", True),
         generator_settings=job["generator"],
         candidate_transform=(
             (lambda poses: _adjust_candidates(poses, job["pose_adjustment"]))

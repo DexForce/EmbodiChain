@@ -109,6 +109,13 @@ and report per-operator results in `expansion.json`. Use
 Flat cohort job files, task-owned Combined Expansion Profiles, and the
 existing Python rolling entry continue to use their original formats.
 
+For a cohort started with `run-task --grasp-labels`, use
+`embodichain expansion resume --job <job.yaml>` with the same collection
+output directory. The job records the external label paths and SHA-256 digests.
+Resume restores the recorded labels and checks their contents before collection.
+To declare these inputs in a job file, set `trajectory.grasp_labels` under
+`expansion`, or `grasp_labels` in a flat cohort job, to a list of paths.
+
 ### Flat cohort job examples
 
 From the repository root, with the simulation dependencies installed:

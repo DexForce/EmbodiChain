@@ -156,16 +156,24 @@ moves 3 cm out and back along world +X and then +Y, and holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting
 poses, including a different pose in each arena.
 
-`embodichain affordance label-grasps` samples settled placements and world-space
-approaches to qualify object-local TCPs. Sampling parameters live in
-`embodichain/lab/sim/affordance/grasp/config.py`. See the
-[CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md) for
-mixed-placement batches, checkpoints and pose NMS. Before `run-task`,
-`affordance precompute-grasp-cache` prepares labels for each deployment's
-resolved hand commands and final TCP. Atomic Skills key labels on the hand's
-drives, contacts, backend and open/grasp commands, then filter by the live
-approach and calibrated closing axis before ranking and batch IK. A missing
-cache is reported during planning.
+For offline labels, `embodichain affordance label-grasps` samples settled placements
+and world-space approaches, then saves validated object-relative TCP poses under
+`grasp_pose`. Sampling parameters live in `embodichain/lab/sim/affordance/grasp/config.py`.
+Use `--save-evidence` for opening widths, placements and trial measurements.
+The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
+describes support-mode sampling, mixed-placement batches, checkpoints and the
+mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
+representative.
+
+Both deployment labeling commands discover mounted hands and targets from the
+Task Program's sampled-grasp calls. The physical cache key includes hand drives,
+contact settings, the physics backend, resolved open/grasp commands and final
+TCP adjustments. `affordance label-grasps --gym-config` writes one object-relative
+pose file per key to `--output-dir`. `run-task --grasp-labels` finds the matching
+key in the supplied directories or files. `affordance precompute-grasp-cache`
+prepares full evidence in the default cache. Planning reports missing keys before
+starting a grasp trajectory and filters available poses by the live approach
+direction and calibrated closing axis before ranking and batch IK.
 
 The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
 freezes ranked object-local TCPs and records one physical trial per candidate.

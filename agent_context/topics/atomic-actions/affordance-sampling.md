@@ -46,8 +46,11 @@ OpenDoor and CoordinatedPickment rank eligible labels by live closing-axis
 and contact-center cost, then TCP +Z alignment, and check each skill's IK
 waypoints in groups of 50. HandOver and coordinated grasps retain their
 per-arm regions. HandOver can additionally limit the source and receiving TCP
-approach angles independently in degrees. The live angle limits reuse the same
-physical labels. Handle validation tests the isolated link mesh; Slide and
+approach angles independently in degrees. During vertical pickup, the source
+approach uses the farther arm root when the TCP projects within the pre-grasp
+distance of the object in XY. This preserves a source-side approach after a
+drop beneath the gripper. The live angle limits reuse the same physical labels.
+Handle validation tests the isolated link mesh; Slide and
 OpenDoor check motion against the live joint. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical

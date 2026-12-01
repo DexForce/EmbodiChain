@@ -13,13 +13,13 @@ embodiment, Task Program integration and verified motion policy.
 
 ## Run the default Robotiq 2F-140 handover
 
-Prepare both endpoints from the repository root, then run the transfer in the
-native simulator window.
+From the repository root, prepare the grasps and run the transfer in the native
+simulator window. The preparation command finds the pickup hand and receiving
+hand from the program's calls and resolves the can targeted by each hand.
 
 ```bash
 python -m embodichain affordance precompute-grasp-cache \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml \
-  --pair left_eef can can_antipodal_grasp --pair right_eef can can_antipodal_grasp
+  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml
 
 python -m embodichain run-task \
   --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml \

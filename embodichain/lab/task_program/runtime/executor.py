@@ -178,6 +178,7 @@ class _WorkflowRecoveryBarrier:
     policy: WorkflowRecoveryPolicy
     source_resource_id: str
     source_task_state_key: str
+    handover_includes_pickup: bool
     entered_mask: torch.Tensor
     success_mask: torch.Tensor
     final_failure_mask: torch.Tensor
@@ -204,6 +205,7 @@ class _WorkflowRecoveryTrigger:
     policy: WorkflowRecoveryPolicy
     source_resource_id: str
     source_task_state_key: str
+    handover_includes_pickup: bool
 
 
 @runtime_checkable
@@ -1036,6 +1038,7 @@ class SemanticCallExecutor:
             workflow_call_index=call_index,
             call=self._calls[call_index],
             active_mask=self._eligible,
+            invocation_id=f"{self._workflow_id}:{call_index}",
             recovery_item=None,
         )
 
@@ -1045,25 +1048,36 @@ class SemanticCallExecutor:
     ) -> None:
         """Analyze and ground one real recovery call with fresh observation."""
         barrier = self._require_recovery_barrier()
-        suffix = self._calls[barrier.trigger_call_index :]
-        analysis_calls = (
-            (item.call, *suffix)
-            if item.role is SkillWorkflowRecoveryRole.REACQUIRE
-            else suffix
+        recovery_workflow_id = (
+            f"{self._workflow_id}:workflow_recovery:{self._next_workflow_recovery_id}"
         )
-        workflow = self._compiler.analyze(
-            analysis_calls,
-            workflow_id=(
-                f"{self._workflow_id}:workflow_recovery:"
-                f"{self._next_workflow_recovery_id}"
-            ),
-        )
+        if (
+            item.role is SkillWorkflowRecoveryRole.REACQUIRE
+            and barrier.handover_includes_pickup
+        ):
+            # The composite HandOver already owns pickup. Reusing its analysis
+            # preserves the original occurrence's bound preset.
+            assert self._workflow is not None
+            workflow = self._workflow
+            analysis_call_index = (
+                self._analysis_call_offset + barrier.trigger_call_index
+            )
+            invocation_id = f"{recovery_workflow_id}:0"
+        else:
+            suffix = self._calls[barrier.trigger_call_index :]
+            analysis_calls = (item.call, *suffix) if type(item.call) is Pick else suffix
+            workflow = self._compiler.analyze(
+                analysis_calls, workflow_id=recovery_workflow_id
+            )
+            analysis_call_index = 0
+            invocation_id = None
         self._prepare_grounded_call(
             workflow,
-            analysis_call_index=0,
+            analysis_call_index=analysis_call_index,
             workflow_call_index=barrier.trigger_call_index,
             call=item.call,
             active_mask=item.env_mask,
+            invocation_id=invocation_id,
             recovery_item=item,
         )
 
@@ -1075,6 +1089,7 @@ class SemanticCallExecutor:
         workflow_call_index: int,
         call: SemanticCallSpec,
         active_mask: torch.Tensor,
+        invocation_id: str | None,
         recovery_item: _WorkflowRecoveryWorkItem | None,
     ) -> None:
         """Install one original or recovery semantic call in a fresh session."""
@@ -1084,11 +1099,7 @@ class SemanticCallExecutor:
             analysis_call_index,
             context,
             eligible_mask=active_mask,
-            invocation_id=(
-                f"{self._workflow_id}:{workflow_call_index}"
-                if recovery_item is None
-                else None
-            ),
+            invocation_id=invocation_id,
         )
         from embodichain.lab.task_program.semantics.calls import (
             SemanticRelativePose,
@@ -1738,11 +1749,29 @@ class SemanticCallExecutor:
     def _consume_runner_step(self, runner_step: RunnerStep) -> None:
         """Merge one runner update into workflow-level traces."""
         self._wait_duration = runner_step.wait_duration
-        if runner_step.tick is not None:
-            self._task_state = _snapshot_task_state(runner_step.tick.task_state)
-            self._events.extend(
-                _snapshot_event(event) for event in runner_step.tick.events
-            )
+        tick = runner_step.tick
+        if tick is not None:
+            self._task_state = _snapshot_task_state(tick.task_state)
+            self._events.extend(_snapshot_event(event) for event in tick.events)
+            if (
+                runner_step.status is RunnerStatus.RUNNING
+                and self._active_recovery_item is None
+                and tick.events
+            ):
+                # Report irreversible row losses before a parallel coordinator
+                # merges the surviving motion frames from this control tick.
+                failed = self._call_entered_mask & self._eligible & ~tick.eligible_mask
+                if (
+                    type(self._active_call) in (Place, HandOver)
+                    and failed.any()
+                    and self._active_call_requires_workflow_recovery()
+                    and self._workflow_recovery_trigger() is not None
+                ):
+                    for event in self._events[self._call_event_offset :]:
+                        if event.kind is ExecutionEventKind.RECOVERY_REQUIRED:
+                            failed &= ~event.env_mask.to(failed.device)
+                self._failed |= failed
+                self._eligible &= ~failed
         if runner_step.message:
             self._message = runner_step.message
 
@@ -2087,6 +2116,9 @@ class SemanticCallExecutor:
             policy=policy,
             source_resource_id=next(iter(resource_ids)),
             source_task_state_key=next(iter(task_state_keys)),
+            handover_includes_pickup=(
+                type(call) is HandOver and not grounded.analyzed.handover_from_held
+            ),
         )
 
     def _active_call_requires_workflow_recovery(self) -> bool:
@@ -2142,6 +2174,7 @@ class SemanticCallExecutor:
             policy=trigger.policy,
             source_resource_id=trigger.source_resource_id,
             source_task_state_key=trigger.source_task_state_key,
+            handover_includes_pickup=trigger.handover_includes_pickup,
             entered_mask=finished.trace.entered_mask.clone(),
             success_mask=finished.completed_mask.clone(),
             final_failure_mask=permanent_failure.clone(),
@@ -2180,7 +2213,7 @@ class SemanticCallExecutor:
             cancelled = item.env_mask & self._eligible
             self._cancelled |= cancelled
             self._eligible &= ~cancelled
-        elif item.role is SkillWorkflowRecoveryRole.REACQUIRE:
+        elif type(item.call) is Pick:
             if finished.completed_mask.any():
                 barrier.work_items.append(
                     _WorkflowRecoveryWorkItem(
@@ -2239,7 +2272,11 @@ class SemanticCallExecutor:
                 barrier.work_items.append(
                     _WorkflowRecoveryWorkItem(
                         role=SkillWorkflowRecoveryRole.REACQUIRE,
-                        call=self._reacquisition_call(barrier),
+                        call=(
+                            barrier.trigger_call
+                            if barrier.handover_includes_pickup
+                            else self._reacquisition_call(barrier)
+                        ),
                         env_mask=reacquire,
                         attempt_index=attempt_index,
                     )
