@@ -113,3 +113,39 @@ initial state and `step()` with each measured state and 11-frame reference
 window. The public API accepts world-frame xyz plus xyzw poses and converts
 them to the exported graph's convention. The output is a position target in
 radians for each policy joint.
+
+## Run on an existing DexSim Session
+
+With the session controller support from DexSim !1713, install EmbodiChain
+and its ONNX Runtime dependency in the World host. The standard
+`dexsim_list_controllers` tool discovers `embodichain.rp1_step_up`.
+Prepare the RP-hand step-up scene, with the 1.5 kg crate welded to both
+wrists, and set the articulation to the reference's initial root and joint
+pose. Use DexUni with the crate and articulation in the MuJoCo partition,
+a 5 ms physics step and one substep. Assets may be built by DexPilot or an
+external client before attachment.
+
+Call `dexsim_attach_controller` with the following arguments, substituting
+the actual host asset paths and scene object names.
+
+```json
+{
+  "robot": "base_link",
+  "entrypoint": "embodichain.rp1_step_up",
+  "physics_dt": 0.005,
+  "sim_steps_per_control": 4,
+  "models": {"actor": "/path/to/rp1_sparse5.onnx"},
+  "resources": {
+    "robot_xml": "/path/to/rp1_28dof.xml",
+    "reference_mjcf": "/path/to/step_up.xml"
+  },
+  "config": {"crate": "carry_crate", "platform": "platform"}
+}
+```
+
+The actor reads its matching deployment YAML beside the ONNX file. Attachment
+validates the physical scene and initializes the policy from the measured joint
+state. Call `dexsim_step_simulation` twice with `{"dt":0.005,"steps":800}`
+to play 400 control frames. Read the terminal state and detach. For physical
+acceptance, measure crate retention, clearance, ankle contacts and final
+bilateral support independently of the number of submitted commands.

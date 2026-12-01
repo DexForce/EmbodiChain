@@ -68,6 +68,10 @@ usage. Motion Profiles stay SDK-attached (their adapter comes from the Spec). Gu
 `docs/source/guides/dexsim_session_controllers.md`; tests:
 `tests/lab/test_dexsim_session_{policies,skills,act}.py`.
 
+The `embodichain.rp1_step_up` entry in the same group binds a loaded RP1
+step-up scene. The actor, reference MJCF and robot XML come from host resources.
+See `examples/learning/partymimic/README.md` for the command and physical checks.
+
 ## Configuration resolution
 
 The lightweight catalog is the selection boundary for Gym, preview, workspace

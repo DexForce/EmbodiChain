@@ -424,6 +424,7 @@ def test_adapters_are_declared_for_dexsim_by_name():
     from importlib import import_module
 
     from embodichain.lab.sim.dexsim_session.act import ACTAdapter
+    from embodichain.lab.sim.dexsim_session.rp1 import RP1StepUpAdapter
 
     pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
     entries = tomllib.loads(pyproject.read_text())["project"]["entry-points"][
@@ -432,6 +433,7 @@ def test_adapters_are_declared_for_dexsim_by_name():
     expected = {
         "embodichain.atomic_skills": AtomicSkillAdapter,
         "embodichain.act": ACTAdapter,
+        "embodichain.rp1_step_up": RP1StepUpAdapter,
     }
     assert set(entries) == set(expected)
     for name, value in entries.items():

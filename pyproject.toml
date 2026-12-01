@@ -100,6 +100,7 @@ nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
 
 [project.entry-points."dexsim.policy_adapters"]
+"embodichain.rp1_step_up" = "embodichain.lab.sim.dexsim_session.rp1:RP1StepUpAdapter"
 "embodichain.atomic_skills" = "embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter"
 "embodichain.act" = "embodichain.lab.sim.dexsim_session.act:ACTAdapter"
 
