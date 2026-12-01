@@ -147,6 +147,7 @@ class ExecuteDemoSkill(AtomicSkill[DemoSkillGoal, SkillOptions]):
             context,
             nominal_source,
             segments=None,
+            preserve_unowned_commands=expected is not None,
         )
         from embodichain.lab.sim.atomic_skills.effects import StateDelta
         from embodichain.lab.sim.atomic_skills.state import HeldObjectState

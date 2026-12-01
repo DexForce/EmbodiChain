@@ -39,6 +39,7 @@ def test_distribution_preserves_the_ordinary_examples_tree(tmp_path: Path) -> No
     for relative in (
         "__init__.py",
         "README.md",
+        "toolkits/skill_fitting/annotations.md",
         "sim/atomic_skill/__main__.py",
         "sim/atomic_skill/host.py",
         "sim/atomic_skill/assemble.py",

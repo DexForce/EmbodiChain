@@ -175,6 +175,13 @@ def _resolve_local_resource_paths(value: object, *, base_dir: Path) -> None:
                     if not selected.is_absolute():
                         selected = base_dir / selected
                     source["file_path"] = str(selected.resolve())
+            if key == "source" and isinstance(child, dict):
+                path = child.get("file_path")
+                if isinstance(path, str) and path.startswith(("./", "../")):
+                    selected = (base_dir / path).resolve(strict=True)
+                    if not selected.is_file():
+                        raise FileNotFoundError(selected)
+                    child["file_path"] = str(selected)
             if key == "fluid_object" and isinstance(child, list):
                 for fluid in child:
                     spawn = fluid.get("spawn", {})
@@ -183,7 +190,13 @@ def _resolve_local_resource_paths(value: object, *, base_dir: Path) -> None:
                         spawn["file_path"] = str((base_dir / path).resolve())
             if (
                 key
-                in {"fpath", "urdf_path", "xml_path", "trajectory", "assembly_manifest"}
+                in {
+                    "fpath",
+                    "urdf_path",
+                    "xml_path",
+                    "trajectory",
+                    "assembly_manifest",
+                }
                 and isinstance(child, str)
                 and child.startswith(("./", "../"))
             ):

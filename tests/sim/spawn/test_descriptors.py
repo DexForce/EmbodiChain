@@ -1179,8 +1179,10 @@ def test_rigid_usd_can_recompute_source_inertia(
     assert descriptor.physics.inertia is None
 
 
+@pytest.mark.parametrize("geometry_scale", [None, (1.12, 1.12, 1.12)])
 def test_rigid_usd_preserves_asset_physics_by_default(
     monkeypatch: pytest.MonkeyPatch,
+    geometry_scale,
 ) -> None:
     source_mass = 7.0
     source_scale = np.array([2.0, 2.0, 2.0], dtype=np.float32)
@@ -1200,6 +1202,7 @@ def test_rigid_usd_preserves_asset_physics_by_default(
     cfg = RigidObjectCfg(
         uid="cube",
         shape=MeshCfg(fpath="cube.usd"),
+        usd_geometry_scale=geometry_scale,
         attrs=RigidBodyPhysicsCfg(mass_props=MassPropertiesCfg(mass=1.0)),
     )
 
@@ -1207,10 +1210,11 @@ def test_rigid_usd_preserves_asset_physics_by_default(
 
     assert descriptor.physics.mass == source_mass
     assert descriptor.physics.actor_type == dexsim.types.ActorType.DYNAMIC
-    np.testing.assert_array_equal(descriptor.body_scale, source_scale)
+    expected = source_scale if geometry_scale is None else geometry_scale
+    np.testing.assert_allclose(descriptor.body_scale, expected)
     assert descriptor.collisions[0].enable_collision is False
     assert cfg.body_type == "dynamic"
-    assert cfg.body_scale == tuple(source_scale)
+    assert cfg.body_scale == pytest.approx(tuple(expected))
 
 
 def test_rigid_descriptor_forwards_newton_sdf_options() -> None:
@@ -1380,6 +1384,52 @@ def test_spawn_forwards_convex_decomposition_algorithm(
     assert collision.approximation == CollisionApproximation.CONVEX_DECOMPOSITION
     assert collision.decomp_max_hulls == 8
     assert collision.decomp_algorithm == expected
+
+
+@pytest.mark.parametrize("solver", [None, "xpbd"])
+def test_usd_compound_shelf_preserves_the_slot_on_reload(tmp_path, solver) -> None:
+    """The authored convex hulls stay distinct under the loaded body scale."""
+    import trimesh
+    from dexsim.types import ActorType
+    from embodichain.lab.sim.spawn.usd import rigid_desc_from_usd
+    from embodichain.toolkits.skill_fitting._collision_usd import _write_compound_usd
+
+    parts = trimesh.Scene()
+    for name, x in (("left", -0.023), ("right", 0.023)):
+        piece = trimesh.creation.box(extents=(0.01, 0.1, 0.09))
+        piece.apply_translation((x, 0.0, 0.045))
+        parts.add_geometry(piece, geom_name=name)
+    obj = tmp_path / "shelf.obj"
+    obj.write_text(trimesh.exchange.obj.export_obj(parts, include_color=False))
+    usd = tmp_path / "shelf.usdc"
+    _write_compound_usd(usd, obj, obj, body_type="static")
+    cfg = RigidObjectCfg.from_dict(
+        {
+            "uid": "shelf",
+            "source": {"file_path": str(usd), "source_prim_path": "/Body"},
+            "source_pose_mode": "config",
+            "asset_physics_mode": "overlay",
+            "body_type": "static",
+            "init_pos": [0.2, 0.1, 0.0],
+            "body_scale": [0.9, 1.1, 1.0],
+        }
+    )
+    desc, _ = rigid_desc_from_usd(cfg, newton_solver_type=solver)
+    assert len(desc.renders) == 1
+    assert desc.physics.actor_type == ActorType.STATIC
+    assert len(desc.collisions) == 2
+    np.testing.assert_allclose(desc.body_scale, [0.9, 1.1, 1.0])
+    np.testing.assert_allclose(desc.pose[:3, 3], [0.2, 0.1, 0.0])
+    # The swept volume of a 30 mm wide book remains between both side walls.
+    x_bounds = []
+    for hull in desc.collisions:
+        assert hull.approximation == CollisionApproximation.CONVEX_HULL
+        np.testing.assert_allclose(hull.local_transform, np.eye(4), atol=1e-7)
+        xs = np.asarray(hull.vertices)[:, 0] * desc.body_scale[0]
+        x_bounds.append((xs.min(), xs.max()))
+    left, right = sorted(x_bounds)
+    np.testing.assert_allclose([left[1], right[0]], [-0.0162, 0.0162], atol=1e-6)
+    assert left[1] < -0.015 and right[0] > 0.015
 
 
 def test_spawn_rejects_unsupported_convex_decomposition_method() -> None:

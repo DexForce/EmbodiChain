@@ -1267,6 +1267,8 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             )
         self._segment_policy_port.bind_clock(clock)
         self._support_clock = clock
+        from ..demo_skill import _DemoSkillLowererFactory
+
         return SimulationPlanningObservationProvider(
             self._robot,
             shared,
@@ -1278,6 +1280,10 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             capture_command_targets=any(
                 preset.tracking_policy.boundary_reference_bridge
                 for preset in self._registration.catalog.robot_profile.presets.values()
+            )
+            or any(
+                isinstance(factory, _DemoSkillLowererFactory)
+                for factory in self._registration.registered_semantic_lowerer_factories
             ),
             hold_qpos_source=(
                 "drive_target" if cable is not None else self._hold_qpos_source

@@ -43,6 +43,11 @@ COMMANDS = (
         help="Serve the catalog or read-only DexSim Session state over stdio.",
     ),
     Command(
+        name="fit-trajectory",
+        target="embodichain.toolkits.skill_fitting.cli:main",
+        help="Fit a video-selected joint segment through native atomic skills.",
+    ),
+    Command(
         name="gensim",
         target="embodichain.cli.gensim:main",
         help="Prepare assets, generate scenes, plan tasks and run GenSim workflows.",
@@ -171,6 +176,11 @@ COMMANDS = (
         name="affordance",
         target="embodichain.cli.affordance:main",
         help="Label grasps and prepare deployment grasp caches.",
+    ),
+    Command(
+        name="annotate-trajectory",
+        target="embodichain.cli._trajectory_annotation:main",
+        help="Find the DexEChain trajectory annotation workbench.",
     ),
     Command(
         name="decompose-urdf",
