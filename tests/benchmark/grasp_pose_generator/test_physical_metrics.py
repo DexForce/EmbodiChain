@@ -406,6 +406,19 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     assert full["trial_id_prefix"] != result["trial_id_prefix"]
     assert [row["rank"] for row in full["trials"]] == [1, 2]
     assert len({row["trial_id"] for row in full["trials"]}) == 2
+    # Rank-one recordings retain the production sampler budget and use their own
+    # checkpoints when a normal run has already evaluated this object and hand.
+    generate = Mock(return_value=candidates)
+    monkeypatch.setattr(cli, "_generate", generate)
+    sampled = run(spec, None)
+    options.record_grid = True
+    recorded = run(spec, None)
+    options.record_grid = False
+    assert [row["rank"] for row in sampled["trials"]] == [1, 2]
+    assert [row["rank"] for row in recorded["trials"]] == [1]
+    assert sampled["trial_id_prefix"] != recorded["trial_id_prefix"]
+    assert generate.call_count == 2
+    assert all(call.kwargs["sample_count"] is None for call in generate.call_args_list)
     # Resume a partial batch without repeating the rank already observed.
     checkpoint = tmp_path / (full["trial_id_prefix"] + ".json")
     checkpoint.write_text(

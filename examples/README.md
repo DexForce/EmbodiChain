@@ -105,6 +105,10 @@ The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
 samples stable cup placements and saves physically verified grasp poses and
 opening widths with `embodichain affordance label-grasps`.
 
+The [DexTrove grasp grid example](benchmarks/grasp_pose_generator/README.md)
+records 256 synchronized 64 × 64 camera views of physical grasp trials in a
+1024 × 1024 video.
+
 The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
 six fixed episodes and checks their outcomes in live simulation.
 [RoboCasa365 physical replay](sim/robocasa365/README.md)

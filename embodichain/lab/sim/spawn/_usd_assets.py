@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import fields, replace
 from hashlib import sha256
 from pathlib import Path
@@ -37,6 +38,7 @@ class _UsdTextureFiles:
         self._external_directory = directory
         self._directory: TemporaryDirectory[str] | None = None
         self._paths: dict[tuple[str, int, int], str] = {}
+        self.map_file: Callable[[str], str] | None = None
 
     def resolve(self, materials: dict[str, MaterialDesc]) -> dict[str, MaterialDesc]:
         from pxr import Ar
@@ -46,12 +48,17 @@ class _UsdTextureFiles:
             changes = {}
             for item in fields(material):
                 value = getattr(material, item.name)
-                if (
-                    item.name.endswith("_map")
-                    and isinstance(value, str)
-                    and Ar.IsPackageRelativePath(value)
-                ):
-                    changes[item.name] = self._resolve_path(value)
+                if not item.name.endswith("_map") or not isinstance(value, str):
+                    continue
+                path = (
+                    self._resolve_path(value)
+                    if Ar.IsPackageRelativePath(value)
+                    else value
+                )
+                if self.map_file is not None:
+                    path = self.map_file(path)
+                if path != value:
+                    changes[item.name] = path
             resolved[name] = replace(material, **changes) if changes else material
         return resolved
 
@@ -79,6 +86,7 @@ class _UsdTextureFiles:
         return str(destination)
 
     def close(self) -> None:
+        self.map_file = None
         self._paths.clear()
         if self._directory is not None:
             self._directory.cleanup()

@@ -91,6 +91,17 @@ whole run because the pairs share their physics steps. Contact-sensitive grasps
 can change outcome between layouts even with the same object-local candidate.
 For comparisons across revisions, keep the physics backend, layout and dwell fixed.
 
+### Record the top-ranked grasp in each grid cell
+
+Add `--record-grid` to a headless grid run to execute one ranked candidate per
+pair with the suite's usual generator settings. Each station gets a 64 × 64
+offscreen RGB camera. A grid of 256 stations produces a 1024 × 1024 mosaic at
+25 fps. `--grid-pages 1` selects the first page. Omitting the page limit covers
+the full eligible dataset. The output directory contains `mosaic.mp4` and a
+cell-by-cell `recording.json`. Reuse complete video pages with `--resume`.
+See the [runnable DexTrove example](../../../../examples/benchmarks/grasp_pose_generator/README.md)
+for the command and rendering requirements.
+
 To watch a completed case again, omit `--resume` and use a fresh output
 directory. Use the default headless mode when comparing execution times.
 

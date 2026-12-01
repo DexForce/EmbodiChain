@@ -177,3 +177,6 @@ category. `run --grid COUNT` advances up to COUNT isolated hand/object pairs
 on one PhysX clock. The ordinary runner batches candidates for one pair
 across arenas. `run --dextrove-root DIR` discovers the downloaded subset's
 exclusive categories and records single-rigid eligibility for the chosen backend.
+Add `--record-grid` to capture the top-ranked trial per pair with synchronized
+64 × 64 cameras. The [DexTrove grid example](../../../examples/benchmarks/grasp_pose_generator/README.md)
+uses 256 stations per page and can limit a recording to its first page.

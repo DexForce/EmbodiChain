@@ -243,7 +243,9 @@ def _smooth(x):
     return x**3 * (10 + x * (6 * x - 15))
 
 
-def _validation_scene(num_envs, physics, headless):
+def _validation_scene(
+    num_envs, physics, headless, *, render_cfg: RenderCfg | None = None
+):
     if physics == "default":
         physics_cfg = DefaultPhysicsCfg(device="cuda:0", physics_dt=DT, num_substeps=4)
     elif physics == "newton":
@@ -263,7 +265,8 @@ def _validation_scene(num_envs, physics, headless):
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
-            render_cfg=RenderCfg(renderer="no-render" if headless else "fast-rt"),
+            render_cfg=render_cfg
+            or RenderCfg(renderer="no-render" if headless else "fast-rt"),
             physics_cfg=physics_cfg,
         )
     )
