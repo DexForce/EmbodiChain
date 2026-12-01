@@ -30,6 +30,7 @@ Datasets and samplers for live simulation and bounded resident numeric data.
       SequenceDataset
       DataBudgetExhaustedError
       DataUnavailableError
+      TensorShardStore
 
    .. rubric:: Schema utilities
 
@@ -114,6 +115,7 @@ is not a bound on total application memory.
 
 .. automodule:: embodichain.data_pipeline.datasets.tensor_shards
    :members:
+   :no-index:
 
 Validate saved episode/frame metadata, feature values, segment boundaries,
 and optional media evidence without constructing a simulator. Quality-aware

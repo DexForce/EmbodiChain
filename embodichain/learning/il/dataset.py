@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import copy
+import json
 from pathlib import Path
 from typing import Any
 import torch
@@ -192,7 +193,7 @@ class DaggerDataset:
             root, cache_bytes=cache_bytes, shard_bytes=shard_bytes
         )
         self.schema, self.encoder, self.encoder_id = (
-            copy.deepcopy(dict(schema)),
+            json.loads(json.dumps(dict(schema), sort_keys=True, allow_nan=False)),
             encoder,
             encoder_id,
         )

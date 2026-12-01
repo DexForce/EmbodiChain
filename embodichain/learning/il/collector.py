@@ -106,6 +106,7 @@ class DaggerCollector:
         offsets = quota.cumsum(0) - quota
         previous = torch.full((n,), -1, device=device, dtype=torch.int8)
         segments = torch.zeros_like(ids)
+        learner_prefix = torch.zeros_like(ids, dtype=torch.bool)
         rng = torch.Generator(device="cpu").manual_seed(request.seed + 1)
         policy.reset(ids)
         expert.reset(ids)
@@ -235,12 +236,7 @@ class DaggerCollector:
                     dtype=torch.long,
                     device="cpu",
                 ),
-                source_kind=torch.full(
-                    (len(selected),),
-                    int(request.round_index > 0),
-                    dtype=torch.long,
-                    device="cpu",
-                ),
+                source_kind=cpu(learner_prefix.long()),
                 stage_id=stage,
                 collection_index=torch.arange(
                     collection_index, collection_index + len(selected), device="cpu"
@@ -248,18 +244,20 @@ class DaggerCollector:
             )
             collection_index += len(selected)
             previous[active] = choose[active].to(torch.int8)
+            learner_prefix[active] |= ~choose[active]
             frames[active] += 1
             completed[active & done] += 1
             resets = ids[done]
             if len(resets):
-                policy.reset(resets)
-                expert.reset(resets)
                 frames[done] = 0
                 previous[done] = -1
                 segments[done] += 1
+                learner_prefix[done] = False
                 manual = done if not self.auto_reset else forced
                 if manual.any():
                     next_obs, _ = self.env.reset(options={"reset_ids": ids[manual]})
+                policy.reset(resets)
+                expert.reset(resets)
             obs = next_obs
             yield record
 

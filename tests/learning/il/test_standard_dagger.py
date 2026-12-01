@@ -138,6 +138,8 @@ def test_collection_labels_the_pre_step_student_state_and_keeps_failed_episodes(
     assert first["executed"].flatten().tolist() == [1, 1]
     assert first["targets"].flatten().tolist() == [-1, -2]
     assert records[1]["targets"].flatten().tolist() == [-2, -3]
+    assert first["source_kind"].tolist() == [0, 0]
+    assert records[1]["source_kind"].tolist() == [1, 1]
     assert sum(len(r["obs"]) for r in records) == 5
     assert sum(int(r["terminated"].sum()) for r in records) == 2
     assert all(not r["control_source"].any() for r in records)
@@ -339,3 +341,37 @@ def test_cpu_dataset_ignores_the_process_default_device(tmp_path):
         sample = view.sample(3, generator=torch.Generator(device="cpu").manual_seed(0))
     assert sample.targets.device.type == "cpu"
     assert sample.inputs.device.type == "cpu"
+
+
+def test_schema_tuples_round_trip_through_durable_json_manifests(tmp_path):
+    data = DaggerDataset(tmp_path, schema={"action_contracts": ("arm@1", "eef@1")})
+    DaggerCollector(VectorEnv(), max_episode_steps=4).collect_into(
+        Constant(), Expert(), CollectionRequest(0, 0, 2, 0, 0), data
+    )
+    identity = data.commit()
+    restored = DaggerDataset(tmp_path, schema={"action_contracts": ("arm@1", "eef@1")})
+    restored.restore(identity)
+    assert restored.view().size == 5
+    assert restored.schema["action_contracts"] == ["arm@1", "eef@1"]
+
+
+def test_expert_reset_observes_the_new_physical_state():
+    class ManualEnv(VectorEnv):
+        def step(self, actions):
+            self.state.add_(actions)
+            self.ticks += 1
+            done = self.ticks >= torch.tensor([2, 3])
+            return self.state, torch.zeros(2), done, torch.zeros_like(done), {}
+
+    env = ManualEnv()
+
+    class AnchoredExpert(Expert):
+        def reset(self, ids):
+            torch.testing.assert_close(env.state[ids], ids.float()[:, None] + 1)
+
+    records = list(
+        DaggerCollector(env, max_episode_steps=4, auto_reset=False).collect(
+            Constant(), AnchoredExpert(), CollectionRequest(0, 0, 4, 0, 0)
+        )
+    )
+    assert sum(int(r["terminated"].sum()) for r in records) == 4

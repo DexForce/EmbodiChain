@@ -46,6 +46,9 @@ capacity; benchmark the actual corpus size before making throughput claims.
 An expert's input may contain privileged state. Only the selected student view
 enters the learner. Ordered action meanings, units, control period, normalization,
 expert version and model recipe belong in the schema/signature.
+The numeric source_kind is zero for a state reached through an expert-only
+episode prefix and one after any student-controlled step. Task success and
+whether an outcome was measured are stored independently of label validity.
 
 ## ODS backend
 
