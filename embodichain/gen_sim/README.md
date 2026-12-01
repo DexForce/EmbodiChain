@@ -108,8 +108,9 @@ Model implementations and serving frameworks remain operator-selected; see the
 ### Generate one rigid mesh
 
 Supply one PNG or JPEG image and a single-channel binary mask aligned to the
-image at its original pixel dimensions. Use 0 for background and 1 or 255
-for object pixels. The mask must contain foreground.
+image at its original pixel dimensions. Both paths must name regular files.
+8-bit and 16-bit grayscale masks use 0 for background and 1 or 255 for object
+pixels. The mask must contain foreground.
 
 ```bash
 embodichain asset-engine generate-mesh \
@@ -125,8 +126,9 @@ Choose a new output directory. The command waits for the generated mesh,
 validates it, and prints the paths to `asset.glb`, `run_manifest.json`, and
 `service_calls.json`. The GLB retains the provider's geometry bytes. The
 manifest records the input paths and SHA-256 hashes, the selected service,
-the request ID when available, and the returned placement pose and scale. Use
-Asset Engine ingest for subsequent SimReady processing.
+the request ID when available, and the returned placement pose and scale. Both
+standalone commands record filenames containing non-UTF-8 bytes as percent-encoded
+`file:` URIs. Use Asset Engine ingest for subsequent SimReady processing.
 
 Invalid inputs and existing destinations fail before service contact. A
 generation failure exits nonzero and retains diagnostics in the new run

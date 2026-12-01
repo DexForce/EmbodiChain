@@ -611,6 +611,79 @@ def test_uncertain_generation_submissions_are_never_retried(tmp_path, kind):
     assert session.calls == 1
 
 
+@pytest.mark.parametrize(
+    ("outcomes", "error_code"),
+    [
+        (("timeout", "timeout"), "timeout"),
+        (("transport", "transport"), "transport"),
+        (("timeout", "malformed"), "response"),
+    ],
+    ids=["timeout", "transport", "malformed-after-retry"],
+)
+def test_articulation_generation_records_health_failure(
+    tmp_path: Path, outcomes: tuple[str, ...], error_code: str
+) -> None:
+    import requests
+
+    from embodichain.gen_sim.asset_engine.pipeline._generation import (
+        generate_articulation,
+    )
+    from embodichain.gen_sim.services import (
+        ServiceResponseError,
+        ServiceTimeout,
+        ServiceTransportError,
+    )
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    class Session:
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            outcome = outcomes[len(self.urls)]
+            self.urls.append(url)
+            if outcome == "timeout":
+                raise requests.Timeout("provider timeout")
+            if outcome == "transport":
+                raise requests.ConnectionError("provider unavailable")
+            return SimpleNamespace(content=b"[]", raise_for_status=lambda: None)
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=2,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    error_type = {
+        "timeout": ServiceTimeout,
+        "transport": ServiceTransportError,
+        "response": ServiceResponseError,
+    }[error_code]
+    output = tmp_path / "run"
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        pytest.raises(error_type) as error,
+    ):
+        generate_articulation("a hinged box", output, services=run)
+
+    assert session.urls == ["http://test/health", "http://test/health"]
+    if error_code != "response":
+        assert error.value.attempts == len(session.urls)
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["error"] == error_code
+    assert not (output / "asset.usdc").exists()
+    (record,) = json.loads((output / "service_calls.json").read_text())["calls"]
+    assert record["operation"] == "initialize"
+    assert record["status"] == "failed"
+    assert record["error"] == error_code
+    assert record["attempts"] == len(session.urls)
+
+
 @pytest.mark.parametrize("interrupt", [False, True], ids=["failed", "interrupted"])
 def test_articulation_records_submitted_id_after_polling_failure(
     tmp_path: Path, interrupt: bool

@@ -182,7 +182,12 @@ def generate_articulation(
 
 
 def _input_reference(path: Path, content: bytes) -> dict[str, str]:
-    return {"path": str(path), "sha256": hashlib.sha256(content).hexdigest()}
+    reference = str(path)
+    try:
+        reference.encode("utf-8")
+    except UnicodeEncodeError:
+        reference = path.as_uri()
+    return {"path": reference, "sha256": hashlib.sha256(content).hexdigest()}
 
 
 @contextmanager
@@ -338,21 +343,30 @@ def _validate_usdc(path: Path) -> None:
             raise ServiceResponseError("Articulation service returned a non-USDC file.")
     try:
         _validate_articulated_usdc(path)
+        # A named reference to this layer can resolve here and break on rename.
+        authored_dependencies = UsdUtils.ExtractExternalReferences(str(path))
         layers, assets, unresolved = UsdUtils.ComputeAllDependencies(str(path))
     except (RuntimeError, Tf.ErrorException) as error:
         raise ServiceResponseError(str(error)) from error
     if (
-        assets
+        any(authored_dependencies)
+        or assets
         or unresolved
         or any(Path(layer.realPath).resolve() != path for layer in layers)
     ):
         raise ServiceResponseError("Standalone USDC must contain all of its resources.")
 
 
+def _read_input_file(path: Path) -> bytes:
+    if not path.is_file():
+        raise ValueError(f"Input must be a regular file: {path}")
+    return path.read_bytes()
+
+
 def _read_source_image(path: Path) -> tuple[bytes, str, tuple[int, int]]:
     from PIL import Image
 
-    source = path.read_bytes()
+    source = _read_input_file(path)
     try:
         with Image.open(BytesIO(source), formats=("PNG", "JPEG")) as image:
             image.load()
@@ -364,16 +378,21 @@ def _read_source_image(path: Path) -> tuple[bytes, str, tuple[int, int]]:
 def _read_mask(path: Path, image_size: tuple[int, int]) -> tuple[bytes, bytes]:
     from PIL import Image
 
-    original = path.read_bytes()
+    original = _read_input_file(path)
     try:
         with Image.open(BytesIO(original)) as mask:
             if mask.size != image_size:
                 raise ValueError(
                     "Object mask must have the same dimensions as the source image."
                 )
-            if mask.mode not in {"1", "L"}:
+            if mask.mode in {"1", "L"}:
+                pixels = mask.convert("L")
+            elif mask.mode in {"I", "I;16", "I;16L", "I;16B", "I;16N"}:
+                # Retain sample values until validation. Narrowing directly to L
+                # would clamp a nonbinary value such as 256 to valid white.
+                pixels = mask.convert("I")
+            else:
                 raise ValueError("Object mask must be single-channel.")
-            pixels = mask.convert("L")
     except (OSError, Image.DecompressionBombError) as error:
         raise ValueError(f"Cannot decode object mask: {path}") from error
     # PNG masks commonly encode foreground as white. Accept grayscale 0/1
@@ -387,11 +406,14 @@ def _read_mask(path: Path, image_size: tuple[int, int]) -> tuple[bytes, bytes]:
     ):
         raise ValueError("Object mask must be binary with nonempty foreground.")
     encoded = BytesIO()
+    if pixels.mode != "L":
+        pixels = pixels.convert("L")
     pixels.point([0] + [255] * 255).save(encoded, format="PNG")
     return original, encoded.getvalue()
 
 
 def _validate_glb(path: Path) -> None:
+    import numpy as np
     import trimesh
 
     if not path.is_file():
@@ -417,10 +439,21 @@ def _validate_glb(path: Path) -> None:
         raise
     except Exception as error:
         raise ServiceResponseError("Reconstruction returned an invalid GLB.") from error
-    if not any(
-        isinstance(geometry, trimesh.Trimesh) and len(geometry.faces)
-        for geometry in scene.geometry.values()
-    ):
+    has_triangles = False
+    for geometry in scene.geometry.values():
+        vertices = geometry.vertices
+        if not np.isfinite(vertices).all():
+            raise ServiceResponseError(
+                "Reconstruction GLB contains non-finite vertex positions."
+            )
+        if isinstance(geometry, trimesh.Trimesh) and len(geometry.faces):
+            has_triangles = True
+            faces = geometry.faces
+            if faces.min() < 0 or faces.max() >= len(vertices):
+                raise ServiceResponseError(
+                    "Reconstruction GLB contains out-of-range face indices."
+                )
+    if not has_triangles:
         raise ServiceResponseError("Reconstruction GLB contains no triangle mesh.")
 
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 
@@ -115,8 +116,26 @@ def image_and_mask(tmp_path: Path) -> tuple[Path, Path]:
     return image_path, mask_path
 
 
+@pytest.mark.parametrize(
+    ("mask_mode", "non_utf8_paths"),
+    [
+        ("L", False),
+        ("I;16", False),
+        pytest.param(
+            "L",
+            True,
+            marks=pytest.mark.skipif(
+                os.name != "posix", reason="Requires byte-valued POSIX filenames"
+            ),
+        ),
+    ],
+    ids=["8-bit-binary-mask", "16-bit-binary-mask", "non-utf8-paths"],
+)
 def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
-    tmp_path: Path, image_and_mask: tuple[Path, Path]
+    tmp_path: Path,
+    image_and_mask: tuple[Path, Path],
+    mask_mode: str,
+    non_utf8_paths: bool,
 ) -> None:
     trimesh = pytest.importorskip("trimesh")
     triangle = trimesh.Trimesh(
@@ -125,6 +144,17 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
     glb = triangle.export(file_type="glb")
     geometry = _Geometry(glb)
     image, mask = image_and_mask
+    if mask_mode != "L":
+        binary_mask = Image.new(mask_mode, _SIZE)
+        binary_mask.putpixel(_OBJECT_PIXEL, _INPUT_FOREGROUND)
+        binary_mask.save(mask)
+    if non_utf8_paths:
+        image = image.rename(tmp_path / os.fsdecode(b"image_\xff.jpg"))
+        mask = mask.rename(tmp_path / os.fsdecode(b"mask_\xff.png"))
+        image_reference = f"{tmp_path.as_uri()}/image_%FF.jpg"
+        mask_reference = f"{tmp_path.as_uri()}/mask_%FF.png"
+    else:
+        image_reference, mask_reference = str(image), str(mask)
     output = tmp_path / "run"
 
     with _services(geometry) as services:
@@ -137,17 +167,20 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
     assert result.artifact_path == output / "asset.glb"
     assert result.artifact_path.read_bytes() == glb
     assert list(output.rglob("*.glb")) == [result.artifact_path]
-    manifest = json.loads(result.manifest_path.read_text())
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
     assert manifest["schema_version"] == "asset_engine.generation/v1"
     assert manifest["operation"] == "generate-mesh"
     assert manifest["status"] == "succeeded"
     assert manifest["request_id"] == _REQUEST_ID
     assert manifest["inputs"] == {
         name: {
-            "path": str(path),
+            "path": reference,
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         }
-        for name, path in (("image", image), ("mask", mask))
+        for name, path, reference in (
+            ("image", image, image_reference),
+            ("mask", mask, mask_reference),
+        )
     }
     assert manifest["pose"] == {
         "position": list(_POSITION),
@@ -167,27 +200,65 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
 
 
 @pytest.mark.parametrize(
-    ("mask_size", "foreground"),
-    [((2, 2), 255), (_SIZE, 128), (_SIZE, 0)],
-    ids=["unaligned", "nonbinary", "empty"],
+    ("mode", "mask_size", "foreground", "reason"),
+    [
+        ("L", (2, 2), 255, "same dimensions"),
+        ("L", _SIZE, 128, "must be binary"),
+        ("I;16", _SIZE, 256, "must be binary"),
+        ("L", _SIZE, 0, "must be binary"),
+    ],
+    ids=["unaligned", "nonbinary", "16-bit-nonbinary", "empty"],
 )
 def test_invalid_mask_is_rejected_before_provider_health_check(
     tmp_path: Path,
     image_and_mask: tuple[Path, Path],
+    mode: str,
     mask_size: tuple[int, int],
     foreground: int,
+    reason: str,
 ) -> None:
     image, mask = image_and_mask
-    mask_image = Image.new("L", mask_size)
+    mask_image = Image.new(mode, mask_size)
     mask_image.putpixel(_OBJECT_PIXEL, foreground)
     mask_image.save(mask)
     geometry = _Geometry()
 
-    with _services(geometry) as services, pytest.raises(ValueError):
+    with _services(geometry) as services, pytest.raises(ValueError, match=reason):
         generate_mesh(image, mask, tmp_path / "run", services=services)
 
     assert geometry.health_checks == 0
     assert not geometry.requests
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires POSIX named pipes")
+@pytest.mark.parametrize("input_index", [0, 1], ids=["image", "mask"])
+def test_named_pipe_is_rejected_before_reading_or_contacting_provider(
+    tmp_path: Path,
+    image_and_mask: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    input_index: int,
+) -> None:
+    inputs = list(image_and_mask)
+    fifo = inputs[input_index]
+    fifo.unlink()
+    os.mkfifo(fifo)
+    original_read = Path.read_bytes
+
+    def guarded_read(path: Path) -> bytes:
+        assert path != fifo, "Attempted to read a named pipe"
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read)
+    geometry = _Geometry()
+    run = tmp_path / "run"
+    with (
+        _services(geometry) as services,
+        pytest.raises(ValueError, match="must be a regular file"),
+    ):
+        generate_mesh(*inputs, run, services=services)
+
+    assert geometry.health_checks == 0
+    assert not run.exists()
 
 
 def test_existing_output_is_rejected_before_provider_health_check(
@@ -258,15 +329,71 @@ def test_standalone_mesh_rejects_external_visual_resource(
     assert not (output / "asset.glb").exists()
 
 
+@pytest.mark.parametrize(
+    "bad_position",
+    [float("nan"), float("inf"), None],
+    ids=["nan-position", "infinite-position", "out-of-range-face-index"],
+)
+def test_standalone_mesh_rejects_invalid_binary_geometry(
+    tmp_path: Path,
+    image_and_mask: tuple[Path, Path],
+    bad_position: float | None,
+) -> None:
+    trimesh = pytest.importorskip("trimesh")
+    glb = bytearray(trimesh.creation.box().export(file_type="glb"))
+    (json_length,) = struct.unpack_from("<I", glb, 12)
+    binary_chunk_start = 20 + json_length + 8
+    document = json.loads(glb[20 : 20 + json_length])
+    primitive = document["meshes"][0]["primitives"][0]
+    positions = document["accessors"][primitive["attributes"]["POSITION"]]
+    if bad_position is not None:
+        accessor = positions
+        damaged_component = struct.pack("<f", bad_position)
+        message = "non-finite vertex positions"
+    else:
+        accessor = document["accessors"][primitive["indices"]]
+        # The vertex count is the first invalid zero-based vertex index.
+        damaged_component = struct.pack("<I", positions["count"])
+        message = "out-of-range face indices"
+    buffer_view = document["bufferViews"][accessor["bufferView"]]
+    offset = (
+        binary_chunk_start
+        + buffer_view.get("byteOffset", 0)
+        + accessor.get("byteOffset", 0)
+    )
+    glb[offset : offset + len(damaged_component)] = damaged_component
+    output = tmp_path / "run"
+
+    with _services(_Geometry(bytes(glb))) as services:
+        with pytest.raises(ServiceResponseError, match=message):
+            generate_mesh(*image_and_mask, output, services=services)
+
+    assert not (output / "asset.glb").exists()
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["outputs"]["artifact"] is None
+    assert manifest["request_id"] == _REQUEST_ID
+    calls = json.loads((output / "service_calls.json").read_text())["calls"]
+    assert calls[0]["request_id"] == _REQUEST_ID
+    assert calls[0]["artifacts"] == []
+
+
 _ARTICULATION_ROLE = "articulated_generation"
 _ARTICULATION_ID = "oven-test-job"
 _ARTICULATION_PROMPT = "A cabinet with one hinged door."
 
 
 class _Articulation:
-    def __init__(self, usdc: bytes = b"", *, timeout: bool = False) -> None:
+    def __init__(
+        self,
+        usdc: bytes = b"",
+        *,
+        timeout: bool = False,
+        artifact_name: str = "asset.usdc",
+    ) -> None:
         self.usdc = usdc
         self.timeout = timeout
+        self.artifact_name = artifact_name
         self.health_checks = 0
         self.requests: list[tuple[str, bytes | None]] = []
 
@@ -282,8 +409,9 @@ class _Articulation:
         evidence.write_text(json.dumps({"request_id": _ARTICULATION_ID}))
         if self.timeout:
             raise ServiceTimeout("Polling timed out")
-        request.output_path.write_bytes(self.usdc)
-        return ArticulationResult(request.output_path, evidence)
+        artifact = request.output_path.with_name(self.artifact_name)
+        artifact.write_bytes(self.usdc)
+        return ArticulationResult(artifact, evidence)
 
 
 def _articulation_services(client: _Articulation) -> GenSimServices:
@@ -292,17 +420,26 @@ def _articulation_services(client: _Articulation) -> GenSimServices:
 
 @pytest.fixture
 def hinged_asset(tmp_path: Path) -> bytes:
+    return _write_hinged_asset(tmp_path / "cabinet.usdc")
+
+
+def _write_hinged_asset(path: Path, *, reference_file: str | None = None) -> bytes:
     Usd = pytest.importorskip("pxr.Usd")
     from pxr import UsdGeom, UsdPhysics
 
-    path = tmp_path / "cabinet.usdc"
     stage = Usd.Stage.CreateNew(str(path))
     root = UsdGeom.Xform.Define(stage, "/Cabinet")
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
     base = UsdGeom.Cube.Define(stage, "/Cabinet/Base")
-    door = UsdGeom.Cube.Define(stage, "/Cabinet/Door")
-    for prim in (base.GetPrim(), door.GetPrim()):
-        UsdPhysics.RigidBodyAPI.Apply(prim)
+    UsdPhysics.RigidBodyAPI.Apply(base.GetPrim())
+    template = stage.CreateClassPrim("/DoorTemplate")
+    template.SetTypeName("Cube")
+    UsdPhysics.RigidBodyAPI.Apply(template)
+    door = stage.DefinePrim("/Cabinet/Door")
+    if reference_file is None:
+        door.GetReferences().AddInternalReference(template.GetPath())
+    else:
+        door.GetReferences().AddReference(reference_file, template.GetPath())
     joint = UsdPhysics.RevoluteJoint.Define(stage, "/Cabinet/Hinge")
     joint.CreateBody0Rel().SetTargets([base.GetPath()])
     joint.CreateBody1Rel().SetTargets([door.GetPath()])
@@ -322,8 +459,10 @@ def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
     hinged_asset: bytes,
     with_image: bool,
 ) -> None:
+    from pxr import Usd, UsdPhysics
+
     image = image_and_mask[0] if with_image else None
-    client = _Articulation(hinged_asset)
+    client = _Articulation(hinged_asset, artifact_name="native_export.usdc")
     output = tmp_path / "run"
 
     with _articulation_services(client) as services:
@@ -336,6 +475,9 @@ def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
     ]
     assert result.artifact_path == output / "asset.usdc"
     assert result.artifact_path.read_bytes() == hinged_asset
+    assert all(path.is_file() for path in output.iterdir())
+    published = Usd.Stage.Open(str(result.artifact_path))
+    assert published.GetPrimAtPath("/Cabinet/Door").HasAPI(UsdPhysics.RigidBodyAPI)
     assert result.evidence_path == output / "asset.request.json"
     assert (
         json.loads(result.evidence_path.read_text())["request_id"] == _ARTICULATION_ID
@@ -474,3 +616,24 @@ def test_standalone_usdc_rejects_an_external_layer(
 
     assert not (output / "asset.usdc").exists()
     assert (output / "asset.request.json").is_file()
+
+
+def test_standalone_usdc_rejects_a_file_reference_to_its_own_layer(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "native_export.usdc"
+    asset = _write_hinged_asset(source, reference_file=f"./{source.name}")
+    output = tmp_path / "run"
+
+    with _articulation_services(
+        _Articulation(asset, artifact_name=source.name)
+    ) as services:
+        with pytest.raises(ServiceResponseError, match="contain all of its resources"):
+            generate_articulation(_ARTICULATION_PROMPT, output, services=services)
+
+    assert not list(output.rglob("*.usdc"))
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["outputs"]["artifact"] is None
+    assert manifest["outputs"]["request_evidence"] == "asset.request.json"
+    assert manifest["request_id"] == _ARTICULATION_ID

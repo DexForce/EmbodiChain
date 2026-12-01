@@ -516,10 +516,13 @@ class GenSimServices:
                 raise CapabilityError(f"Unknown service role: {role}")
             if role in self._instances:
                 return self._instances[role]
+            from ._telemetry import attempts
+
             owned = role not in self._injected
             source = self._source if owned else "injected"
             instance = None
             profile: dict[str, Any] = {}
+            attempts_token = attempts.set(0)
             try:
                 if not owned:
                     instance, profile = self._injected[role], {"adapter": "injected"}
@@ -546,6 +549,9 @@ class GenSimServices:
                 if check is not None:
                     check()
             except BaseException as error:
+                reported_attempts = (
+                    error.attempts if isinstance(error, ServiceError) else 0
+                )
                 self._record_call(
                     {
                         **_service_selection(profile, source),
@@ -553,7 +559,7 @@ class GenSimServices:
                         "operation": "initialize",
                         "status": "failed",
                         "error": getattr(error, "code", type(error).__name__),
-                        "attempts": 0,
+                        "attempts": max(attempts.get(), reported_attempts),
                     }
                 )
                 if owned and hasattr(instance, "close"):
@@ -562,6 +568,8 @@ class GenSimServices:
                     except Exception:
                         pass
                 raise
+            finally:
+                attempts.reset(attempts_token)
             if owned:
                 if not any(client is instance for client in self._owned):
                     self._owned.append(instance)
