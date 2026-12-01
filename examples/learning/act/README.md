@@ -174,3 +174,6 @@ reset and content checks without starting a simulator. GPU collection and
 learning acceptance require actual rendered rollouts.
 
 See the [LeRobot integration guide](../../../docs/source/guides/lerobot.md) for dependency profiles and the [framework comparison](../../../docs/source/guides/training_frameworks.md) for native training and RLinf alternatives.
+
+The [two-cube DAgger example](stack_cube/README.md) adds dual-view ACT
+training with online nominal demonstrations and expert takeover fragments.

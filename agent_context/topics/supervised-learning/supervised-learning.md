@@ -6,6 +6,14 @@ training orchestration. Shared MLPs and feature normalization remain in
 in the bundled `embodichain.extensions.models` extension. Generic numerical state and geometry
 operations remain in `compute`; source storage belongs to data adapters.
 
+Interactive imitation learning in `embodichain.learning.il` owns DAgger action
+selection and round aggregation. A task collector supplies expert labels for
+the current observation. The fit callback receives the accumulated dataset
+handles and returns a new policy snapshot. Task qualification, persistence
+and the supervised objective belong to the respective adapters.
+The dual-camera StackCube example in `examples/learning/act/stack_cube/`
+connects this action contract to grouped ODS publication and ACT training.
+
 ## Entry points
 
 - `SupervisedBatch` and `LossResult` in `learning/sl/types.py` preserve structured

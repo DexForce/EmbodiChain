@@ -1,0 +1,291 @@
+id: PandaStackTwoCubes-ACT-v1
+physics: default
+max_episodes: 1
+max_episode_steps: 300
+num_envs: 1
+arena_space: 2.5
+rl_task:
+  success:
+    stacked:
+      func: StackCubeCompletion
+      params:
+        blue_entity_cfg:
+          uid: blue
+        red_entity_cfg:
+          uid: red
+        gripper_part: hand
+        stable_steps: 20
+        require_stability: true
+  failure:
+    blue_dropped:
+      func: object_below_height
+      params:
+        entity_cfg:
+          uid: blue
+        height: -0.05
+    red_dropped:
+      func: object_below_height
+      params:
+        entity_cfg:
+          uid: red
+        height: -0.05
+env:
+  target_control_frequency: 20
+  rewards:
+    success:
+      func: StackCubeReward
+      mode: add
+      weight: 1.0
+      params: {}
+  events:
+    requests:
+      func: StackCubeReset
+      mode: reset
+      params:
+        arm_part: arm
+        contact_lift: 0.1
+        entity_cfgs:
+        - uid: blue
+        - uid: red
+        ground_plane_visible: false
+  dataset: {}
+  actions:
+    arm:
+      contract: eef_pose.relative_substep_dls@1
+      params:
+        part_name: arm
+        translation_scale: 0.5
+        rotation_scale: 0.5
+        damping: 0.01
+    gripper:
+      func: ParallelGripperAction
+      params:
+        part_name: hand
+        command_mode: binary
+        open_on_zero: false
+        open_command:
+          panda_finger_joint[1-2]: 0.04
+        close_command:
+          panda_finger_joint[1-2]: 0.0
+  observations:
+    eef_state:
+      func: stack_cube_state
+      mode: add
+      name: robot/eef_state
+      extra:
+        shape:
+        - 8
+      params:
+        link_name: panda_hand
+        offset:
+        - 0.0
+        - 0.0
+        - 0.1034
+        gripper_part: hand
+renderer: fast-rt
+render_cfg:
+  dlss:
+    frame_time_delta_ms: 50.0
+light:
+  direct:
+  - uid: main_light
+    light_type: sun
+    color:
+    - 1
+    - 1
+    - 1
+    intensity: 3.0
+    direction:
+    - 0
+    - 0
+    - -1
+background:
+- uid: table
+  shape:
+    shape_type: Cube
+    size:
+    - 1.2
+    - 0.8
+    - 0.05
+    visual_material:
+      base_color:
+      - 0.09
+      - 0.09
+      - 0.09
+      - 1
+      roughness: 0.9
+      uid: table_material
+  body_type: kinematic
+  init_pos:
+  - 0.5
+  - 0
+  - -0.025
+rigid_object:
+- uid: blue
+  shape:
+    shape_type: Cube
+    size:
+    - 0.0468
+    - 0.0468
+    - 0.0468
+    visual_material:
+      base_color:
+      - 0.02
+      - 0.02
+      - 0.8
+      - 1
+      roughness: 0.7
+      uid: blue_material
+  body_type: dynamic
+  init_pos:
+  - 0.4
+  - 0
+  - 0.0234
+  attrs:
+    mass_props:
+      mass: 0.05
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 1.0
+      restitution: 0.0
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0
+    rigid_props:
+      min_position_iters: 32
+      min_velocity_iters: 8
+- uid: red
+  shape:
+    shape_type: Cube
+    size:
+    - 0.0468
+    - 0.0468
+    - 0.0468
+    visual_material:
+      base_color:
+      - 0.8
+      - 0.02
+      - 0.02
+      - 1
+      roughness: 0.7
+      uid: red_material
+  body_type: dynamic
+  init_pos:
+  - 0.55
+  - 0.05
+  - 0.0234
+  attrs:
+    mass_props:
+      mass: 0.05
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 1.0
+      restitution: 0.0
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0
+    rigid_props:
+      min_position_iters: 32
+      min_velocity_iters: 8
+rigid_object_group: []
+articulation: []
+robot:
+  uid: Panda
+  init_pos:
+  - 0
+  - 0
+  - 0
+  init_rot:
+  - 0
+  - 0
+  - 0
+  init_qpos:
+  - 0.0444
+  - -0.1894
+  - -0.1107
+  - -2.5148
+  - 0.0044
+  - 2.3775
+  - 0.6952
+  - 0.04
+  - 0.04
+  control_parts:
+    arm:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    hand:
+    - panda_finger_joint1
+    - panda_finger_joint2
+  solver_cfg:
+    arm:
+      class_type: FEPSolver
+      end_link_name: panda_tcp
+      root_link_name: panda_link0
+      redundancy_search: true
+  joint_drive_props:
+    drive_type: force
+    stiffness:
+      panda_joint[1-7]: 400.0
+      panda_finger_joint[1-2]: 2000.0
+    damping:
+      panda_joint[1-7]: 80.0
+      panda_finger_joint[1-2]: 100.0
+    max_effort:
+      panda_joint[1-4]: 87.0
+      panda_joint[5-7]: 12.0
+      panda_finger_joint[1-2]: 200.0
+  attrs:
+    rigid_props:
+      has_gravity: false
+sensor:
+- sensor_type: Camera
+  uid: front
+  width: 256
+  height: 256
+  intrinsics:
+  - 293.2
+  - 293.2
+  - 128.0
+  - 128.0
+  extrinsics:
+    eye:
+    - 1
+    - 0
+    - 0.4
+    target:
+    - 0.3072
+    - 0
+    - 0
+    up:
+    - 0
+    - 0
+    - 1
+- sensor_type: Camera
+  uid: wrist
+  width: 256
+  height: 256
+  near: 0.1
+  far: 2.0
+  intrinsics:
+  - 293.19971367215464
+  - 293.19971367215464
+  - 128.0
+  - 128.0
+  extrinsics:
+    parent: Panda/panda_hand
+    pos:
+    - 0.12
+    - 0.0
+    - 0.009
+    quat:
+    - 0.6797146636928664
+    - 0.6797146636928664
+    - 0.19490504344652937
+    - 0.19490504344652937
+headless: true
+enable_sensor: true

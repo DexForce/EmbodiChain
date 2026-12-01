@@ -6,11 +6,35 @@ embodichain.learning
 
    .. autosummary::
 
+      il
       layers
       models
       rl
       sl
       dynamics
+
+Interactive imitation learning
+------------------------------
+
+A DAgger collector uses the pre-action observation to request an expert label.
+Pass the executed command to the environment and the labelled target to the
+supervised learner. Preserve the environment control index when cutting
+intervention segments out of an episode. The expert window mask stops at the
+first unavailable label or segment change.
+
+.. currentmodule:: embodichain.learning.il
+
+.. autosummary::
+
+   DaggerActions
+   DaggerRound
+   advance_round
+   dagger_actions
+   expert_window_mask
+   mixed_rollout_step
+
+.. automodule:: embodichain.learning.il.dagger
+   :members:
 
 Reinforcement Learning
 ----------------------

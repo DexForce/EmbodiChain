@@ -732,14 +732,15 @@ topics:
 - id: supervised-learning
   title: Supervised Learning
   aliases: [supervised learning, SL learning, visual ACT, 视觉模仿学习, 监督学习, 统一监督学习]
-  keywords: [train-sl, SupervisedBatch, LossResult, SupervisedObjective, SupervisedLearner, SupervisedTrainer, TensorBatchSource, SequenceBatchSource, ACT, LeRobot ACT, lerobot-train, ACTInferencePolicy, build_act_train_config, load_act_policy, distributed_run, torchrun, DDP, 单机多卡, 分布式监督学习]
+  keywords: [DAgger, interactive imitation learning, train-sl, SupervisedBatch, LossResult, SupervisedObjective, SupervisedLearner, SupervisedTrainer, TensorBatchSource, SequenceBatchSource, ACT, LeRobot ACT, lerobot-train, ACTInferencePolicy, build_act_train_config, load_act_policy, distributed_run, torchrun, DDP, 单机多卡, 分布式监督学习]
   paths: [topics/supervised-learning/supervised-learning.md]
   source_of_truth:
+  - embodichain/learning/il/
   - embodichain/learning/sl/
   - embodichain/cli/main.py
   - embodichain/extensions/models/policy/act/
   - examples/learning/act/
-  watch_paths: [tests/learning/sl/, tests/models/policy/]
+  watch_paths: [tests/learning/il/, tests/learning/sl/, tests/models/policy/]
   related_topics: [learning-layers, data-pipeline, rl-learning, neural-dynamics, robot-world-model]
   status: active
 - id: robot-world-model
