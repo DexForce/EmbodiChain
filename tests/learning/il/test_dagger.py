@@ -28,8 +28,11 @@ from embodichain.learning.il import (
 
 
 @pytest.mark.parametrize("relabel", [False, True])
-def test_student_execution_and_expert_label_are_independent(relabel):
+@pytest.mark.parametrize("scalar", [False, True])
+def test_student_execution_and_expert_label_are_independent(relabel, scalar):
     student = torch.tensor([[1.0], [2.0], [3.0]])
+    if scalar:
+        student = student[:, 0]
     result = dagger_actions(
         student,
         -student,

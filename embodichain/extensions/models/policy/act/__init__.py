@@ -27,6 +27,10 @@ __all__ = [
     "dataset_fingerprint",
     "load_act_policy",
     "policy_fingerprint",
+    "ACTDaggerEncoder",
+    "ACTDaggerObjective",
+    "ACTDaggerPolicy",
+    "act_expert_segment_batch",
 ]
 _MODULES = {
     "ACTInferencePolicy": "runtime",
@@ -34,6 +38,10 @@ _MODULES = {
     "policy_fingerprint": "runtime",
     "build_act_train_config": "training",
     "dataset_fingerprint": "training",
+    "ACTDaggerEncoder": "dagger",
+    "ACTDaggerObjective": "dagger",
+    "ACTDaggerPolicy": "dagger",
+    "act_expert_segment_batch": "dagger",
 }
 
 

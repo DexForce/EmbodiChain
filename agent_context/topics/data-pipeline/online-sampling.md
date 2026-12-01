@@ -58,9 +58,19 @@
 
 An owner can select producer-width publication by setting `group_min_draws`
 on a manual, uncapped CPU engine with provenance and at least two complete
-groups. Each request advances the write range by one group; READY follows the
+groups. Alternatively, explicit consumer acknowledgement releases durably
+received groups independently of optimizer draws. Each request advances the
+write range by one group; READY follows the
 first group's publication. The default whole-buffer lifecycle remains the
-contract for configs that omit this option.
+contract for configs that omit both grouped options.
+
+The consumer-acknowledgement release mode requires no draw floor. The creator
+copies completed groups in bounded row/frame slices, commits its archive, then
+calls the generation-specific acknowledgement method. Repeated acknowledgement
+is idempotent while resident; incomplete or released generations are rejected.
+Copying alone never authorizes reuse. Optional numeric payload fields carry
+caller-owned record columns, and producer context is passed only to an explicit
+labelled runner. ODS does not interpret learning-policy versions or stage labels.
 
 Use `snapshot_group` for owned calibration fields and `group_batch` for
 anchor observations and a masked future action window. Successful exit from

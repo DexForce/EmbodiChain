@@ -1,0 +1,49 @@
+# DAgger collection and training
+
+`learning/il/types.py` owns explicit collection requests, policy/expert contracts
+and beta schedules. Both adapters initialize private random state in
+`begin_collection(request)`; per-lane resets clear episode/control state.
+`collector.py` labels the pre-action observation, independently mixes each lane's
+acting policy, copies observations before stepping, and emits owned CPU records.
+Expert inputs may be privileged; the student view alone enters supervised inputs.
+Episode identities combine round and ordinal, independently of request quotas.
+
+`dataset.py` owns full-history aggregation and frame-uniform sampling.
+Generic immutable storage and byte-limited read caches belong to
+`data_pipeline/datasets/tensor_shards.py`. Collection indices preserve logical
+sample order across transport-specific episode completion order. Index metadata
+is cumulative and remains proportional to history size.
+
+`trainer.py` orchestrates collect/aggregate/fit/publish around `SupervisedLearner`.
+Only complete round checkpoints support exact recovery. They bind dataset
+content, optimizer, RNG, expert identity and recipe/encoder semantics. A failed
+round requires restoring a committed checkpoint; older checkpoints require a
+fresh destination when newer output already exists. Environment state is reset
+from the next request, never restored from an in-flight episode.
+
+The optional `learning/il/ods.py` backend exports owned policy weights and uses
+an importable worker factory returning the same collector, policy and expert
+contracts. Complete groups are durably archived before release; release and
+bounded copies are owned by [online sampling](../data-pipeline/online-sampling.md).
+ODS generation and policy version are separate identities. Whole-group quotas
+are required for this backend. Original helper-only and StackCube intervention
+workflows remain supported.
+
+ACT-specific encoding, objectives and per-lane inference live in
+`extensions/models/policy/act/dagger.py`. Step labels supervise only the current
+output and require first-action execution without temporal ensemble. Direct
+expert chunks and executed expert segments have distinct encoding entry points;
+segment targets stop at resets, handoffs and missing labels.
+
+`experiments.py` contains disabled-by-default stage acquisition/replay and
+coverage-release policies. `streaming.py` is an explicit one-group-per-snapshot
+variant with bounded update age and waits. Its artifacts support warm starts,
+not exact restoration of live producers. Calibration belongs to independent
+development scenes and acquisition mapping remains task-owned.
+
+Use `tests/learning/il/`, shard tests and `tests/models/policy/test_act_dagger.py`
+for contract checks. The [CPU recipe](../../../examples/learning/dagger/README.md)
+exercises the numerical loop. Full robot learning requires an expert covering
+learner-induced states; an intervention-only placement expert does not establish
+that capability.
+

@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Any
 from multiprocessing.sharedctypes import Synchronized, SynchronizedArray
 from multiprocessing.synchronize import Event as MpEvent
 from multiprocessing.connection import wait as wait_for_process_events
@@ -459,6 +459,24 @@ class OnlineDataEngineCfg:
     every row contains a distinct qualified fragment.
     """
 
+    group_release_policy: Literal["min_draws", "consumer_ack"] = "min_draws"
+    """Release after training credits, or explicit durable consumer acknowledgement.
+
+    consumer_ack enables grouped publication without a draw floor. The owner must
+    reliably store the complete group before acknowledging it; copying alone is
+    not acknowledgement. Existing min_draws configurations retain their behavior.
+    """
+
+    payload_fields: dict[str, dict[str, Any]] | None = None
+    """Optional numeric per-frame fields, each declaring shape and dtype.
+
+    Names must not replace native fields. Shapes exclude the episode/time axes.
+    This carries caller-owned labels and provenance without algorithm imports.
+    """
+
+    producer_context: dict[str, Any] | None = None
+    """Optional caller context passed only to an explicit labelled group runner."""
+
 
 def _validate_recording_config(cfg: OnlineDataEngineCfg) -> None:
     """Require an explicit ordered contract when recording policy requests."""
@@ -482,7 +500,9 @@ def _validate_recording_config(cfg: OnlineDataEngineCfg) -> None:
         )
     if cfg.labelled_group_runner is not None:
         runner = cfg.labelled_group_runner
-        if cfg.episode_runner is not None or cfg.group_min_draws is None:
+        if cfg.episode_runner is not None or (
+            cfg.group_min_draws is None and cfg.group_release_policy != "consumer_ack"
+        ):
             raise ValueError(
                 "A labelled group runner requires grouped mode and its own runner"
             )
@@ -1017,7 +1037,9 @@ def _run_sim_worker(
             1  # Ensure we fill the entire buffer, even if the last slice is smaller.
         )
 
-    grouped = cfg.group_min_draws is not None
+    grouped = (
+        cfg.group_min_draws is not None or cfg.group_release_policy == "consumer_ack"
+    )
     if grouped:
         num_rollouts_per_fill = 1
 
@@ -1103,6 +1125,11 @@ def _run_sim_worker(
                             buffer=tmp_buffer,
                             generation=generation,
                             should_stop=close_signal.is_set,
+                            **(
+                                {"context": cfg.producer_context}
+                                if cfg.producer_context is not None
+                                else {}
+                            ),
                         )
                         if close_signal.is_set():
                             return
@@ -1429,11 +1456,26 @@ class OnlineDataEngine:
         self._group_counts: list[int] | None = None
         self._group_batch_active = False
         self._last_group_release = None
-        if cfg.group_min_draws is not None:
+        self._group_acknowledged: set[int] = set()
+        if cfg.group_release_policy not in ("min_draws", "consumer_ack"):
+            raise ValueError("Unknown grouped release policy")
+        if (
+            cfg.group_release_policy == "consumer_ack"
+            and cfg.group_min_draws is not None
+        ):
+            raise ValueError("Grouped consumer_ack must not also specify a draw floor")
+        if (
+            cfg.group_min_draws is not None
+            or cfg.group_release_policy == "consumer_ack"
+        ):
             width = self._gym_num_envs
             if (
-                type(cfg.group_min_draws) is not int
-                or cfg.group_min_draws < 1
+                (
+                    cfg.group_release_policy == "min_draws"
+                    and (
+                        type(cfg.group_min_draws) is not int or cfg.group_min_draws < 1
+                    )
+                )
                 or type(width) is not int
                 or width < 1
                 or type(cfg.buffer_size) is not int
@@ -1898,6 +1940,34 @@ class OnlineDataEngine:
                     shared_td.batch_size, -1, dtype=torch.int64, device=shared_td.device
                 )
 
+        for name, declaration in (self.cfg.payload_fields or {}).items():
+            if (
+                not isinstance(name, str)
+                or not name
+                or name in shared_td.keys()
+                or name.startswith("ods_")
+            ):
+                raise ValueError("Payload fields must not replace native ODS fields")
+            shape, dtype = declaration.get("shape"), declaration.get("dtype")
+            if not isinstance(shape, (list, tuple)) or any(
+                type(v) is not int or v < 1 for v in shape
+            ):
+                raise ValueError("Payload shape must contain positive dimensions")
+            if dtype not in (
+                "bool",
+                "int8",
+                "int32",
+                "int64",
+                "float32",
+                "float64",
+                "uint8",
+            ):
+                raise ValueError("Unsupported payload dtype")
+            shared_td[name] = torch.zeros(
+                (*shared_td.batch_size, *shape),
+                dtype=getattr(torch, dtype),
+                device=shared_td.device,
+            )
         if shared_td.device.type == "cpu":
             shared_td.share_memory_()
 
@@ -2313,7 +2383,7 @@ class OnlineDataEngine:
     def _require_groups(self) -> list[int]:
         self._require_owner_process("grouped publication")
         if self._group_counts is None:
-            raise ValueError("Enable group_min_draws to use grouped publication")
+            raise ValueError("Enable grouped publication to use this operation")
         self.check_health()
         return self._group_counts
 
@@ -2417,7 +2487,16 @@ class OnlineDataEngine:
             start = (int(completed) * width) % self.buffer_size
             occupied = completed * width >= self.buffer_size
             old = counts[start : start + width] if occupied else []
-            if self._group_batch_active or (old and min(old) < self._group_draw_floor):
+            acknowledged = (
+                getattr(self.cfg, "group_release_policy", "min_draws") == "consumer_ack"
+            )
+            old_generation = int(completed) - self.buffer_size // width + 1
+            blocked = (
+                old_generation not in self._group_acknowledged
+                if acknowledged
+                else old and min(old) < self._group_draw_floor
+            )
+            if self._group_batch_active or (occupied and blocked):
                 return None, ()
             retired = ()
             if occupied and anchors_per_episode:
@@ -2437,6 +2516,9 @@ class OnlineDataEngine:
                 "committed_draws": old,
             }
             counts[start : start + width] = [0] * width
+            if acknowledged:
+                self._group_acknowledged.discard(old_generation)
+                self._last_group_release["release_policy"] = "consumer_ack"
             self._progress.values[0] = completed + 1
             self._fill_signal.set()
             return int(completed) + 1, retired
@@ -2448,9 +2530,24 @@ class OnlineDataEngine:
             return deepcopy(self._last_group_release)
 
     def snapshot_group(
-        self, generation: int, fields: Sequence[str | tuple[str, ...]]
+        self,
+        generation: int,
+        fields: Sequence[str | tuple[str, ...]],
+        *,
+        rows: slice | None = None,
+        frames: slice | None = None,
     ) -> TensorDict:
-        """Copy selected fields of a completed, still-resident group for calibration."""
+        """Copy selected fields of a completed, still-resident group.
+
+        Args:
+            generation: Completed resident publication identity.
+            fields: TensorDict fields included in the owned copy.
+            rows: Optional forward slice within the producer group.
+            frames: Optional forward slice within each episode row.
+
+        Returns:
+            Owned tensors copied under the producer exclusion lock.
+        """
         self._require_groups()
         if type(generation) is not int or generation < 1 or not fields:
             raise ValueError("Specify a positive group generation and fields")
@@ -2468,7 +2565,52 @@ class OnlineDataEngine:
             ):
                 raise DataUnavailableError("Requested group is incomplete or released")
             start = ((generation - 1) * width) % self.buffer_size
-            return self.shared_buffer.select(*fields)[start : start + width].clone()
+            selection = self.shared_buffer.select(*fields)[start : start + width]
+            for selection_slice, limit in ((rows, width), (frames, selection.shape[1])):
+                if selection_slice is not None and (
+                    not isinstance(selection_slice, slice)
+                    or selection_slice.step not in (None, 1)
+                    or (
+                        selection_slice.start is not None
+                        and not 0 <= selection_slice.start < limit
+                    )
+                    or (
+                        selection_slice.stop is not None
+                        and not 0 < selection_slice.stop <= limit
+                    )
+                ):
+                    raise ValueError(
+                        "Group copy slices must be bounded forward intervals"
+                    )
+            return selection[rows or slice(None), frames or slice(None)].clone()
+
+    def acknowledge_group(self, generation: int) -> None:
+        """Authorize recycling after a consumer reliably stores a complete group.
+
+        Args:
+            generation: Completed still-resident generation. Repeated confirmation
+                is idempotent while resident; stale confirmations are rejected.
+
+        Raises:
+            DataUnavailableError: The group is incomplete or already released.
+            ValueError: The engine does not use consumer_ack release.
+        """
+        self._require_groups()
+        if self.cfg.group_release_policy != "consumer_ack":
+            raise ValueError("Acknowledgement requires consumer_ack release")
+        if type(generation) is not int or generation < 1:
+            raise ValueError("Expected a positive generation")
+        with self._lifecycle_condition, self._progress.values.get_lock():
+            self._require_state(OnlineDataEngineState.READY, "acknowledge_group")
+            requested, completed = self._progress.values[:2]
+            if (
+                generation > completed
+                or requested - generation >= self.buffer_size // self._gym_num_envs
+            ):
+                raise DataUnavailableError(
+                    "Cannot acknowledge an incomplete or released group"
+                )
+            self._group_acknowledged.add(generation)
 
     @contextmanager
     def group_batch(

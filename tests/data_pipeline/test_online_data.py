@@ -602,6 +602,31 @@ def test_config_buffer_allocates_independent_action_width() -> None:
     assert legacy["actions"].shape == (2, 5, 9)
 
 
+def test_optional_payload_fields_share_the_native_cpu_buffer() -> None:
+    engine = OnlineDataEngine(
+        OnlineDataEngineCfg(
+            gym_config={"num_envs": 2, "max_episode_steps": 4, "enable_sensor": False},
+            buffer_size=4,
+            max_episode_steps=4,
+            state_dim=1,
+            refill_policy="manual",
+            include_provenance=True,
+            group_release_policy="consumer_ack",
+            payload_fields={
+                "labels": {"shape": [3, 1], "dtype": "float32"},
+                "source": {"shape": [], "dtype": "int64"},
+            },
+        )
+    )
+    try:
+        assert engine.shared_buffer["labels"].shape == (4, 4, 3, 1)
+        assert engine.shared_buffer["source"].shape == (4, 4)
+        assert engine.shared_buffer["labels"].is_shared()
+        assert engine.shared_buffer["source"].dtype == torch.int64
+    finally:
+        engine.stop()
+
+
 def test_new_config_options_preserve_legacy_positional_arguments() -> None:
     cfg = OnlineDataEngineCfg(16, 300, 9, "cpu")
     assert cfg.state_dim == 9 and cfg.buffer_device == "cpu"

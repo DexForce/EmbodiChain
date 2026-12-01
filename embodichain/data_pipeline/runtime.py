@@ -110,7 +110,11 @@ class ODSFlowController:
         if engine.cfg.refill_policy != "manual":
             raise ValueError("ODSFlowController requires manual refill")
         limit = self.cfg.max_generated_episodes
-        self._grouped = getattr(engine.cfg, "group_min_draws", None) is not None
+        self._grouped = (
+            getattr(engine.cfg, "group_min_draws", None) is not None
+            or getattr(engine.cfg, "group_release_policy", "min_draws")
+            == "consumer_ack"
+        )
         self._publication_size = (
             engine.resolved_gym_config.get("num_envs", 1)
             if self._grouped

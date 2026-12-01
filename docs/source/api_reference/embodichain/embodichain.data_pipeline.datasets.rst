@@ -107,6 +107,14 @@ versions; it does not identify trajectory content or infer missing semantics.
 Offline dataset inspection
 --------------------------
 
+Immutable tensor corpora can use append-only, content-addressed shards.
+Manifests preserve every recorded row while a byte-limited read cache changes
+only residency. Indexing metadata still grows with history; the cache limit
+is not a bound on total application memory.
+
+.. automodule:: embodichain.data_pipeline.datasets.tensor_shards
+   :members:
+
 Validate saved episode/frame metadata, feature values, segment boundaries,
 and optional media evidence without constructing a simulator. Quality-aware
 split manifests group source episodes and their derived fragments so one

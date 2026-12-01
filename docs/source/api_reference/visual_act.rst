@@ -37,3 +37,23 @@ Historical EmbodiChain ACT ``.pt`` checkpoints require retraining.
 .. autofunction:: embodichain.extensions.models.policy.act.load_act_policy
 
 .. autofunction:: embodichain.extensions.models.policy.act.policy_fingerprint
+
+DAgger supervision and inference
+--------------------------------
+
+The optional DAgger objective uses the native ACT loss through the shared
+supervised learner. Step labels supervise only the first output; direct expert
+chunks and executed expert traces have distinct encoding paths. Step inference
+queries every control and ignores temporal ensembling of unsupervised future
+outputs. Explicit chunk inference supports per-lane caches and ensembling.
+Observation and action processors must be identical during training and inference.
+
+.. autosummary::
+
+   embodichain.extensions.models.policy.act.ACTDaggerEncoder
+   embodichain.extensions.models.policy.act.ACTDaggerObjective
+   embodichain.extensions.models.policy.act.ACTDaggerPolicy
+   embodichain.extensions.models.policy.act.act_expert_segment_batch
+
+.. automodule:: embodichain.extensions.models.policy.act.dagger
+   :members:

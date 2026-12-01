@@ -58,6 +58,7 @@ __all__ = [
     "DataUnavailableError",
     "validate_data_schema",
     "data_schema_fingerprint",
+    "TensorShardStore",
 ]
 
 
@@ -81,6 +82,7 @@ def __getattr__(name: str) -> Any:
         "TensorDataSource": "sources",
         "LeRobotDataSource": "lerobot",
         "LeRobotFieldMappingCfg": "lerobot",
+        "TensorShardStore": "tensor_shards",
     }.get(name, "sampler")
     value = getattr(import_module(f"{__name__}.{module_name}"), name)
     globals()[name] = value

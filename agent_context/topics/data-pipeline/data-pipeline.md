@@ -14,6 +14,7 @@ belongs to [data-assets](../data-assets/data-assets.md).
 | Explicit owner-side refill, waits and pacing | `embodichain/data_pipeline/runtime.py`: `ODSFlowController`; compact READY-only flow status in `engine/data.py` |
 | PyTorch iteration | `embodichain/data_pipeline/datasets/`: `sequence_data.py` owns `SequenceDataset`; `online_data.py` preserves `OnlineDataset`; `OfflineDataset` is an alias |
 | Shared sequence contract and sources | `embodichain/data_pipeline/datasets/sequence.py`, `sources.py`, `_sampling.py` |
+| Immutable tensor shards and bounded read cache | `embodichain/data_pipeline/datasets/tensor_shards.py`; cumulative manifests retain all rows while indexing metadata grows with history |
 | Numeric and bounded RGB LeRobot loading | `embodichain/data_pipeline/datasets/lerobot.py`: `LeRobotDataSource`, explicit field mapping and image selection |
 | Grouped ODS training with ACT PushCube | [Single- and dual-GPU example](../../../examples/learning/act/GROUP_PUBLICATION.md), including the cold launcher and acceptance audit |
 | Commit/discard/finalization dispatch | `embodichain/lab/gym/envs/managers/dataset_manager.py` |

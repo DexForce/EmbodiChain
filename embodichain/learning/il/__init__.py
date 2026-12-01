@@ -18,6 +18,20 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from typing import Any
+
+from .types import (
+    BetaScheduleCfg,
+    DaggerCfg,
+    ExpertLabels,
+    ExpertPolicy,
+    PolicyAdapter,
+    CollectionRequest,
+    CollectionBackend,
+    TorchPolicyAdapter,
+)
+
 from .dagger import (
     DaggerActions,
     DaggerRound,
@@ -34,4 +48,44 @@ __all__ = [
     "dagger_actions",
     "expert_window_mask",
     "mixed_rollout_step",
+    "BetaScheduleCfg",
+    "DaggerCfg",
+    "ExpertLabels",
+    "ExpertPolicy",
+    "PolicyAdapter",
+    "CollectionRequest",
+    "CollectionBackend",
+    "TorchPolicyAdapter",
+    "DaggerCollector",
+    "DaggerDataset",
+    "DaggerDataView",
+    "single_step_batch",
+    "DaggerTrainer",
+    "StageReplayCfg",
+    "StageReplayPolicy",
+    "CoverageReleaseCfg",
+    "CoverageReleaseLedger",
+    "StreamingDaggerCfg",
+    "StreamingDaggerTrainer",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    modules = {
+        "DaggerCollector": "collector",
+        "DaggerDataset": "dataset",
+        "DaggerDataView": "dataset",
+        "single_step_batch": "dataset",
+        "DaggerTrainer": "trainer",
+        "StageReplayCfg": "experiments",
+        "StageReplayPolicy": "experiments",
+        "CoverageReleaseCfg": "experiments",
+        "CoverageReleaseLedger": "experiments",
+        "StreamingDaggerCfg": "streaming",
+        "StreamingDaggerTrainer": "streaming",
+    }
+    if name not in modules:
+        raise AttributeError(name)
+    value = getattr(import_module(f".{modules[name]}", __name__), name)
+    globals()[name] = value
+    return value
