@@ -45,10 +45,25 @@ with urllib.request.urlopen(info["url"]) as response:
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == info["sha256"]
 PYCODE
 unzip configured-peg.zip
+python - <<'PYCODE'
+from pathlib import Path
+
+gym = Path("configured-peg/configs/gym.yaml")
+config = gym.read_text(encoding="utf-8")
+gym.write_text(
+    config.replace(
+        "func: embodichain_tasks.manipulation.assembly.",
+        "func: embodichain.extensions.tasks.manipulation.assembly.",
+    ),
+    encoding="utf-8",
+)
+PYCODE
 export RUN="$PWD/configured-peg"
 embodichain eval-policy "$RUN" --checkpoint best --episodes 8192 --num-envs 1024 --seed 20000 --episode-allocation balanced --renderer no-render --device cuda:0
 ```
 
+The second Python block updates the two assembly hooks in the extracted YAML
+to the current task package. The ZIP and checkpoint keep their original hashes.
 Replay needs the installed current code and declared SDK dependencies. It loads
 physical resources from the archive and does not need mjfit or the original asset
 cache. A source-free installed-wheel smoke with an empty asset cache and the
