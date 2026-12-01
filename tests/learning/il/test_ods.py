@@ -66,8 +66,10 @@ def worker_factory(env, state, options):
     else:
         model = torch.nn.Linear(1, 1)
     model.load_state_dict(state)
+    if not hasattr(env, "_test_collector"):
+        env._test_collector = DaggerCollector(env, max_episode_steps=4)
     return (
-        DaggerCollector(env, max_episode_steps=4),
+        env._test_collector,
         TorchPolicyAdapter(model),
         Expert(),
     )
@@ -260,6 +262,7 @@ def test_local_and_ods_training_updates_match(tmp_path, backend_factory):
         for e in labels
         for episode, frame in zip(e["episode_ids"], e["frame_indices"])
     }
+    assert len(ready) == sum(len(event["episode_ids"]) for event in labels)
     first_updates = [e for e in events if e["event"] == "first_update"]
     seen = set()
     for e in first_updates:

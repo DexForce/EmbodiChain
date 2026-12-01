@@ -482,6 +482,7 @@ def fill_dagger_group(
         if expert.expert_id != description["expert_id"]:
             raise ValueError("Worker expert identity differs from the requested expert")
         request = CollectionRequest(**description["request"])
+        original_observer = collector.on_labels
         if description.get("label_events"):
             previous_observer = collector.on_labels
 
@@ -501,6 +502,8 @@ def fill_dagger_group(
             ready=[],
             iterator=iter(collector.collect(policy, expert, request)),
             published=0,
+            collector=collector,
+            original_observer=original_observer,
         )
         obj._il_dagger_session = session
     old_buffer = getattr(obj, "rollout_buffer", None)
@@ -551,6 +554,7 @@ def fill_dagger_group(
     session["published"] += len(accepted)
     if session["published"] == session["request"].episodes:
         session["iterator"].close()
+        session.pop("collector").on_labels = session.pop("original_observer")
     return LabelledGroup(
         tuple(lengths),
         tuple(bool(record["task_success"][-1]) for record in accepted),

@@ -2592,7 +2592,8 @@ class OnlineDataEngine:
                 is idempotent while resident; stale confirmations are rejected.
 
         Raises:
-            DataUnavailableError: The group is incomplete or already released.
+            embodichain.data_pipeline.datasets.sequence.DataUnavailableError:
+                The group is incomplete or already released.
             ValueError: The engine does not use consumer_ack release.
         """
         self._require_groups()
