@@ -195,6 +195,9 @@ portable pose files for a deployment. The command discovers the mounted hand
 and target used by each sampled-grasp call in the Task Program. The scaled
 target mesh, physical settings, effective hand commands and final TCP determine
 the cache key. Calls with the same key share one file.
+For a task-bound cohort, labeling follows the program selected by
+`expansion.trajectory.program`. When a `HandOver` with `release_at_target: false`
+continues an existing hold, only the receiving hand needs a new grasp label.
 
 Pass the output directory to `run-task --grasp-labels "$labels"`. At each
 pick, the planner finds the matching key in that directory, transforms the

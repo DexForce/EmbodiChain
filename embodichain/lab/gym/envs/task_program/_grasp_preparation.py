@@ -151,6 +151,7 @@ def _prepare_program_grasps(
                 context,
                 output_dir=output_dir,
                 require_all_hands=True,
+                handover_from_held=call.handover_from_held,
             )
             for hand, hand_paths in paths.items():
                 for path in hand_paths:

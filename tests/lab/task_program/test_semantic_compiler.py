@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from types import MethodType
 from typing import ClassVar
 from unittest.mock import Mock
@@ -2701,6 +2702,78 @@ def test_deployment_with_fixed_pick_creates_empty_labels_directory(tmp_path) -> 
     output_dir = tmp_path / "labels"
     assert list(_prepare_program_grasps(assembly, program, output_dir=output_dir)) == []
     assert list(output_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("retained", "sampled_hands"),
+    [(True, ("left_hand",)), (False, ("left_hand", "right_hand"))],
+)
+def test_deployment_prepares_only_hands_that_sample_handover_grasps(
+    tmp_path: Path, retained: bool, sampled_hands: tuple[str, ...]
+) -> None:
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _prepare_program_grasps,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["pick"] = PickUpOptions(fixed_object_to_eef=torch.eye(4))
+    templates["hand_over"] = HandOverOptions(
+        release_at_target=not retained, grasp_retract_distance=0.02
+    )
+    profile = _dual_profile(preset=_preset("safe", skill_option_templates=templates))
+    receiver_open, receiver_closed = torch.tensor([0.2]), torch.tensor([0.6])
+    profile = replace(
+        profile,
+        command_profiles={
+            **profile.command_profiles,
+            "left_hand": ControlPartCommandProfile.joint_positions(
+                open=receiver_open, grasp=receiver_closed
+            ),
+        },
+    )
+    compiler, engine = _compiler(
+        registry,
+        profile=profile,
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    host = Mock(wraps=engine)
+    caches = {part: Mock(spec=ValidatedGraspCache) for part in sampled_hands}
+    for part, cache in caches.items():
+        cache.precompute.return_value = tmp_path / f"{part}.pt"
+    host.grasp_pose_generators = {
+        part: Mock(validated_labels=cache) for part, cache in caches.items()
+    }
+    assembly = Mock(engine=host, compiler=compiler)
+    assembly.observation_provider.observe.return_value = _context(
+        registry, robot_dof=engine.robot.dof
+    )
+    cube = SceneObjectRef("cube")
+    handover = HandOver(
+        object=cube, resources={"source": "right", "destination": "left"}
+    )
+    calls = (
+        (Pick(object=cube, resources={"primary": "right"}), handover)
+        if retained
+        else (handover,)
+    )
+    program = Mock()
+    program.preflight_analyses.return_value = (
+        Mock(calls=calls, analysis_id="handover", source_path=("handover",)),
+    )
+
+    prepared = set(_prepare_program_grasps(assembly, program, output_dir=tmp_path))
+
+    assert prepared == {
+        (part, "cube", tmp_path / f"{part}.pt") for part in sampled_hands
+    }
+    receiver = caches["left_hand"].precompute
+    receiver.assert_called_once()
+    assert receiver.call_args.kwargs["pose_adjustment"] == {"retract": 0.02}
+    opened, closed = receiver.call_args.kwargs["hand_commands"]
+    torch.testing.assert_close(opened, receiver_open)
+    torch.testing.assert_close(closed, receiver_closed)
 
 
 def test_occurrence_policy_is_relinked_before_grounding_and_revisions() -> None:

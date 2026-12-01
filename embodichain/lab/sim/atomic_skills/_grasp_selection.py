@@ -100,6 +100,7 @@ def prepare_grasp_request(
     *,
     output_dir: Path | None = None,
     require_all_hands: bool = False,
+    handover_from_held: bool = False,
 ) -> dict[str, tuple[Path, ...]]:
     """Prepare the physical labels read when planning this resolved invocation.
 
@@ -111,6 +112,8 @@ def prepare_grasp_request(
         output_dir: Optional external directory for keyed pose-only label files.
         require_all_hands: Require a generator for each sampled grasp endpoint
             when preparing a complete deployment.
+        handover_from_held: Prepare only the receiving grasp for a HandOver
+            that continues a verified source hold.
 
     Returns:
         Cache paths per hand, one for each distinct effective open/grasp pair.
@@ -127,6 +130,7 @@ def prepare_grasp_request(
         or getattr(goal, "grasp_xpos", None) is not None
     ):
         return {}
+    endpoints = request.binding.endpoints
     adjustment = None
     if request.skill_id == "pick_up":
         if options.fixed_object_to_eef is not None:
@@ -134,6 +138,8 @@ def prepare_grasp_request(
         adjustment = pickup_adjustment(options)
     elif request.skill_id == "hand_over":
         adjustment = handover_adjustment(options.grasp_retract_distance)
+        if handover_from_held:
+            endpoints = (request.binding.endpoint("destination", "grasp"),)
     elif (
         request.skill_id == "coordinated_pickment"
         and options.paired_object_to_eef is not None
@@ -146,7 +152,7 @@ def prepare_grasp_request(
         else context.robot.qpos.dtype
     )
     paths = {}
-    for endpoint in request.binding.endpoints:
+    for endpoint in endpoints:
         if endpoint.endpoint_id != "grasp":
             continue
         part = endpoint.target.target_id
