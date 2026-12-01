@@ -6,7 +6,7 @@ Source evaluation: **7930/8192 (96.8018%)**; isolated installed wheel:
 The test protocol uses deterministic means, seed 20000 and 1024 arenas with
 8 scored completions per arena. Validation selected the model before testing.
 
-- [Complete checkpoint, portable configs/resources and raw evidence](configured-peg.zip)
+- [Complete checkpoint, portable configs/resources and raw evidence](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/configured-peg.zip)
 - [Native learned-policy inference video, 1280×720 /25 fps](preview.mp4)
 - [GIF preview](preview.gif)
 - [Reset/terminal contact sheet](contact_sheet.png)
