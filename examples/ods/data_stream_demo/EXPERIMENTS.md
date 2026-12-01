@@ -5,19 +5,20 @@ report generators. Generated logs, plots, checkpoints, source snapshots and
 machine-specific manifests belong in run output directories rather than the
 code change. Local `results/` and `outputs/` directories are ignored.
 
-The complete pre-cleanup tree is preserved at commit
-[`3829593c07392431282187ac0d810a8a4a0c5373`](https://github.com/DexForce/EmbodiChain/tree/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results),
+The experiment reports, inputs and checksums are preserved at commit
+[`a0bf62ee668496cd40a217b7be2886cddf141f65`](https://github.com/DexForce/EmbodiChain/tree/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results),
 also named by branch `codex/ods-stream-design-backup-20261024`. The links below
-use that immutable commit. Removing generated evidence from the PR does not
+use that immutable commit. The study packaging notes link to the archived
+raw logs. Removing generated evidence from the PR does not
 change experiment qualification or turn historical failures into successes.
 
 | Study | Scope and retained result |
 | --- | --- |
-| [Delivery diagnostic](https://github.com/DexForce/EmbodiChain/blob/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results/2026-10-21/RESULTS.md) | 27 primary runs and nine diagnostics; measures delivery/decoding rather than training efficiency |
-| [Copy optimization](https://github.com/DexForce/EmbodiChain/blob/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results/2026-10-21-copy-optimization/README.md) | CPU copy timings and independent-storage checks; not an end-to-end speedup |
-| [Visual training](https://github.com/DexForce/EmbodiChain/blob/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results/2026-10-21-visual-training/README.md) | 30 attempts, 29 qualified; one audit-process shutdown failure remains failed |
-| [Budget-aware prefetch](https://github.com/DexForce/EmbodiChain/blob/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results/2026-10-22-budget-aware-prefetch/README.md) | Six capacity preflights and eight pilot runs; six primary outcomes/four pairs, with eager controls separate |
-| [Publication handoff](https://github.com/DexForce/EmbodiChain/blob/3829593c07392431282187ac0d810a8a4a0c5373/examples/ods/data_stream_demo/results/2026-10-23-publication-handoff/README.md) | Ten qualified pilot/diagnostic runs; earlier six-run smoke is functional qualification only |
+| [Delivery diagnostic](https://github.com/DexForce/EmbodiChain/blob/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results/2026-10-21/RESULTS.md) | 27 primary runs and nine diagnostics; measures delivery/decoding rather than training efficiency |
+| [Copy optimization](https://github.com/DexForce/EmbodiChain/blob/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results/2026-10-21-copy-optimization/README.md) | CPU copy timings and independent-storage checks; not an end-to-end speedup |
+| [Visual training](https://github.com/DexForce/EmbodiChain/blob/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results/2026-10-21-visual-training/README.md) | 30 attempts, 29 qualified; one audit-process shutdown failure remains failed |
+| [Budget-aware prefetch](https://github.com/DexForce/EmbodiChain/blob/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results/2026-10-22-budget-aware-prefetch/README.md) | Six capacity preflights and eight pilot runs; six primary outcomes/four pairs, with eager controls separate |
+| [Publication handoff](https://github.com/DexForce/EmbodiChain/blob/a0bf62ee668496cd40a217b7be2886cddf141f65/examples/ods/data_stream_demo/results/2026-10-23-publication-handoff/README.md) | Ten qualified pilot/diagnostic runs; earlier six-run smoke is functional qualification only |
 
 ## Measured limits
 
