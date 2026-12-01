@@ -173,7 +173,9 @@ inventory of IDs or backend-specific defaults.
 For a minimal projected workflow, start with
 [repeated pick/place](../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md).
 For measured handover, inspect the selected deployment and execution policy in
-`embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`.
+`embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`. The
+[Task Program recovery examples](../../../examples/sim/task_program/recovery/README.md)
+record injected faults, plan and workflow recovery, and measured acceptance.
 For fixed real-motion source binding and qualified expansion, use
 `embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.yaml`.
 It selects three real-source prototypes through verified asset references and

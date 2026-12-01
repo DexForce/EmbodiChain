@@ -8,7 +8,8 @@ Cached semantic analyses may serve several repeated calls. The runtime supplies
 the execution occurrence ID when grounding each original call; effect monitors,
 guards and commands inherit that ID rather than the cached analysis index.
 Direct compiler callers may omit the ID to retain workflow/index identity.
-Recovery-generated calls retain their separately analyzed workflow identity.
+Recovery calls have a separate invocation identity, including when a composite
+HandOver reuses the original analysis.
 
 `TaskProgramEnvironmentAdapter.create_bridge` accepts immutable
 `InvocationPolicyBinding` declarations sealing a named profile preset to a
@@ -25,9 +26,10 @@ mutate the Atomic engine. Selected presets must preserve the original effect
 assurance. Their existing action options, motion, tracking, recovery and runner
 settings own that call; unselected calls retain the host's runner override and
 normal preset resolution. Re-grounding an original call retains its selection
-and occurrence ID; derived workflow-recovery calls use their own identity and
-normal policy selection. These are typed integration declarations, not new
-Task Program language fields or configured-loader extensions.
+and occurrence ID. Derived recovery calls use normal policy selection. A
+composite HandOver reacquisition keeps the original occurrence's preset.
+These are typed integration declarations, not new Task Program language fields
+or configured-loader extensions.
 The manifest check owns profile/preset validation. Scene registry IDs belong to
 the host selection, not `SceneManifest`; the standard adapter checks them, while
 a host constructing `TaskProgramDemoBridge` directly must validate scene ownership.
@@ -88,6 +90,13 @@ state. Static analysis and fresh grounding reject a mismatched holder or missing
 held state in eligible rows. Check evidence against the `effect_spec.clauses`
 for that trace's boundary; the participant name and overall call status do not
 determine the expected raw value.
+
+For a verified pickup-to-release HandOver with zero skill retries and a
+positive workflow recovery budget, source grip loss hands the affected rows to
+the workflow. A recovery trace with role `reacquire` and call `hand_over`
+means the original composite plans again from the observed object pose and
+uses its own pickup, transfer and release gates. Each attempt consumes one
+workflow recovery cycle per affected row.
 
 `TaskProgramDemoBridge` never calls `env.step()`. It yields lazy
 `DemoSegment` values so the ordinary Gym executor retains stepping, recording,
@@ -195,6 +204,11 @@ control-grid alignment, conflict-free symbolic writes, an authoritative
 `ParallelCommandSafetyValidator`, and an explicit fail-fast barrier. Resource
 disjointness alone is not physical safety evidence. Nested parallel blocks are
 rejected.
+
+A semantic lane reports irreversible row losses during the control tick that
+observes them. The barrier masks those rows before merging command frames and
+cancels their peer lanes while surviving rows remain eligible. Rows explicitly
+handed to an enabled workflow recovery stay pending at their call boundary.
 
 A registered call payload is declarative and executable-free. The immutable
 integration must provide exactly one matching lowerer factory and fingerprint

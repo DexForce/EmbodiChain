@@ -5103,6 +5103,61 @@ def test_final_acceptance_rejects_invalid_refs_before_registration(
     assert config["id"] not in REGISTERED_ENVS
 
 
+@pytest.mark.parametrize("kind", ("press", "twist", "open_door"))
+def test_configured_control_factory_preserves_the_registered_identity(
+    kind: str,
+) -> None:
+    """Live lowerers expose the exact class-level identity required by the compiler."""
+    from embodichain.lab.sim.atomic_skills import OpenDoor, Press, Twist
+    from embodichain.lab.sim.affordance.interactions import (
+        OpenDoorAffordance,
+        PressAffordance,
+        TwistAffordance,
+    )
+
+    skill, affordance = {
+        "press": (Press, PressAffordance()),
+        "twist": (Twist, TwistAffordance(grasp_position=(0.0, 0.0, 0.0))),
+        "open_door": (
+            OpenDoor,
+            OpenDoorAffordance(
+                mesh_vertices=torch.tensor(
+                    [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0]]
+                ),
+                mesh_triangles=torch.tensor([[0, 1, 2]]),
+                rotation_axis=torch.tensor([0.0, 0.0, 1.0]),
+                axis_origin=(0.0, 0.0, 0.0),
+                joint_name="hinge",
+            ),
+        ),
+    }[kind]
+
+    factory = _decode_registered_lowerer(
+        {
+            "kind": kind,
+            "object_affordances": [{"object": "device", "affordance": "contact"}],
+        },
+        path="lowerer",
+    )
+    robot = object()
+    semantics = ObjectSemantics(
+        affordance=affordance,
+        geometry={},
+        label="device",
+        entity_id="device",
+    )
+    registry = SimpleNamespace(object_semantics=lambda *args, **kwargs: semantics)
+    lowerer = factory.create(
+        simulation=None,
+        robot=robot,
+        scene_registry=registry,
+        engine=SimpleNamespace(robot=robot),
+    )
+
+    assert type(lowerer).call_id == f"simulation.{kind}"
+    assert type(lowerer).target_descriptor == skill.descriptor()
+
+
 def test_cartesian_routes_lower_owned_batch_poses_and_reject_unknown_selectors() -> (
     None
 ):

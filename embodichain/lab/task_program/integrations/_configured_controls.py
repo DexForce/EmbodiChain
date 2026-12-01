@@ -71,9 +71,7 @@ _TYPES = {
 class _ControlLowerer(RegisteredSemanticLowerer):
     preserves_symbolic_state: ClassVar[bool] = True
 
-    def __init__(self, call_id: str, semantics: dict[str, ObjectSemantics]) -> None:
-        self.call_id = call_id
-        self.target_descriptor = _TYPES[call_id][0].descriptor()
+    def __init__(self, semantics: dict[str, ObjectSemantics]) -> None:
         self._semantics = semantics
 
     def lower(
@@ -114,10 +112,26 @@ class _ControlLowerer(RegisteredSemanticLowerer):
         return SemanticLowering(goal=goal_type(**kwargs))
 
 
+class _PressLowerer(_ControlLowerer):
+    call_id: ClassVar[str] = "simulation.press"
+    target_descriptor: ClassVar[SkillDescriptor] = Press.descriptor()
+
+
+class _TwistLowerer(_ControlLowerer):
+    call_id: ClassVar[str] = "simulation.twist"
+    target_descriptor: ClassVar[SkillDescriptor] = Twist.descriptor()
+
+
+class _OpenDoorLowerer(_ControlLowerer):
+    call_id: ClassVar[str] = "simulation.open_door"
+    target_descriptor: ClassVar[SkillDescriptor] = OpenDoor.descriptor()
+
+
 @dataclass(frozen=True, slots=True)
 class _ControlLowererFactory(RegisteredSemanticLowererFactory):
     object_affordances: tuple[tuple[str, str], ...]
     call_id: ClassVar[str]
+    _lowerer_type: ClassVar[type[_ControlLowerer]]
     revision: ClassVar[str] = "1"
 
     def __post_init__(self) -> None:
@@ -155,22 +169,25 @@ class _ControlLowererFactory(RegisteredSemanticLowererFactory):
             if type(value.affordance) is not _TYPES[self.call_id][3]:
                 raise TypeError("Control affordance does not match the Atomic Skill")
             semantics[object_id] = value
-        return _ControlLowerer(self.call_id, semantics)
+        return self._lowerer_type(semantics)
 
 
 @dataclass(frozen=True, slots=True)
 class _PressLowererFactory(_ControlLowererFactory):
-    call_id: ClassVar[str] = "simulation.press"
-    target_descriptor: ClassVar[SkillDescriptor] = Press.descriptor()
+    call_id: ClassVar[str] = _PressLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _PressLowerer.target_descriptor
+    _lowerer_type: ClassVar[type[_ControlLowerer]] = _PressLowerer
 
 
 @dataclass(frozen=True, slots=True)
 class _TwistLowererFactory(_ControlLowererFactory):
-    call_id: ClassVar[str] = "simulation.twist"
-    target_descriptor: ClassVar[SkillDescriptor] = Twist.descriptor()
+    call_id: ClassVar[str] = _TwistLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _TwistLowerer.target_descriptor
+    _lowerer_type: ClassVar[type[_ControlLowerer]] = _TwistLowerer
 
 
 @dataclass(frozen=True, slots=True)
 class _OpenDoorLowererFactory(_ControlLowererFactory):
-    call_id: ClassVar[str] = "simulation.open_door"
-    target_descriptor: ClassVar[SkillDescriptor] = OpenDoor.descriptor()
+    call_id: ClassVar[str] = _OpenDoorLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _OpenDoorLowerer.target_descriptor
+    _lowerer_type: ClassVar[type[_ControlLowerer]] = _OpenDoorLowerer

@@ -52,6 +52,7 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceGoal,
     PlaceOptions,
     PlanningContext,
+    RecoveryPolicy,
     RobotObservation,
     SceneEntityPose,
     SkillDescriptor,
@@ -118,6 +119,7 @@ from embodichain.lab.task_program.semantics.profiles import (
     RobotResource,
     RobotSkillProfile,
     SkillPolicyPreset,
+    WorkflowRecoveryPolicy,
 )
 from embodichain.lab.task_program.semantics.scene import (
     ContainerAffordance,
@@ -1142,17 +1144,30 @@ def test_place_effect_spec_binds_source_and_verified_detach_baseline() -> None:
 
 
 @pytest.mark.parametrize(
-    "final_target",
-    [None, SemanticPose((0.0, -0.2, 0.6), (0.0, 0.0, 0.0, 1.0))],
+    "final_target, skill_retries, workflow_attempts, retry_source_loss",
+    [
+        (None, 0, 0, True),
+        (SemanticPose((0.0, -0.2, 0.6), (0.0, 0.0, 0.0, 1.0)), 0, 2, False),
+        (None, 1, 2, True),
+    ],
 )
 def test_handover_effect_spec_binds_source_and_destination_relations(
     final_target: SemanticPose | None,
+    skill_retries: int,
+    workflow_attempts: int,
+    retry_source_loss: bool,
 ) -> None:
     registry, _ = _scene_registry()
     provider = _DualCenterHandOverProvider()
     compiler, _ = _compiler(
         registry,
-        profile=_dual_profile(),
+        profile=_dual_profile(
+            preset=_preset(
+                "safe",
+                recovery_policy=RecoveryPolicy(max_skill_retries=skill_retries),
+                workflow_recovery_policy=WorkflowRecoveryPolicy(workflow_attempts),
+            )
+        ),
         handover_pose_providers=(provider,),
     )
     workflow = compiler.analyze(
@@ -1213,7 +1228,7 @@ def test_handover_effect_spec_binds_source_and_destination_relations(
     assert source_guard.baseline is HeldObjectGuardBaseline.PLANNED_EFFECT
     assert source_guard.task_state_key == "left"
     assert source_guard.invalidation_task_state_keys == ("left",)
-    assert source_guard.retry_action is True
+    assert source_guard.retry_action is retry_source_loss
     assert destination_guard.active_segments == ("handover_release", "place")
     assert destination_guard.baseline is HeldObjectGuardBaseline.PLANNED_EFFECT
     assert destination_guard.task_state_key == "right"
