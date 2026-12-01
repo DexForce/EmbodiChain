@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import torch
 import pytest
 from tensordict import TensorDict
@@ -245,6 +246,28 @@ def test_local_and_ods_training_updates_match(tmp_path, backend_factory):
         torch.testing.assert_close(
             value, remote.learner.model.state_dict()[key], rtol=0, atol=0
         )
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "snapshots/events.jsonl").read_text().splitlines()
+    ]
+    labels = [
+        json.loads(line)
+        for line in (tmp_path / "snapshots/label_events.jsonl").read_text().splitlines()
+    ]
+    assert {e["event"] for e in events} == {"snapshot", "archived", "first_update"}
+    ready = {
+        (episode, frame): e["monotonic_ns"]
+        for e in labels
+        for episode, frame in zip(e["episode_ids"], e["frame_indices"])
+    }
+    first_updates = [e for e in events if e["event"] == "first_update"]
+    seen = set()
+    for e in first_updates:
+        for sample_id in e["sample_ids"]:
+            key = tuple(sample_id)
+            assert key not in seen
+            assert e["monotonic_ns"] >= ready[key]
+            seen.add(key)
 
 
 def test_streaming_variant_uses_coverage_and_closes_its_worker(
@@ -269,3 +292,5 @@ def test_streaming_variant_uses_coverage_and_closes_its_worker(
     assert backend.engine is None
     state = torch.load(result["checkpoint"], weights_only=True)
     assert state["kind"] == "streaming-dagger-warm-start-v1"
+    assert state["expert_id"] == Expert.expert_id
+    assert state["coverage"]["target_anchors"] == 32

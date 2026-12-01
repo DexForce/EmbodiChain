@@ -24,6 +24,7 @@ from dataclasses import asdict
 import importlib
 import json
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 import torch
@@ -38,6 +39,11 @@ from .dataset import DaggerDataset, _cat
 from .types import CollectionRequest, ExpertPolicy, PolicyAdapter
 
 __all__ = ["ODSDaggerCollector", "dagger_record_spec", "fill_dagger_group"]
+
+
+def _append_event(path: Path, event: Mapping[str, Any]) -> None:
+    with path.open("a") as stream:
+        stream.write(json.dumps(dict(event), allow_nan=False) + "\n")
 
 
 def dagger_record_spec(
@@ -130,6 +136,7 @@ class ODSDaggerCollector:
         factory_options: JSON model, normalization, expert and collector settings.
         timeout: Maximum seconds waiting for each publication.
         copy_frames: Maximum frames copied per row at once.
+        telemetry: Record same-host monotonic label/publication/first-update events.
 
     The factory is explicit so policy construction is installable and does not
     pickle arbitrary live models. ODS generation and policy version are separate.
@@ -148,6 +155,7 @@ class ODSDaggerCollector:
         factory_options: Mapping[str, Any] | None = None,
         timeout: float = 600.0,
         copy_frames: int = 32,
+        telemetry: bool = True,
     ) -> None:
         if worker_factory.count(":") != 1 or not all(worker_factory.split(":")):
             raise ValueError("Worker factory must be module:function")
@@ -165,6 +173,9 @@ class ODSDaggerCollector:
         )
         self.options = json.loads(_json(dict(factory_options or {})))
         self.timeout, self.copy_frames = timeout, copy_frames
+        self.telemetry = telemetry
+        self._session_id = uuid.uuid4().hex
+        self._first_updates: set[tuple[int, int]] = set()
         self.engine: Any = None
         self._generation = 0
         self._remaining = 0
@@ -265,10 +276,25 @@ class ODSDaggerCollector:
             factory=self.worker_factory,
             options=self.options,
             record_spec=self.spec,
+            label_events=(
+                str(self.directory / "label_events.jsonl") if self.telemetry else None
+            ),
+            session_id=self._session_id,
         )
         _atomic_write(
             self.directory / "request.json", lambda f: f.write(_json(description))
         )
+        if self.telemetry:
+            _append_event(
+                self.directory / "events.jsonl",
+                dict(
+                    event="snapshot",
+                    session_id=self._session_id,
+                    policy_version=request.policy_version,
+                    monotonic_ns=time.monotonic_ns(),
+                    policy_sha256=description["sha256"],
+                ),
+            )
         self._remaining = request.episodes // width
         if self._generation == 0:
             self.engine.start()
@@ -310,6 +336,11 @@ class ODSDaggerCollector:
                 raise TimeoutError("DAgger publication exceeded its finite wait budget")
             time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
         keys = ["valid", *self.cfg.payload_fields]
+        timestamp_key = "ods_published_at_monotonic_ns"
+        if timestamp_key in self.engine.shared_buffer.keys():
+            keys.append(timestamp_key)
+        received_ns = time.monotonic_ns()
+        published_ns = None
         width = self.engine.resolved_gym_config.get("num_envs", 1)
         capacity = self.engine.shared_buffer.shape[1]
         eligible: dict[int, list[int]] = {}
@@ -323,6 +354,8 @@ class ODSDaggerCollector:
                 )[0]
                 mask = block["valid"].bool()
                 if mask.any():
+                    if timestamp_key in block.keys():
+                        published_ns = int(block[timestamp_key][mask][0])
                     records = _unpack(block, self.spec, mask)
                     self.dataset.append(records)
                     for episode, frame in zip(
@@ -333,7 +366,52 @@ class ODSDaggerCollector:
         self._remaining -= 1
         self._inflight = False
         self._unacknowledged.add(self._generation)
+        if self.telemetry:
+            _append_event(
+                self.directory / "events.jsonl",
+                dict(
+                    event="archived",
+                    session_id=self._session_id,
+                    generation=self._generation,
+                    published_monotonic_ns=published_ns,
+                    received_monotonic_ns=received_ns,
+                    monotonic_ns=time.monotonic_ns(),
+                    manifest=manifest,
+                    episode_ids=list(eligible),
+                ),
+            )
         return dict(generation=self._generation, manifest=manifest, frames=eligible)
+
+    def record_update(self, record: Mapping[str, Any], *, update: int) -> None:
+        """Record each anchor's first successful optimizer use in this session.
+
+        Args:
+            record: Sample identities from the owned dataset batch.
+            update: Successful synchronized optimizer update counter.
+
+        Session identity distinguishes recovery and repeated evaluation runs.
+        This diagnostic does not grant ODS recycling credits.
+        """
+        if not self.telemetry:
+            return
+        identities = dict.fromkeys(
+            zip(record["episode_id"].tolist(), record["frame_index"].tolist())
+        )
+        fresh = [
+            identity for identity in identities if identity not in self._first_updates
+        ]
+        if fresh:
+            _append_event(
+                self.directory / "events.jsonl",
+                dict(
+                    event="first_update",
+                    session_id=self._session_id,
+                    monotonic_ns=time.monotonic_ns(),
+                    update=update,
+                    sample_ids=fresh,
+                ),
+            )
+            self._first_updates.update(fresh)
 
     def acknowledge(self, generation: int) -> None:
         """Release a durably ingested group, after any caller-owned coverage gate.
@@ -404,6 +482,18 @@ def fill_dagger_group(
         if expert.expert_id != description["expert_id"]:
             raise ValueError("Worker expert identity differs from the requested expert")
         request = CollectionRequest(**description["request"])
+        if description.get("label_events"):
+            previous_observer = collector.on_labels
+
+            def observe_labels(event: Mapping[str, Any]) -> None:
+                _append_event(
+                    Path(description["label_events"]),
+                    {**event, "session_id": description["session_id"]},
+                )
+                if previous_observer:
+                    previous_observer(event)
+
+            collector.on_labels = observe_labels
         session = dict(
             identity=identity,
             request=request,

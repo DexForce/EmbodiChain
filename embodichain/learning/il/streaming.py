@@ -239,6 +239,7 @@ class StreamingDaggerTrainer:
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
                 sampler.set_state(candidate.get_state())
+                self.backend.record_update(record, update=self.learner.num_updates)
                 if self.coverage:
                     consumed = batch.masks["valid"].reshape(len(indices), -1)
                     self.coverage.commit(
@@ -254,6 +255,8 @@ class StreamingDaggerTrainer:
                 schema=dataset.schema,
                 encoder_id=dataset.encoder_id,
                 replay=self.replay.state_dict(),
+                coverage=None if self.coverage is None else self.coverage.cfg.to_dict(),
+                expert_id=self.expert.expert_id,
                 sampler=sampler.get_state(),
                 last_metrics=metrics,
                 releases=releases,

@@ -134,6 +134,13 @@ queries and optimizer budgets in separate experiments, use at least five seeds,
 and report pure-student success, stage success, independent scene coverage and
 label latency. These mechanisms do not currently claim a measured learning gain.
 
+ODS writes snapshot, archival and first-successful-update events to events.jsonl
+and CPU-ready label events to label_events.jsonl in its snapshot directory.
+Join episode/frame IDs within the session to measure label-to-update delay;
+publication uses the native producer timestamp when available. These clocks
+are monotonic on one host. First-use accounting is session-local and resets
+when a new backend instance is created. Telemetry can be disabled explicitly.
+
 ## Focused validation and measurement
 
 ```bash

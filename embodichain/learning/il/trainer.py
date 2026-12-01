@@ -215,14 +215,24 @@ class DaggerTrainer:
                     candidate = torch.Generator(device="cpu")
                     candidate.set_state(self.sampler.get_state())
                     if self.replay_policy is None:
-                        batch = view.sample(self.cfg.batch_size, generator=candidate)
+                        indices = torch.randint(
+                            view.size,
+                            (self.cfg.batch_size,),
+                            generator=candidate,
+                            device="cpu",
+                        )
                     else:
                         indices = self.replay_policy.sample_indices(
                             view, self.cfg.batch_size, candidate
                         )
-                        batch = view.encoder(view.read(indices))
-                    batch = batch.to(device)
+                    record = view.read(indices)
+                    batch = view.encoder(record).to(device)
                     metrics = self.learner.update(batch)
+                    record_update = getattr(self.collector, "record_update", None)
+                    if record_update:
+                        if device.type == "cuda":
+                            torch.cuda.synchronize(device)
+                        record_update(record, update=self.learner.num_updates)
                     self.sampler.set_state(candidate.get_state())
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)

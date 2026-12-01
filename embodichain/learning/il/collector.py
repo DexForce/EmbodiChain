@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
+import time
 import torch
 
 from embodichain.data_pipeline.datasets.tensor_shards import _map
@@ -41,6 +42,8 @@ class DaggerCollector:
         request_stages: Optional task-owned acquisition-distribution callback.
         outcome: Optional post-step (info, done) to (success, known) Boolean flags.
             Without it, a Boolean per-lane info["success"] is used when present.
+        on_labels: Optional CPU-ready label timing observer. It receives identities
+            and a host monotonic timestamp, never privileged observations.
 
     Partial resets use reset(options={"reset_ids": ids}) and must return a full
     batch. Returned observations may alias the simulator; stored pre-action
@@ -59,6 +62,7 @@ class DaggerCollector:
         outcome: (
             Callable[[Any, torch.Tensor], tuple[torch.Tensor, torch.Tensor]] | None
         ) = None,
+        on_labels: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> None:
         if type(max_episode_steps) is not int or max_episode_steps < 1:
             raise ValueError("A finite positive episode bound is required")
@@ -68,6 +72,7 @@ class DaggerCollector:
         self.stage = stage
         self.request_stages = request_stages
         self.outcome = outcome
+        self.on_labels = on_labels
 
     @torch.no_grad()
     def collect(
@@ -161,6 +166,22 @@ class DaggerCollector:
                 targets, valid = targets.unsqueeze(1), valid.unsqueeze(1)
             targets = targets.detach().cpu().clone()
             valid = valid.detach().cpu().clone()
+            if self.on_labels:
+                self.on_labels(
+                    dict(
+                        event="labels",
+                        monotonic_ns=time.monotonic_ns(),
+                        policy_version=request.policy_version,
+                        episode_ids=(
+                            (request.round_index << 32)
+                            + offsets[selected]
+                            + completed[selected]
+                        )
+                        .cpu()
+                        .tolist(),
+                        frame_indices=frames[selected].cpu().tolist(),
+                    )
+                )
             stage = self.stage(obs) if self.stage else torch.zeros_like(ids)
             stage = stage[selected.to(stage.device)].detach().cpu().clone()
             next_obs, _, terminated, truncated, info = self.env.step(commands)
