@@ -1,5 +1,9 @@
 # Rebuild and audit the retained results
 
+Download [the original raw log archive](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/ods/2026-10-22-budget-aware-prefetch/raw-logs.tar.gz)
+and save it as `raw-logs.tar.gz`. The [archive SHA-256 manifest](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/SHA256SUMS)
+records its digest.
+
 Use the py311 environment from the demo README, from the repository root.
 The original run root is `/tmp/ods-visual-budget-prefetch-20261022`.
 The implementation is frozen at `915510b58`; later changes only add evidence

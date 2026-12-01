@@ -1,5 +1,9 @@
 # Evidence packaging
 
+Download [the original raw log archive](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/ods/2026-10-21-visual-training/raw-logs.tar.gz)
+and save it as `raw-logs.tar.gz`. The [archive SHA-256 manifest](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/SHA256SUMS)
+records its digest.
+
 Main report inputs preserve original measured bytes under `main/`, including initial contracts, process records and supervisor training launches required by the fairness gates. Re-render with `python -m examples.ods.data_stream_demo.training_report MAIN_PATH --output SCRATCH_PATH`. All 30 outcomes remain present.
 
 Original text/JSON/event/resource/context logs and earlier failed/development/smoke/wait/calibration attempts are stored in `raw-logs.tar.gz`; `raw-log-files.json` records every member's original SHA256. Extract to a separate scratch directory for independent event reconstruction. For log-only re-audit without the external GB checkpoints, use this script with --mode audit --skip-checkpoints --formal SCRATCH/formal --protocol protocol.json; the new audit explicitly records checkpoint verification as not requested. No success or slow run is selected away.
