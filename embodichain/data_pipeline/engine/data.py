@@ -56,6 +56,7 @@ from embodichain.data_pipeline.datasets.sequence import (
 )
 
 __all__ = [
+    "LabelledGroup",
     "OnlineDataEngine",
     "OnlineDataEngineCfg",
     "OnlineDataEngineState",
@@ -68,6 +69,44 @@ if TYPE_CHECKING:
     from embodichain.lab.gym.envs.demo import DemoEpisodeResult
 
 _ERROR_BUFFER_SIZE = 64 * 1024
+
+
+@dataclass(frozen=True)
+class LabelledGroup:
+    """Qualified expert supervision in absolute episode coordinates.
+
+    The runner fills its reserved TensorDict rows before returning. Each length
+    is the exclusive end of its contiguous labelled fragment. Physical task
+    outcomes are independent of label admission.
+    """
+
+    lengths: tuple[int, ...]
+    task_success: tuple[bool, ...]
+    instruction: str
+
+    def validate(self, buffer: TensorDict) -> None:
+        """Validate all rows before any generation becomes visible."""
+        rows, capacity = buffer.batch_size
+        if len(self.lengths) != rows or len(self.task_success) != rows:
+            raise ValueError("One fragment and physical outcome are required per row")
+        for row, end in enumerate(self.lengths):
+            valid = buffer["valid"][row].nonzero().flatten()
+            if type(end) is not int or not 0 < end <= capacity or not len(valid):
+                raise ValueError("Labelled fragments require nonempty in-range windows")
+            begin = end - len(valid)
+            if begin < 0 or not torch.equal(
+                valid, torch.arange(begin, end, device=valid.device)
+            ):
+                raise ValueError(
+                    "Labelled frames must form one contiguous absolute-time fragment"
+                )
+            continuity = buffer["continuity_id"][row, begin:end]
+            if (continuity < 0).any() or (continuity != continuity[0]).any():
+                raise ValueError("Invalid fragment continuity")
+            if not torch.isfinite(buffer["actions"][row, begin:end]).all():
+                raise ValueError("Nonfinite expert action")
+            if type(self.task_success[row]) is not bool:
+                raise ValueError("A physical outcome must be a Boolean")
 
 
 def _validate_group_sample(
@@ -412,6 +451,14 @@ class OnlineDataEngineCfg:
     camera_color_channels: Literal[3, 4] = 4
     """Stored camera channels. Select 3 for RGB-only rollout consumers."""
 
+    labelled_group_runner: str | None = None
+    """Optional grouped producer called with env, buffer, generation and should_stop.
+
+    It owns collection and writes tensors only within the provided reserved rows,
+    marking supervised pre-action frames valid. Return a LabelledGroup after
+    every row contains a distinct qualified fragment.
+    """
+
 
 def _validate_recording_config(cfg: OnlineDataEngineCfg) -> None:
     """Require an explicit ordered contract when recording policy requests."""
@@ -433,6 +480,18 @@ def _validate_recording_config(cfg: OnlineDataEngineCfg) -> None:
         raise ValueError(
             "action_contracts are only valid for policy_request recording."
         )
+    if cfg.labelled_group_runner is not None:
+        runner = cfg.labelled_group_runner
+        if cfg.episode_runner is not None or cfg.group_min_draws is None:
+            raise ValueError(
+                "A labelled group runner requires grouped mode and its own runner"
+            )
+        if (
+            not isinstance(runner, str)
+            or runner.count(":") != 1
+            or not all(x.strip() for x in runner.split(":"))
+        ):
+            raise ValueError("labelled_group_runner must identify a module:function")
     if cfg.episode_runner is not None and (
         not isinstance(cfg.episode_runner, str)
         or cfg.episode_runner.count(":") != 1
@@ -724,7 +783,7 @@ def _validate_worker_dimensions(env: object, cfg: OnlineDataEngineCfg) -> None:
 
 def _populate_language_indices(
     buffer: TensorDict,
-    result: "DemoEpisodeResult",
+    result: "DemoEpisodeResult | LabelledGroup",
     registry: SharedLanguageRegistry,
 ) -> None:
     """Assign immutable text indices before publishing a successful write window."""
@@ -922,6 +981,11 @@ def _run_sim_worker(
         if not callable(episode_runner):
             raise TypeError("episode_runner must resolve to a callable.")
 
+    fragment_runner = None
+    if cfg.labelled_group_runner:
+        module, function = cfg.labelled_group_runner.split(":")
+        fragment_runner = getattr(importlib.import_module(module), function)
+
     # Build env config from the gym configuration dictionary.
     env_cfg = config_to_cfg(
         gym_config,
@@ -1033,6 +1097,21 @@ def _run_sim_worker(
                     # after a shorter replacement episode.
                     env.get_wrapper_attr("set_rollout_buffer")(tmp_buffer)
                     _validate_worker_dimensions(env, cfg)
+                    if fragment_runner is not None:
+                        result = fragment_runner(
+                            env,
+                            buffer=tmp_buffer,
+                            generation=generation,
+                            should_stop=close_signal.is_set,
+                        )
+                        if close_signal.is_set():
+                            return
+                        if not isinstance(result, LabelledGroup):
+                            raise TypeError(
+                                "A labelled group runner must return LabelledGroup"
+                            )
+                        result.validate(tmp_buffer)
+                        break
                     if cfg.episode_runner is None:
                         env.reset(options={"save_data": False})
                     result = episode_runner(
@@ -1063,7 +1142,9 @@ def _run_sim_worker(
                         f"{result.terminal_reason}."
                     )
 
-                if result is None or not (result.completed and result.all_success):
+                if not isinstance(result, LabelledGroup) and (
+                    result is None or not (result.completed and result.all_success)
+                ):
                     raise RuntimeError(
                         f"Failed to generate rollout {rollout_idx + 1} after "
                         f"{cfg.max_generation_attempts} attempts."

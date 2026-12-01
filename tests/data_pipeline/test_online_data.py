@@ -2928,3 +2928,73 @@ def test_group_retirement_copies_owned_anchors_with_live_padding() -> None:
     saved = episodes[1]["obs"].clone()
     buf["obs"][1].fill_(123.0)
     torch.testing.assert_close(episodes[1]["obs"], saved)
+
+
+def test_labelled_fragment_preserves_absolute_time_after_unsuccessful_episode():
+    from embodichain.data_pipeline.engine.data import LabelledGroup
+
+    valid = torch.tensor([[False, True, True, False]])
+    buf = TensorDict(
+        dict(
+            valid=valid,
+            continuity_id=torch.tensor([[-1, 7, 7, -1]]),
+            actions=torch.tensor([[[0.0], [4.0], [5.0], [0.0]]]),
+        ),
+        batch_size=[1, 4],
+    )
+    group = LabelledGroup((3,), (False,), "place")
+    group.validate(buf)
+    engine_module._populate_provenance(
+        buf.update(
+            {
+                key: torch.zeros_like(valid, dtype=torch.long)
+                for key in (
+                    "ods_run_id",
+                    "ods_generation",
+                    "ods_episode_id",
+                    "ods_frame_index",
+                    "ods_accepted_at_ns",
+                )
+            }
+        ),
+        run_id=5,
+        generation=3,
+        episode_start=20,
+        accepted_at_ns=0,
+    )
+    assert buf["ods_frame_index"].tolist() == [[-1, 1, 2, -1]]
+    batch = engine_module._group_anchors(
+        buf,
+        valid,
+        buf["continuity_id"],
+        torch.tensor([0]),
+        torch.tensor([2]),
+        2,
+        ["ods_frame_index"],
+    )
+    assert batch["action_is_pad"].tolist() == [[False, True]]
+    assert batch["actions"].flatten().tolist() == [5.0, 5.0]
+
+
+@pytest.mark.parametrize("bad", ["empty", "hole", "nonfinite", "boundary"])
+def test_labelled_fragment_rejects_invalid_supervision(bad):
+    from embodichain.data_pipeline.engine.data import LabelledGroup
+
+    buf = TensorDict(
+        dict(
+            valid=torch.ones(1, 3, dtype=torch.bool),
+            continuity_id=torch.zeros(1, 3, dtype=torch.long),
+            actions=torch.ones(1, 3, 1),
+        ),
+        batch_size=[1, 3],
+    )
+    if bad == "empty":
+        buf["valid"].zero_()
+    if bad == "hole":
+        buf["valid"][0, 1] = False
+    if bad == "nonfinite":
+        buf["actions"][0, 1] = float("nan")
+    if bad == "boundary":
+        buf["continuity_id"][0, 2] = 1
+    with pytest.raises(ValueError):
+        LabelledGroup((3,), (True,), "place").validate(buf)

@@ -263,3 +263,12 @@ fails generation through the existing worker-error channel before publishing an
 incomplete rollout; create a new engine with adequate capacity rather than
 reusing IDs. See `tests/data_pipeline/test_online_language.py` for forkserver,
 spawn DataLoader, frozen sample, failure, and half-open range coverage.
+
+
+Grouped runners that publish expert-labelled fragments receive the reserved
+buffer and generation in `labelled_group_runner`. Fill a contiguous valid
+interval per row at the original control indices and return `LabelledGroup`
+with exclusive ends and physical outcomes. The worker qualifies the supervised
+windows before applying normal provenance, language and publication accounting.
+A failed episode can contain a valid intervention. Store outcome and policy
+identity with the source receipt when the learner needs that attribution.
