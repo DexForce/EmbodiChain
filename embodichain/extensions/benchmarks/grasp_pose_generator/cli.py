@@ -31,7 +31,7 @@ import math
 import os
 import tempfile
 import xml.etree.ElementTree as ET
-from itertools import product
+from itertools import islice, product
 from pathlib import Path
 from typing import TypedDict
 
@@ -57,6 +57,7 @@ from ._reporting import (
 
 __all__ = ["main"]
 
+_RUN_CANDIDATES = 512
 _BASE_PROTOCOL = dict(
     lift_m=0.10,
     clearance_m=0.02,
@@ -173,13 +174,21 @@ def _load_suite(path: Path) -> tuple[dict, Path, dict | None]:
 
 
 def _trial_protocol(
-    physics: str, close_wait_steps: int, enable_disturbance: bool, visual: dict | None
+    physics: str,
+    close_wait_steps: int,
+    enable_disturbance: bool,
+    visual: dict | None,
+    *,
+    arena_limit: int,
+    candidate_limit: int | None,
 ) -> dict:
     protocol = dict(
         _BASE_PROTOCOL,
         version=_PROTOCOL_VERSION,
         close_wait_steps=close_wait_steps,
         enable_disturbance=enable_disturbance,
+        arena_limit=arena_limit,
+        candidate_limit=candidate_limit,
         **_physics_protocol(physics),
     )
     if enable_disturbance:
@@ -190,7 +199,6 @@ def _trial_protocol(
         protocol,
         mode="visual_check",
         num_envs=1,
-        candidate_limit=1,
         sample_count=visual["sample_count"],
     )
 
@@ -267,7 +275,6 @@ def _generate(
     sample_count=None,
     *,
     collision_threshold=0.0,
-    grid_xy=None,
 ):
     import torch
     from embodichain.lab.sim.utility.gripper_geometry import (
@@ -286,7 +293,7 @@ def _generate(
         algorithm_cfg=(
             AntipodalGraspPoseGeneratorCfg(sample_count=sample_count, max_candidates=1)
             if sample_count is not None
-            else None
+            else AntipodalGraspPoseGeneratorCfg(max_candidates=_RUN_CANDIDATES)
         ),
         collision_geometry=build_gripper_collision_geometry(
             defaults | {"joint_commands": v.cfg.joint_commands},
@@ -301,10 +308,6 @@ def _generate(
     np.random.seed(seed)
     torch.manual_seed(seed)
     pose = v.initial
-    if grid_xy is not None:
-        # Sample in the station frame so grid translation cannot bias ranking.
-        pose = pose.clone()
-        pose[:2, 3] -= pose.new_tensor(grid_xy)
     poses, widths, cost = gen.get_grasp_candidates(
         mesh_vertices=vertices[0],
         mesh_triangles=faces[0],
@@ -355,8 +358,8 @@ def _packaged_hand_files(urdf: Path) -> dict[str, str]:
     return digests
 
 
-def _case_trials(spec, method, source, root, out, args, *, cell=None):
-    """Yield a station request, then candidate batches; checkpoint received results."""
+def _run_case(spec, method, source, root, out, args):
+    """Freeze the ranked candidates, then test one pending rank per physical arena."""
     from embodichain.lab.sim.cfg import RigidObjectCfg
 
     enable_disturbance = _enable_disturbance(spec)
@@ -379,6 +382,9 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
     root_from_tcp = spec.get("root_from_tcp")
     close_wait_steps = _close_wait_steps(spec)
     visual = spec.get("visual_check") if args.command == "run" else None
+    candidate_limit = _RUN_CANDIDATES if args.command == "run" else None
+    if visual is not None:
+        candidate_limit = 1
     gripper_urdf = None
     gripper_files = {}
     if "gripper_urdf" in spec:
@@ -394,6 +400,8 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
         )
     protocol = {
         "version": _PROTOCOL_VERSION,
+        "candidate_limit": candidate_limit,
+        "arena_limit": args.num_envs,
         **_physics_protocol(args.physics),
         "gripper_defaults": defaults,
         "dexsim": version("dexsim-engine"),
@@ -403,11 +411,13 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
     if gripper_urdf is not None:
         protocol["gripper_files"] = gripper_files
     case["protocol"] = _trial_protocol(
-        args.physics, close_wait_steps, enable_disturbance, visual
+        args.physics,
+        close_wait_steps,
+        enable_disturbance,
+        visual,
+        arena_limit=args.num_envs,
+        candidate_limit=candidate_limit,
     )
-    if cell is not None:
-        protocol["grid"] = cell
-        case["protocol"]["grid"] = cell
     case["provenance"] = protocol
     checkpoint_spec = spec
     if args.command == "run" and "open_qpos" in spec:
@@ -423,29 +433,12 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
     ).encode()
     name = hashlib.sha256(encoded).hexdigest()
     path = out / (name + ".json")
-    if args.resume and path.exists():
-        prior = json.loads(path.read_text())
-        if prior.get("finished"):
-            return prior
-    if cell is None:
-        import psutil
-        import torch
-
-        clock = time.perf_counter()
-        process = psutil.Process()
-        initial_rss = process.memory_info().rss
-        device = torch.device("cuda:0")
-        torch.cuda.init()
-        initial_gpu = torch.cuda.memory_allocated(device)
-        torch.cuda.reset_peak_memory_stats(device)
-    cfg = RigidObjectCfg.from_dict(rigid)
-    if not args.headless:
-        label = f"{spec['category']} / {spec['object']} with {spec['gripper']}"
-        if cell is not None:
-            label += f" at grid cell {cell['index']} {cell['xy_m']} m"
-        print(f"Preparing {label}", flush=True)
-    v = yield dict(
-        object_cfg=cfg,
+    resumed = args.resume and path.exists()
+    if resumed:
+        case = json.loads(path.read_text())
+        if case.get("finished"):
+            return case
+    options = dict(
         gripper=spec["gripper"],
         variant=variant,
         gripper_urdf=gripper_urdf,
@@ -460,56 +453,140 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
         close_wait_steps=close_wait_steps,
         enable_disturbance=enable_disturbance,
     )
-    if args.resume and path.exists():
-        case = json.loads(path.read_text())
-        poses = _poses(case["poses"])
-    else:
-        if not args.headless and source is None:
-            print(f"Generating grasp candidates for {label}", flush=True)
-        candidates = (
-            source
-            if source is not None
-            else _generate(
-                v,
-                defaults,
-                root_from_tcp,
-                spec["seed"],
-                spec.get("approach_direction", [0, 0, -1]),
-                sample_count=visual["sample_count"] if visual is not None else None,
-                collision_threshold=spec.get("collision_threshold", 0.0),
-                grid_xy=cell["xy_m"] if cell is not None else None,
+    try:
+        options["object_cfg"] = RigidObjectCfg.from_dict(rigid)
+        return _evaluate_case(case, source, options, defaults, path, args)
+    except Exception as exc:
+        if args.command != "run" or "poses" not in case:
+            raise
+        # Keep all observations available at the point of failure. Each complete
+        # batch is already checkpointed; the next attempt can resume its ranks.
+        return dict(case, finished=False, error=str(exc) or type(exc).__name__)
+
+
+def _evaluate_case(case, source, options, defaults, path, args):
+    import psutil
+    import torch
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+
+    spec = case["case_config"]
+    visual = spec.get("visual_check") if args.command == "run" else None
+    label = f"{spec['category']} / {spec['object']} with {spec['gripper']}"
+    clock = time.perf_counter()
+    process = psutil.Process()
+    initial_rss = process.memory_info().rss
+    device = torch.device("cuda:0")
+    initial_gpu = torch.cuda.memory_allocated(device)
+    if source is None or len(source):
+        torch.cuda.init()
+        torch.cuda.reset_peak_memory_stats(device)
+    validator = None
+    try:
+        if "poses" in case:
+            poses = _poses(case["poses"])
+        else:
+            candidates = source
+            if candidates is None:
+                # Only one settled pose and one semantic mesh enter the generator.
+                validator = GraspValidator(num_envs=1, **options)
+                if not args.headless:
+                    print(f"Generating grasp candidates for {label}", flush=True)
+                candidates = _generate(
+                    validator,
+                    defaults,
+                    options["root_from_tcp"],
+                    spec["seed"],
+                    spec.get("approach_direction", [0, 0, -1]),
+                    sample_count=visual["sample_count"] if visual is not None else None,
+                    collision_threshold=spec.get("collision_threshold", 0.0),
+                )
+                case["initial"] = validator.initial.cpu().tolist()
+            candidates = candidates[: case["protocol"]["candidate_limit"]]
+            poses = _poses([c["T_object_tcp"] for c in candidates])
+            case.update(
+                count=len(poses),
+                poses=poses.tolist(),
+                trial_id_prefix=path.stem,
+                candidate_metadata=[
+                    {k: v for k, v in c.items() if k != "T_object_tcp"}
+                    for c in candidates
+                ],
             )
+            _save(path, case)
+
+        completed = {r["rank"]: r for r in case["trials"] if r["status"] == "ok"}
+        pending = [rank for rank in range(1, len(poses) + 1) if rank not in completed]
+        arena_count = min(len(pending), args.num_envs)
+        if arena_count:
+            if validator is not None and arena_count > 1:
+                validator.close()
+                validator = None
+            if validator is None:
+                frozen = case.get("initial")
+                if frozen is not None:
+                    # The recorded resting transform includes the configured rotation.
+                    options["rotation_shift_deg"] = None
+                validator = GraspValidator(
+                    num_envs=arena_count, settle_on_init=frozen is None, **options
+                )
+                if frozen is not None:
+                    validator.restore_placement(np.asarray(frozen))
+                else:
+                    case["initial"] = validator.initial.cpu().tolist()
+                    _save(path, case)
+            print(
+                f"{label}: {len(pending)} pending grasps, {arena_count} arenas",
+                flush=True,
+            )
+            _validate_ranks(
+                validator,
+                poses,
+                pending,
+                completed,
+                arena_count,
+                case,
+                path,
+                label if not args.headless else None,
+            )
+        elif not args.headless and not len(poses):
+            print(f"No grasp candidates for {label}. Skipping playback.", flush=True)
+        case["finished"] = len(completed) == len(poses) and all(
+            r["status"] == "ok" for r in completed.values()
         )
-        if args.command == "run":
-            candidates = candidates[:1] if visual is not None else candidates[:10]
-        poses = _poses([c["T_object_tcp"] for c in candidates])
-        case["candidate_metadata"] = [
-            {k: v for k, v in c.items() if k != "T_object_tcp"} for c in candidates
-        ]
-        case.update(
-            count=len(poses),
-            poses=poses.tolist(),
-            initial=v.initial.cpu().tolist(),
-            trial_id_prefix=name,
-        )
+        case["performance"] = {
+            "validation_arenas": arena_count,
+            "cost_time_ms": 1000 * (time.perf_counter() - clock),
+            "cpu_delta_mb": (process.memory_info().rss - initial_rss) / 2**20,
+            "gpu_delta_mb": (torch.cuda.memory_allocated(device) - initial_gpu) / 2**20,
+            "peak_gpu_mb": (
+                torch.cuda.max_memory_allocated(device) / 2**20
+                if validator is not None
+                else 0.0
+            ),
+        }
         _save(path, case)
-    if not args.headless and len(poses) == 0:
-        print(f"No grasp candidates for {label}. Skipping playback.", flush=True)
-    if not np.allclose(case["initial"], v.initial.cpu().numpy(), atol=1e-4):
-        raise ValueError("Settled initial state changed on resume")
-    v.initial.copy_(v.initial.new_tensor(case["initial"]))
-    completed = {r["rank"]: r for r in case["trials"] if r["status"] == "ok"}
-    work = [rank for rank in range(1, len(poses) + 1) if rank not in completed]
-    for start in range(0, len(work), args.num_envs):
-        batch = work[start : start + args.num_envs]
-        if not args.headless:
+        return case
+    finally:
+        if validator is not None:
+            validator.close()
+
+
+def _validate_ranks(
+    validator, poses, pending, completed, arena_count, case, path, label
+):
+    """Reuse a case's arena replicas across batches and checkpoint real ranks."""
+    for start in range(0, len(pending), arena_count):
+        if start:
+            validator.restore_placement(validator.initial)
+        batch = pending[start : start + arena_count]
+        if label is not None:
             print(
                 f"Viewing {label} (candidate {batch[0]})",
                 flush=True,
             )
-        padded = batch + [batch[-1]] * (args.num_envs - len(batch))
-        results = yield poses[np.asarray(padded) - 1]
-        if not args.headless:
+        padded = batch + [batch[-1]] * (arena_count - len(batch))
+        results = validator.validate(poses[np.asarray(padded) - 1])
+        if label is not None:
             trial = results[0]
             if trial["status"] != "ok":
                 outcome = trial.get("reason", trial["status"])
@@ -518,57 +595,31 @@ def _case_trials(spec, method, source, root, out, args, *, cell=None):
             else:
                 outcome = f"failed during {trial['failure_stage']}"
             print(f"{label} candidate {batch[0]}: {outcome}", flush=True)
-        for rank, result in zip(batch, results):
-            completed[rank] = dict(result, rank=rank, trial_id=f"{name}/{rank}")
+        for rank, result in zip(batch, results[: len(batch)], strict=True):
+            completed[rank] = dict(result, rank=rank, trial_id=f"{path.stem}/{rank}")
         case["trials"] = [completed[rank] for rank in sorted(completed)]
         _save(path, case)
-    case["finished"] = len(completed) == len(poses) and all(
-        r["status"] == "ok" for r in completed.values()
-    )
-    if cell is None:
-        case["performance"] = {
-            "cost_time_ms": 1000 * (time.perf_counter() - clock),
-            "cpu_delta_mb": (process.memory_info().rss - initial_rss) / 2**20,
-            "gpu_delta_mb": (torch.cuda.memory_allocated(device) - initial_gpu) / 2**20,
-            "peak_gpu_mb": torch.cuda.max_memory_allocated(device) / 2**20,
-        }
-    _save(path, case)
-    return case
-
-
-def _run_case(spec, method, source, root, out, args):
-    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
-
-    work = _case_trials(spec, method, source, root, out, args)
-    try:
-        options = next(work)
-    except StopIteration as done:
-        return done.value
-    validator = GraspValidator(num_envs=args.num_envs, **options)
-    try:
-        batch = work.send(validator)
-        while True:
-            batch = work.send(validator.validate(batch))
-            validator.restore_placement(validator.initial)
-    except StopIteration as done:
-        return done.value
-    finally:
-        validator.close()
 
 
 def _run_individual(jobs, root, args, visual):
     # Native solver failures can terminate the process. The parent owns the
     # intended population and retries from atomically committed arena batches.
     pool = None
-    cases = []
     try:
-        for index, (spec, method, source) in enumerate(jobs, 1):
+        for index, (spec, method, pose_file) in enumerate(jobs, 1):
             current = copy(args)
+            source = None
+            if pose_file is not None:
+                with pose_file.open() as stream:
+                    lines = (line for line in stream if line.strip())
+                    limit = 1 if visual is not None else _RUN_CANDIDATES
+                    source = [json.loads(line) for line in islice(lines, limit)]
             if visual is not None:
                 print(
                     f"Visual check {index}/{len(jobs)}: {spec['gripper']} / {spec['category']} / {spec['object']}",
                     flush=True,
                 )
+            case = dict(spec, algorithm=method, count=0, trials=[])
             for _ in range(1 if visual is not None else 2):
                 if pool is None:
                     pool = ProcessPoolExecutor(
@@ -591,16 +642,18 @@ def _run_individual(jobs, root, args, visual):
                         pool.shutdown(wait=True)
                         pool = None
                     case = dict(
-                        spec, algorithm=method, error=str(exc), count=0, trials=[]
+                        case, finished=False, error=str(exc) or type(exc).__name__
                     )
-                    if visual is not None:
-                        print(f"Visual check error: {exc}", flush=True)
+                reason = case.get("error")
+                if not reason:
+                    observed = sum(t["status"] == "ok" for t in case["trials"])
+                    reason = f"missing observations for {case['count'] - observed}/{case['count']} ranks"
+                print(f"{spec['gripper']} / {spec['object']}: {reason}", flush=True)
                 current.resume = True
-            cases.append(case)
+            yield case
     finally:
         if pool is not None:
             pool.shutdown()
-    return cases
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -630,19 +683,6 @@ def main(argv: list[str] | None = None) -> None:
         type=int,
         help="Override the suite's dwell after the closing ramp and before lift.",
     )
-    run.add_argument(
-        "--grid",
-        type=int,
-        metavar="COUNT",
-        help="Run up to COUNT hand/object pairs together in a square grid in one PhysX arena.",
-    )
-    run.add_argument(
-        "--grid-spacing",
-        type=float,
-        default=1.0,
-        metavar="METRES",
-        help="XY grid pitch in metres (default 1).",
-    )
     for p in (run, validate):
         p.add_argument(
             "--physics",
@@ -650,7 +690,17 @@ def main(argv: list[str] | None = None) -> None:
             default="default",
             help="Select Default physics or Newton with the DexUni solver.",
         )
-        p.add_argument("--num-envs", type=int, default=1)
+        p.add_argument(
+            "--num-envs",
+            type=int,
+            default=1 if p is validate else None,
+            help=(
+                f"Maximum simultaneous candidate arenas per pair (default {_RUN_CANDIDATES}, "
+                "or 1 for visual checks)."
+                if p is run
+                else "Maximum simultaneous candidate arenas (default 1)."
+            ),
+        )
         p.add_argument(
             "--headless",
             action=argparse.BooleanOptionalAction,
@@ -660,18 +710,10 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--output", type=Path, required=True)
         p.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
-    if args.num_envs < 1:
+    if args.num_envs is not None and args.num_envs < 1:
         parser.error("--num-envs must be positive")
     if args.command == "run" and args.preflight_only and args.dextrove_root is None:
         parser.error("--preflight-only requires --dextrove-root")
-    if getattr(args, "grid", None) is not None:
-        if args.grid < 1:
-            parser.error("--grid COUNT must be a positive integer")
-        if not math.isfinite(args.grid_spacing) or args.grid_spacing <= 0:
-            parser.error("--grid-spacing must be finite and positive")
-        if args.num_envs != 1 or args.physics != "default":
-            parser.error("--grid uses one arena and the default PhysX backend")
-        args.grid_side = math.isqrt(args.grid - 1) + 1
     args.output.mkdir(parents=True, exist_ok=True)
     if args.command == "validate":
         spec = yaml.safe_load(args.case.read_text())
@@ -703,6 +745,8 @@ def main(argv: list[str] | None = None) -> None:
     suite, root, visual = _load_suite(
         args.suite or Path(__file__).with_name("suite.yaml")
     )
+    if args.num_envs is None:
+        args.num_envs = 1 if visual is not None else _RUN_CANDIDATES
     if args.headless is None:
         args.headless = visual is None
     if visual is not None and args.num_envs != 1:
@@ -812,32 +856,22 @@ def main(argv: list[str] | None = None) -> None:
                     seed=seed,
                     placement=placement,
                 )
-                source = [
-                    json.loads(line)
-                    for line in (root / filename).read_text().splitlines()
-                    if line.strip()
-                ]
+                source = root / filename
             elif collision_threshold != 0.0:
                 spec["collision_threshold"] = float(collision_threshold)
             jobs.append((spec, method, source))
-    if args.grid:
-        from ._grid import run_grid
-
-        cases = run_grid(jobs, root, args)
-    else:
-        cases = _run_individual(jobs, root, args, visual)
-
-    _export_trials(args.output, cases)
-    protocol = _trial_protocol(
-        args.physics, close_wait_steps, enable_disturbance, visual
+    inventory = []
+    cases = _export_trials(
+        args.output, _run_individual(jobs, root, args, visual), inventory
     )
-    if args.grid:
-        protocol["grid"] = {
-            "capacity": args.grid,
-            "rows": args.grid_side,
-            "columns": args.grid_side,
-            "spacing_m": args.grid_spacing,
-        }
+    protocol = _trial_protocol(
+        args.physics,
+        close_wait_steps,
+        enable_disturbance,
+        visual,
+        arena_limit=args.num_envs,
+        candidate_limit=1 if visual is not None else _RUN_CANDIDATES,
+    )
     if visual is not None:
         report = _visual_report(cases, protocol)
         report["wall_s"] = time.perf_counter() - started
@@ -853,26 +887,8 @@ def main(argv: list[str] | None = None) -> None:
         report["dextrove"] = dextrove
     elapsed = time.perf_counter() - started
     report["wall_s"] = elapsed
-    report["case_inventory"] = [
-        {
-            k: c[k]
-            for k in (
-                "object",
-                "category",
-                "gripper",
-                "placement",
-                "seed",
-                "algorithm",
-                "count",
-                "trial_id_prefix",
-                "performance",
-                "error",
-            )
-            if k in c
-        }
-        for c in cases
-    ]
-    report["attempts"] = sum(len(c["trials"]) for c in cases)
+    report["case_inventory"] = inventory
+    report["attempts"] = sum(case["attempts"] for case in inventory)
     _save(args.output / "report.json", report)
     _write_report(args.output, report)
     print(args.output / "report.json")

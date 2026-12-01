@@ -5,7 +5,7 @@ From the repository root, with the simulation dependencies and CUDA available:
 ```bash
 d=embodichain/extensions/benchmarks/grasp_pose_generator
 embodichain benchmark grasp-pose-generator validate --case "$d/block.yaml" --poses "$d/candidates.jsonl" --num-envs 3 --output outputs/benchmarks/grasp-validation
-python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --num-envs 10 --output outputs/benchmarks/grasp-desk --resume
+python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --headless --resume --output outputs/benchmarks/grasp-desk-512
 ```
 
 To benchmark the full downloaded DexTrove tabletop subset, pass the output
@@ -13,8 +13,8 @@ directory from the [subset downloader](../../../../scripts/tools/README.md).
 
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
-  --dextrove-root outputs/dextrove_subset --grid 168 --resume \
-  --output outputs/benchmarks/grasp-dextrove-grid168
+  --dextrove-root outputs/dextrove_subset --headless --resume \
+  --output outputs/benchmarks/grasp-dextrove-512
 ```
 
 The runner discovers every downloaded UUID in `categories/` and checks
@@ -24,10 +24,22 @@ bundled seven grippers and desk physics settings. The output directory contains
 `dextrove_inventory.json` with the category and eligibility of every UUID,
 reasons for exclusions, and the planned case count. Success metrics cover
 eligible objects. Add `--preflight-only` to write the inventory without starting
-grasp trials. The example uses up to 168 object/gripper pairs in one PhysX
-scene. Adjust the grid capacity for the available hardware. The
-`simultaneous grasp trials` log line gives the number of pairs actually testing
-a candidate in that round. Reuse the same grid and output directory to resume.
+grasp trials.
+
+### Run candidates in parallel arenas
+
+For each gripper, object, placement, seed and algorithm, `run` freezes up to
+512 candidate poses in rank order. By default, a full set of 512 grasps runs in
+one batch of 512 independent arenas. Each arena contains the same hand and
+target and receives one candidate. If fewer candidates need testing, the
+runner sizes the validation scene to the pending count. A case with zero
+candidates completes with zero physical attempts.
+
+Set `--num-envs N` to use a smaller validation batch on a GPU with less
+memory. The candidate budget stays at 512 and the runner processes the
+remaining ranks in subsequent batches. `validate --poses FILE` processes
+every supplied rank. Use the same inputs, arena cap and output directory with
+`--resume` to reuse completed trials.
 
 To watch the suite execute grasps, use `run --no-headless`. The terminal
 shows scene preparation and candidate generation. The window opens when
@@ -57,39 +69,6 @@ optional disturbance and three-second hold. A pair with zero candidates skips pl
 counts as a failed check with the reason `no candidate`.
 The terminal shows progress, and `report.md` lists each pair's outcome and
 failure stage. Use `--headless` to run the same checks without a window.
-
-### Run different hands and objects together
-
-`run --grid COUNT` places up to `COUNT` cases in one PhysX scene. Each
-side of the square grid has `ceil(sqrt(COUNT))` cells. For example,
-`--grid 35` fills 35 cells of a 6 × 6 grid in row-major order and leaves
-the last cell empty. The runner mixes hands and objects across the grid, then
-loads the next group until it has covered the suite. Every active hand sends
-its command before the scene advances one physics step. Each cell has its own
-PhysX collision group, contact sensor and 4 m × 4 m support centered on its
-object workspace. The window draws a single tabletop for the grid.
-`--grid-spacing` sets the distance between neighboring centers in metres
-(default 1.0). The camera frames the entire grid.
-
-```bash
-d=embodichain/extensions/benchmarks/grasp_pose_generator
-python -m embodichain benchmark grasp-pose-generator run --suite "$d/visual_check.yaml" --grid 35 --close-wait-steps 260 --no-headless --output outputs/benchmarks/grasp-grid-view
-python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --grid 16 --close-wait-steps 260 --headless --resume --output outputs/benchmarks/grasp-grid
-```
-
-The examples hold the final closing command for 2.6 simulated seconds before
-lift. Omit `--close-wait-steps` to use the YAML value.
-The override also works for the ordinary sequential runner.
-
-The grid uses the default PhysX backend and one native arena. Candidate
-generation runs per pair. Candidate rank, grasp outcome and checkpoint are
-recorded separately for each pair. Between candidate ranks, the grid parks
-the hands, restores each target's measured resting pose and checks support contact.
-Reuse the same suite, grid count, spacing and output directory when resuming.
-Grid runs report wall-clock time for the
-whole run because the pairs share their physics steps. Contact-sensitive grasps
-can change outcome between layouts even with the same object-local candidate.
-For comparisons across revisions, keep the physics backend, layout and dwell fixed.
 
 To watch a completed case again, omit `--resume` and use a fresh output
 directory. Use the default headless mode when comparing execution times.
@@ -219,9 +198,8 @@ The gripper then holds still for 3 s. Setting `enable_disturbance: false`
 starts the same hold immediately after lift.
 
 The protocol and the disturbance setting are part of the checkpoint identity.
-Protocol v7 uses the shared validator's URDF mount calibration, hand drive
-settings and resting-pose restoration. Cases measured with earlier protocols
-are run again on resume.
+Protocol v8 identifies the per-pair arena execution and the current candidate
+budget. Cases measured with earlier protocols are run again on resume.
 `--resume` reuses trials from the matching protocol. Changing the wait or
 target mass also selects a new checkpoint.
 Labels use collision clearance, support contact, continuous retention and
@@ -234,13 +212,15 @@ The Markdown and JSON reports show Success@1, Hit@5, Hit@10 and Precision@10
 by gripper, by object category and by gripper/category pair. Success requires
 the candidate to pass the lift, the disturbance when enabled, and the final hold.
 Each object instance and gripper pair has equal weight after averaging its
-seeds and placements. Missing candidate slots count as failures for
+seeds and placements. Each group also reports the number of grasps that passed
+and the success rate over all tested ranks from complete cases. A group
+with zero observed trials has no trial success rate. Missing candidate slots count as failures for
 Precision@10. Missing observations leave the affected group's score unavailable.
 Conditional disturbance retention uses the trials that entered the combined
 X/Y motion. The JSON includes case inventory, stage diagnostics, bootstrap
 intervals over object instances and paired method differences.
 
-Each Parquet trial in `trials/v7/` records one candidate rank, its gripper,
+Each Parquet trial in `trials/v8/` records one candidate rank, its gripper,
 object instance, category and disturbance setting. Use a
 fresh output directory when switching datasets or replacing referenced USD
 layers. Checkpoints retain user-supplied candidate metadata such as score

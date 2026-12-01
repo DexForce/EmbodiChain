@@ -183,7 +183,8 @@ Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution
 share the hand URDF, variant, frames and open command. External candidates
 go directly to physical validation. Results are grouped by gripper and object
-category. `run --grid COUNT` advances up to COUNT isolated hand/object pairs
-on one PhysX clock. The ordinary runner batches candidates for one pair
-across arenas. `run --dextrove-root DIR` discovers the downloaded subset's
-exclusive categories and records single-rigid eligibility for the chosen backend.
+category. For each configured pair, placement and seed, `run` validates up to
+512 ranked candidates in independent arenas. The default capacity is 512,
+with one arena per pending candidate up to the configured `--num-envs` cap.
+`run --dextrove-root DIR` discovers the downloaded subset's exclusive
+categories and records single-rigid eligibility for the chosen backend.

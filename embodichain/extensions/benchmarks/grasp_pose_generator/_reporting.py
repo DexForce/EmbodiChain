@@ -26,11 +26,11 @@ import tempfile
 
 from .metrics import _METRICS
 
-_PROTOCOL_VERSION = 7
+_PROTOCOL_VERSION = 8
 
 
-def _export_trials(out, cases):
-    """Export one typed, atomically replaceable Parquet part per frozen case."""
+def _export_trials(out, cases, inventory):
+    """Export each case before scoring it, retaining only metadata for the report."""
     import polars as pl
 
     dest = out / "trials" / f"v{_PROTOCOL_VERSION}"
@@ -69,7 +69,26 @@ def _export_trials(out, cases):
         ):
             schema[f"{phase}_{key}"] = pl.Float64
     for case in cases:
+        entry = {
+            key: case[key]
+            for key in (
+                "object",
+                "category",
+                "gripper",
+                "placement",
+                "seed",
+                "algorithm",
+                "count",
+                "trial_id_prefix",
+                "performance",
+                "error",
+            )
+            if key in case
+        }
+        entry["attempts"] = len(case["trials"])
+        inventory.append(entry)
         if not case["trials"]:
+            yield case
             continue
         records = []
         for trial in case["trials"]:
@@ -105,9 +124,11 @@ def _export_trials(out, cases):
         with tempfile.NamedTemporaryFile(dir=dest, delete=False) as tmp:
             pl.DataFrame(records, schema=schema).write_parquet(tmp)
         os.replace(tmp.name, path)
+        yield case
 
 
 def _metric_groups(report):
+    yield "All", "All", report["overall"]
     for hand, group in report["by_gripper"].items():
         yield hand, "All", group
     for category, group in report["by_category"].items():
@@ -126,14 +147,6 @@ def _post_lift_motion(protocol: dict) -> str:
     return "The hold started immediately after lift with the disturbance disabled."
 
 
-def _grid_description(grid: dict) -> str:
-    capacity = grid.get("capacity", grid["rows"] * grid["columns"])
-    return (
-        f"Shared PhysX grid {grid['rows']} × {grid['columns']}, up to {capacity} "
-        f"cases per batch, spacing {grid['spacing_m']:g} m."
-    )
-
-
 def _write_report(out, report):
     protocol = report["protocol"]
     wait_steps = protocol["close_wait_steps"]
@@ -141,6 +154,9 @@ def _write_report(out, report):
         "# Physical grasp benchmark",
         "",
         f"Physics backend {protocol['physics']} with solver {protocol['solver']}.",
+        "",
+        f"Each pair tests up to {protocol['candidate_limit']} ranked poses using at most "
+        f"{protocol['arena_limit']} independent arenas per batch.",
         "",
         f"The closing command stayed at its final target for {wait_steps} extra steps "
         f"({wait_steps * protocol['physics_dt_s']:.2f} s) before lift.",
@@ -157,18 +173,14 @@ def _write_report(out, report):
                 "",
             ]
         )
-    grid = protocol.get("grid")
-    if grid:
-        lines.append(_grid_description(grid))
-    else:
-        lines.extend(
-            [
-                "## Time & Memory",
-                "",
-                "| Gripper | Object category | Algorithm | Timed cases | Median time (ms) | Median CPU Δ (MiB) | Median GPU Δ (MiB) | Peak GPU (MiB) |",
-                "|---|---|---|---:|---:|---:|---:|---:|",
-            ]
-        )
+    lines.extend(
+        [
+            "## Time & Memory",
+            "",
+            "| Gripper | Object category | Algorithm | Timed cases | Median time (ms) | Median CPU Δ (MiB) | Median GPU Δ (MiB) | Peak GPU (MiB) |",
+            "|---|---|---|---:|---:|---:|---:|---:|",
+        ]
+    )
     timing = defaultdict(list)
     for case in report["case_inventory"]:
         if "performance" in case:
@@ -186,15 +198,17 @@ def _write_report(out, report):
     lines.extend(
         [
             "",
-            f"Run wall time {report['wall_s']:.2f} s. Recorded trials {report['attempts']}."
-            + ("" if grid else " Memory uses worker RSS and the Torch CUDA allocator."),
+            f"Run wall time {report['wall_s']:.2f} s. Recorded trials {report['attempts']}. "
+            "Memory uses worker RSS and the Torch CUDA allocator.",
             "",
             "## Success & Other Metrics",
             "",
-            "| Gripper | Object category | Algorithm | Objects | Completed cases | Missing cases | "
+            "Grasp pass rate covers every tested candidate in completed cases.",
+            "",
+            "| Gripper | Object category | Algorithm | Objects | Completed cases | Missing cases | Passed / tested | Grasp pass rate | "
             + " | ".join(_METRICS)
             + " |",
-            "|---|---|---|---:|---:|---:|" + "---:|" * len(_METRICS),
+            "|---|---|---|---:|---:|---:|---:|---:|" + "---:|" * len(_METRICS),
         ]
     )
     for hand, category, group in _metric_groups(report):
@@ -203,8 +217,11 @@ def _write_report(out, report):
             cells = " | ".join(
                 f"{metrics[key]:.1%}" if metrics else "—" for key in _METRICS
             )
+            rate = stats["trial_success_rate"]
+            pass_rate = f"{rate:.1%}" if rate is not None else "—"
             lines.append(
-                f"| {hand} | {category} | {method} | {group['objects']} | {stats['completed_cases']} | {stats['missing_cases']} | {cells} |"
+                f"| {hand} | {category} | {method} | {group['objects']} | {stats['completed_cases']} | {stats['missing_cases']} | "
+                f"{stats['successful_trials']} / {stats['trials']} | {pass_rate} | {cells} |"
             )
     lines += [
         "",
@@ -224,7 +241,7 @@ def _write_report(out, report):
         lines.append(f"| {method} | {score} |")
     lines += [
         "",
-        f"Missing cases {report['missing_cases']}. Each object instance and gripper pair has equal weight. "
+        f"Missing cases {report['missing_cases']}. The ranking metrics weight object–gripper pairs equally. "
         "Stage diagnostics and object-bootstrap intervals are in report.json.",
     ]
     (out / "report.md").write_text("\n".join(lines) + "\n")
@@ -289,8 +306,6 @@ def _write_visual_report(out: Path, report: dict) -> None:
         "| Gripper | Object category | Object | Outcome | Stage or reason |",
         "|---|---|---|---|---|",
     ]
-    if grid := report["protocol"].get("grid"):
-        lines[2:2] = [_grid_description(grid), ""]
     for row in report["cases"]:
         cells = [
             row["gripper"],

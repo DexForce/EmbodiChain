@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from itertools import combinations
 
 import numpy as np
@@ -26,6 +27,7 @@ import numpy as np
 __all__ = ["summarize"]
 
 _METRICS = ("Success@1", "Hit@5", "Hit@10", "Precision@10")
+_RETENTION_TIMES = ("0.5", "1.0", "3.0")
 
 
 def _case_metrics(case):
@@ -46,31 +48,56 @@ def _case_metrics(case):
     )
 
 
-def _diagnostics(rows):
-    info = {}
-    info["hold_retention"] = {
-        str(t): (
-            np.mean([r["retention"][str(t)] for r in rows]).item() if rows else None
-        )
-        for t in (0.5, 1.0, 3.0)
+def _case_observations(rows):
+    """Keep counts and exact percentile inputs while releasing raw trial records."""
+    observations = {
+        "trials": len(rows),
+        "successful_trials": sum(r["success"] for r in rows),
+        "retained": [sum(r["retention"][t] for r in rows) for t in _RETENTION_TIMES],
     }
     for phase in ("hold", "disturbance"):
         windows = [
             r[phase] for r in rows if r.get(phase) is not None and r[phase]["entered"]
         ]
-        passed = sum(w["success"] for w in windows)
-        info[phase] = {
-            "entered": len(windows),
-            "passed": passed,
-            "conditional_retention": passed / len(windows) if windows else None,
+        observations[phase] = {
+            "passed": sum(w["success"] for w in windows),
             "drops": sum(w["drop_s"] is not None for w in windows),
+            "motion": np.array(
+                [(w["slip_mm"], w["rotation_deg"]) for w in windows], dtype=float
+            ).reshape(-1, 2),
         }
-        for metric in ("slip_mm", "rotation_deg"):
-            info[phase][metric + "_p50_p95"] = (
-                np.percentile([w[metric] for w in windows], [50, 95]).tolist()
-                if windows
+    return observations
+
+
+def _diagnostics(observations, trial_count):
+    info = {
+        "hold_retention": {
+            t: (
+                sum(c["retained"][i] for c in observations) / trial_count
+                if trial_count
                 else None
             )
+            for i, t in enumerate(_RETENTION_TIMES)
+        }
+    }
+    for phase in ("hold", "disturbance"):
+        windows = [c[phase] for c in observations if len(c[phase]["motion"])]
+        entered = sum(len(w["motion"]) for w in windows)
+        passed = sum(w["passed"] for w in windows)
+        quantiles = [None, None]
+        if entered:
+            motion = np.concatenate([w["motion"] for w in windows])
+            quantiles = np.percentile(
+                motion, [50, 95], axis=0, overwrite_input=True
+            ).T.tolist()
+        info[phase] = {
+            "entered": entered,
+            "passed": passed,
+            "conditional_retention": passed / entered if entered else None,
+            "drops": sum(w["drops"] for w in windows),
+            "slip_mm_p50_p95": quantiles[0],
+            "rotation_deg_p50_p95": quantiles[1],
+        }
     return info
 
 
@@ -91,24 +118,28 @@ def _group_summary(scenes, methods, repeats):
     complete_scores = {}
     for method in methods:
         scores = defaultdict(list)
-        trials = []
+        observed = []
         missing = 0
         for pair, observations in scenes:
             result = observations.get(method)
             if result is None:
                 missing += 1
             else:
-                case_scores, case_trials = result
+                case_scores, case_observations = result
                 scores[pair].append(case_scores)
-                trials.extend(case_trials)
+                observed.append(case_observations)
 
+        trials = sum(c["trials"] for c in observed)
+        successes = sum(c["successful_trials"] for c in observed)
         stats = {
             "completed_cases": len(scenes) - missing,
             "missing_cases": missing,
-            "trials": len(trials),
+            "trials": trials,
+            "successful_trials": successes,
+            "trial_success_rate": successes / trials if trials else None,
             "metrics": None,
             "ci95": None,
-            "diagnostics": _diagnostics(trials),
+            "diagnostics": _diagnostics(observed, trials),
         }
         if not missing:
             values = np.array([np.mean(scores[pair], axis=0) for pair in pairs])
@@ -140,29 +171,35 @@ def _group_summary(scenes, methods, repeats):
     return group
 
 
-def summarize(cases: list[dict], *, repeats: int = 2000) -> dict:
+def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
     """Score algorithms overall, by gripper, by object category, and by both.
 
     Each object-instance/gripper pair has equal weight within its group after
     averaging its placements and seeds. Missing observations suppress the
-    affected method's scores in that group. Empty candidate sets score zero.
+    affected method's ranking scores in that group. Empty candidate sets score
+    zero. Trial counts, success rates and diagnostics use every measured rank
+    from complete cases. A group with zero trials has no trial success rate.
     """
-    if not cases or repeats < 1:
+    if repeats < 1:
         raise ValueError("Cases and positive bootstrap repetitions are required")
-    methods = sorted({case["algorithm"] for case in cases})
+    methods = set()
     population = defaultdict(dict)
     for case in cases:
         obj = (case["category"], case["object"])
         pair = (obj, case["gripper"])
         scene = (pair, case.get("placement", "default"), case.get("seed", 0))
         method = case["algorithm"]
+        methods.add(method)
         if method in population[scene]:
             raise ValueError(f"Duplicate benchmark case {scene} for {method}")
         scores = _case_metrics(case)
         population[scene][method] = (
-            (scores, case["trials"]) if scores is not None else None
+            (scores, _case_observations(case["trials"])) if scores is not None else None
         )
 
+    if not population:
+        raise ValueError("Cases and positive bootstrap repetitions are required")
+    methods = sorted(methods)
     groups = defaultdict(list)
     for (pair, _, _), observations in population.items():
         (category, _), hand = pair

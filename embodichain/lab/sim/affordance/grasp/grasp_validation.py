@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Generator
+from collections.abc import Callable
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
@@ -272,82 +272,55 @@ def _validation_scene(
     )
 
 
-def _measure_settling(
-    sim: SimulationManager, stations: Collection[_GraspStation]
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Observe all station/arena poses across the same settling interval."""
+class GraspValidator:
+    """Own a prepared hand, support and dynamic target for independent trials.
 
-    def read_poses() -> torch.Tensor:
-        poses = [station.obj.get_local_pose(to_matrix=True) for station in stations]
-        return poses[0] if len(poses) == 1 else torch.cat(poses)
+    See the repository's ``examples/toolkits/grasp_labeling/README.md`` for replay
+    of a supplied TCP, offline labeling, evidence and planning-cache examples.
 
-    sim.update(step=100)
-    current = read_poses()
-    for _ in range(8):
-        reference = current.clone()
-        settled = torch.ones(len(current), dtype=torch.bool, device=sim.device)
-        for _ in range(5):
-            sim.update(step=10)
-            current = read_poses()
-            displacement = torch.linalg.vector_norm(
-                current[:, :3, 3] - reference[:, :3, 3], dim=1
-            )
-            cosine = ((current[:, :3, :3] * reference[:, :3, :3]).sum((1, 2)) - 1) * 0.5
-            settled &= (displacement <= 0.001) & (cosine >= np.cos(0.005))
-        if settled.all().item():
-            break
-    return current, settled
-
-
-def _settled_poses(
-    sim: SimulationManager, stations: Collection[_GraspStation]
-) -> torch.Tensor:
-    """Wait for all targets to remain still for half a simulated second."""
-    current, settled = _measure_settling(sim, stations)
-    if not settled.all().item():
-        raise ValueError("Target did not settle within 5 simulated seconds")
-    return current
-
-
-def _restore_placements(
-    sim: SimulationManager, placements: dict[_GraspStation, torch.Tensor]
-) -> None:
-    """Restore resting targets and publish fresh support contacts on a common clock."""
-    poses = {
-        station: frozen.expand(sim.num_envs, -1, -1).contiguous()
-        for station, frozen in placements.items()
-    }
-    for station, pose in poses.items():
-        station._park_hand()
-        separated = pose.clone()
-        separated[:, 2, 3] += 0.1
-        station._reset_target(separated)
-    sim.update(step=2)
-    for station, pose in poses.items():
-        station._reset_target(pose)
-    # These poses were already settled. One step refreshes resting contact.
-    sim.update(step=1)
-    supported = torch.stack([station._on_support() for station in poses])
-    if not supported.all().item():
-        raise ValueError("Restored placement lacks target/support contact")
-    for station, pose in poses.items():
-        station._reset_target(pose)
-
-
-class _GraspStation:
-    """The hand, object and trial controls for one pair inside a caller-owned scene."""
+    Args:
+        object_cfg: Dynamic target shared by the replicated arenas.
+        gripper: Catalog ID or a configured standalone parallel-jaw hand.
+        num_envs: Number of independent trial arenas.
+        variant: Catalog variant for hands with multiple models, such as the
+            left or right Tianji Marvin hand.
+        gripper_urdf: Optional standalone URDF to mount using this hand's
+            catalog calibration and joint controls.
+        physics: GPU backend, either ``default`` or ``newton``. Default (PhysX)
+            hard-couples every URDF mimic joint. Newton runs DexUni with
+            two-way coupling between the hand and target.
+        headless: Set to False to open a native window when the first grasp
+            starts and watch arena 0 in real time.
+        root_from_tcp: Optional 4×4 TCP pose in the native hand root, in metres.
+            Candidate transforms refer to this TCP.
+        stiffness: Optional position gain for the native gripper drives. The
+            translation stage has its own gains and mimic joints follow the
+            backend's coupling rules.
+        max_effort: Optional per-joint drive effort limit in newtons for
+            prismatic joints or newton-metres for revolute joints.
+        open_qpos: Optional open target used for trial reset and approach, by
+            native joint name including mimic followers. Positions use metres
+            for prismatic joints and radians for revolute joints.
+        close_qpos: Optional closing target in the same joint names and units.
+        rotation_shift_deg: Optional object rotation about the fixed arena X, Y
+            and Z axes, in that order, in degrees. A rotated target starts with
+            its lowest collision point on the support, then settles.
+        close_wait_steps: Extra physics steps to hold the fully closed command
+            at the grasp pose after the 40-step closing ramp and before lifting.
+        enable_disturbance: After lifting, move 3 cm along arena +X and back,
+            then 3 cm along +Y and back, before the three-second hold.
+        settle_on_init: Set to False when sampling placements by free fall before validation.
+        render_cfg: Optional renderer settings for offscreen arena cameras.
+    """
 
     _root_from_mount: torch.Tensor | None = None
 
     def __init__(
         self,
-        sim: SimulationManager,
         object_cfg: RigidObjectCfg,
         gripper: str | ParallelJawGripperCfg,
-        directory: str,
+        num_envs: int = 1,
         *,
-        uid_suffix: str = "",
-        mount_xy: tuple[float, float] = (0.0, 0.0),
         variant: str | None = None,
         gripper_urdf: str | Path | None = None,
         physics: str = "default",
@@ -360,83 +333,119 @@ class _GraspStation:
         close_wait_steps: int = 0,
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
+        settle_on_init: bool = True,
+        render_cfg: RenderCfg | None = None,
     ) -> None:
-        self.sim = sim
-        self._mount_xy = mount_xy
-        if type(close_wait_steps) is not int or close_wait_steps < 0:
-            raise ValueError("close_wait_steps must be a nonnegative integer")
-        self.close_wait_steps = close_wait_steps
-        if type(enable_disturbance) is not bool:
-            raise ValueError("enable_disturbance must be a boolean")
-        self.enable_disturbance = enable_disturbance
-        self._show_trials = not headless
-        self._rotation = _rotation_shift_matrix(rotation_shift_deg)
-        if object_cfg.env_variants:
-            raise ValueError("Each validator batch requires a single target geometry")
-        overrides = {}
-        if gripper_urdf is not None:
-            overrides["fpath"] = str(Path(gripper_urdf).resolve(strict=True))
-        if root_from_tcp is not None:
-            overrides["default_root_from_tcp"] = [
-                list(row)
-                for row in _validate_gripper_transform(
-                    np.asarray(root_from_tcp).tolist()
+        self.sim = _validation_scene(num_envs, physics, headless, render_cfg=render_cfg)
+        self.temp = TemporaryDirectory()
+        try:
+            if type(close_wait_steps) is not int or close_wait_steps < 0:
+                raise ValueError("close_wait_steps must be a nonnegative integer")
+            self.close_wait_steps = close_wait_steps
+            if type(enable_disturbance) is not bool:
+                raise ValueError("enable_disturbance must be a boolean")
+            self.enable_disturbance = enable_disturbance
+            self._show_trials = not headless
+            self._rotation = _rotation_shift_matrix(rotation_shift_deg)
+            if object_cfg.env_variants:
+                raise ValueError(
+                    "Each validator batch requires a single target geometry"
                 )
-            ]
-        drive_overrides = {
-            name: _validate_gripper_drive_value(name, value)
-            for name, value in (
-                ("stiffness", stiffness),
-                ("max_effort", max_effort),
-            )
-            if value is not None
-        }
-        if isinstance(gripper, ParallelJawGripperCfg):
-            if variant is not None:
-                raise ValueError("Select the variant before passing a gripper config")
-            cfg = gripper.copy()
-            for name, value in overrides.items():
-                setattr(cfg, name, value)
-        else:
-            cfg = resolve_robot_cfg(gripper, overrides, variant=variant)
-        for name, value in drive_overrides.items():
-            setattr(cfg.joint_drive_props, name, value)
-        root_from_mount = _stage(
-            cfg, directory, physics, close_qpos, open_qpos=open_qpos
-        )
-        if not np.array_equal(root_from_mount, np.eye(4)):
-            self._root_from_mount = self._tensor(root_from_mount)
-        if uid_suffix:
-            cfg.uid += uid_suffix
-            cfg.init_local_pose = None
-        cfg.init_pos = [*mount_xy, 1.5]
-        self.hand = self.sim.add_robot(cfg)
-        self.support = self.sim.add_rigid_object(
-            RigidObjectCfg(
-                uid=f"support{uid_suffix}",
-                shape=CubeCfg(size=(4.0, 4.0, 0.1)),
-                init_pos=(*mount_xy, -0.05),
-                render_enabled=not uid_suffix,
-                # Direct GPU exposes an actor ID for a stationary kinematic support.
-                body_type="kinematic" if physics == "default" else "static",
-            )
-        )
-        self.cfg = cfg
-        object_cfg = object_cfg.copy()
-        object_cfg.uid = f"target{uid_suffix}"
-        self.obj = self.sim.add_rigid_object(object_cfg)
-        self.sensor = self.sim.add_sensor(
-            ContactSensorCfg(
-                uid=f"contacts{uid_suffix}",
-                rigid_uid_list=[self.support.uid, object_cfg.uid],
-                articulation_cfg_list=[
-                    ArticulationContactFilterCfg(
-                        articulation_uid=cfg.uid, link_name_list=list(cfg.pad_links)
+            overrides = {}
+            if gripper_urdf is not None:
+                overrides["fpath"] = str(Path(gripper_urdf).resolve(strict=True))
+            if root_from_tcp is not None:
+                overrides["default_root_from_tcp"] = [
+                    list(row)
+                    for row in _validate_gripper_transform(
+                        np.asarray(root_from_tcp).tolist()
                     )
-                ],
-                max_contacts_per_env=256,
+                ]
+            drive_overrides = {
+                name: _validate_gripper_drive_value(name, value)
+                for name, value in (
+                    ("stiffness", stiffness),
+                    ("max_effort", max_effort),
+                )
+                if value is not None
+            }
+            if isinstance(gripper, ParallelJawGripperCfg):
+                if variant is not None:
+                    raise ValueError(
+                        "Select the variant before passing a gripper config"
+                    )
+                cfg = gripper.copy()
+                for name, value in overrides.items():
+                    setattr(cfg, name, value)
+            else:
+                cfg = resolve_robot_cfg(gripper, overrides, variant=variant)
+            for name, value in drive_overrides.items():
+                setattr(cfg.joint_drive_props, name, value)
+            root_from_mount = _stage(
+                cfg, self.temp.name, physics, close_qpos, open_qpos=open_qpos
             )
-        )
+            if not np.array_equal(root_from_mount, np.eye(4)):
+                self._root_from_mount = self._tensor(root_from_mount)
+            cfg.init_pos = [0.0, 0.0, 1.5]
+            self.hand = self.sim.add_robot(cfg)
+            self.support = self.sim.add_rigid_object(
+                RigidObjectCfg(
+                    uid="support",
+                    shape=CubeCfg(size=(4.0, 4.0, 0.1)),
+                    init_pos=(0.0, 0.0, -0.05),
+                    # Direct GPU exposes an actor ID for a stationary kinematic support.
+                    body_type="kinematic" if physics == "default" else "static",
+                )
+            )
+            self.cfg = cfg
+            object_cfg = object_cfg.copy()
+            object_cfg.uid = "target"
+            self.obj = self.sim.add_rigid_object(object_cfg)
+            self.sensor = self.sim.add_sensor(
+                ContactSensorCfg(
+                    uid="contacts",
+                    rigid_uid_list=[self.support.uid, object_cfg.uid],
+                    articulation_cfg_list=[
+                        ArticulationContactFilterCfg(
+                            articulation_uid=cfg.uid, link_name_list=list(cfg.pad_links)
+                        )
+                    ],
+                    max_contacts_per_env=256,
+                )
+            )
+            self.sim.prepare()
+            self._read_geometry()
+            if self._rotation is not None:
+                self._place_rotated_target(self._rotation)
+            if settle_on_init:
+                self.initial = self._settled_pose()
+                self._bind_trial(physics)
+            else:
+                self.initial = None
+                self._bind_trial(physics, require_support=False)
+        except BaseException:
+            self.close()
+            raise
+
+    def _measure_settling(self) -> tuple[torch.Tensor, torch.Tensor]:
+        self.sim.update(step=100)
+        current = self.obj.get_local_pose(to_matrix=True)
+        for _ in range(8):
+            reference = current.clone()
+            settled = torch.ones(len(current), dtype=torch.bool, device=self.sim.device)
+            for _ in range(5):
+                self.sim.update(step=10)
+                current = self.obj.get_local_pose(to_matrix=True)
+                displacement = torch.linalg.vector_norm(
+                    current[:, :3, 3] - reference[:, :3, 3], dim=1
+                )
+                cosine = (
+                    (current[:, :3, :3] * reference[:, :3, :3]).sum((1, 2)) - 1
+                ) * 0.5
+                settled &= (displacement <= 0.001) & (cosine >= np.cos(0.005))
+            if settled.all().item():
+                break
+        return current, settled
 
     def _read_geometry(self):
         if self.obj.is_non_dynamic:
@@ -489,7 +498,8 @@ class _GraspStation:
     def _tensor(self, value: object) -> torch.Tensor:
         return torch.as_tensor(value, device=self.sim.device, dtype=torch.float32)
 
-    def _separate_rotated_target(self, rotation: np.ndarray) -> torch.Tensor:
+    def _place_rotated_target(self, rotation: np.ndarray) -> None:
+        """Rotate each native root in arena axes and rest it on the support."""
         pose = self.obj.get_local_pose(to_matrix=True).clone()
         pose[:, :3, :3] = pose.new_tensor(rotation) @ pose[:, :3, :3]
         pose[:, 2, 3] -= self._clearance(pose)
@@ -497,12 +507,20 @@ class _GraspStation:
         separated = pose.clone()
         separated[:, 2, 3] += 0.5
         self.obj.set_local_pose(separated)
-        return pose
+        self.sim.update(step=2)
+        self._reset_target(pose)
 
     def _reset_target(self, pose):
         self.obj.set_local_pose(pose)
         zero = torch.zeros_like(pose[:, :3, 3])
         self.obj.set_velocity(zero, zero)
+
+    def _settled_pose(self) -> torch.Tensor:
+        """Wait up to five simulated seconds for every arena to remain still for 0.5 s."""
+        current, settled = self._measure_settling()
+        if not settled.all().item():
+            raise ValueError("Target did not settle within 5 simulated seconds")
+        return current[0].clone()
 
     def _clearance(self, pose):
         heights = []
@@ -556,7 +574,6 @@ class _GraspStation:
     def _park_hand(self) -> None:
         n = self.sim.num_envs
         pose = torch.eye(4, device=self.sim.device).repeat(n, 1, 1)
-        pose[:, 0, 3], pose[:, 1, 3] = self._mount_xy
         pose[:, 2, 3] = 1.5
         self.hand.set_local_pose(pose)
         opened = self.opened.expand(n, -1).contiguous()
@@ -565,8 +582,141 @@ class _GraspStation:
         self.hand.set_qpos(opened)
         self.sensor.reset()
 
-    def _trial_steps(self, poses: np.ndarray) -> Generator[None, None, list[dict]]:
-        """Yield after writing controls so the scene owner can advance physics once."""
+    def drop_objects(
+        self,
+        rotations: np.ndarray,
+        height_m: float,
+        *,
+        return_support_centers: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """Release randomly oriented targets with zero velocities over the table.
+
+        Args:
+            rotations: Object-to-arena rotations of shape (B, 3, 3), with
+                one to `sim.num_envs` rows.
+            height_m: Initial height of the lowest collision point above the table.
+            return_support_centers: Also return the centroid of observed table contacts,
+                expressed in each settled object's local frame.
+
+        Returns:
+            CPU tensor of arena-from-object poses (K, 4, 4) for the K targets
+            that settled on the table with valid support and no hand contact.
+            With ``return_support_centers``, return the poses and K matching XYZ centroids.
+        """
+        n = self.sim.num_envs
+        rotations = np.asarray(rotations)
+        if (
+            rotations.ndim != 3
+            or rotations.shape[1:] != (3, 3)
+            or not 0 < len(rotations) <= n
+            or not (
+                np.allclose(
+                    rotations.transpose(0, 2, 1) @ rotations, np.eye(3), atol=1e-4
+                )
+                and np.allclose(np.linalg.det(rotations), 1, atol=1e-4)
+            )
+        ):
+            raise ValueError("Expected one proper rotation per arena")
+        if not np.isfinite(height_m) or height_m <= 0:
+            raise ValueError("Drop height must be finite and positive")
+        self.initial = None
+        self._park_hand()
+        pose = torch.eye(4, device=self.sim.device).repeat(n, 1, 1)
+        count = len(rotations)
+        pose[:count, :3, :3] = self._tensor(rotations)
+        pose[count:, :3, :3] = pose[count - 1, :3, :3].clone()
+        pose[:, 2, 3] = height_m - self._clearance(pose)
+        self._reset_target(pose)
+        current, settled = self._measure_settling()
+        fingers, support_rows, lost = self._contact_rows()
+        valid = (settled & support_rows.any(1) & ~lost & ~fingers.any(1))[:count]
+        if not return_support_centers:
+            return current[:count][valid].detach().cpu()
+        points = self.sensor.get_data()["position"][:count]
+        support = support_rows[:count]
+        valid &= ~(support & ~points.isfinite().all(-1)).any(1)
+        center = torch.where(support[..., None], points, 0).sum(1) / support.sum(
+            1, keepdim=True
+        ).clamp_min(1)
+        poses = current[:count][valid]
+        centers = (
+            poses[:, :3, :3].mT @ (center[valid] - poses[:, :3, 3]).unsqueeze(-1)
+        ).squeeze(-1)
+        return poses.detach().cpu(), centers.detach().cpu()
+
+    def restore_placement(self, object_pose: torch.Tensor) -> None:
+        """Restore recorded resting placements before a batch of trials.
+
+        Args:
+            object_pose: One (4, 4) arena-from-object transform to broadcast, or
+                (num_envs, 4, 4) transforms in execution row order.
+
+        Raises:
+            ValueError: The transform is invalid or resting contact cannot be restored.
+        """
+        frozen = self._tensor(object_pose)
+        n = self.sim.num_envs
+        if frozen.shape not in ((4, 4), (n, 4, 4)):
+            raise ValueError("Expected one resting transform or one per arena")
+        rotations = frozen[..., :3, :3]
+        if not (
+            torch.isfinite(frozen).all()
+            and torch.allclose(
+                frozen[..., 3, :],
+                frozen.new_tensor([0, 0, 0, 1]).expand_as(frozen[..., 3, :]),
+                atol=1e-7,
+                rtol=0,
+            )
+            and torch.allclose(
+                rotations.mT @ rotations,
+                torch.eye(3, device=frozen.device).expand_as(rotations),
+                atol=1e-6,
+                rtol=0,
+            )
+            and torch.allclose(
+                torch.linalg.det(rotations),
+                torch.ones_like(frozen[..., 0, 0]),
+                atol=1e-6,
+                rtol=0,
+            )
+        ):
+            raise ValueError("Resting placements must be proper rigid transforms")
+        self.initial = None
+        self._park_hand()
+        pose = frozen.expand(self.sim.num_envs, -1, -1).contiguous()
+        separated = pose.clone()
+        separated[:, 2, 3] += 0.1
+        self._reset_target(separated)
+        self.sim.update(step=2)
+        self._reset_target(pose)
+        # The drop already established stability. Publish fresh contacts at the
+        # frozen pose before starting each trial, without a second free fall.
+        self.sim.update(step=1)
+        if not self._on_support().all().item():
+            raise ValueError("Restored placement lacks target/support contact")
+        self._reset_target(pose)
+        self.initial = frozen.clone()
+
+    def close(self) -> None:
+        """Release physics resources and the temporary mounting URDF."""
+        self.sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
+        self.temp.cleanup()
+
+    def validate(
+        self, poses: np.ndarray, *, after_step: Callable[[], None] | None = None
+    ) -> list[dict]:
+        """Execute one continuous grasp trajectory per arena.
+
+        Args:
+            poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            after_step: Optional observer called after each physics step. The
+                observer controls rendering cadence when supplied.
+
+        Returns:
+            One result per pose, with measured disturbance and hold windows
+            for the phases reached after lift.
+        """
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
         poses = np.asarray(poses)
@@ -640,7 +790,11 @@ class _GraspStation:
             ).clone()
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
-            yield
+            if after_step is None:
+                self.sim.update(step=1)
+            else:
+                self.sim.update(step=1, render_final_step=False)
+                after_step()
             if step < lift_end - 1:
                 continue
             tcp = (
@@ -676,249 +830,6 @@ class _GraspStation:
             _result(row, self.enable_disturbance, bad)
             for row, bad in zip(samples, unavailable.cpu().tolist())
         ]
-
-
-class GraspValidator(_GraspStation):
-    """Own a prepared hand, support and dynamic target for independent trials.
-
-    See the repository's ``examples/toolkits/grasp_labeling/README.md`` for replay
-    of a supplied TCP, offline labeling, evidence and planning-cache examples.
-
-    Args:
-        object_cfg: Dynamic target shared by the replicated arenas.
-        gripper: Catalog ID or a configured standalone parallel-jaw hand.
-        num_envs: Number of independent trial arenas.
-        variant: Catalog variant for hands with multiple models, such as the
-            left or right Tianji Marvin hand.
-        gripper_urdf: Optional standalone URDF to mount using this hand's
-            catalog calibration and joint controls.
-        physics: GPU backend, either ``default`` or ``newton``. Default (PhysX)
-            hard-couples every URDF mimic joint. Newton runs DexUni with
-            two-way coupling between the hand and target.
-        headless: Set to False to open a native window when the first grasp
-            starts and watch arena 0 in real time.
-        root_from_tcp: Optional 4×4 TCP pose in the native hand root, in metres.
-            Candidate transforms refer to this TCP.
-        stiffness: Optional position gain for the native gripper drives. The
-            translation stage has its own gains and mimic joints follow the
-            backend's coupling rules.
-        max_effort: Optional per-joint drive effort limit in newtons for
-            prismatic joints or newton-metres for revolute joints.
-        open_qpos: Optional open target used for trial reset and approach, by
-            native joint name including mimic followers. Positions use metres
-            for prismatic joints and radians for revolute joints.
-        close_qpos: Optional closing target in the same joint names and units.
-        rotation_shift_deg: Optional object rotation about the fixed arena X, Y
-            and Z axes, in that order, in degrees. A rotated target starts with
-            its lowest collision point on the support, then settles.
-        close_wait_steps: Extra physics steps to hold the fully closed command
-            at the grasp pose after the 40-step closing ramp and before lifting.
-        enable_disturbance: After lifting, move 3 cm along arena +X and back,
-            then 3 cm along +Y and back, before the three-second hold.
-        settle_on_init: Set to False when sampling placements by free fall before validation.
-        render_cfg: Optional renderer settings for offscreen arena cameras.
-    """
-
-    def __init__(
-        self,
-        object_cfg: RigidObjectCfg,
-        gripper: str | ParallelJawGripperCfg,
-        num_envs: int = 1,
-        *,
-        variant: str | None = None,
-        gripper_urdf: str | Path | None = None,
-        physics: str = "default",
-        headless: bool = True,
-        root_from_tcp: ArrayLike | None = None,
-        stiffness: float | None = None,
-        max_effort: float | None = None,
-        open_qpos: dict[str, float] | None = None,
-        close_qpos: dict[str, float] | None = None,
-        close_wait_steps: int = 0,
-        rotation_shift_deg: ArrayLike | None = None,
-        enable_disturbance: bool = True,
-        settle_on_init: bool = True,
-        render_cfg: RenderCfg | None = None,
-    ) -> None:
-        self.sim = _validation_scene(num_envs, physics, headless, render_cfg=render_cfg)
-        self.temp = TemporaryDirectory()
-        try:
-            super().__init__(
-                self.sim,
-                object_cfg,
-                gripper,
-                self.temp.name,
-                variant=variant,
-                gripper_urdf=gripper_urdf,
-                physics=physics,
-                headless=headless,
-                root_from_tcp=root_from_tcp,
-                stiffness=stiffness,
-                max_effort=max_effort,
-                open_qpos=open_qpos,
-                close_qpos=close_qpos,
-                close_wait_steps=close_wait_steps,
-                rotation_shift_deg=rotation_shift_deg,
-                enable_disturbance=enable_disturbance,
-            )
-            self.sim.prepare()
-            self._read_geometry()
-            if self._rotation is not None:
-                self._place_rotated_target(self._rotation)
-            if settle_on_init:
-                self.initial = self._settled_pose()
-                self._bind_trial(physics)
-            else:
-                self.initial = None
-                self._bind_trial(physics, require_support=False)
-        except BaseException:
-            self.close()
-            raise
-
-    def _place_rotated_target(self, rotation: np.ndarray) -> None:
-        """Rotate each native root in arena axes and rest it on the support."""
-        pose = self._separate_rotated_target(rotation)
-        self.sim.update(step=2)
-        self._reset_target(pose)
-
-    def _settled_pose(self) -> torch.Tensor:
-        """Wait up to five simulated seconds for every arena to remain still for 0.5 s."""
-        return _settled_poses(self.sim, (self,))[0].clone()
-
-    def drop_objects(
-        self,
-        rotations: np.ndarray,
-        height_m: float,
-        *,
-        return_support_centers: bool = False,
-    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
-        """Release randomly oriented targets with zero velocities over the table.
-
-        Args:
-            rotations: Object-to-arena rotations of shape (B, 3, 3), with
-                one to `sim.num_envs` rows.
-            height_m: Initial height of the lowest collision point above the table.
-            return_support_centers: Also return the centroid of observed table contacts,
-                expressed in each settled object's local frame.
-
-        Returns:
-            CPU tensor of arena-from-object poses (K, 4, 4) for the K targets
-            that settled on the table with valid support and no hand contact.
-            With ``return_support_centers``, return the poses and K matching XYZ centroids.
-        """
-        n = self.sim.num_envs
-        rotations = np.asarray(rotations)
-        if (
-            rotations.ndim != 3
-            or rotations.shape[1:] != (3, 3)
-            or not 0 < len(rotations) <= n
-            or not (
-                np.allclose(
-                    rotations.transpose(0, 2, 1) @ rotations, np.eye(3), atol=1e-4
-                )
-                and np.allclose(np.linalg.det(rotations), 1, atol=1e-4)
-            )
-        ):
-            raise ValueError("Expected one proper rotation per arena")
-        if not np.isfinite(height_m) or height_m <= 0:
-            raise ValueError("Drop height must be finite and positive")
-        self.initial = None
-        self._park_hand()
-        pose = torch.eye(4, device=self.sim.device).repeat(n, 1, 1)
-        count = len(rotations)
-        pose[:count, :3, :3] = self._tensor(rotations)
-        pose[count:, :3, :3] = pose[count - 1, :3, :3].clone()
-        pose[:, 2, 3] = height_m - self._clearance(pose)
-        self._reset_target(pose)
-        current, settled = _measure_settling(self.sim, (self,))
-        fingers, support_rows, lost = self._contact_rows()
-        valid = (settled & support_rows.any(1) & ~lost & ~fingers.any(1))[:count]
-        if not return_support_centers:
-            return current[:count][valid].detach().cpu()
-        points = self.sensor.get_data()["position"][:count]
-        support = support_rows[:count]
-        valid &= ~(support & ~points.isfinite().all(-1)).any(1)
-        center = torch.where(support[..., None], points, 0).sum(1) / support.sum(
-            1, keepdim=True
-        ).clamp_min(1)
-        poses = current[:count][valid]
-        centers = (
-            poses[:, :3, :3].mT @ (center[valid] - poses[:, :3, 3]).unsqueeze(-1)
-        ).squeeze(-1)
-        return poses.detach().cpu(), centers.detach().cpu()
-
-    def restore_placement(self, object_pose: torch.Tensor) -> None:
-        """Restore recorded resting placements before a batch of trials.
-
-        Args:
-            object_pose: One (4, 4) arena-from-object transform to broadcast, or
-                (num_envs, 4, 4) transforms in execution row order.
-
-        Raises:
-            ValueError: The transform is invalid or resting contact cannot be restored.
-        """
-        frozen = self._tensor(object_pose)
-        n = self.sim.num_envs
-        if frozen.shape not in ((4, 4), (n, 4, 4)):
-            raise ValueError("Expected one resting transform or one per arena")
-        rotations = frozen[..., :3, :3]
-        if not (
-            torch.isfinite(frozen).all()
-            and torch.allclose(
-                frozen[..., 3, :],
-                frozen.new_tensor([0, 0, 0, 1]).expand_as(frozen[..., 3, :]),
-                atol=1e-7,
-                rtol=0,
-            )
-            and torch.allclose(
-                rotations.mT @ rotations,
-                torch.eye(3, device=frozen.device).expand_as(rotations),
-                atol=1e-6,
-                rtol=0,
-            )
-            and torch.allclose(
-                torch.linalg.det(rotations),
-                torch.ones_like(frozen[..., 0, 0]),
-                atol=1e-6,
-                rtol=0,
-            )
-        ):
-            raise ValueError("Resting placements must be proper rigid transforms")
-        self.initial = None
-        _restore_placements(self.sim, {self: frozen})
-        self.initial = frozen.clone()
-
-    def close(self) -> None:
-        """Release physics resources and the temporary mounting URDF."""
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
-        self.temp.cleanup()
-
-    def validate(
-        self, poses: np.ndarray, *, after_step: Callable[[], None] | None = None
-    ) -> list[dict]:
-        """Execute one continuous grasp trajectory per arena.
-
-        Args:
-            poses: One object-from-TCP transform per arena, shape (N, 4, 4).
-            after_step: Optional observer called after each physics step. The
-                observer controls rendering cadence when supplied.
-
-        Returns:
-            One result per pose, with measured disturbance and hold windows
-            for the phases reached after lift.
-        """
-        steps = self._trial_steps(poses)
-        while True:
-            try:
-                next(steps)
-            except StopIteration as done:
-                return done.value
-            if after_step is None:
-                self.sim.update(step=1)
-            else:
-                self.sim.update(step=1, render_final_step=False)
-                after_step()
 
 
 def _window(row):

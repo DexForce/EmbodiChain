@@ -90,6 +90,30 @@ def test_ranking_missing_evidence_and_zero_padding():
     assert incomplete["by_category"]["boxes"]["algorithms"]["test"]["metrics"] is None
 
 
+def test_all_rank_pass_rate_and_motion_percentiles():
+    fallen = _trace()
+    fallen[75:, 13:15] = 0
+    miss = _result(fallen, True, False)
+    hit = _result(_trace(), True, False)
+    trials = [dict(miss, rank=rank) for rank in range(1, 11)]
+    for rank, slip in ((11, 1.0), (12, 3.0)):
+        trials.append(dict(hit, rank=rank, hold=hit["hold"] | {"slip_mm": slip}))
+    pair = dict(gripper="hand", algorithm="test", category="boxes")
+    cases = [
+        dict(pair, object="box", count=12, trials=trials),
+        dict(pair, object="empty", count=0, trials=[]),
+    ]
+    stats = summarize(iter(cases))["overall"]["algorithms"]["test"]
+    assert stats["metrics"]["Hit@10"] == 0
+    assert (stats["successful_trials"], stats["trials"]) == (2, 12)
+    assert stats["trial_success_rate"] == pytest.approx(2 / 12)
+    assert stats["diagnostics"]["hold"]["slip_mm_p50_p95"] == pytest.approx([2.0, 2.9])
+    assert (
+        summarize(cases[1:])["overall"]["algorithms"]["test"]["trial_success_rate"]
+        is None
+    )
+
+
 def test_gripper_and_category_scores_weight_objects_equally():
     records = []
     good = [dict(_result(_trace(), True, False), rank=1)]
@@ -200,7 +224,7 @@ def test_inline_suite_reports_gripper_category_and_instance(
     assert stats["metrics"]["Success@1"] == 1
     assert report["protocol"]["enable_disturbance"] is False
     assert stats["diagnostics"]["disturbance"]["conditional_retention"] is None
-    trials = pl.read_parquet(tmp_path / "trials" / "v7" / "case1.parquet")
+    trials = pl.read_parquet(tmp_path / "trials" / "v8" / "case1.parquet")
     assert trials["enable_disturbance"].to_list() == [False]
     assert "condition" not in trials.columns
     assert trials.select("gripper", "category", "object").unique().rows() == [
@@ -402,18 +426,24 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     validator.validate.assert_called_once()
     narrowed = explicit | {"open_qpos": dict.fromkeys(catalog["open"], 0.028)}
     assert run(narrowed, candidates)["trial_id_prefix"] != result["trial_id_prefix"]
+    validator.validate.side_effect = [
+        validator.validate.return_value,
+        RuntimeError("lost contact data on the second batch"),
+    ]
+    partial = run(spec, candidates)
+    assert not partial["finished"] and "lost contact data" in partial["error"]
+    assert partial["trial_id_prefix"] != result["trial_id_prefix"]
+    assert [row["rank"] for row in partial["trials"]] == [1]
+    validator.validate.side_effect = None
+    validator.validate.reset_mock()
+    validator.restore_placement.reset_mock()
     full = run(spec, candidates)
-    assert full["trial_id_prefix"] != result["trial_id_prefix"]
+    assert full["finished"] and "error" not in full
     assert [row["rank"] for row in full["trials"]] == [1, 2]
     assert len({row["trial_id"] for row in full["trials"]}) == 2
-    # Resume a partial batch without repeating the rank already observed.
-    checkpoint = tmp_path / (full["trial_id_prefix"] + ".json")
-    checkpoint.write_text(
-        json.dumps(full | {"finished": False, "trials": full["trials"][:1]})
-    )
-    validator.validate.reset_mock()
-    resumed = run(spec, candidates)
-    assert resumed["trials"] == full["trials"]
+    assert full["trials"][:1] == partial["trials"]
+    (placement,) = validator.restore_placement.call_args.args
+    np.testing.assert_array_equal(placement, full["initial"])
     validator.validate.assert_called_once()
     (retried_poses,) = validator.validate.call_args.args
     np.testing.assert_array_equal(retried_poses, second[None])
@@ -432,6 +462,26 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     pad.write_text("v 0.001 0 0\n")
     after = run(packaged, candidates)
     assert before["trial_id_prefix"] != after["trial_id_prefix"]
+
+
+def test_crashed_retry_retains_reported_ranks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = dict(object="cup", category="cups", gripper="hand")
+    rows = [{"rank": 1, "status": "ok"}, {"rank": 2, "status": "missing"}]
+    partial = dict(spec, algorithm="antipodal", count=2, trials=rows, finished=False)
+    pool = Mock()
+    pool.submit.return_value.result.side_effect = [
+        partial,
+        cli.BrokenProcessPool("worker died on retry"),
+    ]
+    monkeypatch.setattr(cli, "ProcessPoolExecutor", Mock(return_value=pool))
+    args = SimpleNamespace(output=tmp_path, resume=False)
+    (case,) = cli._run_individual([(spec, "antipodal", None)], tmp_path, args, None)
+    assert case == partial | {"error": "worker died on retry"}
+    log = capsys.readouterr().out
+    assert "hand / cup: missing observations for 1/2 ranks" in log
+    assert "hand / cup: worker died on retry" in log
 
 
 def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
@@ -503,7 +553,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     )
 
     def run_without_candidates(jobs, root, opts, visual):
-        assert len(jobs) == 14
+        assert opts.num_envs == 512
         results = []
         for spec, method, source in jobs:
             assert method == "antipodal" and source is None
@@ -732,6 +782,7 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
     assert validator.call_args.kwargs["close_qpos"] == calibration["close_qpos"]
     assert validator.call_args.kwargs["variant"] == "right"
     assert generator.call_args.kwargs["collision_cfg"].collision_threshold == 0.005
+    assert generator.call_args.kwargs["algorithm_cfg"].max_candidates == 512
     assert validator.call_args.kwargs["gripper_urdf"] == urdf
     np.testing.assert_allclose(validator.call_args.kwargs["root_from_tcp"], tcp)
     assert geometry.call_args.args[0]["root_link"] == "right_hand_base_link"
@@ -869,63 +920,99 @@ def test_gpu_cli_isolates_missed_and_held_grasps(tmp_path: Path, physics: str) -
         assert centred["peak_acceleration_m_s2"] < 2.5
 
 
-def test_grid_advances_all_active_stations_on_the_same_clock():
-    from embodichain.extensions.benchmarks.grasp_pose_generator._grid import (
-        _advance_trials,
+def test_short_pair_and_partial_resume_use_only_pending_arenas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
+    block = yaml.safe_load((fixtures / "block.yaml").read_text())
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(
+        yaml.safe_dump(
+            {
+                "grippers": [block["gripper"]],
+                "objects": [
+                    {"id": name, "rigid": block["rigid"]} for name in ("short", "empty")
+                ],
+                "algorithms": {"frozen": "{object}.jsonl"},
+            }
+        )
     )
+    (tmp_path / "empty.jsonl").touch()
+    candidates = []
+    for rank in range(1, 18):
+        pose = np.eye(4)
+        pose[0, 3] = rank / 1000
+        candidates.append(json.dumps({"T_object_tcp": pose.tolist()}))
+    (tmp_path / "short.jsonl").write_text("\n".join(candidates))
+    batches = []
+    arena_counts = []
 
-    ticks = []
-    commands = set()
+    def validator(*, num_envs, **kwargs):
+        arena_counts.append(num_envs)
 
-    def update(step):
-        assert step == 1
-        ticks.append(commands.copy())
-        commands.clear()
+        def validate(batch):
+            assert batch.shape == (num_envs, 4, 4)
+            batches.append(np.rint(batch[:, 0, 3] * 1000).astype(int).tolist())
+            return [_result(_trace(), True, False) for _ in batch]
 
-    def trial(name, duration):
-        for _ in range(duration):
-            commands.add(name)
-            yield
-        return (name, len(ticks))
+        return Mock(
+            initial=torch.eye(4),
+            sim=SimpleNamespace(num_envs=num_envs),
+            validate=validate,
+        )
 
-    results = _advance_trials(
-        SimpleNamespace(update=update),
-        {2: trial("left", 2), 8: trial("right", 3)},
-        None,
-    )
-    assert ticks == [{"left", "right"}, {"left", "right"}, {"right"}]
-    assert results == {2: ("left", 2), 8: ("right", 3)}
+    monkeypatch.setattr(cli, "ProcessPoolExecutor", lambda **_: ThreadPoolExecutor(1))
+    monkeypatch.setattr(grasp_validation, "GraspValidator", validator)
+    monkeypatch.setattr(torch.cuda, "init", lambda: None)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda device: 0)
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 0)
+    out = tmp_path / "results"
+    args = ["run", "--suite", str(suite), "--resume", "--output", str(out)]
+    cli.main(args)
+    assert arena_counts == [17]
+    assert batches == [list(range(1, 18))]
+    report = json.loads((out / "report.json").read_text())
+    assert report["complete"]
+    inventory = {case["object"]: case for case in report["case_inventory"]}
+    assert inventory["empty"]["count"] == 0
+    checkpoint = out / (inventory["short"]["trial_id_prefix"] + ".json")
+    short = json.loads(checkpoint.read_text())
+    pending_ranks = [4, 17]
+    done = [row for row in short["trials"] if row["rank"] not in pending_ranks]
+    checkpoint.write_text(json.dumps(short | {"finished": False, "trials": done}))
+    cli.main(args)
+    assert arena_counts == [17, 2] and batches[-1] == pending_ranks
+    assert json.loads(checkpoint.read_text())["trials"] == short["trials"]
 
 
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
-def test_physx_grid_isolates_coincident_targets_and_records_each_pair(
+def test_physx_suite_executes_first_512_ranked_poses_in_one_batch(
     tmp_path: Path,
 ) -> None:
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
-    candidates = (fixtures / "candidates.jsonl").read_text().splitlines()
-    hands = ["FrankaPandaHand", "DHPGI14080"]
-    objects = []
-    for index, (model, width, offset) in enumerate(
-        [("wide", 0.065, 0.1), ("thin", 0.035, -0.4)]
-    ):
-        rigid = yaml.safe_load((fixtures / "block.yaml").read_text())["rigid"]
-        rigid["shape"]["size"][1] = width
-        rigid["init_pos"][0] = offset
-        objects.append(dict(id=model, category=model, rigid=rigid))
-        for h, hand in enumerate(hands):
-            poses = [candidates[2], candidates[0]] if index == h else [candidates[0]]
-            (tmp_path / f"{model}-{hand}.jsonl").write_text("\n".join(poses) + "\n")
+    block = yaml.safe_load((fixtures / "block.yaml").read_text())
     suite = tmp_path / "suite.yaml"
     suite.write_text(
         yaml.safe_dump(
-            dict(
-                objects=objects,
-                grippers=hands,
-                algorithms={"frozen": "{object}-{gripper}.jsonl"},
-            )
+            {
+                "objects": [{"id": block["object"], "rigid": block["rigid"]}],
+                "grippers": [block["gripper"]],
+                "algorithms": {"frozen": "poses.jsonl"},
+            }
         )
     )
+    # The first and the excluded 513th grasps are centered. Each intervening
+    # grasp intentionally misses the block by a distinct horizontal offset.
+    fixture_rows = (fixtures / "candidates.jsonl").read_text().splitlines()
+    centered = fixture_rows[2]
+    missed = json.loads(fixture_rows[0])
+    rows = [centered]
+    for i in range(511):
+        missed["T_object_tcp"][0][3] = 0.15 + i * 0.0001
+        rows.append(json.dumps(missed))
+    (tmp_path / "poses.jsonl").write_text("\n".join([*rows, centered]))
     out = tmp_path / "results"
     subprocess.run(
         [
@@ -937,38 +1024,21 @@ def test_physx_grid_isolates_coincident_targets_and_records_each_pair(
             "run",
             "--suite",
             str(suite),
-            "--grid",
-            "3",
-            "--grid-spacing",
-            "0.5",
+            "--headless",
             "--output",
             str(out),
         ],
         check=True,
         timeout=180,
     )
-    cases = [
-        json.loads(p.read_text()) for p in out.glob("*.json") if p.name != "report.json"
-    ]
-    assert len(cases) == 4
-    grid = json.loads((out / "report.json").read_text())["protocol"]["grid"]
-    assert grid == {"capacity": 3, "rows": 2, "columns": 2, "spacing_m": 0.5}
-    assert sorted(c["protocol"]["grid"]["index"] for c in cases) == [0, 0, 1, 2]
-    passed = [case for case in cases if case["trials"][0]["success"]]
-    assert {(c["gripper"], c["object"]) for c in passed} == {
-        (hands[0], "wide"),
-        (hands[1], "thin"),
-    }
-    assert all(
-        [(r["rank"], r["success"]) for r in c["trials"]] == [(1, True), (2, False)]
-        for c in passed
-    )
-    # The first two unlike hand/object pairs physically occupy the same pickup point.
-    for case in passed:
-        np.testing.assert_allclose(
-            np.asarray(case["initial"])[:2, 3], [-0.15, 0.25], atol=1e-3
-        )
-    assert all(case["finished"] for case in cases)
+    (case_file,) = (p for p in out.glob("*.json") if p.name != "report.json")
+    case = json.loads(case_file.read_text())
+    assert case["finished"] and case["count"] == 512
+    assert case["performance"]["validation_arenas"] == 512
+    trials = case["trials"]
+    assert [r["rank"] for r in trials] == list(range(1, 513))
+    assert trials[0]["success"]
+    assert all(r["failure_stage"] == "lift" and not r["success"] for r in trials[1:])
 
 
 def test_visual_report_distinguishes_observed_and_unexecuted_grasps(
