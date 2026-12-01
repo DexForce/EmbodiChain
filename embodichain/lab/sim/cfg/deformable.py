@@ -232,6 +232,14 @@ class TetrahedralModelCfg:
     attrs: VolumeDeformablePhysicsCfg = VolumeDeformablePhysicsCfg()
     """Volumetric material properties and optional surface forces."""
 
+    particle_selections: dict[str, Sequence[int] | np.ndarray] = field(
+        default_factory=dict
+    )
+    """Named, ordered selections of local simulation nodes."""
+
+    particle_masses: float | Sequence[float] | np.ndarray | None = None
+    """Optional mass in kilograms per simulation node, or one broadcast value."""
+
     def __post_init__(self) -> None:
         if self.kind != "tetrahedral":
             raise ValueError(f"Unknown tetrahedral model kind {self.kind!r}.")
@@ -262,6 +270,14 @@ class TriangleSurfaceModelCfg:
 
     attrs: SurfaceDeformablePhysicsCfg = SurfaceDeformablePhysicsCfg()
     """Triangle, bending and contact properties."""
+
+    particle_selections: dict[str, Sequence[int] | np.ndarray] = field(
+        default_factory=dict
+    )
+    """Named, ordered selections of local simulation nodes."""
+
+    particle_masses: float | Sequence[float] | np.ndarray | None = None
+    """Optional mass in kilograms per simulation node, or one broadcast value."""
 
     def __post_init__(self) -> None:
         if self.kind != "triangle_surface":

@@ -511,6 +511,28 @@ class DeformableObject(BatchEntity):
                 f"{type(self).__name__} data is unavailable before Spawn finalization."
             )
 
+    def get_particle_selection(self, name: str) -> np.ndarray:
+        """Read an ordered selection of local simulation-node indices.
+
+        Args:
+            name: Selection authored on the model shared by the replicas.
+
+        Returns:
+            A detached copy of the selection from the bound Spawn particle set.
+        """
+        self._require_data()
+        read = getattr(self._entities[0], "get_particle_selection", None)
+        if read is None:
+            raise NotImplementedError(
+                "This DexSim build cannot read named particle selections."
+            )
+        indices = read(name)
+        if np.any(indices < 0) or np.any(indices >= self._entities[0].particle_count):
+            raise ValueError(
+                f"Particle selection {name!r} exceeds the resolved simulation topology."
+            )
+        return indices
+
     def get_surface_vertices(self) -> torch.Tensor:
         """Return live render-surface vertices in world frame."""
         vertices_per_instance: list[torch.Tensor] = []

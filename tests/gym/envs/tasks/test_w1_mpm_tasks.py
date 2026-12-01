@@ -110,8 +110,8 @@ def test_w1_workbench_task_resolves_and_preflights(
             f"{side.upper()}_JOINT7",
             f"{side.upper()}_JOINT8",
         ]
-    assert [Path(item["file_path"]).name for item in cfg.robot.urdf_attachments] == (
-        [] if task == "pour_rice" else ["tool.urdf"]
+    assert [item["file_path"] for item in cfg.robot.urdf_attachments] == (
+        [] if task == "pour_rice" else [f"DexUniMpmTaskTools/{task}/tool.urdf"]
     )
     drives = cfg.robot.joint_drive_props
     assert drives.target_mode == (

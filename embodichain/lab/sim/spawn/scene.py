@@ -217,6 +217,12 @@ class SpawnScene:
             or uid in getattr(self, "_reserved_visual_names", ())
             or any(
                 item.name == uid
+                for item in getattr(
+                    getattr(self.builder, "scene_desc", None), "attachments", ()
+                )
+            )
+            or any(
+                item.name == uid
                 for collection in ("mesh_objects", "scene_entities")
                 for item in getattr(self.builder, collection, ())
             )

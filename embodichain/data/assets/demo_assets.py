@@ -37,6 +37,8 @@ __all__ = [
     "CoordinatedPlacementAndPickment",
     "DeformableDemoData",
     "DexUniMpmDemoAssets",
+    "DexUniAttachmentFixtures",
+    "DexUniMpmTaskTools",
     "MultiW1Data",
     "RubiksCube",
     "ScoopIceNewEnv",
@@ -106,17 +108,13 @@ class DeformableDemoData(EmbodiChainDataset):
         super().__init__(prefix, data_descriptor, path)
 
 
-class DexUniMpmDemoAssets(EmbodiChainDataset):
-    """Pinned OpenUSD scenes and material-point inputs for the three MPM demos."""
+class _PinnedDemoBundle(EmbodiChainDataset):
+    _filename: str
+    _revision: str
+    _md5: str
 
     def __init__(self, data_root: str | None = None) -> None:
-        """Download and extract the bread, sand, and chute assets.
-
-        Args:
-            data_root: Optional root for the standard locked asset cache.
-        """
-        filename = "demo/dexuni_mpm_demo_assets.zip"
-        revision = "886f9d48182d5b5095ba181ba9fda11da3d26034"
+        filename, revision = self._filename, self._revision
         prefix = EMBODICHAIN_DOWNLOAD_PREFIX.replace(
             "/resolve/main/", f"/resolve/{revision}/", 1
         )
@@ -127,9 +125,33 @@ class DexUniMpmDemoAssets(EmbodiChainDataset):
         urls = [prefix + filename]
         if prefix != hub_prefix:
             urls.append(hub_prefix + filename)
-        descriptor = o3d.data.DataDescriptor(urls, "770b96c6c8e4d9caaa81504cf55509f4")
+        descriptor = o3d.data.DataDescriptor(urls, self._md5)
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
         super().__init__(type(self).__name__, descriptor, root)
+
+
+class DexUniMpmDemoAssets(_PinnedDemoBundle):
+    """Pinned OpenUSD scenes and material-point inputs for the three MPM demos."""
+
+    _filename = "demo/dexuni_mpm_demo_assets.zip"
+    _revision = "886f9d48182d5b5095ba181ba9fda11da3d26034"
+    _md5 = "770b96c6c8e4d9caaa81504cf55509f4"
+
+
+class DexUniAttachmentFixtures(_PinnedDemoBundle):
+    """Hanger and zipper fixture URDFs for the deformable attachment examples."""
+
+    _filename = "demo/dexuni_attachment_fixtures.zip"
+    _revision = "d1765763a3ec0993cc5ba587516077982beebb48"
+    _md5 = "0fa5e5387ea3969ec6edb62e980d7574"
+
+
+class DexUniMpmTaskTools(_PinnedDemoBundle):
+    """Task tool URDFs for the W1 bread, dough and sand deployments."""
+
+    _filename = "demo/dexuni_mpm_task_tools.zip"
+    _revision = "71ba4881fcfabd48fb42d44d3c7477f7bc071549"
+    _md5 = "355f1a00ea4880b612e7b430090902dd"
 
 
 class _DexSimReferenceBundle(EmbodiChainDataset):

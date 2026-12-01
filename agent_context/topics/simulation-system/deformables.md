@@ -36,6 +36,27 @@ SoftBody/ClothBody objects. Consumers use `data.nodal_pos_w`, `nodal_vel_w` and
 `nodal_state_w`. Models with `has_fixed_surface_topology` also provide
 `get_surface_vertices()` and `get_surface_triangles()`.
 
+## Deformable attachments
+
+A triangle surface or tetrahedral model can supply ordered `particle_selections`
+(local simulation nodes) and per-node `particle_masses`. Read the bound order
+through `DeformableObject.get_particle_selection()`. Declare both endpoints
+before `SimulationManager.add_deformable_attachment()`. The same
+`DeformableAttachmentCfg` describes a finite body/link mount or, with
+`target_particles`, an ordered row of pair springs for each pair of nodes.
+DexUni computes implicit body-local anchors after initial joint poses and FK.
+Dynamic MuJoCo targets require two-way coupling. Stiffness and damping are
+distributed over the attachment's rows.
+
+Before `prepare()`, register a `ParticleSeamReleaseCfg` or
+`ParticleCurveDriveCfg` with `add_deformable_control()`. Select handles by
+control UID and environment with `get_deformable_controls()`. Whole named
+seams and explicit subsets within one particle set use the native monotone
+release control. A curve drive applies force per guide to a standalone dynamic
+VBD body and its material curves. Commands are set between physics updates.
+Episode reset restores selected worlds and control history together.
+The pocket and zipper examples under `examples/sim/attachments/` exercise both.
+
 ## Material-point volumes
 
 A volume with `model=MaterialPointModelCfg(...)` uses the same UID and

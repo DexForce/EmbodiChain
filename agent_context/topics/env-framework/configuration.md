@@ -204,6 +204,12 @@ for solver and reset behavior.
 An explicit `./` or `../` path in `source.file_path` resolves from the file
 that declares the deformable.
 
+The physical environment may also declare `simulation.deformable_attachment`,
+`simulation.particle_seam_release` and `simulation.particle_curve_drive`.
+Gym declares these after all configured and imported endpoints are available
+and before scene preparation. Control UIDs address independent per-arena commands.
+See [deformable attachments](../simulation-system/deformables.md#deformable-attachments).
+
 The physical environment also owns `enable_ground_plane`. It controls
 creation of the default physical/render plane and can be disabled for
 contact-free scenes; a deployment cannot repeat or override the field.

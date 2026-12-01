@@ -410,6 +410,27 @@ def _two_tet_mesh():
     return vertices, tetrahedra
 
 
+def test_mesh_particle_selections_follow_simulation_nodes_and_survive_round_trip():
+    vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    model = TriangleSurfaceModelCfg(
+        shape=MeshCfg(vertices=vertices, triangles=[[0, 1, 2]]),
+        particle_selections={"rail": [2, 0]},
+        particle_masses=[0.01, 0.02, 0.03],
+    )
+    cfg = SurfaceDeformableObjectCfg(uid="fabric", model=model)
+    restored = SurfaceDeformableObjectCfg.from_dict(cfg.to_dict())
+    desc, _ = surface_deformable_desc_from_cfg(restored)
+    assert desc.particle_selections["rail"].tolist() == [2, 0]
+    assert desc.particle_masses.tolist() == pytest.approx([0.01, 0.02, 0.03])
+    cfg.model.particle_selections["rail"] = [0, 3]
+    with pytest.raises(ValueError, match="rail"):
+        surface_deformable_desc_from_cfg(cfg)
+    cfg.model.particle_selections["rail"] = [0]
+    cfg.model.particle_masses = [0.01, 0.02]
+    with pytest.raises(ValueError, match="per node"):
+        surface_deformable_desc_from_cfg(cfg)
+
+
 def test_volume_explicit_tetrahedra_keep_particle_order() -> None:
     import numpy as np
     from dexsim.spawn.soft_body_meshing import extract_tet_surface_triangles

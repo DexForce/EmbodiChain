@@ -326,7 +326,7 @@ class _InterpolatedJointTargets:
 
 
 class _SceneInitialJointStates(RuntimeControl):
-    """Seed all articulation defaults of a cable scene during its build."""
+    """Seed articulation defaults before a connected scene captures its initial state."""
 
     graph_safe = True
 

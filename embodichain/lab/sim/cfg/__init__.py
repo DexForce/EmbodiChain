@@ -39,6 +39,11 @@ from .articulation import (
     _raise_removed_articulation_cfg_fields,
     link_attrs_from_dict,
 )
+from .attachments import (
+    DeformableAttachmentCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
+)
 from .asset import AssetPhysicsMode, ObjectBaseCfg, _resolve_asset_physics_mode
 from .fluid import FluidObjectCfg, FluidSpawnCfg, FluidRenderCfg
 from .source import UsdSourceCfg
@@ -143,6 +148,9 @@ __all__ = [
     "CableObjectCfg",
     "CablePhysicsCfg",
     "CableAttachmentCfg",
+    "DeformableAttachmentCfg",
+    "ParticleCurveDriveCfg",
+    "ParticleSeamReleaseCfg",
     "DeformableObjectCfg",
     "MaterialPointModelCfg",
     "TetrahedralModelCfg",

@@ -61,6 +61,20 @@ _HUB_PREFIX = (
             "3c340238f6acc29a50272c33f79264764d0704ff",
         ),
         (
+            "DexUniMpmTaskTools",
+            "demo/dexuni_mpm_task_tools.zip",
+            "355f1a00ea4880b612e7b430090902dd",
+            "DexUniMpmTaskTools",
+            "71ba4881fcfabd48fb42d44d3c7477f7bc071549",
+        ),
+        (
+            "DexUniAttachmentFixtures",
+            "demo/dexuni_attachment_fixtures.zip",
+            "0fa5e5387ea3969ec6edb62e980d7574",
+            "DexUniAttachmentFixtures",
+            "d1765763a3ec0993cc5ba587516077982beebb48",
+        ),
+        (
             "DexUniMpmDemoAssets",
             "demo/dexuni_mpm_demo_assets.zip",
             "770b96c6c8e4d9caaa81504cf55509f4",

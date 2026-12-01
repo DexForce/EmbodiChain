@@ -88,6 +88,7 @@ gripper installation, drive calibration, and right-arm manipulation skill profil
 Each task deployment owns its tools and tool-specific physics.
 The installed DexSim SDK provides the simulator and renderer.
 EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.
+The bread, dough and sand tool URDFs resolve from the pinned `DexUniMpmTaskTools` demo archive.
 The rice cooker fixtures download from the DexSim asset server.
 
 An episode reset restores the native arena, joint-target interpolation, and

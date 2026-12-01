@@ -1039,6 +1039,54 @@ def material_point_desc_from_cfg(
     )
 
 
+def _mesh_particle_options(
+    model: object, vertices: np.ndarray | None
+) -> dict[str, Any]:
+    """Preserve local node order and validate against explicit simulation topology."""
+    count = len(vertices) if vertices is not None else None
+    limit = np.iinfo(np.int32).max if count is None else count - 1
+    groups = getattr(model, "particle_selections", {})
+    if not isinstance(groups, Mapping):
+        raise TypeError("particle_selections must map names to ordered node indices.")
+    options = {}
+    selections = {}
+    for name, values in groups.items():
+        indices = np.asarray(values)
+        if not isinstance(name, str) or not name:
+            raise ValueError("Particle selections require a nonempty name.")
+        if (
+            indices.ndim != 1
+            or not indices.size
+            or indices.dtype.kind not in "iu"
+            or np.any(indices < 0)
+            or np.any(indices > limit)
+            or np.unique(indices).size != indices.size
+        ):
+            raise ValueError(
+                f"Invalid local node indices for particle selection {name!r}."
+            )
+        selections[name] = indices.astype(np.int32, copy=True)
+    if selections:
+        options["particle_selections"] = selections
+    values = getattr(model, "particle_masses", None)
+    if values is not None:
+        masses = np.asarray(values, dtype=np.float32)
+        if (
+            masses.ndim > 1
+            or not masses.size
+            or not np.isfinite(masses).all()
+            or (masses < 0).any()
+            or (count is not None and masses.size not in (1, count))
+        ):
+            raise ValueError(
+                "Particle masses require a finite nonnegative broadcast value or one value per node."
+            )
+        options["particle_masses"] = (
+            float(masses) if masses.ndim == 0 else masses.copy()
+        )
+    return options
+
+
 def volume_deformable_desc_from_cfg(
     cfg: VolumeDeformableObjectCfg,
     *,
@@ -1129,6 +1177,9 @@ def volume_deformable_desc_from_cfg(
                 "surface_triangles": explicit_tets["surface_triangles"],
                 "meshing_stats": explicit_tets["meshing_stats"],
             }
+        ),
+        **_mesh_particle_options(
+            model, None if explicit_tets is None else explicit_tets["positions"]
         ),
         particle_flags=_particle_flags_from_cfg(cfg.particle_flags),
         particle_radius=particle_radius,
@@ -1235,6 +1286,7 @@ def surface_deformable_desc_from_cfg(
             spring_kd=attrs.spring_kd,
             **_configured_values(surface_props),
         ),
+        **_mesh_particle_options(model, geometry.vertices),
         particle_flags=_particle_flags_from_cfg(cfg.particle_flags),
         particle_radius=particle_radius,
         validate_mesh=cfg.validate_mesh,

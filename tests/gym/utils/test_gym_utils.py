@@ -3329,6 +3329,71 @@ def test_material_point_volume_is_declared_through_gym_scene(owner, tmp_path):
     env.sim.add_deformable_object.assert_called_once_with(volume)
 
 
+def test_environment_component_loads_deformable_connections(tmp_path):
+    from unittest.mock import Mock, call
+    from embodichain.lab.gym.envs import EmbodiedEnv
+    from embodichain.lab.sim.cfg import (
+        DeformableAttachmentCfg,
+        ParticleCurveDriveCfg,
+        ParticleSeamReleaseCfg,
+    )
+
+    save_config(
+        tmp_path / "physical.yaml",
+        {
+            "environment_id": "sewn_panel",
+            "physics": "newton",
+            "env": {},
+            "simulation": {
+                "deformable_attachment": [
+                    {
+                        "uid": "zip",
+                        "source": "panel",
+                        "target": "panel",
+                        "particles": [3, 1],
+                        "target_particles": [4, 2],
+                    }
+                ],
+                "particle_seam_release": [{"uid": "release", "attachment": "zip"}],
+                "particle_curve_drive": [
+                    {
+                        "uid": "drive",
+                        "source": "panel",
+                        "target": "slider",
+                        "particle_curves": ["rail"],
+                        "body_points": [[0.0, 0.0, 0.0]],
+                    }
+                ],
+            },
+        },
+    )
+    cfg = config_to_cfg(
+        {
+            "id": "EmbodiedEnv-v1",
+            "robot": {"uid": "robot"},
+            "environment": {"component": "physical.yaml"},
+        },
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    assert isinstance(cfg.deformable_attachment[0], DeformableAttachmentCfg)
+    assert cfg.deformable_attachment[0].particles == [3, 1]
+    assert isinstance(cfg.particle_seam_release[0], ParticleSeamReleaseCfg)
+    assert cfg.particle_seam_release[0].attachment == "zip"
+    assert isinstance(cfg.particle_curve_drive[0], ParticleCurveDriveCfg)
+    assert cfg.particle_curve_drive[0].particle_curves == ["rail"]
+    host = Mock(cfg=cfg, _physical_replay=None)
+    EmbodiedEnv._prepare_scene(host)
+    host.sim.add_deformable_attachment.assert_called_once_with(
+        cfg.deformable_attachment[0]
+    )
+    assert host.sim.add_deformable_control.call_args_list == [
+        call(cfg.particle_seam_release[0]),
+        call(cfg.particle_curve_drive[0]),
+    ]
+
+
 @pytest.mark.parametrize("source", [False, True], ids=["model", "usd-source"])
 def test_deformable_mesh_path_resolves_from_environment_component(tmp_path, source):
     """Resolve a model mesh or a singleton USD source from its component."""

@@ -224,6 +224,8 @@ EmbodiChain data cache.
    CoordinatedPlacementAndPickment
    DeformableDemoData
    DexUniMpmDemoAssets
+   DexUniAttachmentFixtures
+   DexUniMpmTaskTools
    MultiW1Data
    RubiksCube
    ScoopIceNewEnv
@@ -235,6 +237,10 @@ bread-cutting, sand-collapse and chute-fill demos. Resolve
 ``DexUniMpmDemoAssets/manifest.json`` with
 :func:`embodichain.data.get_data_path` to locate each scene and its runtime inputs
 in the standard asset cache.
+
+.. autoclass:: DexUniMpmTaskTools
+
+.. autoclass:: DexUniAttachmentFixtures
 
 .. autoclass:: DexUniMpmDemoAssets
 

@@ -718,6 +718,9 @@ def config_to_cfg(
         RigidObjectGroupCfg,
         ArticulationCfg,
         CableObjectCfg,
+        DeformableAttachmentCfg,
+        ParticleCurveDriveCfg,
+        ParticleSeamReleaseCfg,
         LightCfg,
         RenderCfg,
         physics_cfg_for_backend,
@@ -1136,6 +1139,17 @@ def config_to_cfg(
         resolve_shape_paths(getattr(model, "shape", None))
         resolve_shape_paths(getattr(model, "visual_shape", None))
         env_cfg.deformable_object.append(deformable)
+    env_cfg.deformable_attachment = [
+        DeformableAttachmentCfg(**item)
+        for item in config.get("deformable_attachment", ())
+    ]
+    env_cfg.particle_seam_release = [
+        ParticleSeamReleaseCfg(**item)
+        for item in config.get("particle_seam_release", ())
+    ]
+    env_cfg.particle_curve_drive = [
+        ParticleCurveDriveCfg(**item) for item in config.get("particle_curve_drive", ())
+    ]
     if "mpm_metrics" in config:
         from embodichain.lab.gym.envs.task_program._material_points import (
             _decode_metrics,

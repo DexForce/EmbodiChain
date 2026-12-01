@@ -141,6 +141,21 @@ capability/acceptance results. Full and quick modes preserve unrun and failed ca
 recovery and portability diagnostics keep their evidence separate from expert data.
 
 
+## DexUni deformable attachments
+
+The garment pocket mounts its cloth to a moving hanger and sews the sides and
+bottom with 53 ordered pairs. A free payload drops into the open pocket. The
+zipper uses four material guides on a free slider. Its measured position releases
+32 pairs while the bottom stop stays closed. Both examples check physical motion
+and report distances in metres. Run with a CUDA build providing DexSim's deformable
+attachments. Omit `--headless` for the native window.
+
+```bash
+python -m embodichain data download --name DexUniAttachmentFixtures
+python -m embodichain run-example sim/attachments/garment_pocket --headless
+python -m embodichain run-example sim/attachments/zipper_panel --headless
+```
+
 ## Newton cable runtime
 
 The [create-cable tutorial](../scripts/tutorials/sim/create_cable.py) creates a

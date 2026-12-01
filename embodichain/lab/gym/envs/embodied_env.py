@@ -59,6 +59,9 @@ from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     UsdImportCfg,
     CableObjectCfg,
+    DeformableAttachmentCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
     LightCfg,
 )
 from embodichain.lab.sim.objects import Robot
@@ -330,6 +333,15 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-count fluids owned by the physical environment component."""
     deformable_object: list[DeformableObjectCfg] = []
     """Volume and surface deformables declared before simulation preparation."""
+    deformable_attachment: list[DeformableAttachmentCfg] = []
+    """Creation-time body mounts and particle-pair seams between declared assets."""
+
+    particle_seam_release: list[ParticleSeamReleaseCfg] = []
+    """Named controls for releasing ordered seam springs."""
+
+    particle_curve_drive: list[ParticleCurveDriveCfg] = []
+    """Named controls for driving a rigid body along material curves."""
+
     mpm_metrics: dict = {}
     """Named material-point evidence used by physical acceptance rules."""
 
@@ -1401,6 +1413,7 @@ class EmbodiedEnv(BaseEnv):
                     "cable_object",
                     "fluid_object",
                     "deformable_object",
+                    "deformable_attachment",
                 )
                 for item in getattr(self.cfg, field)
                 if item.uid is not None
@@ -1682,6 +1695,13 @@ class EmbodiedEnv(BaseEnv):
                     != self._usd_scene_inventory[field]
                 ):
                     raise ValueError(f"USD scene {field} changed since preflight.")
+        for attachment in self.cfg.deformable_attachment:
+            self.sim.add_deformable_attachment(attachment)
+        for control in (
+            *self.cfg.particle_seam_release,
+            *self.cfg.particle_curve_drive,
+        ):
+            self.sim.add_deformable_control(control)
         if self._physical_replay is not None:
             self._physical_replay.prepare_scene(self)
 

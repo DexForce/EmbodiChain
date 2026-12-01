@@ -8,7 +8,7 @@ embodiment:
       NECK1, NECK2]
     init_qpos: [0, 0, 0, 0, 0.470433623, 1.356202245, 0.023669226, 1.758922815, -0.187979698, 0.290763706, -0.065330766, 0.045000002, 0.045000002, 0, 0.677481771, -1.265270114, -0.067390904, -2.277376175, -0.279715836, 0.018753048, 0.14699547, 0.045000002, 0.045000002, 0, 0]
     urdf_attachments:
-    - file_path: ./tool.urdf
+    - file_path: DexUniMpmTaskTools/roll_dough/tool.urdf
     joint_drive_props:
       target_mode:
         dough_roller_axle: none
