@@ -26,6 +26,7 @@ Paths are relative to `embodichain/gen_sim/` unless qualified.
 | Whole-scene USD package | `scene_engine/pipeline/utils/scene_usd.py`: `build_scene_usd()`, direct preview loading; `usd_scene.py`: entity index |
 | DexSim AssetRevision delivery | `scene_engine/pipeline/utils/scene_package.py`: SDK packaging, semantic package validation and workspace recovery; [output contract](../../../embodichain/gen_sim/README.md#relocate-and-reopen-a-scene-engine-package) |
 | General asset ingest | `asset_engine/pipeline/ingest.py`: `ingest_one_asset()` |
+| Standalone rigid mesh generation | `asset_engine/cli/start.py` and `asset_engine/pipeline/_generation.py`: `asset-engine generate-mesh` calls the shared geometry capability with one input mask |
 | Asset orientation and scaling orchestration | `asset_engine/utils/_simready_pipeline.py`; `simready_utils.py` and `full_blender.py` retain geometry/render/export adapters and entry points |
 | Articulated asset generation | `asset_engine/pipeline/articulation.py`, `asset_engine/clients/articulated_generation.py` |
 | Web app launch/configuration | `gensim ui` replaces its process with `gradio_ui/gradio_app.py`; `app_env.py` retains auth and allowed-root rules |
@@ -193,7 +194,7 @@ TaskSpec separately applies normative criteria.
 | Boundary | Coverage |
 |---|---|
 | Scene/graph/pose/overwrite and staged API | `tests/gen_sim/scene_engine/` |
-| Ingest metadata and backend orchestration | `tests/gen_sim/asset_engine/` |
+| Asset ingest and standalone mesh generation | `tests/gen_sim/asset_engine/` |
 | Service discovery, parsing and lifetime | `tests/gen_sim/services/`, `tests/gen_sim/test_gen_sim_env.py` |
 | UI roots, auth and process ownership | `tests/gen_sim/gradio_ui/` |
 | CLI and execution handoff | `tests/cli/test_gensim.py`, `tests/test_main.py`, `tests/gen_sim/test_workflow.py` |

@@ -29,7 +29,13 @@
    consumes the USD file without GenSim manifests or private state restoration.
    Runtime staging assets are removed after export. These files represent a
    scene, not a complete `EmbodiedEnv` deployment.
-6. The Asset Engine CLI is a separate ingest path. `asset_engine/cli/start.py` sets
+6. The Asset Engine CLI routes standalone mesh generation and asset ingest.
+   `asset-engine generate-mesh` uses `asset_engine/pipeline/_generation.py` to
+   validate the image, binary mask and fresh output directory, then calls
+   `geometry_reconstruction` with one object. It publishes the provider's
+   validated GLB bytes as `asset.glb` and records pose, scale and input hashes in
+   `run_manifest.json` alongside `service_calls.json`. A failed generation
+   retains diagnostics without publishing the final asset. Ingest sets
    `PYOPENGL_PLATFORM=egl`, builds `JsonStore` and `ParserManager`, then calls
    `ingest_one_asset()`.
 7. Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both

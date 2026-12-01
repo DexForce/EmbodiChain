@@ -1068,41 +1068,65 @@ def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
         run.write_records(bundle / "service_calls.json")
 
 
-@pytest.mark.parametrize("outcome", ["poll_failure", "malformed_response"])
-def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
+@pytest.mark.parametrize(
+    "outcome", ["succeeded", "poll_failure", "download_failure", "malformed_response"]
+)
+def test_geometry_job_records_request_id_without_resubmitting(tmp_path, outcome):
     from embodichain.gen_sim.services.adapters.normalized import GeometryAdapter
-    from embodichain.gen_sim.services import ServiceResponseError, SubmissionUnknown
+    from embodichain.gen_sim.services import ServiceResponseError
 
     image = tmp_path / "input.png"
     Image.new("RGB", (2, 2)).save(image)
 
     class Response:
+        def __init__(self, payload, content=b""):
+            self.payload = payload
+            self.content = content
+
         def raise_for_status(self):
             pass
 
         def json(self):
-            return (
-                {"status": "waiting", "request_id": "accepted"}
-                if outcome == "poll_failure"
-                else {"unexpected": True}
-            )
+            if self.payload is None:
+                raise ValueError("malformed task JSON")
+            return self.payload
 
     class Session:
         posts = 0
 
         def post(self, *args, **kwargs):
             self.posts += 1
-            return Response()
+            if outcome == "malformed_response":
+                return Response({"unexpected": True})
+            return Response({"status": "waiting", "request_id": "accepted"})
 
-        def get(self, *args, **kwargs):
-            class InvalidTaskResponse:
-                def raise_for_status(self):
-                    pass
-
-                def json(self):
-                    raise ValueError("malformed task JSON")
-
-            return InvalidTaskResponse()
+        def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return Response({"ok": True})
+            if url.endswith("/tasks/accepted"):
+                if outcome == "poll_failure":
+                    return Response(None)
+                return Response(
+                    {
+                        "status": "succeeded",
+                        "ok": True,
+                        "result": {
+                            "objects": [
+                                {
+                                    "name": "one",
+                                    "mesh": "/one.glb",
+                                    "rotation_quaternion_wxyz": [1, 0, 0, 0],
+                                    "translation": [0, 0, 0],
+                                    "scale": [1, 1, 1],
+                                }
+                            ]
+                        },
+                    }
+                )
+            assert url.endswith("/one.glb")
+            return Response(
+                {}, b"invalid" if outcome == "download_failure" else b"glTF"
+            )
 
         def close(self):
             pass
@@ -1116,9 +1140,24 @@ def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
         generate_objects_path="/objects",
         session=session,
     )
-    expected = SubmissionUnknown if outcome == "poll_failure" else ServiceResponseError
-    with pytest.raises(expected):
-        client.reconstruct(GeometryRequest(image, (("one", image),), tmp_path))
+    role = "geometry_reconstruction"
+    with GenSimServices(configured(roles=(role,)), injected={role: client}) as run:
+        geometry = run.get(role)
+        request = GeometryRequest(image, (("one", image),), tmp_path)
+        if outcome == "succeeded":
+            assert geometry.reconstruct(request).objects[0].mesh_path.is_file()
+        else:
+            expected = (
+                SubmissionUnknown if outcome == "poll_failure" else ServiceResponseError
+            )
+            with pytest.raises(expected):
+                geometry.reconstruct(request)
+        (record,) = run.records()
+
+    assert record["status"] == ("succeeded" if outcome == "succeeded" else "failed")
+    assert record.get("request_id") == (
+        None if outcome == "malformed_response" else "accepted"
+    )
     assert session.posts == 1
 
 

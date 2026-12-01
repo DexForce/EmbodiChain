@@ -229,11 +229,13 @@ connection-lost POST with unknown acceptance must not be automatically repeated.
 
 `selections()` reports used role/adapter/model/source without URLs or keys.
 `records()` adds operation, elapsed time, status, transport attempt count and
-artifact paths; numeric usage is included only when supplied. No prompts or
-provider error bodies are recorded. CLI runs write `service_calls.json` alongside
-run outputs; Python users can explicitly call `write_records(path)`. Records must
-remain outside sealed bundle directories. Remote Gradio job clients retain the
-run until completion or successful cancellation, then release owned resources.
+artifact paths. When a geometry provider returns a request ID, the record keeps
+it even if polling or downloading fails. Numeric usage is included when supplied.
+No prompts or provider error bodies are recorded. CLI runs write
+`service_calls.json` alongside run outputs. Python users can explicitly call
+`write_records(path)`. Records must remain outside sealed bundle directories.
+Remote Gradio job clients retain the run until completion or successful
+cancellation, then release owned resources.
 
 Run provider-free checks with `python -m pytest tests/gen_sim/services` and the
 existing Task/Scene/Asset/Gradio regression groups. Live provider and simulator

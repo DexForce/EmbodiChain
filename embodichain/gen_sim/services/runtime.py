@@ -373,9 +373,10 @@ class _ObservedService:
             with self._owner._lock:
                 if self._owner._closed:
                     raise ServiceError("Service run is closed")
-            from ._telemetry import attempts
+            from ._telemetry import attempts, provider_request_id
 
-            token = attempts.set(0)
+            attempts_token = attempts.set(0)
+            request_id_token = provider_request_id.set(None)
             started = perf_counter()
             record = {
                 "role": self._role,
@@ -413,7 +414,10 @@ class _ObservedService:
             finally:
                 record["elapsed_seconds"] = perf_counter() - started
                 record["attempts"] = max(record["attempts"], attempts.get())
-                attempts.reset(token)
+                if (request_id := provider_request_id.get()) is not None:
+                    record["request_id"] = request_id
+                provider_request_id.reset(request_id_token)
+                attempts.reset(attempts_token)
                 with self._owner._lock:
                     self._owner._records.append(record)
 

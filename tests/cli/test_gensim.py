@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -51,6 +52,7 @@ pytestmark = pytest.mark.no_sim
         ["gensim", "run"],
         ["gensim", "ui"],
         ["asset-engine"],
+        ["asset-engine", "generate-mesh"],
         ["scene-engine"],
         ["task-engine"],
         ["preview-scene"],
@@ -106,6 +108,80 @@ def test_asset_ingest_and_legacy_command_share_parameters(
         ]
     )
     assert ingest.call_args_list == [(("raw asset", "simready", "cup"),)] * 2
+
+
+def test_asset_engine_help_lists_mesh_generation(capsys: pytest.CaptureFixture) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["asset-engine", "--help"])
+
+    assert exit_info.value.code == 0
+    assert "asset-engine generate-mesh --help" in capsys.readouterr().out
+
+
+def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    image, mask, output = (
+        tmp_path / "source.png",
+        tmp_path / "mask.png",
+        tmp_path / "run",
+    )
+    result = SimpleNamespace(
+        artifact_path=output / "asset.glb",
+        manifest_path=output / "run_manifest.json",
+        service_calls_path=output / "service_calls.json",
+    )
+    generate = Mock(return_value=result)
+    monkeypatch.setattr(_generation, "generate_mesh", generate)
+
+    main(
+        [
+            "asset-engine",
+            "generate-mesh",
+            "--image",
+            str(image),
+            "--mask",
+            str(mask),
+            "--output-root",
+            str(output),
+        ]
+    )
+
+    generate.assert_called_once_with(image, mask, output)
+    stdout = capsys.readouterr().out
+    assert str(result.artifact_path) in stdout
+    assert str(result.manifest_path) in stdout
+    assert str(result.service_calls_path) in stdout
+
+
+def test_asset_engine_mesh_generation_failure_exits_nonzero(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    generate = Mock(side_effect=RuntimeError("Provider failed request job-42"))
+    monkeypatch.setattr(_generation, "generate_mesh", generate)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(
+            [
+                "asset-engine",
+                "generate-mesh",
+                "--image",
+                "source.png",
+                "--mask",
+                "mask.png",
+                "--output-root",
+                "run",
+            ]
+        )
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "Provider failed request job-42" in captured.err
+    assert not captured.out
 
 
 @pytest.mark.parametrize(
@@ -170,6 +246,26 @@ def test_scene_generation_accepts_task_spec_json(monkeypatch) -> None:
         ["gensim", "scene", "generate", "--output", "out"],
         ["gensim", "scene", "edit", "--scene", "out"],
         ["gensim", "asset", "ingest", "--bogus"],
+        [
+            "gensim",
+            "asset",
+            "ingest",
+            "generate-mesh",
+            "--image",
+            "source.png",
+            "--mask",
+            "mask.png",
+            "--output-root",
+            "run",
+        ],
+        [
+            "asset-engine",
+            "generate-mesh",
+            "--image",
+            "source.png",
+            "--output-root",
+            "run",
+        ],
         [
             "scene-engine",
             "--output",
