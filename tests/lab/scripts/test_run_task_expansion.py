@@ -49,6 +49,7 @@ def test_task_and_job_dispatch_same_expansion_without_a_launcher_world(
     calls = []
 
     def cohort(cfg, *, resume=False):
+        assert cfg.grasp_labels == (str(tmp_path),)
         calls.append(
             (cfg.deployment, Path(cfg.output_dir).name, cfg.seed, cfg.batch_size)
         )
@@ -91,10 +92,13 @@ def test_task_and_job_dispatch_same_expansion_without_a_launcher_world(
         )
     task = tmp_path / "task.yaml"
     task.write_text(yaml.safe_dump({"id": "Expert-v1", "expansion": expansion}))
-    run_task.cli(["--gym-config", str(task)])
+    label_args = ["--grasp-labels", str(tmp_path)] if mode == "cohort" else []
+    run_task.cli(["--gym-config", str(task), *label_args])
     assert json.loads(capsys.readouterr().out)["complete"]
 
     expansion["collection"]["output_dir"] = "job-output"
+    if mode == "cohort":
+        expansion["trajectory"] = {"grasp_labels": ["."]}
     job = tmp_path / "job.yaml"
     job.write_text(yaml.safe_dump({"deployment": task.name, "expansion": expansion}))
     assert expansion_cli.main(["run", "--job", str(job)]) == 0

@@ -89,9 +89,20 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
     return poses
 
 
-def _read_external_labels(path: Path) -> dict[str, torch.Tensor]:
+def _read_external_labels(
+    path: Path, sha256: str | None = None
+) -> dict[str, torch.Tensor]:
     """Read the TCPs and optional opening widths used by planning."""
-    data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+    if sha256 is None:
+        data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+    else:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
+                raise ValueError(
+                    f"External grasp labels changed after preflight: {path}"
+                )
+            stream.seek(0)
+            data = torch.load(stream, weights_only=True, map_location="cpu")
     poses = _validated_grasp_poses(data, path)
     labels = {"grasp_pose": poses}
     if "open_length" in data:
@@ -109,9 +120,10 @@ def _read_external_labels(path: Path) -> dict[str, torch.Tensor]:
     return labels
 
 
-@contextmanager
-def _external_grasp_label_files(paths: Sequence[Path]) -> Iterator[None]:
-    """Resolve requested physical keys from the files and directories for one run."""
+_LABEL_FILENAME = re.compile(r"[0-9a-f]{32}-[0-9a-f]{32}\.pt")
+
+
+def _external_sources(paths: Sequence[Path]) -> tuple[dict[str, Path], set[Path]]:
     files: dict[str, Path] = {}
     directories: set[Path] = set()
     for value in paths:
@@ -124,7 +136,7 @@ def _external_grasp_label_files(paths: Sequence[Path]) -> Iterator[None]:
                 f"--grasp-labels path is not a file or directory: {path}"
             )
         key = value.stem
-        if not re.fullmatch(r"[0-9a-f]{32}-[0-9a-f]{32}\.pt", value.name):
+        if not _LABEL_FILENAME.fullmatch(value.name):
             raise ValueError(
                 f"--grasp-labels expects an output directory or the original "
                 f"<cache-key>.pt filename: {value}"
@@ -132,9 +144,44 @@ def _external_grasp_label_files(paths: Sequence[Path]) -> Iterator[None]:
         if key in files and files[key] != path:
             raise ValueError(f"--grasp-labels provided different files for {key}")
         files[key] = path
+    return files, directories
+
+
+def _grasp_label_manifest(paths: Sequence[Path]) -> dict[str, dict[str, str]]:
+    """Snapshot the keyed files available to a resumable cohort."""
+    files, directories = _external_sources(paths)
+    for directory in directories:
+        for candidate in directory.glob("*.pt"):
+            if _LABEL_FILENAME.fullmatch(candidate.name) and candidate.is_file():
+                resolved = candidate.resolve()
+                if files.setdefault(candidate.stem, resolved) != resolved:
+                    raise ValueError(
+                        f"--grasp-labels found different files for {candidate.stem}"
+                    )
+    manifest = {}
+    for key, path in sorted(files.items()):
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        manifest[key] = {"path": str(path), "sha256": digest}
+    return manifest
+
+
+@contextmanager
+def _external_grasp_label_files(
+    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
+) -> Iterator[None]:
+    """Resolve requested physical keys from the files and directories for one run."""
+    files, directories = _external_sources(paths) if manifest is None else ({}, set())
 
     @cache
     def load(key: str) -> dict[str, torch.Tensor]:
+        if manifest is not None:
+            if key not in manifest:
+                raise FileNotFoundError(
+                    f"No --grasp-labels file was pinned for {key}.pt"
+                )
+            entry = manifest[key]
+            return _read_external_labels(Path(entry["path"]), entry["sha256"])
         matches = {
             candidate.resolve()
             for directory in directories

@@ -2159,6 +2159,10 @@ def _run_task_expansion(
                 ),
             }
         job = _decode_job(deployment, binding)
+        if binding["execution"]["mode"] == "cohort" and args.grasp_labels:
+            job.grasp_labels = tuple(
+                str(path.expanduser().absolute()) for path in args.grasp_labels
+            )
         confirmations = {
             "num_envs": "num_envs",
             "physics": "physics_backend",

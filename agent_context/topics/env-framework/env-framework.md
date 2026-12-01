@@ -53,7 +53,7 @@ Gym launcher arguments compose lightweight `cli.sim` options with config, seed
 and recording options. Omitted runtime overrides stay `None` and preserve file
 values; explicit runtime values override them. `--physics` only confirms the
 file-owned backend. Omitted seed preserves the config seed.
-`--grasp-labels` selects external grasp directories or files for the current run. See
+`--grasp-labels` selects the external grasp directories or files used by planning. See
 [Motion Planning](../motion-planning/motion-planning.md) for deployment labeling
 and physical cache keys.
 Task-bound `expansion.execution.mode` declarations delegate to the

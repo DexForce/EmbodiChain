@@ -31,7 +31,7 @@ def test_cohort_job_matches_flat_format_with_owner_relative_paths(tmp_path):
     presets.mkdir()
     (presets / "cohort.yaml").write_text(
         """execution: {mode: cohort, batch_size: 2, seed: 7}
-trajectory: {motion_profile: motion.yaml}
+trajectory: {motion_profile: motion.yaml, grasp_labels: [labels]}
 validation: {collision_profile: replace-me.yaml}
 physics:
   mass_scale: {cube: [0.98, 1.02]}
@@ -54,6 +54,7 @@ expansion:
                 "seed": 7,
                 "target_episodes": 4,
                 "motion_profile": "presets/motion.yaml",
+                "grasp_labels": ["presets/labels"],
                 "collision_profile": "collision.yaml",
                 "mass_scale": {"cube": [0.98, 1.02]},
             }

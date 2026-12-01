@@ -170,6 +170,70 @@ def patch_host(monkeypatch):
     monkeypatch.setattr(module, "GymExpansionHost", Host)
 
 
+def test_cohort_resume_restores_verified_external_grasp_labels(
+    tmp_path, monkeypatch, capsys
+):
+    import hashlib
+    import numpy as np
+    from embodichain.cli.expansion import main
+    from embodichain.lab.expansion.configured import preflight_expansion_job
+    from embodichain.lab.sim.affordance.grasp.cache import _EXTERNAL_LABELS
+
+    patch_host(monkeypatch)
+    cfg = config(tmp_path)
+    # The Franka hand mount uses a numeric transform whose display precision
+    # differs between run-task and expansion resume in a fresh process.
+    cfg.deployment = str(
+        Path(__file__).resolve().parents[3]
+        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml"
+    )
+    directory = tmp_path / "labels"
+    directory.mkdir()
+    key = "a" * 32 + "-" + "b" * 32
+    label_file = directory / f"{key}.pt"
+    torch.save({"grasp_pose": torch.eye(4)[None]}, label_file)
+    original = label_file.read_bytes()
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps(cfg.to_dict() | {"grasp_labels": ["labels"]}))
+    observed = []
+    prepare = Host.prepare_batch
+
+    def prepare_with_grasps(self, requests, session):
+        observed.append(_EXTERNAL_LABELS.get()(key)["grasp_pose"].clone())
+        return prepare(self, requests, session)
+
+    monkeypatch.setattr(Host, "prepare_batch", prepare_with_grasps)
+    Host.fail_once = True
+    with np.printoptions(precision=5, suppress=True):
+        with pytest.raises(RuntimeError, match="interrupted native call"):
+            main(["run", "--job", str(job)])
+    recorded = json.loads((Path(cfg.output_dir) / "job.json").read_text())
+    assert recorded["config"]["grasp_labels"] == [str(directory)]
+    assert recorded["grasp_label_files"] == {
+        key: {"path": str(label_file), "sha256": hashlib.sha256(original).hexdigest()}
+    }
+    assert recorded["semantic_id"] != preflight_expansion_job(cfg)["semantic_id"]
+    job.write_text(json.dumps(cfg.to_dict()))
+    label_file.write_bytes(b"replaced")
+    with pytest.raises(SystemExit, match="2"):
+        main(["resume", "--job", str(job)])
+    assert key in capsys.readouterr().err
+    label_file.unlink()
+    with pytest.raises(SystemExit, match="2"):
+        main(["resume", "--job", str(job)])
+    assert key in capsys.readouterr().err
+    assert len(observed) == 1
+    label_file.write_bytes(original)
+    Host.all_success = True
+    cfg.max_attempts = 4
+    job.write_text(json.dumps(cfg.to_dict()))
+    assert main(["resume", "--job", str(job)]) == 0
+    assert len(observed) > 1
+    for poses in observed:
+        torch.testing.assert_close(poses, torch.eye(4)[None])
+    assert _EXTERNAL_LABELS.get() is None
+
+
 def test_partial_collection_still_exports_and_export_only_resume_opens_no_world(
     tmp_path, monkeypatch
 ):

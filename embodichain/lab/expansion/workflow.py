@@ -17,6 +17,7 @@
 """Assemble native ports around the shared engine and independent production stages."""
 
 from __future__ import annotations
+from contextlib import nullcontext
 from pathlib import Path
 import fcntl
 import hashlib
@@ -322,7 +323,30 @@ def _run_expansion_job(
     schedule: CohortSchedule | None = None,
 ) -> dict[str, object]:
     cfg = resolve_expansion_job(cfg)
+    root = Path(cfg.output_dir).resolve()
+    saved_labels = None
+    if resume and (root / "job.json").is_file():
+        previous = json.loads((root / "job.json").read_text())
+        saved_labels = previous.get("grasp_label_files")
+        if saved_labels is not None and not cfg.grasp_labels:
+            cfg.grasp_labels = tuple(previous["config"]["grasp_labels"])
     report = preflight_expansion_job(cfg)
+    label_scope = nullcontext()
+    if cfg.grasp_labels:
+        from embodichain.lab.sim.affordance.grasp.cache import (
+            _external_grasp_label_files,
+        )
+
+        inputs = report["grasp_label_files"]
+        if saved_labels is not None:
+            for key in saved_labels.keys() | inputs.keys():
+                old = saved_labels.get(key, {}).get("sha256")
+                new = inputs.get(key, {}).get("sha256")
+                if old != new:
+                    raise ValueError(
+                        f"External grasp label inputs changed for {key}.pt"
+                    )
+        label_scope = _external_grasp_label_files(manifest=inputs)
     if schedule is not None:
         # Prevent ordinary job resume from replaying a heterogeneous journal
         # against a homogeneous job, even when resource limits are identical.
@@ -330,9 +354,8 @@ def _run_expansion_job(
             (report["semantic_id"], [(p.revision, i) for p, i in schedule.rows])
         )
         report.update(job_id=revision, semantic_id=revision, recipe_revision=revision)
-    root = Path(cfg.output_dir).resolve()
     _mkdir(root)
-    with (root / ".owner.lock").open("a") as lock:
+    with label_scope, (root / ".owner.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if resume:
             _migrate_legacy(root, cfg, report)
