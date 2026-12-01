@@ -39,6 +39,28 @@ if TYPE_CHECKING:
 __all__: list[str] = []
 
 
+def _cohort_program_override(deployment: Path) -> str | None:
+    """Select the Task Program that the deployment's cohort host will compile."""
+    from embodichain.lab.expansion._job_config import (
+        _decode_job,
+        _has_job_mode,
+        _load_expansion_declaration,
+    )
+    from embodichain.lab.expansion.configured import ExpansionRunCfg
+    from embodichain.utils.utility import load_config
+
+    task = load_config(deployment)
+    if "expansion" in task:
+        binding, _ = _load_expansion_declaration(
+            task["expansion"], base_dir=deployment.parent
+        )
+        if _has_job_mode(binding):
+            job = _decode_job(deployment, binding)
+            if isinstance(job, ExpansionRunCfg):
+                return job.program
+    return None
+
+
 def prepare_deployment_grasps(
     gym_config_path: str,
     physics: str | None,
@@ -60,6 +82,7 @@ def prepare_deployment_grasps(
         execute_init_hooks,
     )
     from embodichain.lab.sim import SimulationManager
+    from embodichain.utils.config_paths import resolve_config_path
 
     launcher = argparse.ArgumentParser(add_help=False)
     add_env_launcher_args_to_parser(launcher, require_gym_config=True)
@@ -74,6 +97,9 @@ def prepare_deployment_grasps(
     launch_args = launcher.parse_args(["--gym-config", gym_config_path])
     discover_task_packages()
     execute_init_hooks()
+    launch_args.task_program = _cohort_program_override(
+        resolve_config_path(gym_config_path).resolve()
+    )
     cfg, gym_config, action_config = build_env_cfg_from_args(launch_args)
     # These event functors create their own cameras during world construction,
     # independently of the deployment's sensor acquisition setting.
