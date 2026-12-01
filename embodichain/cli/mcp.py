@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from pathlib import Path
 
 __all__ = ["main"]
 
@@ -34,12 +35,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--session-directory", help="Optional DexSim discovery directory"
     )
+    parser.add_argument(
+        "--experiment-output",
+        type=Path,
+        help="Store bounded GenSim authoring runs in this directory",
+    )
+    parser.add_argument(
+        "--experiment-agent",
+        help="Restrict the experiment server to one agent session and one run",
+    )
     args = parser.parse_args(argv)
-    if not (args.session or args.catalog):
-        parser.error("Supply --session or --catalog")
+    if args.experiment_agent is not None and args.experiment_output is None:
+        parser.error("--experiment-agent requires --experiment-output")
+    if args.experiment_output is not None and (
+        args.session or args.session_directory or args.catalog
+    ):
+        parser.error("--experiment-output requires a separate authoring server")
+    if not (args.session or args.catalog or args.experiment_output is not None):
+        parser.error("Supply --session, --catalog or --experiment-output")
     if args.session_directory is not None and not args.session:
         parser.error("--session-directory requires --session")
     try:
+        if args.experiment_output is not None:
+            from embodichain.mcp._experiments import serve as serve_experiments
+
+            serve_experiments(args.experiment_output, args.experiment_agent)
+            return
         from embodichain.mcp.server import serve
     except ModuleNotFoundError as exc:
         if exc.name != "mcp" and not (exc.name or "").startswith("mcp."):

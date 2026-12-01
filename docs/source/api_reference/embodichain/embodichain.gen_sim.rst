@@ -9,3 +9,9 @@ See :doc:`/features/generative_sim/index` for usage workflows.
 
    Task Engine <embodichain.gen_sim.task_engine>
    Scene Adapters <embodichain.gen_sim.scene_adapters>
+
+Local GenSim placement experiment
+---------------------------------
+
+.. autoclass:: embodichain.gen_sim.agent_experiment.ExperimentStore
+   :members:
