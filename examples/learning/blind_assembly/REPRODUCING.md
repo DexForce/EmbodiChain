@@ -30,9 +30,10 @@ was verified; it does not provide historical checkpoint migration.
 
 ## Download and replay
 
-The adjacent `model.json` pins the current archive to an immutable artifact commit
-and SHA-256. It contains the selected complete checkpoint, portable configuration,
-frozen robot and assembly resources, attribution and raw evidence.
+The adjacent `model.json` pins the current archive to an immutable Hugging Face
+dataset revision and SHA-256. The `artifact_commit` fields record the original Git
+publication. The archive contains the selected complete checkpoint, portable
+configuration, frozen robot and assembly resources, attribution and raw evidence.
 
 ```bash
 python - <<'PYCODE'
@@ -102,7 +103,7 @@ multi-start thread lead. Nominal model declarations at
 follow-up changes the nominal YAML path and CPU fixtures; executable runtime
 files and this frozen Peg configuration remain the same.
 
-[Replay evidence](https://raw.githubusercontent.com/DexForce/EmbodiChain/75b2f4ab83e41fe7e8601121af813485af286169/review-5a701a81e/validation.zip)
+[Replay evidence](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/review-5a701a81e/validation.zip)
 contains both complete raw reports, runtime warnings, current RGB trace/video,
 wheel integrity and numerical extraction diagnostics. It also retains the initial installed-wheel report (7931/8192), whose task
 session ended with signal 143 after writing the report. A separate detached
