@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+import gc
 import importlib.metadata
 import json
 import math
@@ -37,6 +38,72 @@ TASK_DIR = (
     Path(__file__).resolve().parents[3]
     / "embodichain/extensions/tasks/configs/tasks/locomotion/velocity/g1_flat"
 )
+
+
+class _GCMonitor:
+    """Count process-wide collections without retaining per-event objects."""
+
+    def __init__(self) -> None:
+        self.phase = "outside"
+        self.phases = {
+            name: {"collections": [0, 0, 0], "wall_s": [0.0, 0.0, 0.0]}
+            for name in ("outside", "create_runtime", "rollout", "ppo_update")
+        }
+        self._starts: list[float | None] = [None, None, None]
+        self._owners = [self.phases["outside"]] * 3
+        self._callback = self._record
+
+    def start(self) -> None:
+        """Capture the existing GC state before installing the callback."""
+        self.initial = {
+            "enabled": gc.isenabled(),
+            "thresholds": gc.get_threshold(),
+            "counts": gc.get_count(),
+            "stats": gc.get_stats(),
+        }
+        gc.callbacks.append(self._callback)
+
+    def close(self) -> None:
+        """Remove only this monitor, including after a failed benchmark."""
+        gc.callbacks.remove(self._callback)
+
+    def _record(self, event: str, info: dict[str, int]) -> None:
+        generation = info["generation"]
+        if event == "start":
+            self._owners[generation] = self.phases[self.phase]
+            self._starts[generation] = time.perf_counter()
+        else:
+            start = self._starts[generation]
+            if start is None:
+                # The monitor can be installed while another collection is active.
+                return
+            elapsed = time.perf_counter() - start
+            self._starts[generation] = None
+            owner = self._owners[generation]
+            owner["collections"][generation] += 1
+            owner["wall_s"][generation] += elapsed
+
+    def snapshot(self, phase: str) -> dict[str, list]:
+        """Copy counters outside the timed operation."""
+        return {key: values.copy() for key, values in self.phases[phase].items()}
+
+    def delta(self, phase: str, before: dict[str, list]) -> dict[str, list]:
+        """Return collections that started in this measured phase."""
+        return {
+            key: [value - old for value, old in zip(values, before[key], strict=True)]
+            for key, values in self.phases[phase].items()
+        }
+
+    def result(self) -> dict:
+        """Describe the observation scope separately from latency measurements."""
+        return {
+            "method": "gc.callbacks; fixed per-generation counters",
+            "scope": "Before runtime setup through runtime.close; phase attribution at collection start",
+            "outside_scope": "Imports, checks, resource sampling, checkpoint and cleanup outside timed phases",
+            "initial": self.initial,
+            "final_counts": gc.get_count(),
+            "phases": self.phases,
+        }
 
 
 def _load_config(task_dir: Path, backend: str, envs: int | None, steps: int) -> dict:
@@ -102,7 +169,12 @@ def _check_backend(env: Any, name: str) -> Any:
     return None
 
 
-def _measure(operation: Callable[[], Any]) -> tuple[Any, dict[str, float]]:
+def _measure(
+    operation: Callable[[], Any],
+    *,
+    gc_monitor: _GCMonitor | None = None,
+    phase: str = "outside",
+) -> tuple[Any, dict[str, Any]]:
     import psutil
     import torch
 
@@ -111,15 +183,51 @@ def _measure(operation: Callable[[], Any]) -> tuple[Any, dict[str, float]]:
     cpu_before = process.memory_info().rss
     gpu_before = torch.cuda.memory_allocated()
     torch.cuda.reset_peak_memory_stats()
+    if gc_monitor is not None:
+        gc_before = gc_monitor.snapshot(phase)
+        previous_phase = gc_monitor.phase
+        gc_monitor.phase = phase
     start = time.perf_counter()
-    value = operation()
-    torch.cuda.synchronize()
-    elapsed = time.perf_counter() - start
-    return value, {
+    try:
+        value = operation()
+        torch.cuda.synchronize()
+    finally:
+        elapsed = time.perf_counter() - start
+        if gc_monitor is not None:
+            gc_monitor.phase = previous_phase
+    metrics: dict[str, Any] = {
         "wall_s": elapsed,
         "cpu_delta_mb": (process.memory_info().rss - cpu_before) / 2**20,
         "gpu_delta_mb": (torch.cuda.memory_allocated() - gpu_before) / 2**20,
         "peak_gpu_mb": torch.cuda.max_memory_allocated() / 2**20,
+    }
+    if gc_monitor is not None:
+        metrics["gc"] = gc_monitor.delta(phase, gc_before)
+    return value, metrics
+
+
+def _latency_ms(rows: list[dict]) -> dict[str, float]:
+    """Report inclusive linear percentiles without dropping slow samples."""
+    values = sorted(row["wall_s"] * 1000 for row in rows)
+    position = 0.95 * (len(values) - 1)
+    low = math.floor(position)
+    high = math.ceil(position)
+    return {
+        "p50": statistics.median(values),
+        "p95": values[low] + (values[high] - values[low]) * (position - low),
+        "max": values[-1],
+    }
+
+
+def _gc_totals(rows: list[dict]) -> dict[str, list] | None:
+    """Keep legacy artifacts without GC observations distinct from zero GC."""
+    if not rows or any("gc" not in row for row in rows):
+        return None
+    return {
+        key: [
+            sum(row["gc"][key][generation] for row in rows) for generation in range(3)
+        ]
+        for key in ("collections", "wall_s")
     }
 
 
@@ -143,6 +251,14 @@ def _summarize(result: dict) -> dict:
         "ppo_sps": transitions / (rollout + update),
         "rollout_ms": rollout * 1000 / len(measured),
         "update_ms": update * 1000 / len(measured),
+        "latency_ms": {
+            phase: _latency_ms([row[phase] for row in measured])
+            for phase in ("rollout", "ppo_update")
+        },
+        "measured_gc": {
+            phase: _gc_totals([row[phase] for row in measured])
+            for phase in ("rollout", "ppo_update")
+        },
         "ppo_sps_cv_pct": statistics.pstdev(rates) / statistics.mean(rates) * 100,
         "cpu_rss_peak_mib": max(
             (
@@ -182,8 +298,8 @@ def _write_report(output: Path, result: dict) -> None:
         "",
         "## Time & Memory",
         "",
-        "| Phase | cost_time_ms | cpu_delta_mb | gpu_delta_mb | peak_gpu_mb |",
-        "| --- | --- | --- | --- | --- |",
+        "| Phase | cost_time_ms | p50_ms | p95_ms | max_ms | cpu_delta_mb | gpu_delta_mb | peak_gpu_mb | GC count g0/g1/g2 | GC ms g0/g1/g2 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for phase in ("create_runtime", "rollout", "ppo_update"):
         if phase == "create_runtime":
@@ -193,15 +309,26 @@ def _write_report(output: Path, result: dict) -> None:
         if summary and rows:
             values = [
                 statistics.mean(row["wall_s"] for row in rows) * 1000,
+                *_latency_ms(rows).values(),
                 statistics.mean(row["cpu_delta_mb"] for row in rows),
                 statistics.mean(row["gpu_delta_mb"] for row in rows),
                 max(row["peak_gpu_mb"] for row in rows),
             ]
+            totals = _gc_totals(rows)
+            gc_columns = (
+                " / ".join(str(value) for value in totals["collections"])
+                + " | "
+                + " / ".join(f"{value * 1000:.3f}" for value in totals["wall_s"])
+                if totals is not None
+                else "n/a | n/a"
+            )
             lines.append(
-                f"| {phase} | " + " | ".join(f"{v:.3f}" for v in values) + " |"
+                f"| {phase} | "
+                + " | ".join(f"{v:.3f}" for v in values)
+                + f" | {gc_columns} |"
             )
         else:
-            lines.append(f"| {phase} | n/a | n/a | n/a | n/a |")
+            lines.append(f"| {phase} | " + " | ".join(["n/a"] * 9) + " |")
     lines += [
         "",
         "## Success & Other Metrics",
@@ -223,7 +350,18 @@ def _write_report(output: Path, result: dict) -> None:
         f"| EmbodiChain PPO | {label} | n/a |",
         "",
         "This workload measures short training throughput; episode success is not evaluated.",
+        "Percentiles use linear interpolation over all measured updates; warmup is excluded. "
+        "GC times are process-wide callback wall durations included in the phase wall time, "
+        "not an additional cost to add or subtract. The callback does not disable or force GC, "
+        "but adds observation overhead; compare runs with the same instrumentation.",
     ]
+    if result["measured_updates"] < 50:
+        lines += [
+            "",
+            "This short window is sensitive to occasional pauses. For performance comparisons "
+            "use --updates 50 or more and repeat independent runs in alternating order; "
+            "a single run does not establish a stable tail or speedup.",
+        ]
     if result.get("profile"):
         lines += [
             "",
@@ -235,7 +373,7 @@ def _write_report(output: Path, result: dict) -> None:
     (output / "report.md").write_text("\n".join(lines) + "\n")
 
 
-def _run(args: argparse.Namespace, result: dict) -> None:
+def _run(args: argparse.Namespace, result: dict, gc_monitor: _GCMonitor) -> None:
     import torch
     import yaml
     import dexsim
@@ -300,7 +438,9 @@ def _run(args: argparse.Namespace, result: dict) -> None:
                 gpu_id=0,
                 seed=args.seed,
                 config_dir=args.task_dir,
-            )
+            ),
+            gc_monitor=gc_monitor,
+            phase="create_runtime",
         )
         backend = _check_backend(runtime.env, args.backend)
         trainer = _build_trainer(runtime, config, args.output)
@@ -327,14 +467,20 @@ def _run(args: argparse.Namespace, result: dict) -> None:
                     raise RuntimeError(
                         "Newton CUDA graph was not captured during warmup"
                     )
-            _, rollout = _measure(trainer._collect_rollout)
+            _, rollout = _measure(
+                trainer._collect_rollout, gc_monitor=gc_monitor, phase="rollout"
+            )
             batch = trainer.buffer.get(flatten=False)
             if not all(
                 bool(torch.isfinite(batch[key]).all())
                 for key in ("obs", "critic_obs", "action", "reward")
             ):
                 raise RuntimeError("Nonfinite rollout")
-            losses, update = _measure(lambda: trainer.algorithm.update(batch))
+            losses, update = _measure(
+                lambda: trainer.algorithm.update(batch),
+                gc_monitor=gc_monitor,
+                phase="ppo_update",
+            )
             trainer.num_updates += 1
             if not all(math.isfinite(float(value)) for value in losses.values()):
                 raise RuntimeError("Nonfinite PPO loss")
@@ -385,7 +531,12 @@ def main() -> None:
     )
     parser.add_argument("--steps", type=int, default=24)
     parser.add_argument("--warmup", type=int, default=3)
-    parser.add_argument("--updates", type=int, default=10)
+    parser.add_argument(
+        "--updates",
+        type=int,
+        default=10,
+        help="Measured updates; use 50 or more and independent repeats for performance comparisons",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--cpu-threads", type=int, default=4)
     parser.add_argument(
@@ -429,10 +580,14 @@ def main() -> None:
         "status": "failed",
         "updates": [],
     }
+    gc_monitor = _GCMonitor()
+    gc_monitor.start()
     try:
-        _run(args, result)
+        _run(args, result, gc_monitor)
         result["status"] = "passed"
     finally:
+        gc_monitor.close()
+        result["gc"] = gc_monitor.result()
         result["summary"] = _summarize(result)
         (args.output / "result.json").write_text(
             json.dumps(result, indent=2, allow_nan=False) + "\n"
