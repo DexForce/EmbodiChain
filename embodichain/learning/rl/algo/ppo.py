@@ -32,7 +32,41 @@ from .common import (
 )
 from .base import BaseAlgorithm
 
-__all__ = ["PPO", "PPOCfg"]
+__all__ = ["PPO", "PPOCfg", "clipped_policy_loss"]
+
+
+def clipped_policy_loss(
+    logratio: torch.Tensor, advantages: torch.Tensor, clip_coefficient: float
+) -> torch.Tensor:
+    """Compute the mean negative clipped PPO surrogate.
+
+    The advantage sign selects the active log-ratio bound before exponentiation.
+    This avoids overflow on the clipped branch and preserves the unbounded
+    penalty for increasing the probability of a negative-advantage action.
+
+    Args:
+        logratio: Per-sample log probability under the updated policy minus
+            the log probability under the sampling policy.
+        advantages: Per-sample advantage estimates.
+        clip_coefficient: PPO ratio clipping width around one.
+
+    Returns:
+        Scalar policy loss to minimize.
+    """
+    if clip_coefficient < 0:
+        # Keep torch.clamp's previously supported inverted-bound behavior.
+        ratio = logratio.exp()
+        return -torch.minimum(
+            ratio * advantages,
+            ratio.clamp(1 - clip_coefficient, 1 + clip_coefficient) * advantages,
+        ).mean()
+    lower = math.log1p(-clip_coefficient) if clip_coefficient < 1 else -math.inf
+    bounded_log_ratio = torch.where(
+        advantages >= 0,
+        logratio.clamp_max(math.log1p(clip_coefficient)),
+        logratio.clamp_min(lower),
+    )
+    return -(bounded_log_ratio.exp() * advantages).mean()
 
 
 @configclass
@@ -240,8 +274,10 @@ class PPO(BaseAlgorithm[TensorDict]):
         old_values: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
         """Compute all loss terms using an existing policy evaluation."""
-        actor = self._actor_loss(
-            eval_batch["sample_log_prob"] - old_logprobs, advantages
+        actor = clipped_policy_loss(
+            eval_batch["sample_log_prob"] - old_logprobs,
+            advantages,
+            self.cfg.clip_coef,
         )
         value = self._value_loss(eval_batch["value"], returns, old_values)
         action_bound = self._action_bound_loss(eval_batch["action_mean"])
@@ -287,33 +323,6 @@ class PPO(BaseAlgorithm[TensorDict]):
             permutation[start : start + self.cfg.batch_size]
             for start in range(0, total, self.cfg.batch_size)
         )
-
-    def _actor_loss(
-        self, log_ratio: torch.Tensor, advantages: torch.Tensor
-    ) -> torch.Tensor:
-        """Evaluate the clipped surrogate without an inactive exponential overflow.
-
-        Positive advantages cap the ratio above; negative advantages cap it
-        below. Select the bounded log ratio before the single exponential so
-        the inactive branch cannot create ``0 * inf`` during backward. An
-        unbounded negative-advantage objective remains unbounded and is still
-        rejected by the non-finite gradient guard.
-        """
-        clip = self.cfg.clip_coef
-        if clip < 0:
-            # Preserve the previously accepted negative-bound torch.clamp
-            # semantics without adding a new configuration restriction.
-            ratio = log_ratio.exp()
-            return -torch.minimum(
-                ratio * advantages, ratio.clamp(1 - clip, 1 + clip) * advantages
-            ).mean()
-        lower = math.log1p(-clip) if clip < 1 else -math.inf
-        bounded_log_ratio = torch.where(
-            advantages >= 0,
-            log_ratio.clamp_max(math.log1p(clip)),
-            log_ratio.clamp_min(lower),
-        )
-        return -(bounded_log_ratio.exp() * advantages).mean()
 
     def _value_loss(
         self,

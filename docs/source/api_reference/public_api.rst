@@ -5095,6 +5095,7 @@ embodichain.learning.rl.algo.ppo
 
    PPO
    PPOCfg
+   clipped_policy_loss
 
 embodichain.learning.rl.collector.base
 --------------------------------------

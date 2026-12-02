@@ -25,7 +25,7 @@ from gymnasium import spaces
 from tensordict import TensorDict
 
 from embodichain.learning.models.normalizer import EmpiricalNormalizer
-from embodichain.learning.rl.algo import PPO, PPOCfg, compute_gae
+from embodichain.learning.rl.algo import PPO, PPOCfg, clipped_policy_loss, compute_gae
 from embodichain.learning.rl.buffer import RolloutBuffer
 from embodichain.learning.rl.collector import SyncCollector
 from embodichain.learning.rl.policies import ActorCritic, build_policy
@@ -769,7 +769,6 @@ def test_clipped_value_loss_uses_larger_error() -> None:
 
 @pytest.mark.parametrize("clip", [-0.2, 0.0, 0.2, 1.0, 2.0])
 def test_clipped_actor_loss_matches_ratio_objective_and_gradients(clip: float) -> None:
-    algorithm = _algorithm(_policy(), clip_coef=clip)
     generator = torch.Generator().manual_seed(20261026)
     log_ratio = (torch.randn(4096, generator=generator) * 2).requires_grad_()
     reference_log_ratio = log_ratio.detach().clone().requires_grad_()
@@ -780,7 +779,7 @@ def test_clipped_actor_loss_matches_ratio_objective_and_gradients(clip: float) -
     reference = -torch.minimum(
         ratio * advantages, ratio.clamp(1 - clip, 1 + clip) * advantages
     ).mean()
-    actual = algorithm._actor_loss(log_ratio, advantages)
+    actual = clipped_policy_loss(log_ratio, advantages, clip)
     actual.backward()
     reference.backward()
     torch.testing.assert_close(actual, reference, atol=1e-5, rtol=1e-4)
@@ -793,11 +792,10 @@ def test_clipped_actor_loss_matches_ratio_objective_and_gradients(clip: float) -
 def test_clipped_actor_loss_does_not_backpropagate_inactive_exp_overflow(
     advantage: float, expected: float
 ) -> None:
-    algorithm = _algorithm(_policy(), clip_coef=0.2)
     # exp(100) overflows FP32, although a positive advantage already clips
     # this branch to ratio 1.2. Computing exp first produced a NaN gradient.
     log_ratio = torch.tensor([100.0], requires_grad=True)
-    loss = algorithm._actor_loss(log_ratio, torch.tensor([advantage]))
+    loss = clipped_policy_loss(log_ratio, torch.tensor([advantage]), 0.2)
     loss.backward()
     assert float(loss) == pytest.approx(expected)
     torch.testing.assert_close(log_ratio.grad, torch.zeros_like(log_ratio))
@@ -809,7 +807,9 @@ def test_unbounded_negative_advantage_still_fails_nonfinite_gradient_guard() -> 
     parameter = next(policy.actor.parameters())
     with torch.no_grad():
         parameter.fill_(100.0 / parameter.numel())
-    loss = algorithm._actor_loss(parameter.sum().reshape(1), torch.tensor([-1.0]))
+    loss = clipped_policy_loss(
+        parameter.sum().reshape(1), torch.tensor([-1.0]), algorithm.cfg.clip_coef
+    )
     # Negative advantages retain the genuinely unbounded upper-ratio branch;
     # a global log-ratio clamp would incorrectly make this objective finite.
     assert torch.isinf(loss)
