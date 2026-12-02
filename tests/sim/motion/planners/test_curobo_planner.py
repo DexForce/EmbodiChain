@@ -3158,3 +3158,105 @@ def test_curobo_assembly_does_not_hide_a_real_start_mismatch() -> None:
         2,
     )
     assert torch.equal(result.positions, path)
+
+
+def test_voxel_padding_covers_the_largest_robot_sphere(tmp_path: Path) -> None:
+    robot_yaml = tmp_path / "robot.yml"
+    robot_yaml.write_text(
+        yaml.safe_dump(
+            {
+                "robot_cfg": {
+                    "kinematics": {
+                        "collision_sphere_buffer": 0.005,
+                        "collision_spheres": {
+                            "link1": [{"center": [0, 0, 0], "radius": 0.02}],
+                            "link2": [
+                                {"center": [0, 0, 0], "radius": 0.039},
+                                {"center": [0, 0, 0.1], "radius": -1.0},
+                            ],
+                        },
+                    }
+                }
+            }
+        )
+    )
+    planner = SimpleNamespace(cfg=SimpleNamespace(collision_activation_distance=0.01))
+
+    padding = CuroboPlanner._required_voxel_padding(planner, str(robot_yaml))
+
+    # Largest sphere, its buffer and the activation distance.
+    assert padding == pytest.approx(0.039 + 0.005 + 0.01)
+    assert CuroboPlanner._required_voxel_padding(planner, "missing.yml") == 0.0
+
+
+def test_static_obstacles_are_expressed_in_the_robot_base_frame() -> None:
+    base = torch.eye(4)
+    base[:3, 3] = torch.tensor([0.0, -0.65, 0.78])
+    table_pose = torch.eye(4)[None]
+    table_pose[0, :3, 3] = torch.tensor([0.0, 0.0, 0.69])
+    table = SimpleNamespace(get_local_pose=lambda to_matrix=True: table_pose)
+    moving = SimpleNamespace(get_local_pose=lambda to_matrix=True: table_pose)
+    placed: dict[str, torch.Tensor] = {}
+    planner = SimpleNamespace(
+        cfg=SimpleNamespace(
+            world=SimpleNamespace(
+                rigid_objects={"table": table, "cup": moving},
+                multi_env=False,
+                dynamic_obstacle_names=["cup"],
+            )
+        ),
+        _curobo_device=torch.device("cpu"),
+        _get_sim_base_pose=lambda backend, batch: base[None].expand(batch, 4, 4),
+        _sim_world_to_curobo_base_pose=lambda pose, backend, inverse: inverse @ pose,
+        _dynamic_obstacle_shapes=lambda name: [(f"{name}__shape_0", torch.eye(4))],
+        _update_backend_obstacle=lambda name, pose, backend: placed.__setitem__(
+            name, pose
+        ),
+    )
+    backend = SimpleNamespace(batch_size=1, control_part="left_arm")
+
+    CuroboPlanner._place_static_obstacles(planner, backend)
+
+    # Only the static table moves; the dynamic cup is converted on its updates.
+    assert list(placed) == ["table__shape_0"]
+    torch.testing.assert_close(
+        placed["table__shape_0"][0, :3, 3], torch.tensor([0.0, 0.65, -0.09])
+    )
+
+    # A base at the world origin leaves the generated world as it is.
+    placed.clear()
+    planner._get_sim_base_pose = lambda backend, batch: torch.eye(4)[None].expand(
+        batch, 4, 4
+    )
+    CuroboPlanner._place_static_obstacles(planner, backend)
+    assert placed == {}
+
+
+def test_self_collision_ignore_reads_a_tcp_tool_frame_from_its_parent_link(
+    tmp_path: Path,
+) -> None:
+    robot_yaml = tmp_path / "robot.yml"
+    kinematics = {
+        "tool_frames": ["curobo_tcp"],
+        "extra_links": {
+            "curobo_tcp": {"link_name": "curobo_tcp", "parent_link_name": "link6"}
+        },
+        "collision_link_names": ["link6"],
+    }
+    robot_yaml.write_text(yaml.safe_dump({"robot_cfg": {"kinematics": kinematics}}))
+
+    path = CuroboPlanner._without_extra_tool_links(str(robot_yaml))
+
+    # The URDF has no TCP link, so the builder sees the link that carries it.
+    rewritten = yaml.safe_load(Path(path).read_text())["robot_cfg"]["kinematics"]
+    assert rewritten["tool_frames"] == ["link6"]
+    assert "extra_links" not in rewritten
+    assert yaml.safe_load(robot_yaml.read_text())["robot_cfg"]["kinematics"] == (
+        kinematics
+    )
+    # A YAML without extra links is used as it is.
+    plain = tmp_path / "plain.yml"
+    plain.write_text(
+        yaml.safe_dump({"robot_cfg": {"kinematics": {"tool_frames": ["link6"]}}})
+    )
+    assert CuroboPlanner._without_extra_tool_links(str(plain)) == str(plain)

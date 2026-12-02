@@ -37,7 +37,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal
@@ -1702,6 +1702,14 @@ class CuroboPlanner(BasePlanner):
         profile = self._materialize_profile(control_part)
         sim_joint_names = self._resolve_sim_joint_names(control_part)
         world_cfg = self.cfg.world
+        if world_cfg.rigid_objects:
+            # A query whose sphere centre lies outside an obstacle's voxel
+            # grid reads no collision, so the grid must reach past the surface
+            # by the largest robot sphere plus the activation distance.
+            required = self._required_voxel_padding(profile.robot_config_path)
+            if required > world_cfg.voxel_padding:
+                world_cfg = copy(world_cfg)
+                world_cfg.voxel_padding = required
         scene_model = (
             self._auto_generate_world_scene(world_cfg)
             if world_cfg.rigid_objects
@@ -1789,6 +1797,7 @@ class CuroboPlanner(BasePlanner):
 
         try:
             self._attach_payload(backend)
+            self._place_static_obstacles(backend)
         except BaseException:
             try:
                 self._close_planner(backend.planner)
@@ -2063,6 +2072,35 @@ class CuroboPlanner(BasePlanner):
             for name, value in built.items()
         )
 
+    @staticmethod
+    def _without_extra_tool_links(robot_config_path: str) -> str:
+        """Return a robot YAML whose tool frames are links of the URDF itself.
+
+        A generated YAML may add a massless TCP link through ``extra_links``.
+        ``RobotBuilder`` reads links from the URDF alone, and that link carries
+        no collision sphere, so the ignore list is computed with each such
+        tool frame moved back to its parent link.
+        """
+        import yaml
+
+        if not os.path.isfile(robot_config_path):
+            return robot_config_path
+        with open(robot_config_path, encoding="utf-8") as stream:
+            data = yaml.safe_load(stream)
+        kinematics = data["robot_cfg"]["kinematics"]
+        extra = kinematics.pop("extra_links", None)
+        if not extra:
+            return robot_config_path
+        kinematics["tool_frames"] = [
+            extra[frame]["parent_link_name"] if frame in extra else frame
+            for frame in kinematics["tool_frames"]
+        ]
+        root, suffix = os.path.splitext(robot_config_path)
+        path = f"{root}.urdf_links{suffix}"
+        with open(path, "w", encoding="utf-8") as stream:
+            yaml.dump(data, stream, default_flow_style=False, sort_keys=False)
+        return path
+
     def _self_collision_ignore(self, robot_config_path: str) -> dict[str, list[str]]:
         """Return the self-collision ignore list of one generated robot YAML.
 
@@ -2084,7 +2122,7 @@ class CuroboPlanner(BasePlanner):
                 ) from exc
             with torch.cuda.device(self._curobo_device):
                 builder = builder_mod.RobotBuilder.from_config(
-                    robot_config_path,
+                    self._without_extra_tool_links(robot_config_path),
                     device_cfg=self._bindings.DeviceCfg(device=self._curobo_device),
                 )
                 matrix = builder.compute_collision_matrix(prune_collisions=False)
@@ -2650,6 +2688,36 @@ class CuroboPlanner(BasePlanner):
         )
         return hasher.hexdigest()
 
+    def _required_voxel_padding(self, robot_config_path: str) -> float:
+        """Return the voxel padding the robot's collision spheres need.
+
+        This is the largest fitted sphere radius, with the configured sphere
+        buffer, plus the collision activation distance. An unreadable robot
+        YAML requires nothing beyond the configured padding.
+        """
+        import yaml
+
+        if not os.path.isfile(robot_config_path):
+            return 0.0
+        with open(robot_config_path, encoding="utf-8") as stream:
+            kinematics = yaml.safe_load(stream)["robot_cfg"]["kinematics"]
+        spheres = kinematics.get("collision_spheres") or {}
+        if not isinstance(spheres, dict):
+            return 0.0
+        radii = [
+            float(sphere["radius"])
+            for link in spheres.values()
+            for sphere in link
+            if float(sphere["radius"]) > 0.0
+        ]
+        if not radii:
+            return 0.0
+        return (
+            max(radii)
+            + float(kinematics.get("collision_sphere_buffer") or 0.0)
+            + float(self.cfg.collision_activation_distance)
+        )
+
     def _auto_generate_world_scene(self, world_cfg: CuroboWorldCfg) -> "Any":
         """Load or generate a tensor-backed mixed cuRobo collision scene."""
         from .curobo_yaml import generate_curobo_world_scene
@@ -3156,6 +3224,13 @@ class CuroboPlanner(BasePlanner):
                             sim_base_pose_inv,
                         )
             seg_success = seg_success.to(self._curobo_device) & alive
+            if bool((alive & ~seg_success).any()):
+                logger.log_warning(
+                    f"cuRobo segment {seg_idx} ({target.move_type.name}) failed for "
+                    f"'{getattr(backend, 'control_part', '?')}': "
+                    + self._failure_summary(v2_result)
+                    + self._start_validity_note(current, backend)
+                )
             if v2_result is not None and self.cfg.max_planning_time is not None:
                 total_time = self._extract_total_time(v2_result, B)
                 over = total_time > float(self.cfg.max_planning_time)
@@ -3227,6 +3302,38 @@ class CuroboPlanner(BasePlanner):
                 f"not match planning start batch {start_batch_size}.",
                 ValueError,
             )
+
+    def _start_validity_note(
+        self, start: torch.Tensor, backend: "_CuroboBackend"
+    ) -> str:
+        """Say whether the segment's start joints pass the collision model."""
+        control_part = getattr(backend, "control_part", None)
+        if control_part is None or self.cfg.world.dynamic_obstacle_names:
+            return ""
+        try:
+            valid = self.validate_joint_trajectory(
+                start[:, None].float(), control_part=control_part
+            )
+        except (NotImplementedError, ValueError, RuntimeError):
+            return ""
+        return f" Start state collision-free: {valid[:, 0].tolist()}."
+
+    @staticmethod
+    def _failure_summary(v2_result: "Any") -> str:
+        """Describe why the backend returned no usable trajectory."""
+        if v2_result is None:
+            return (
+                "no seed reached a valid solution (unreachable goal, or the "
+                "start or goal is in collision)."
+            )
+        parts = []
+        for name in ("position_error", "rotation_error", "feasible"):
+            value = getattr(v2_result, name, None)
+            if isinstance(value, torch.Tensor) and value.numel():
+                parts.append(
+                    f"{name}={[round(float(v), 4) for v in value.flatten()[:4]]}"
+                )
+        return "; ".join(parts) or "the solver reported failure."
 
     def _extract_segment(self, v2_result: "Any", backend: "_CuroboBackend") -> tuple[
         torch.Tensor,
@@ -3808,6 +3915,71 @@ class CuroboPlanner(BasePlanner):
                     self._update_backend_obstacle(
                         obstacle_name, curobo_pose, cached_backend
                     )
+
+    def _place_static_obstacles(self, backend: "_CuroboBackend") -> None:
+        """Express the static obstacles of the generated world in the base frame.
+
+        The generated world stores every obstacle at its simulator-world pose,
+        while cuRobo plans in the robot base frame. Dynamic obstacles are
+        converted whenever their pose is updated; static ones were never
+        converted, so a robot whose base is not at the world origin planned
+        against obstacles in the wrong place. A base at the origin leaves the
+        world as generated. Provided snapshots already carry a pose in the
+        consumer's frame and are left alone.
+        """
+        from embodichain.lab.sim.scene.collision_sources import (
+            CollisionObjectSnapshot,
+        )
+
+        rigid_objects = self.cfg.world.rigid_objects
+        if not rigid_objects:
+            return
+        snapshot = getattr(self, "_query_snapshot", None)
+        multi_env = bool(self.cfg.world.multi_env)
+        if snapshot is not None:
+            batch = int(snapshot.full_qpos.shape[0])
+        else:
+            batch = backend.batch_size if multi_env else 1
+        base_inv = pose_inv(self._get_sim_base_pose(backend, batch)).to(
+            device=self._curobo_device, dtype=torch.float32
+        )
+        identity = torch.eye(4, device=base_inv.device, dtype=base_inv.dtype)
+        probe = self._sim_world_to_curobo_base_pose(
+            identity.expand(batch, 4, 4).contiguous(), backend, base_inv
+        )
+        if torch.allclose(probe, identity.expand_as(probe), atol=1.0e-6):
+            return
+        dynamic = set(self.cfg.world.dynamic_obstacle_names)
+        placed = 0
+        for name, rigid_object in _named_rigid_objects(rigid_objects):
+            if name in dynamic or isinstance(rigid_object, CollisionObjectSnapshot):
+                continue
+            pose = torch.as_tensor(
+                rigid_object.get_local_pose(to_matrix=True),
+                device=self._curobo_device,
+                dtype=torch.float32,
+            )
+            pose = (
+                pose[:batch]
+                if pose.shape[0] >= batch
+                else pose[:1].expand(batch, -1, -1)
+            )
+            for obstacle_name, shape_local_pose in self._dynamic_obstacle_shapes(name):
+                local_pose = shape_local_pose.to(
+                    device=self._curobo_device, dtype=torch.float32
+                ).expand(batch, -1, -1)
+                converted = self._sim_world_to_curobo_base_pose(
+                    torch.bmm(pose, local_pose), backend, base_inv
+                )
+                self._update_backend_obstacle(
+                    obstacle_name, converted if multi_env else converted[:1], backend
+                )
+                placed += 1
+        if placed:
+            logger.log_info(
+                f"cuRobo expressed {placed} static obstacle shape(s) in the "
+                f"robot base frame of {backend.control_part!r}."
+            )
 
     def _dynamic_obstacle_shapes(
         self, object_name: str

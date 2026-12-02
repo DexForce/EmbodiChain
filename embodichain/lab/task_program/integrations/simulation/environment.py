@@ -1434,12 +1434,13 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             for binding in self._scene_binding.rigid_objects
             if binding.collision_role is not SceneCollisionRole.NONE
         )
+        # Link bindings name parts of an articulation and carry no collision
+        # role of their own; the articulation binding declares it.
         unsupported_bindings = tuple(
             binding.entity_id
             for bindings in (
                 self._scene_binding.rigidized_articulations,
                 self._scene_binding.articulations,
-                self._scene_binding.links,
             )
             for binding in bindings
             if binding.collision_role is not SceneCollisionRole.NONE
