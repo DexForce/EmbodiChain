@@ -19,10 +19,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
-from itertools import count
+from dataclasses import asdict, dataclass
+import json
 from pathlib import Path
-import re
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
@@ -50,8 +51,8 @@ class _VideoJob:
     config: dict
     mesh: Path
     urdf: Path
-    poses: torch.Tensor
-    placements: torch.Tensor | None
+    labels: Path
+    video: Path
     approach_filter: _VideoFilter
 
 
@@ -83,7 +84,9 @@ def _collect_video_jobs(
     gym_config: str | Path,
     grasp_labels: Sequence[Path],
     work: Path,
+    staging: Path,
     physics: str | None,
+    prepare_in: Path | None,
 ) -> list[_VideoJob]:
     from embodichain.lab.gym.envs.task_program._grasp_preparation import (
         _deployment_program,
@@ -94,12 +97,10 @@ def _collect_video_jobs(
     resolve = (
         _external_label_resolver(grasp_labels) if grasp_labels else _internal_label_path
     )
-    jobs: dict[tuple[str, str, str], _VideoJob | None] = {}
-    # DexSim fixes the process renderer when its first world is created.
-    with _deployment_program(str(gym_config), physics, renderer="fast-rt") as (
-        assembly,
-        program,
-    ):
+    jobs: dict[tuple[str, str, str], _VideoJob] = {}
+    # Imported render meshes can differ by renderer. Discover the same physical
+    # inputs as label-grasps, including when replaying an existing cache.
+    with _deployment_program(str(gym_config), physics) as (assembly, program):
         for source in _program_grasp_inputs(assembly, program, for_visualization=True):
             assert source.approach is not None
             mesh = source.affordance
@@ -113,33 +114,36 @@ def _collect_video_jobs(
                 )
                 pair = source.hand, source.target, key
                 if pair in jobs:
-                    if (job := jobs[pair]) is not None:
-                        job.approach_filter.add_approach(source.approach)
-                    continue
-                label_path = resolve(key)
-                poses, placements = _video_rows(label_path)
-                if not len(poses):
-                    print(
-                        f"Skipping {source.hand} / {source.target}: "
-                        f"{label_path} contains no grasp poses.",
-                        flush=True,
-                    )
-                    jobs[pair] = None
+                    jobs[pair].approach_filter.add_approach(source.approach)
                     continue
                 assets = work / str(len(jobs))
                 assets.mkdir()
                 hand_urdf = cache._write_validation_assets(
                     assets, urdf, mesh.mesh_vertices, mesh.mesh_triangles
                 )
+                mesh_path = assets / "target.obj"
+                if prepare_in is None:
+                    label_path = resolve(key)
+                else:
+                    label_path = cache._prepare_labels(
+                        key,
+                        hand_urdf,
+                        mesh.mesh_vertices,
+                        mesh.mesh_triangles,
+                        signature,
+                        prepare_in,
+                        prepared_mesh=mesh_path,
+                    )
+                    print(f"{source.hand} / {source.target}: {label_path}", flush=True)
                 jobs[pair] = _VideoJob(
                     source.hand,
                     source.target,
                     key,
                     signature["config"],
-                    assets / "target.obj",
-                    hand_urdf,
-                    poses,
-                    placements,
+                    mesh_path,
+                    hand_urdf.resolve(),
+                    label_path.resolve(),
+                    staging / f"{len(jobs)}.mp4",
                     _VideoFilter(
                         torch.as_tensor(cache.geometry.provenance["grasp_from_tcp"]),
                         algorithm.approach_deviation_angle,
@@ -147,7 +151,7 @@ def _collect_video_jobs(
                         [source.approach],
                     ),
                 )
-    return [job for job in jobs.values() if job is not None]
+    return list(jobs.values())
 
 
 def visualize_grasp_labels(
@@ -170,46 +174,71 @@ def visualize_grasp_labels(
         Hand ID, target ID and completed video path in Task Program discovery order.
         Repeated runs add a numeric suffix to occupied filenames.
     """
-    from ._video import record_grasp_video
+    yield from _deployment_videos(gym_config, grasp_labels, output_dir, physics, None)
+
+
+def _label_and_record_grasps(
+    gym_config: str | Path, output_dir: Path, *, physics: str | None = None
+) -> Iterator[tuple[str, str, Path]]:
+    """Prepare every external label before starting playback in a FastRT process."""
+    yield from _deployment_videos(
+        gym_config, (), output_dir / "videos", physics, output_dir
+    )
+
+
+def _deployment_videos(
+    gym_config: str | Path,
+    grasp_labels: Sequence[Path],
+    output_dir: Path,
+    physics: str | None,
+    prepare_in: Path | None,
+) -> Iterator[tuple[str, str, Path]]:
+    from ._video_output import headless_video_environment, publish_video
 
     output_dir = output_dir.expanduser()
     output_dir.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output_dir) as temp:
-        # Release the discovery world before allocating the 64 validator arenas.
-        jobs = _collect_video_jobs(gym_config, grasp_labels, Path(temp), physics)
+    # Keep native asset paths independent of output names that DexSim may
+    # interpret as URIs. Stage videos on their destination filesystem.
+    with TemporaryDirectory() as temp, TemporaryDirectory(dir=output_dir) as videos:
+        work = Path(temp).resolve()
+        jobs = _collect_video_jobs(
+            gym_config, grasp_labels, work, Path(videos).resolve(), physics, prepare_in
+        )
+        if not jobs:
+            return
+        # The discovery world is closed and all labels have been published. A
+        # fresh process can now select FastRT without changing the cache keys.
+        manifest = work / "jobs.json"
+        payload = [
+            asdict(job)
+            | {
+                "mesh": str(job.mesh),
+                "urdf": str(job.urdf),
+                "labels": str(job.labels),
+                "video": str(job.video),
+            }
+            for job in jobs
+        ]
+        manifest.write_text(json.dumps(payload, default=torch.Tensor.tolist))
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "embodichain.lab.sim.affordance.grasp._video_worker",
+                str(manifest),
+            ],
+            env=headless_video_environment(),
+        )
         for job in jobs:
-            staged = job.mesh.with_name("video.mp4")
-            recorded = record_grasp_video(
-                job.config,
-                job.mesh,
-                job.urdf,
-                job.poses,
-                staged,
-                placements=job.placements,
-                approach_filter=job.approach_filter,
-            )
-            if not recorded:
-                print(
-                    f"Skipping {job.hand} / {job.target}: none of the "
-                    f"{len(job.poses)} cached poses match the task approach in the replay placement.",
-                    flush=True,
+            if job.video.is_file():
+                output = publish_video(
+                    job.video, output_dir, job.hand, job.target, job.key
                 )
-                continue
-            print(
-                f"Recorded {recorded} approach-matched poses from "
-                f"{len(job.poses)} cached grasps for {job.hand} / {job.target}.",
-                flush=True,
-            )
-            names = [
-                re.sub(r"[^\w.-]", "_", value)[:64] for value in (job.hand, job.target)
-            ]
-            stem = f"{names[0]}_{names[1]}_{job.key}"
-            for index in count():
-                suffix = f"_{index}" if index else ""
-                output = output_dir / f"{stem}{suffix}.mp4"
-                try:
-                    output.hardlink_to(staged)
-                except FileExistsError:
-                    continue
-                break
-            yield job.hand, job.target, output
+                yield job.hand, job.target, output
+        error_file = work / "error.json"
+        if error_file.is_file():
+            error = json.loads(error_file.read_text())
+            if error["missing_file"]:
+                raise FileNotFoundError(error["message"])
+            raise ValueError(error["message"])
+        process.check_returncode()

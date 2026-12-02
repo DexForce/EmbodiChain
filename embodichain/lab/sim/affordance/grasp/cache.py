@@ -594,6 +594,8 @@ class ValidatedGraspCache:
         triangles: torch.Tensor,
         signature: dict,
         output_dir: Path | None,
+        *,
+        prepared_mesh: Path | None = None,
     ) -> Path:
         """Run one isolated validator under the per-key preparation lock."""
         directory = (
@@ -615,13 +617,19 @@ class ValidatedGraspCache:
                     print(f"Validating antipodal grasps for {path.name}", flush=True)
                     with TemporaryDirectory(dir=directory) as temp:
                         work = Path(temp)
-                        native_urdf = self._write_validation_assets(
-                            work, urdf, vertices, triangles
-                        )
+                        if prepared_mesh is None:
+                            native_urdf = self._write_validation_assets(
+                                work, urdf, vertices, triangles
+                            )
+                            mesh = work / "target.obj"
+                        else:
+                            mesh = prepared_mesh
+                            native_urdf = urdf
                         (work / "job.json").write_text(
                             json.dumps(
                                 signature
                                 | {
+                                    "mesh": str(mesh),
                                     "urdf": str(native_urdf),
                                     "save_evidence": output_dir is None,
                                 }
@@ -918,7 +926,7 @@ def _generate(work: Path) -> None:
     label_grasps(
         job["config"],
         GraspSamplingCfg(**job["sampling"]),
-        work / "target.obj",
+        Path(job["mesh"]),
         Path(job["urdf"]),
         work / "labels.pt",
         work,

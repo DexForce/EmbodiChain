@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 __all__ = ["main"]
@@ -90,14 +90,23 @@ def _visualize(argv: Sequence[str] | None = None) -> None:
         visualize_grasp_labels,
     )
 
-    found = False
-    try:
-        for hand, target, path in visualize_grasp_labels(
+    _print_videos(
+        parser,
+        visualize_grasp_labels(
             args.gym_config,
             args.grasp_labels or (),
             args.output_dir,
             physics=args.physics,
-        ):
+        ),
+    )
+
+
+def _print_videos(
+    parser: argparse.ArgumentParser, videos: Iterable[tuple[str, str, Path]]
+) -> None:
+    found = False
+    try:
+        for hand, target, path in videos:
             print(f"{hand} / {target}: {path}", flush=True)
             found = True
     except (FileNotFoundError, ValueError) as error:

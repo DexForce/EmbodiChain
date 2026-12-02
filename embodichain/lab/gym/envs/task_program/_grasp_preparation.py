@@ -76,7 +76,7 @@ def prepare_deployment_grasps(
 
 @contextmanager
 def _deployment_program(
-    gym_config_path: str, physics: str | None, *, renderer: str = "no-render"
+    gym_config_path: str, physics: str | None
 ) -> Iterator[tuple[TaskProgramRuntimeAssembly, CompiledTaskProgram]]:
     import gymnasium
     from embodichain.lab.gym.envs.managers.record import (
@@ -99,7 +99,7 @@ def _deployment_program(
     launcher.set_defaults(
         headless=True,
         num_envs=1,
-        renderer=renderer,
+        renderer="no-render",
         filter_dataset_saving=True,
         disable_sensor=True,
         physics=physics,

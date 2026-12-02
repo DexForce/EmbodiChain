@@ -53,6 +53,8 @@ class _VideoFilter:
         """Share a single direction check across repeated Task Program calls."""
         if not any(
             existing.tcp_tolerance_deg == query.tcp_tolerance_deg
+            and existing.link_local == query.link_local
+            and existing.use_preview_cone == query.use_preview_cone
             and torch.equal(existing.directions, query.directions)
             for existing in self.approaches
         ):
@@ -65,7 +67,8 @@ class _VideoFilter:
         rotation = poses[:, :3, :3]
         if rotation.dtype != torch.float64:
             rotation = rotation.float()
-        world_tcp = placements[..., :3, :3].to(rotation) @ rotation
+        placement_rotation = placements[..., :3, :3].to(rotation)
+        world_tcp = placement_rotation @ rotation
         world_contact = world_tcp @ self.grasp_from_tcp[:3, :3].to(rotation).T
         closing = torch.nn.functional.normalize(world_contact[:, :, 0], dim=-1)
         contact_z = torch.nn.functional.normalize(world_contact[:, :, 2], dim=-1)
@@ -73,20 +76,25 @@ class _VideoFilter:
         accepted = torch.zeros(len(poses), dtype=torch.bool, device=poses.device)
         for query in self.approaches:
             contact_angle = self.alignment_angle
-            if contact_angle is None and query.tcp_tolerance_deg is None:
-                # A task without a signed approach cone still gets a directional preview.
+            if (
+                query.use_preview_cone
+                and contact_angle is None
+                and query.tcp_tolerance_deg is None
+            ):
                 contact_angle = self.deviation_angle
             directions = torch.nn.functional.normalize(
                 query.directions.reshape(-1, 3).to(rotation), dim=-1
             )
             for direction in directions:
+                if query.link_local:
+                    direction = placement_rotation @ direction
                 match = (
                     _closing_axis_deviation(closing, direction) <= self.deviation_angle
                 )
                 if contact_angle is not None:
-                    match &= contact_z @ direction >= math.cos(contact_angle)
+                    match &= (contact_z * direction).sum(-1) >= math.cos(contact_angle)
                 if query.tcp_tolerance_deg is not None:
-                    match &= tcp_z @ direction >= math.cos(
+                    match &= (tcp_z * direction).sum(-1) >= math.cos(
                         math.radians(query.tcp_tolerance_deg)
                     )
                 accepted |= match
@@ -189,7 +197,7 @@ def record_grasp_video(
         *"-an -c:v libx264 -threads 4 -preset veryfast -crf 18 -pix_fmt yuv420p".split(),
         "-movflags",
         "+faststart",
-        str(video),
+        str(video.resolve()),
     ]
     with closing(
         GraspValidator(

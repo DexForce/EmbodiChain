@@ -209,43 +209,55 @@ filename has no deployment key.
 
 ### Record a grid of cached grasps
 
-From the repository root, use the same deployment and label directory for
-labeling, recording and task execution. If the labels already exist, run the
-visualization command directly.
+From the repository root, add `--record-video` to label the deployment and
+record its grasps in one command. The `.pt` files are ready for `run-task`
+before recording starts. This command saves the videos in `"$labels/videos"`.
 
 ```bash
 task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
 labels=outputs/grasp-labeling/franka_cube
-python -m embodichain label-grasps --gym-config "$task" --output-dir "$labels"
+python -m embodichain label-grasps --gym-config "$task" --output-dir "$labels" --record-video
+```
+
+To replay an existing cache, run the recorder directly. Its default output
+directory is `outputs/grasp-labeling/videos/`. Use `--output-dir` to change it.
+
+```bash
 python -m embodichain visualize-grasps --gym-config "$task" --grasp-labels "$labels"
 ```
 
 For each gripper, target and cache key, the recorder keeps the first 64 cached
 poses that match a requested task approach, in file order. It compares the
-gripper axes to the world-space direction using the object's placement in the
-video. Pose-only files use the object's settled placement. Full evidence files
-supply the original placement of each grasp.
+gripper axes and approach directions in the same frame. World-space directions
+stay fixed. Slide and OpenDoor link-local directions rotate with the target
+in each replay placement. Pose-only files use the object's settled placement.
+Full evidence files supply the original placement of each grasp. CoordinatedPickment
+uses each hand's search directions, including the lateral and diagonal alternatives.
 
 The preview first checks that the calibrated closing axis is within the
 generator's angular tolerance of perpendicular to the requested approach.
-It then applies any configured contact-frame +Z and TCP +Z angle limits. When
-neither sets a signed approach cone, the preview uses the mounted generator's
-`approach_deviation_angle` as its contact +Z cone. For the Franka example this
-selects approaches within 30° of world down. Multiple calls sharing a cache
-can contribute directions to the same video. Unused tiles stay black, and the
-command reports pairs with no matching poses.
+It then applies the contact-frame +Z and TCP +Z limits used by the skill.
+For AxisAlign, only the closing-axis check and any configured contact-frame cone
+apply. For a PickUp without a signed approach cone, the preview uses the mounted
+generator's `approach_deviation_angle` as its contact +Z cone. In the Franka
+example this selects approaches within 30° of world down. Multiple calls sharing
+a cache can contribute directions to the same video. If fewer than 64 poses
+match, the remaining tiles stay black. The command reports pairs with zero matches.
 
 The example delegates to `visualize_grasp_labels` in
-`embodichain.lab.sim.affordance.grasp.visualization`. It resolves the mounted
-hand, target mesh and physical settings through the same deployment code as
-`label-grasps`, then reads the keyed cache used by `run-task`. For each pair it
-runs one `GraspValidator.validate` batch. Each arena has its own
+`embodichain.lab.sim.affordance.grasp.visualization`. Both commands resolve
+the deployment under NoRender, the renderer used to derive the labeling cache
+key. Once all label files are available and the discovery world has closed,
+a fresh Python process initializes FastRT. It reads the exact label paths
+and uses the scaled target mesh, mounted hand URDF and physical settings
+passed by the discovery process. Each pair runs one `GraspValidator.validate`
+batch. Each arena has its own
 128 × 128 RGB camera. Every 40 ms of simulation time, the recorder tiles the
 64 views in row-major order and streams a 1024 × 1024 frame to FFmpeg.
 
-Videos go to `outputs/grasp-labeling/videos/`. Repeated runs add a number to
-the filename. Use `--output-dir` to choose another directory and `ffplay`
-to play any printed MP4. Recording requires
+Repeated runs add a number to the filename. Use `ffplay` to play any printed
+MP4. On Linux without a display, the recorder defaults SDL to `offscreen`.
+An explicitly set `SDL_VIDEODRIVER` takes precedence. Recording requires
 DexSim FastRT offscreen rendering with DLSS and FFmpeg with libx264.
 The example below selects the Franka deployment and label directory shown
 above. It also accepts the visualization CLI arguments for other deployments.

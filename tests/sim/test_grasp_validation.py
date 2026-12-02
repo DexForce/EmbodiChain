@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +63,40 @@ def test_grasp_video_tiles_follow_arena_order_and_blank_padding() -> None:
         torch.testing.assert_close(tile, colors[index, ..., :3])
     assert not frame[128:256, 256:].any()
     assert not frame[256:].any()
+
+
+def test_headless_recording_selects_sdl_driver_for_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp._video_output import (
+        headless_video_environment,
+    )
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "SDL_VIDEODRIVER"):
+        monkeypatch.delenv(key, raising=False)
+    assert headless_video_environment()["SDL_VIDEODRIVER"] == "offscreen"
+    assert "SDL_VIDEODRIVER" not in os.environ
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    assert headless_video_environment()["SDL_VIDEODRIVER"] == "dummy"
+    monkeypatch.delenv("SDL_VIDEODRIVER")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert "SDL_VIDEODRIVER" not in headless_video_environment()
+
+
+def test_grasp_video_publishes_repeated_multibyte_names(tmp_path: Path) -> None:
+    from embodichain.lab.sim.affordance.grasp._video_output import publish_video
+
+    key = "a" * 32 + "-" + "b" * 32
+    stage = tmp_path / "staged.mp4"
+    stage.write_bytes(b"first")
+    first = publish_video(stage, tmp_path, "eef", "物" * 64, key)
+    stage.unlink()
+    stage.write_bytes(b"second")
+    second = publish_video(stage, tmp_path, "eef", "物" * 64, key)
+    assert first.name.startswith("eef_物") and first.name.endswith(f"_{key}.mp4")
+    assert second.name.startswith("eef_物") and second.name.endswith(f"_{key}_1.mp4")
+    assert first.read_bytes() == b"first" and second.read_bytes() == b"second"
 
 
 def test_disturbance_precedes_hold_and_loss_is_final():

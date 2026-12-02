@@ -98,10 +98,12 @@ def grasp_commands(
 
 @dataclass
 class _GraspApproach:
-    """World-space unit directions and optional final TCP cone for one preview."""
+    """Unit directions in the world or target link frame for one preview."""
 
     directions: torch.Tensor
     tcp_tolerance_deg: float | None
+    link_local: bool = False
+    use_preview_cone: bool = True
 
 
 def _preview_approaches(
@@ -113,8 +115,7 @@ def _preview_approaches(
     handover_from_held: bool,
 ) -> dict[str, _GraspApproach]:
     """Read invocation-owned approach settings while the discovery world is live."""
-    from .goals import resolve_pose_goal
-    from .trajectory_ops import resolve_pose_target
+    from .primitives.coordinated_pickment import CoordinatedPickment
     from .primitives.hand_over import HandOver
     from .primitives.open_door import OpenDoor
 
@@ -131,31 +132,44 @@ def _preview_approaches(
         }
 
     tolerance = None
-    if request.skill_id in {"slide", "open_door"}:
-        goal = request.goal
-        affordance = goal.semantics.affordance
-        local = (
+    link_local = request.skill_id in {"slide", "open_door"}
+    if link_local:
+        affordance = request.goal.semantics.affordance
+        direction = (
             affordance.translation_axis
             if request.skill_id == "slide"
             else OpenDoor._approach_direction_local(affordance)
         )
-        link = resolve_pose_target(
-            resolve_pose_goal(goal.target_pose, context, name="target_pose"),
-            num_envs=context.batch_size,
-            device=context.robot.qpos.device,
+    elif request.skill_id == "coordinated_pickment":
+        if not isinstance(skill, CoordinatedPickment):
+            raise TypeError(
+                "Expected the mounted CoordinatedPickment planner for grasp preview"
+            )
+        pose = skill._resolve_object_initial_pose(request.goal, context)
+        direction = torch.stack(
+            skill._candidate_approach_directions(
+                request.goal.semantics.affordance,
+                pose,
+                torch.nn.functional.normalize(
+                    options.left_to_right_arm_direction.to(pose), dim=0
+                ),
+                requested=options.approach_direction.to(pose),
+            )
         )
-        direction = link[:, :3, :3] @ local.to(link)
     else:
         direction = options.approach_direction
-        if request.skill_id == "axis_align" or (
-            request.skill_id == "pick_up" and options.rotate_upright is None
-        ):
+        if request.skill_id == "pick_up" and options.rotate_upright is None:
             angle = options.approach_alignment_max_angle
             tolerance = math.degrees(angle) if angle is not None else None
     direction = torch.nn.functional.normalize(
         direction.detach().cpu().float().reshape(-1, 3), dim=-1
     )
-    approach = _GraspApproach(direction, tolerance)
+    approach = _GraspApproach(
+        direction,
+        tolerance,
+        link_local=link_local,
+        use_preview_cone=request.skill_id != "axis_align",
+    )
     return {
         endpoint.target.target_id: approach
         for endpoint in endpoints
