@@ -8,8 +8,8 @@ CLI usage, start with the [benchmark guide](../README.md).
 
 The L/R/P/G/D families follow
 [issue #679](https://github.com/DexForce/EmbodiChain/issues/679). This directory
-contains the runnable R-04 experiment, demonstration scripts, and the layout
-for incremental technical-report experiments.
+contains the runnable R-04 and 3D Gaussian Splatting experiments,
+demonstration scripts, and the layout for incremental technical-report experiments.
 
 ```text
 scripts/benchmark/tech_reports/
@@ -45,7 +45,7 @@ scripts/benchmark/tech_reports/
 | Series | Comparison script owner | Input owner | Initial work |
 | --- | --- | --- | --- |
 | L | [loading](loading/README.md) | `assets/loading/` | One representative loading experiment. |
-| R | [rendering](rendering/README.md) | `assets/rendering/` | R-04 native DexSim and Isaac Lab batched camera rendering. |
+| R | [rendering](rendering/README.md) | `assets/rendering/` | R-04 batched camera rendering and 3D Gaussian Splatting, HLOD, and relighting. |
 | P | [physics](physics/README.md) | `assets/physics/` | One representative physics experiment. |
 | G | [expert_generation](expert_generation/README.md) | `assets/expert_generation/` | G-03 expert trajectory generation, then G-04. |
 | D | [demonstrations](demonstrations/README.md) | `assets/demonstrations/` | D-03 assembly from existing results and evidence. |
