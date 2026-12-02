@@ -63,8 +63,13 @@ The labeling command finds the Franka hand and its cube target from the
 program's PickUp calls. It writes one `<key>.pt` per distinct combination of
 mounted hand, scaled object geometry, physical settings, hand commands and
 final TCP. Repeated calls with the same key reuse one file.
-Each file contains a single `grasp_pose` tensor
-of shape `[N, 4, 4]` in object coordinates. Keep its filename when moving it.
+Each file contains `grasp_pose[N, 4, 4]` in object coordinates. The Franka
+generator declares `tcp_symmetry: z_roll_180`. Its compact files also contain
+`variant_pairs[G, 2]`, the label indices for the original and half-turn about
+the calibrated TCP's local Z axis. A side that failed physical validation
+has index `-1`. Keep the keyed filename when moving the file. Older pose-only
+files remain usable as single orientations; rerun the labeling command to
+obtain independent validation for both sides.
 `--grasp-labels "$labels"` finds each required key in the output directory.
 It also accepts individual files and multiple paths, including the shell
 expansion `"$labels"/*.pt`. A missing key is reported during planning.
@@ -76,8 +81,13 @@ file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
 For each placement, PickUp checks support clearance, recomputes the antipodal
 cost over eligible labels, then breaks equal costs by alignment of the runtime
-TCP +Z with the requested approach. It checks the ordered candidates in groups
-of 50 and selects the first reachable pre-grasp, grasp and lift sequence.
+TCP +Z with the requested approach. It checks each side's pre-grasp, grasp
+and lift in batches of up to 50 TCPs. Within the first reachable grasp pair
+it selects the side nearest the starting TCP orientation, using joint travel
+to break an angular tie. If the selected approach fails its optional collision
+check, PickUp tries the other reachable side. Set the pick skill option
+`prefer_least_joint_motion: true` to select by joint travel within and across
+the first `least_motion_candidates` reachable grasps (default 32).
 
 ## Configured trajectory expansion
 

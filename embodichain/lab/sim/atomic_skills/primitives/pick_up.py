@@ -248,9 +248,11 @@ class PickUpOptions(SkillOptions):
     grasp_variant: str = "closest"
     """Symmetric TCP-roll variant to select after feasibility screening.
 
-    Physical labels preserve the exact tested TCP. An explicit mirror is applied
-    before physical validation. For a geometry-only service, ``"closest"`` uses selection of the feasible original or
-    mirrored grasp with the smallest rotation error from the current TCP.
+    With a paired physical label cache, ``"closest"`` selects a reachable,
+    independently tested TCP within the grasp. The default preference is the
+    smallest rotation from the current TCP, with joint travel breaking ties.
+    Unpaired physical labels retain their tested TCP. Geometry-only services
+    screen the original and mirrored candidates for kinematic feasibility.
     ``"original"`` and ``"mirrored"`` force one side and report an infeasible
     pickup when that side cannot pass the kinematic checks. Explicit goal
     grasps and ``fixed_object_to_eef`` bypass this sampled-grasp selection.
@@ -952,7 +954,10 @@ class PickUp(
                         dtype=object_pose.dtype,
                     )
                     grasp_xpos = torch.matmul(object_pose, object_to_eef)
-                    if options.prefer_least_joint_motion:
+                    if (
+                        options.prefer_least_joint_motion
+                        and options.grasp_variant == "closest"
+                    ):
                         grasp_xpos = self._least_motion_fixed_grasp(
                             grasp_xpos,
                             object_pose,
@@ -1305,7 +1310,9 @@ class PickUp(
         if not isinstance(affordance, AntipodalAffordance):
             raise ValueError("PickUp grasp sampling requires AntipodalAffordance.")
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        validated_labels = validated_label_provider(generator, hand_commands)
+        validated_labels = validated_label_provider(
+            generator, hand_commands, group_variants=True
+        )
         if validated_labels is not None:
             local, order, cache_key = validated_labels(
                 affordance.mesh_vertices,
@@ -1537,7 +1544,13 @@ class PickUp(
             Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
         ) = None,
     ) -> AffordanceSample:
-        """Screen physical labels in cost/alignment order without changing the TCP."""
+        """Select a reachable tested TCP using the configured grasp preference."""
+
+        def travel(poses: torch.Tensor) -> torch.Tensor:
+            return self._joint_motion_cost(
+                poses, start_qpos, manipulator, options, direction
+            )
+
         return select_ranked_grasp(
             (local, order, cache_key),
             object_pose,
@@ -1553,16 +1566,15 @@ class PickUp(
             ).squeeze(2),
             sampling=context.affordance_sampling,
             check_selection=check_selection,
-            **(
-                {
-                    "motion_cost": lambda poses: self._joint_motion_cost(
-                        poses, start_qpos, manipulator, options, direction
-                    ),
-                    "motion_candidates": options.least_motion_candidates,
-                }
-                if options.prefer_least_joint_motion
-                else {}
+            reference_pose=lambda: self.robot.compute_fk(
+                qpos=start_qpos,
+                name=manipulator.control_part,
+                to_matrix=True,
+                env_ids=context.env_ids,
             ),
+            tie_break_cost=travel,
+            motion_cost=travel if options.prefer_least_joint_motion else None,
+            motion_candidates=options.least_motion_candidates,
         )
 
     def _joint_motion_cost(

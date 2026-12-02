@@ -352,8 +352,14 @@ def _sample_pose_candidates(
     env_ids: torch.Tensor,
     key: str,
     reference_poses: torch.Tensor | None = None,
+    preferred_match_poses: torch.Tensor | None = None,
 ) -> AffordanceSample:
-    """Select quality-ranked, geometrically distinct candidates by branch."""
+    """Select quality-ranked, geometrically distinct candidates by branch.
+
+    A grouped candidate can supply a second representative for matching a
+    previously accepted pose. Branch ordering and diversity still use the
+    ordinary representative. A successful match returns the matching pose.
+    """
     _validate_env_ids(env_ids)
     if type(key) is not str or not key:
         raise ValueError("key must be a non-empty string.")
@@ -446,11 +452,15 @@ def _sample_pose_candidates(
         if preferred is not None and 0 < branch < len(order):
             prior = position.new_tensor(preferred).reshape(4, 4)
             alternatives = order[1:]
-            delta_p = torch.linalg.vector_norm(
-                position[alternatives] - prior[:3, 3], dim=1
-            )
+            if preferred_match_poses is None:
+                matches = geometry[alternatives]
+            else:
+                matches = preferred_match_poses[row, indices[alternatives]]
+                if reference_poses is not None:
+                    matches = torch.linalg.inv(reference_poses[row]) @ matches
+            delta_p = torch.linalg.vector_norm(matches[:, :3, 3] - prior[:3, 3], dim=1)
             delta_r = torch.linalg.vector_norm(
-                rotation[alternatives] - prior[:3, :3].reshape(9), dim=1
+                matches[:, :3, :3] - prior[:3, :3], dim=(-2, -1)
             )
             # The same equivalence tolerances distinguish candidates above.
             equivalent = (delta_p <= _POSITION_EQUIVALENCE_M) & (
@@ -464,9 +474,11 @@ def _sample_pose_candidates(
         unique_counts.append(len(order))
         reused.append(branch >= len(order))
 
-    output = candidates.poses[
-        torch.arange(len(env_ids), device=candidates.poses.device), selected
-    ].clone()
+    rows = torch.arange(len(env_ids), device=candidates.poses.device)
+    output = candidates.poses[rows, selected].clone()
+    if preferred_match_poses is not None and any(matched):
+        mask = torch.tensor(matched, device=rows.device)
+        output[mask] = preferred_match_poses[rows[mask], selected[mask]]
     output[~success] = torch.eye(
         4, dtype=candidates.poses.dtype, device=candidates.poses.device
     )

@@ -698,8 +698,12 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 "services for both grasp endpoints."
             )
         providers = (
-            validated_label_provider(left_generator, left_commands),
-            validated_label_provider(right_generator, right_commands),
+            validated_label_provider(
+                left_generator, left_commands, group_variants=True
+            ),
+            validated_label_provider(
+                right_generator, right_commands, group_variants=True
+            ),
         )
         if (
             not all(providers)
@@ -820,7 +824,18 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                         )
 
                     sample = select_ranked_grasp(
-                        pool, object_poses, env_ids, role, feasible, sampling=sampling
+                        pool,
+                        object_poses,
+                        env_ids,
+                        role,
+                        feasible,
+                        sampling=sampling,
+                        reference_pose=lambda: self.robot.compute_fk(
+                            qpos=seed,
+                            name=control_part,
+                            env_ids=env_ids,
+                            to_matrix=True,
+                        ),
                     )
                     arm_results.append((sample.poses, sample.success))
                 (candidate_left, left_success), (candidate_right, right_success) = (

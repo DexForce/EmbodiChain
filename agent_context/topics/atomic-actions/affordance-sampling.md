@@ -54,7 +54,15 @@ Handle validation tests the isolated link mesh; Slide and
 OpenDoor check motion against the live joint. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
-validation and included in the cache key. Branch selection and preferred-pose
+validation and included in the cache key. A generator declaring
+`tcp_symmetry: z_roll_180` validates both orientations around the final
+calibrated TCP's local Z axis. The cache records the two tested label IDs
+as one grasp, with a missing side marked -1. Each skill checks its own path
+for both eligible sides and uses its arm's starting TCP to choose within the
+pair. PickUp can use joint travel to break an angular tie or explicitly
+rank a bounded set of reachable grasps by travel. A requested single side
+uses its original validation key. Legacy pose-only labels supply singletons.
+Branch selection and preferred-pose
 matching operate on the ranked labels that pass waypoint IK. A preview host with
 physical collision geometry can screen the commanded PickUp approach before
 accepting a label. Rejected labels stay out of that row’s selection pool;

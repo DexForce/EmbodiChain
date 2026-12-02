@@ -876,6 +876,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             is_positive_part=receive_positive,
             center_axis=receive_center_axis,
             arm=resources.second.arm,
+            start_eef=destination_eef,
             tcp_tolerance_deg=options.receive_approach_tolerance_deg,
             retract=options.grasp_retract_distance,
             pre_grasp_distance=options.pre_grasp_distance,
@@ -1389,6 +1390,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             obj_longest_axis=obj_longest_axis,
             is_positive_part=handover_is_positive_part,
             arm=handover.arm,
+            start_eef=handover_start_eef,
             tcp_tolerance_deg=options.pickup_approach_tolerance_deg,
             retract=options.grasp_retract_distance,
             pre_grasp_distance=options.pre_grasp_distance,
@@ -1456,6 +1458,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             obj_longest_axis=obj_longest_axis,
             is_positive_part=~handover_is_positive_part,
             arm=receive.arm,
+            start_eef=receive_start_eef,
             tcp_tolerance_deg=options.receive_approach_tolerance_deg,
             retract=options.grasp_retract_distance,
             pre_grasp_distance=options.pre_grasp_distance,
@@ -2145,6 +2148,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         is_positive_part: torch.Tensor,
         center_axis: torch.Tensor | None = None,
         arm: JointPositionTarget,
+        start_eef: torch.Tensor,
         pre_grasp_distance: float,
         retract: float = 0.0,
         tcp_tolerance_deg: float | None = None,
@@ -2189,7 +2193,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             )
 
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        labels = validated_label_provider(generator, hand_commands)
+        labels = validated_label_provider(generator, hand_commands, group_variants=True)
         if labels is not None:
             pool = labels(
                 affordance.mesh_vertices,
@@ -2251,6 +2255,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                reference_pose=lambda: start_eef,
+                tie_break_cost=travel,
                 **({"motion_cost": travel} if least_motion else {}),
             )
         candidates = affordance.get_grasp_candidates(

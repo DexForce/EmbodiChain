@@ -283,6 +283,7 @@ def _expand_grippers(
                 "approach_deviation_angle",
                 "max_candidates",
                 "center_mode",
+                "tcp_symmetry",
                 "point_spacing",
                 "min_opening_width",
                 "max_opening_width",

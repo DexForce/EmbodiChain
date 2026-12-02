@@ -510,7 +510,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             )
             is_positive_part = object_part == "top"
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        labels = validated_label_provider(generator, hand_commands)
+        labels = validated_label_provider(generator, hand_commands, group_variants=True)
         if labels is not None:
             pool = labels(
                 affordance.mesh_vertices,
@@ -557,6 +557,12 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                reference_pose=lambda: self.robot.compute_fk(
+                    qpos=start_qpos,
+                    name=manipulator.control_part,
+                    env_ids=context.env_ids,
+                    to_matrix=True,
+                ),
             )
         candidates = affordance.get_grasp_candidates(
             generator,

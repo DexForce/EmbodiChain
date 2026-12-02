@@ -2098,6 +2098,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
             "center_mode": "centroid",
             "angle_weight": 2.0,
             "center_weight": 3.0,
+            "tcp_symmetry": "z_roll_180",
             "root_from_contact_frame": contact,
         },
         path="generator",
@@ -2108,6 +2109,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
     assert generator.algorithm_cfg.center_mode == "centroid"
     assert generator.algorithm_cfg.angle_weight == 2.0
     assert generator.algorithm_cfg.center_weight == 3.0
+    assert generator.validated_labels.tcp_symmetry == "z_roll_180"
 
     assert geometry_values["root_from_contact_frame"] == contact
 
@@ -2120,6 +2122,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": 0},
         {"max_candidates": True},
         {"center_mode": "guessed"},
+        {"tcp_symmetry": "world_z"},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
         {"opening_weight": 1.0},
@@ -2139,7 +2142,17 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
         )
 
 
-def test_task_grasp_ranking_overrides_change_service_identity() -> None:
+@pytest.mark.parametrize(
+    ("override", "changes_identity"),
+    [
+        ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
+        ({"tcp_symmetry": "z_roll_180"}, True),
+        ({"tcp_symmetry": "none"}, False),
+    ],
+)
+def test_task_grasp_overrides_identify_effective_policy(
+    override: dict[str, object], changes_identity: bool
+) -> None:
     path = _config_path("hand_over")
     config = _gym_config("hand_over")
     physical = _physical_components(path, config)
@@ -2151,9 +2164,9 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     _, declaration, _ = _resolve_task_program_components(
         config["task_program"], base_dir=path.parent
     )
-    declaration.setdefault("runtime_services", {})["grasp_pose_generator_overrides"] = {
-        "left_eef": {"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}
-    }
+    declaration["runtime_services"]["grasp_pose_generator_overrides"][
+        "left_eef"
+    ].update(override)
     tuned = load_configured_task_program_deployment(
         task_program={**config["task_program"], "integration": {"inline": declaration}},
         skill_profile=physical.embodiment_skill_profile,
@@ -2162,7 +2175,7 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     assert (
         tuned.integration.integration_fingerprint
         != original.integration.integration_fingerprint
-    )
+    ) == changes_identity
 
 
 @pytest.mark.parametrize(
@@ -2344,6 +2357,11 @@ def test_embodiment_grasp_defaults_reach_composed_deployments(
     generator = factory()
 
     assert generator.gripper_data["model_id"] == model_id
+    assert generator.validated_labels.tcp_symmetry == (
+        "z_roll_180"
+        if relative_path == "repeated_pick_place/task.franka.yaml"
+        else "none"
+    )
     assert generator.algorithm_cfg == AntipodalGraspPoseGeneratorCfg()
     assert generator.collision_cfg == ParallelJawGraspCollisionCfg(
         filter_ground_collision=not relative_path.startswith("open_drawer/")
@@ -5444,6 +5462,7 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
             "kind": "pick_up",
             "prefer_least_joint_motion": True,
             "least_motion_candidates": 8,
+            "grasp_variant": "original",
             "joint_motion_weights": [2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
         },
         path="options",
@@ -5454,6 +5473,7 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
     )
     assert pick.prefer_least_joint_motion is True
     assert pick.least_motion_candidates == 8
+    assert pick.grasp_variant == "original"
     assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
     assert handover.receive_prefer_least_joint_motion is True
     inactive_pick = _canonical_value(PickUpOptions())["fields"]
