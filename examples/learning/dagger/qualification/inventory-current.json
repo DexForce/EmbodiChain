@@ -1,0 +1,1874 @@
+{
+  "code_revision": "e3e536d8b519efa410d7ae84b92140fcf7dd6910",
+  "config_revision": "60d987a3192e97415e6ecd03650dd00c2ee8f77f",
+  "code_dirty": false,
+  "source_sha256": {
+    "scripts/benchmark/task_program/expert_qualification.py": "8b763f7246208c60c2d585b19f2fc447e86cd8bd870e5b17a3ac648e0caceaf7",
+    "embodichain/learning/il/task_program.py": "7947a4c5a2431cd550fb92a1889d73c30c0aaf41070ff09dc69cdfaf8b0a6b1d",
+    "embodichain/lab/gym/envs/task_program/bridge.py": "136e0b56c71e2a28e357b46b7ac175367dcc89f73bfb6457620cf717bdc897d0",
+    "embodichain/learning/il/collector.py": "02f3da0bbf8ab5d74e8de94b142cdc0a902d4f9a58c3ccea2144210b00bdbf2a",
+    "embodichain/lab/task_program/integrations/environment.py": "e8ebee93d3d9b7a6f97e2aa237b108ee270e1a3d1829c2deb22c60ba3f578f25"
+  },
+  "rows": [
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.fullrange.nominal.yaml",
+      "environment_id": "BlindGearMeshingRL-FullrangeNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.fullrange.yaml",
+      "environment_id": "BlindGearMeshingRL-Fullrange-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.study.default_assets.dexuni.yaml",
+      "environment_id": "BlindGearMeshingRL-StudyDefaultAssets-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.study.nominal.dexuni.yaml",
+      "environment_id": "BlindGearMeshingRL-StudyNominal-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.study.nominal.yaml",
+      "environment_id": "BlindGearMeshingRL-StudyNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/gear_meshing/task.study.yaml",
+      "environment_id": "BlindGearMeshingRL-Study-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.fullrange.nominal.yaml",
+      "environment_id": "BlindNutThreadingRL-FullrangeNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.fullrange.yaml",
+      "environment_id": "BlindNutThreadingRL-Fullrange-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.study.default_assets.dexuni.yaml",
+      "environment_id": "BlindNutThreadingRL-StudyDefaultAssets-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.study.nominal.dexuni.yaml",
+      "environment_id": "BlindNutThreadingRL-StudyNominal-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.study.nominal.yaml",
+      "environment_id": "BlindNutThreadingRL-StudyNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/nut_threading/task.study.yaml",
+      "environment_id": "BlindNutThreadingRL-Study-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.fullrange.nominal.yaml",
+      "environment_id": "BlindPegInsertionRL-FullrangeNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.fullrange.yaml",
+      "environment_id": "BlindPegInsertionRL-Fullrange-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.default_assets.dexuni.yaml",
+      "environment_id": "BlindPegInsertionRL-StudyDefaultAssets-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.default_assets.yaml",
+      "environment_id": "BlindPegInsertionRL-StudyDefaultAssets-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.nominal.dev.yaml",
+      "environment_id": "BlindPegInsertionRL-StudyNominalDev-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.nominal.dexuni.yaml",
+      "environment_id": "BlindPegInsertionRL-StudyNominal-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.nominal.yaml",
+      "environment_id": "BlindPegInsertionRL-StudyNominal-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/assembly/peg_insertion/task.study.yaml",
+      "environment_id": "BlindPegInsertionRL-Study-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/cable/franka_rj45_cycle/task.franka.yaml",
+      "environment_id": "FrankaRj45Cycle-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: integration.robot_profile.presets[0].skill_options.simulation.joint_trajectory_phase contains unsupported fields: ['preserve_velocity_samples']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/cable/franka_rope_wrap/task.franka.yaml",
+      "environment_id": "FrankaRopeWrap-v1",
+      "physics": null,
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "AttributeError: Dataset class 'FrankaRopePads' not found in any module."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/cable/route_the_cable/task.yam.yaml",
+      "environment_id": "RouteTheCable-YAM-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "route_the_cable",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/cable/route_the_cable/task_program/program.yaml",
+      "segments": 8,
+      "calls": [
+        "simulation.cable_pickup",
+        "simulation.cable_place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.rgbd.yaml",
+      "environment_id": "CartonStockingPandaRGBD-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "real2sim_carton_stocking",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task_program/program.yaml",
+      "segments": 3,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.move_held_object"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.yaml",
+      "environment_id": "CartonStockingPanda-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "real2sim_carton_stocking",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task_program/program.yaml",
+      "segments": 3,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.move_held_object"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [
+        "no_in_flight_feedback",
+        "fixed_nominal_source",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.ur5.dexuni.yaml",
+      "environment_id": "CartonStockingUR5-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: Unknown predicate 'corner_containment_in_object' in 'carton_front_aligned'."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/cloth_fold/task.w1.yaml",
+      "environment_id": "TaskProgramClothFold-W1-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "cloth_single_fold",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/cloth_fold/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "simulation.kinematic_joint_replay"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/leap_cube_face_turn/env.yaml",
+      "environment_id": "LeapCubeFaceTurnRL-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/leap_cube_reorient/env.yaml",
+      "environment_id": "LeapCubeReorientRL-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/leap_cube_rotate_z/env.yaml",
+      "environment_id": "LeapCubeRotateZAxisRL-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/shadow_pen_continuous/env.yaml",
+      "environment_id": "ShadowPenContinuousRL-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/shadow_pen_fixed/env.yaml",
+      "environment_id": "ShadowPenFixedRL-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.franka.yaml",
+      "environment_id": "TaskProgramDrawerStorage-Franka-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "drawer_storage",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.ur5.dexuni.yaml",
+      "environment_id": "DrawerStorage-UR5-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.ur5.long_horizon.yaml",
+      "environment_id": "TaskProgramDrawerStorage-UR5-LongHorizon-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: integration.robot_profile.presets[0].skill_options.place contains unsupported fields: ['approach_lift_height']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.ur5.yaml",
+      "environment_id": "TaskProgramDrawerStorage-UR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "drawer_storage",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.discoverse.yaml",
+      "environment_id": "FrankaGSPickPlace-Discoverse-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "franka_gs_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task_program/program.discoverse.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.office.dexuni.yaml",
+      "environment_id": "TaskProgramOfficeUR5-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "franka_gs_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task_program/program.office.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.office.yaml",
+      "environment_id": "FrankaGSPickPlace-Office-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "franka_gs_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task_program/program.office.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.robosimgs.yaml",
+      "environment_id": "FrankaGSPickPlace-Robosimgs-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "franka_gs_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task_program/program.robosimgs.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "HandOver-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "tabletop_hand_over",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task_program/program.bar.yaml",
+      "segments": 1,
+      "calls": [
+        "hand_over"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_franka_robotiq_arg2f_140.yaml",
+      "environment_id": "HandOver-DualFrankaRobotiq140-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "upright_can_hand_over",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task_program/program.upright_can.yaml",
+      "segments": 1,
+      "calls": [
+        "hand_over"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5.yaml",
+      "environment_id": "HandOver-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "tabletop_hand_over",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task_program/program.tabletop.yaml",
+      "segments": 1,
+      "calls": [
+        "hand_over"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.dexuni.yaml",
+      "environment_id": "HandOver-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: integration.runtime_services.grasp_pose_generator_overrides.left_eef contains unsupported fields: ['max_candidates']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "HandOver-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: integration.runtime_services.grasp_pose_generator_overrides.left_eef contains unsupported fields: ['max_candidates']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml",
+      "environment_id": "HandOver-DualUR5Robotiq140-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: integration.runtime_services.grasp_pose_generator_overrides.left_eef contains unsupported fields: ['max_candidates']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml",
+      "environment_id": "HandOver-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "tabletop_hand_over",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task_program/program.tabletop.yaml",
+      "segments": 1,
+      "calls": [
+        "hand_over"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.franka.yaml",
+      "environment_id": "TaskProgramOpenDrawer-Franka-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "slide_open_drawer",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml",
+      "segments": 1,
+      "calls": [
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.franka.yaml",
+      "environment_id": "TaskProgramOpenDrawer-Franka-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "slide_open_drawer",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml",
+      "segments": 1,
+      "calls": [
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.ur5.yaml",
+      "environment_id": "TaskProgramOpenDrawer-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "slide_open_drawer",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml",
+      "segments": 1,
+      "calls": [
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.ur5.yaml",
+      "environment_id": "TaskProgramOpenDrawer-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "slide_open_drawer",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml",
+      "segments": 1,
+      "calls": [
+        "simulation.articulation_link_slide"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml",
+      "environment_id": "PushCubeConfiguredRL-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.dexuni.json",
+      "environment_id": "PushCubeRL-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.json",
+      "environment_id": "PushCubeRL",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/task.franka.visual.dexuni.yaml",
+      "environment_id": "PushCube-Franka-Visual-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/task.franka.visual.yaml",
+      "environment_id": "PushCube-Franka-Visual-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_tabletop_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.workbench.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dual_franka_robotiq_arg2f_140.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DualFrankaRobotiq140-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place_workbench",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.robotiq_workbench.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dual_franka_robotiq_arg2f_140_gensim.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DualFrankaRobotiq140GenSim-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place_workbench",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.robotiq_workbench.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dual_ur10_robotiq_arg2f_140.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DualUR10Robotiq140-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place_workbench",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.robotiq_workbench.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dual_ur10_robotiq_arg2f_140_gensim.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DualUR10Robotiq140GenSim-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place_workbench",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.robotiq_workbench.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_tabletop_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.tabletop.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-Franka-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-Franka-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.tianji_marvin.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "runtime_check_required",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_tabletop_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.tabletop.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "verified",
+      "feedback_rejections": [],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.objective.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-UR5-Objective-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": true
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
+      "environment_id": "TaskProgramRepeatedPickPlace-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "repeated_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/rubiks_cube_pick_place/task.ur5.yaml",
+      "environment_id": "TaskProgramRubiksCubePickPlace-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rubiks_cube_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/rubiks_cube_pick_place/task_program/program.yaml",
+      "segments": 6,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/acceptance/scene_first/task.yaml",
+      "environment_id": "ConditionalSceneBlocksRankingRGB-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/acceptance/scene_first/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task.cobotmagic.yaml",
+      "environment_id": "BlocksRankingRGB-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "BlocksRankingRGB-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "BlocksRankingRGB-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task.tianji_marvin.yaml",
+      "environment_id": "BlocksRankingRGB-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task.ur5.dexuni.yaml",
+      "environment_id": "BlocksRankingRGB-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "rank_blocks_rgb",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_rgb/task_program/program.dexuni.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/env.json",
+      "environment_id": "BlocksRankingSize-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "BlocksRankingSize-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "BlocksRankingSize-DualUR5-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task.tianji_marvin.yaml",
+      "environment_id": "BlocksRankingSize-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task.ur5.dexuni.yaml",
+      "environment_id": "BlocksRankingSize-Expert-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "blocks_ranking_size_reference",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task_program/program.dexuni.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/env.json",
+      "environment_id": "MatchObjectContainer-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "MatchObjectContainer-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "MatchObjectContainer-DualUR5-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/task.tianji_marvin.yaml",
+      "environment_id": "MatchObjectContainer-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/task.ur5.dexuni.yaml",
+      "environment_id": "MatchObjectContainer-Expert-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "match_object_container_reference",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/match_object_container/task_program/program.dexuni.yaml",
+      "segments": 8,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/place_object_drawer/env.json",
+      "environment_id": "PlaceObjectDrawer-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/place_object_drawer/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "PlaceObjectDrawer-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/place_object_drawer/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "PlaceObjectDrawer-DualUR5-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/place_object_drawer/task.tianji_marvin.yaml",
+      "environment_id": "PlaceObjectDrawer-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/place_object_drawer/task.ur5.dexuni.yaml",
+      "environment_id": "PlaceObjectDrawer-UR5-DexUni-v1",
+      "physics": "newton",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_cup/task.franka.fluid.yaml",
+      "environment_id": "PourCup-Franka-Fluid-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "expert",
+      "gap": "ValueError: Unresolved evaluation field 'fluids/water/receiver/received_volume'."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.cobotmagic.fluid.yaml",
+      "environment_id": "PourWater-CobotMagic-Fluid-v1",
+      "physics": null,
+      "task_program": true,
+      "static": "unavailable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "ValueError: embodiment.overrides contains unsupported fields: ['root_props']."
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.cobotmagic.yaml",
+      "environment_id": "PourWater-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "pour_water_with_right_arm",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task_program/program.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.move_held_object",
+        "simulation.pour"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "PourWater-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "pour_water_with_right_arm",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task_program/program.workbench.yaml",
+      "segments": 3,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.pour"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "PourWater-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "pour_water_with_right_arm",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task_program/program.tianji_marvin.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.move_held_object",
+        "simulation.pour"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.tianji_marvin.yaml",
+      "environment_id": "PourWater-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "pour_water_with_right_arm",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task_program/program.tianji_marvin.yaml",
+      "segments": 4,
+      "calls": [
+        "pick",
+        "place",
+        "simulation.move_held_object",
+        "simulation.pour"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback",
+        "registered_call_feedback_unqualified"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/acceptance/scene_first/task.yaml",
+      "environment_id": "ConditionalSceneStack-UR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/acceptance/scene_first/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.cobotmagic.yaml",
+      "environment_id": "StackBlocksTwo-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "StackBlocksTwo-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "StackBlocksTwo-DualUR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml",
+      "environment_id": "StackBlocksTwoPolicy-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "execution": "policy",
+      "gap": "policy_owned_program"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.tianji_marvin.yaml",
+      "environment_id": "StackBlocksTwo-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.ur5.dexuni.yaml",
+      "environment_id": "StackBlocksTwo-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_two_blocks",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": true,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/env.json",
+      "environment_id": "StackCups-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/task.dexforce_w1_030_pika.yaml",
+      "environment_id": "StackCups-DexforceW1V030Pika-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/task.dual_ur5_dh_pgi_140_80.yaml",
+      "environment_id": "StackCups-DualUR5-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/task.tianji_marvin.yaml",
+      "environment_id": "StackCups-TianjiMarvin-v1",
+      "physics": "default",
+      "task_program": false,
+      "static": "not_applicable",
+      "feedback": "not_qualified",
+      "physical": "not_run",
+      "gap": "no_task_program_expert"
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/task.ur5.dexuni.yaml",
+      "environment_id": "StackCups-Expert-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "stack_cups_reference",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_cups/task_program/program.dexuni.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/acceptance/scene_first/task.yaml",
+      "environment_id": "ConditionalScenePickPlace-UR5-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "workspace_pose_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/acceptance/scene_first/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task.obstacle.ur5.yaml",
+      "environment_id": "TaskProgramWorkspacePosePickPlaceObstacle-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "workspace_pose_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task.ur5.dexuni.yaml",
+      "environment_id": "TaskProgramWorkspacePosePickPlace-DexUni-v1",
+      "physics": "newton",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "workspace_pose_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task_program/program.dexuni.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    },
+    {
+      "config": "embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task.ur5.yaml",
+      "environment_id": "TaskProgramWorkspacePosePickPlace-v1",
+      "physics": "default",
+      "task_program": true,
+      "static": "passed",
+      "feedback": "rejected",
+      "physical": "not_run",
+      "execution": "expert",
+      "program": "workspace_pose_pick_place",
+      "program_path": "/root/sources/EmbodiChain/embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/task_program/program.yaml",
+      "segments": 2,
+      "calls": [
+        "pick",
+        "place"
+      ],
+      "effect_assurance": "projected",
+      "feedback_rejections": [
+        "projected_effects",
+        "no_in_flight_feedback"
+      ],
+      "has_evaluation": false,
+      "has_objective": false
+    }
+  ]
+}
