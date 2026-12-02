@@ -166,6 +166,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._contact_time = torch.zeros_like(self._air_time)
         self._last_air_time = torch.zeros_like(self._air_time)
         self._last_contact_time = torch.zeros_like(self._air_time)
+        self._contact_update_cmd_cache: dict[str, Any] = {}
         self._applied_effort = torch.zeros_like(self.locomotion_action)
         self._previous_physics_joint_velocity = torch.zeros_like(self.locomotion_action)
         self._position_target = self._applied_effort.clone()
@@ -395,6 +396,44 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self._normal_force.view(-1, 3).index_add_(
                 0, self._sorted_rows[index], torch.where(match[:, None], forces, 0.0)
             )
+        if (
+            self.device.type == "cuda"
+            and self._normal_force.dtype == torch.float32
+            and self._normal_history.dtype == torch.float32
+            and self._normal_force.is_contiguous()
+            and self._normal_history.is_contiguous()
+            and self._air_time.is_contiguous()
+            and self._contact_time.is_contiguous()
+            and self._last_air_time.is_contiguous()
+            and self._last_contact_time.is_contiguous()
+            and not any(
+                t.requires_grad
+                for t in (
+                    self._normal_force,
+                    self._normal_history,
+                    self._air_time,
+                    self._contact_time,
+                    self._last_air_time,
+                    self._last_contact_time,
+                )
+            )
+        ):
+            from ._frame import _update_reference_contact_history_and_times
+
+            cache = getattr(self, "_contact_update_cmd_cache", None)
+            if cache is None:
+                cache = self._contact_update_cmd_cache = {}
+            _update_reference_contact_history_and_times(
+                self._normal_force,
+                self._normal_history,
+                elapsed_dt,
+                self._air_time,
+                self._contact_time,
+                self._last_air_time,
+                self._last_contact_time,
+                cache=cache,
+            )
+            return
         self._normal_history[:, 1:] = self._normal_history[:, :-1].clone()
         self._normal_history[:, 0].copy_(self._normal_force)
         update_contact_times(

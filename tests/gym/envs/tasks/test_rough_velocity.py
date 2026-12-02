@@ -1534,3 +1534,99 @@ def test_contact_sampling_schedule_and_override(
     env._sample_reference_contacts = Mock()
     env._advance_physics()
     assert env._sample_reference_contacts.call_args_list == expected_calls
+
+
+@pytest.mark.no_sim
+def test_fused_contact_history_and_times_matches_pytorch_bit_exact() -> None:
+    """CUDA fused contact history shift & timer update matches PyTorch bit-for-bit."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    from embodichain.extensions.tasks.locomotion.velocity.rough._frame import (
+        _update_reference_contact_history_and_times,
+    )
+
+    dev = torch.device("cuda")
+    # 7 envs x 3 bodies covering: 0.0 N, 0.5 N (>0 N threshold), 1e-25 N (no sq underflow),
+    # 1e30 N (no sq overflow), inf, NaN, and mixed transitions across 5 substeps.
+    step_forces = [
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [1e-25, 0.0, 0.0]],
+                [[1e30, 0.0, 0.0], [float("inf"), 0.0, 0.0], [float("nan"), 1.0, 0.0]],
+                [[0.0, 0.0, 2.5], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.5, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.25, 0.0, 0.0]],
+                [[0.0, 0.0, 2.5], [0.0, 0.0, 0.1], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+                [[0.0, 0.0, 5.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.1], [0.0, 0.0, 10.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.5], [0.0, 0.0, 0.5], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 5.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+    ]
+
+    def make_state():
+        return (
+            torch.zeros((3, 3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3, 3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+        )
+
+    ref_f, ref_h, ref_air, ref_cnt, ref_lair, ref_lcnt = make_state()
+    wp_f, wp_h, wp_air, wp_cnt, wp_lair, wp_lcnt = make_state()
+    cache: dict = {}
+
+    with torch.inference_mode():
+        for i, f in enumerate(step_forces):
+            ref_f.copy_(f)
+            wp_f.copy_(f)
+            ref_h[:, 1:] = ref_h[:, :-1].clone()
+            ref_h[:, 0].copy_(ref_f)
+            update_contact_times(ref_f, 0.005, ref_air, ref_cnt, ref_lair, ref_lcnt)
+
+            _update_reference_contact_history_and_times(
+                wp_f, wp_h, 0.005, wp_air, wp_cnt, wp_lair, wp_lcnt, cache=cache
+            )
+            # 2nd hit records command; 3rd+ hits replay recorded command.
+            if i == 0:
+                assert cache["contact"][1] is None
+            else:
+                assert cache["contact"][1] is not None
+
+            torch.testing.assert_close(wp_h, ref_h, atol=0.0, rtol=0.0, equal_nan=True)
+            torch.testing.assert_close(wp_air, ref_air, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_cnt, ref_cnt, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_lair, ref_lair, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_lcnt, ref_lcnt, atol=0.0, rtol=0.0)
+
+        # Changing elapsed invalidates recorded command cleanly.
+        prev_cmd = cache["contact"][1]
+        _update_reference_contact_history_and_times(
+            wp_f, wp_h, 0.02, wp_air, wp_cnt, wp_lair, wp_lcnt, cache=cache
+        )
+        assert cache["contact"][1] is None and prev_cmd is not None
