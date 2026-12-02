@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T07:33:55.634295+08:00",
+  "observed_at": "2026-12-03T07:53:08.635837+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "evaluation",
@@ -266,7 +266,7 @@
   "total_training_runs": 15,
   "completed_effective_updates": 360000,
   "total_effective_updates": 360000,
-  "completed_formal_evaluation_batches": 36,
+  "completed_formal_evaluation_batches": 64,
   "total_formal_evaluation_batches": 150,
   "preflight_passed": true,
   "expert_calibration_stable": 50,
@@ -524,9 +524,11 @@
     "train-614204-D": 1,
     "train-614203-D": 4,
     "train-614204-FD": 4,
+    "confirmation-200": 1,
     "confirmation-50": 4,
     "bootstrap-614204": 2,
     "native-preflight": 2,
+    "confirmation-250": 4,
     "train-614204-N": 2,
     "train-614202-FD": 4,
     "bootstrap-614202": 2,
@@ -2461,5 +2463,188 @@
         "final_stable": 100
       }
     }
+  },
+  "partial_evaluation_latest": {
+    "observed_unix": 1796255435.0752983,
+    "passed": true,
+    "scope": "FIRST200 of frozen500 scenes only; final iff scenes==500; descriptive prefix, all checkpoints remain frozen",
+    "native_batches": 60,
+    "policy_episodes": 3000,
+    "shared_scene_ids": 200,
+    "paired_initials_exact": true,
+    "independent_same_GPU_check": true,
+    "counts": {
+      "614202/N": {
+        "approach_red": 200,
+        "lift_red": 188,
+        "place_red": 186,
+        "release_red": 3,
+        "final_stable": 3
+      },
+      "614202/D": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 197,
+        "final_stable": 197
+      },
+      "614202/B": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 182,
+        "release_red": 180,
+        "final_stable": 179
+      },
+      "614202/F": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 198,
+        "release_red": 1,
+        "final_stable": 1
+      },
+      "614202/FD": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 199,
+        "final_stable": 198
+      },
+      "614203/N": {
+        "approach_red": 200,
+        "lift_red": 195,
+        "place_red": 193,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614203/D": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 200,
+        "final_stable": 200
+      },
+      "614203/B": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 200,
+        "final_stable": 200
+      },
+      "614203/F": {
+        "approach_red": 200,
+        "lift_red": 199,
+        "place_red": 199,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614203/FD": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 198,
+        "final_stable": 197
+      },
+      "614204/N": {
+        "approach_red": 200,
+        "lift_red": 197,
+        "place_red": 193,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614204/D": {
+        "approach_red": 200,
+        "lift_red": 199,
+        "place_red": 197,
+        "release_red": 190,
+        "final_stable": 187
+      },
+      "614204/B": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 200,
+        "release_red": 196,
+        "final_stable": 195
+      },
+      "614204/F": {
+        "approach_red": 200,
+        "lift_red": 199,
+        "place_red": 196,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614204/FD": {
+        "approach_red": 200,
+        "lift_red": 200,
+        "place_red": 199,
+        "release_red": 199,
+        "final_stable": 198
+      }
+    }
+  },
+  "release_supervision_summary": {
+    "scope": "All N nominal episodes and all D corrective episodes collected with snapshot>=6000 (pure student). S tags are the existing per-kind supervision labels; joint coordinates are signed in STATE, so finger magnitudes are used. Binary gripper config opens only for raw action>0. Counts describe data coverage, not a standalone causal ablation.",
+    "models": {
+      "614202/N": {
+        "episodes": 300,
+        "retained_frames": 90000,
+        "phase_S_frames": 49139,
+        "expert_open_S_frames": 49138,
+        "expert_open_S_any_finger_below_39mm": 902,
+        "expert_open_S_both_fingers_below_39mm": 779,
+        "expert_open_S_exec_closed": 0,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 0
+      },
+      "614202/D": {
+        "episodes": 180,
+        "retained_frames": 54000,
+        "phase_S_frames": 19602,
+        "expert_open_S_frames": 19602,
+        "expert_open_S_any_finger_below_39mm": 9113,
+        "expert_open_S_both_fingers_below_39mm": 9084,
+        "expert_open_S_exec_closed": 8878,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 8878
+      },
+      "614203/N": {
+        "episodes": 300,
+        "retained_frames": 90000,
+        "phase_S_frames": 49288,
+        "expert_open_S_frames": 49230,
+        "expert_open_S_any_finger_below_39mm": 900,
+        "expert_open_S_both_fingers_below_39mm": 764,
+        "expert_open_S_exec_closed": 0,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 0
+      },
+      "614203/D": {
+        "episodes": 180,
+        "retained_frames": 54000,
+        "phase_S_frames": 21869,
+        "expert_open_S_frames": 21869,
+        "expert_open_S_any_finger_below_39mm": 6934,
+        "expert_open_S_both_fingers_below_39mm": 6887,
+        "expert_open_S_exec_closed": 6616,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 6616
+      },
+      "614204/N": {
+        "episodes": 300,
+        "retained_frames": 90000,
+        "phase_S_frames": 49135,
+        "expert_open_S_frames": 49135,
+        "expert_open_S_any_finger_below_39mm": 900,
+        "expert_open_S_both_fingers_below_39mm": 758,
+        "expert_open_S_exec_closed": 0,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 0
+      },
+      "614204/D": {
+        "episodes": 180,
+        "retained_frames": 54000,
+        "phase_S_frames": 19369,
+        "expert_open_S_frames": 19369,
+        "expert_open_S_any_finger_below_39mm": 9447,
+        "expert_open_S_both_fingers_below_39mm": 9421,
+        "expert_open_S_exec_closed": 9240,
+        "expert_open_S_exec_closed_both_fingers_below_39mm": 9238
+      }
+    },
+    "analysis_sha256": "acc00294cc5b0060fdf9f239582548ad31351038fad8035efb052802f752e1be"
   }
 }
