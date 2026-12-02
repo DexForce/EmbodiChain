@@ -4178,6 +4178,72 @@ def test_pick_holds_only_environment_without_a_feasible_grasp() -> None:
     assert held.env_mask.tolist() == [True, False]
 
 
+def test_pick_uses_the_approach_tilt_with_the_most_reachable_grasps() -> None:
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    angle = math.radians(25.0)
+    vertical = torch.tensor([0.0, 0.0, -1.0])
+    tilted_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    tilted_pose[:, 0, 3] = 0.5
+    # Row 0 keeps more reachable grasps along the configured direction; row 1
+    # has two there and nine with the tilt.
+    action._resolve_grasp_pose = Mock(
+        side_effect=[
+            AffordanceSample(
+                success=torch.tensor([True, True]),
+                poses=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+                metadata={"candidate_ids": [3, 4], "valid_candidate_counts": [8, 2]},
+            ),
+            AffordanceSample(
+                success=torch.tensor([True, True]),
+                poses=tilted_pose,
+                metadata={"candidate_ids": [7, 9], "valid_candidate_counts": [8, 9]},
+            ),
+        ]
+    )
+    # Arm base at the origin, object one metre along +x.
+    action.robot.get_control_part_base_pose = Mock(
+        return_value=torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    )
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_pose[:, 0, 3] = 1.0
+    checked_directions = []
+
+    def check_selection_along(direction):
+        checked_directions.append(direction)
+        return Mock()
+
+    sample, directions = action._resolve_grasp_pose_with_tilts(
+        ObjectSemantics(
+            affordance=AntipodalAffordance(),
+            geometry={},
+            label="object",
+            entity_id="target",
+        ),
+        object_pose,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        "gripper",
+        PickUpOptions(approach_tilts=(angle,)),
+        vertical,
+        _context(),
+        hand_commands=(torch.zeros(NUM_ENVS, 1), torch.ones(NUM_ENVS, 1)),
+        check_selection_along=check_selection_along,
+        sample_key="grasp",
+    )
+
+    outward = torch.tensor([math.sin(angle), 0.0, -math.cos(angle)])
+    retried = action._resolve_grasp_pose.call_args_list[1].args[6]
+    torch.testing.assert_close(retried, outward.expand(NUM_ENVS, 3))
+    # Each attempt screens its grasps along its own approach direction.
+    torch.testing.assert_close(checked_directions[1], retried)
+    torch.testing.assert_close(directions, torch.stack([vertical, outward]))
+    assert sample.poses[:, 0, 3].tolist() == [0.0, 0.5]
+    assert sample.metadata["candidate_ids"] == [3, 9]
+    assert sample.metadata["valid_candidate_counts"] == [8, 9]
+    assert sample.metadata["approach_tilts"] == pytest.approx([0.0, angle])
+
+
 def test_pick_normalizes_integer_batch_ik_success_masks() -> None:
     """DexSim integer IK flags become boolean masks before tensor selection."""
     generator = _motion_generator()
@@ -4678,6 +4744,56 @@ def test_pick_candidate_pregrasp_uses_configured_world_approach_direction(
     if per_row_approach:
         expected[1] = False
     assert torch.equal(aligned, expected)
+
+
+@pytest.mark.parametrize("screen", [False, True])
+def test_pick_downstream_screen_retries_from_neighbouring_seeds(screen: bool) -> None:
+    """A pose missed from the previous pose is tried from the lift and the next pose."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    approach, target = torch.eye(4), torch.eye(4)
+    approach[2, 3] = 0.1
+    shape = (NUM_ENVS, 1, 2)
+    solved = torch.ones(shape, dtype=torch.bool)
+    lift_qpos = torch.full((*shape, ARM_DOF), 0.3)
+    target_qpos = torch.full((*shape, ARM_DOF), 0.7)
+    zeros = torch.zeros(*shape, ARM_DOF)
+    results = [
+        (solved, zeros),  # pre-grasp
+        (solved, zeros),  # grasp
+        (solved, lift_qpos),  # lift
+        (~solved, zeros),  # approach pose from the lift pose
+        *([(~solved, zeros)] if screen else []),  # ... retried from the lift pose
+        (~solved, zeros),  # target from the unsolved approach pose
+        *(
+            [
+                (solved, target_qpos),  # target from the lift pose
+                (solved, zeros),  # approach pose from the target
+            ]
+            if screen
+            else []
+        ),
+    ]
+    action._compute_batch_candidate_ik = Mock(side_effect=results)
+
+    _, ik_success = action._select_feasible_grasp_variants(
+        torch.eye(4).repeat(NUM_ENVS, 1, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            downstream_object_target_poses=(approach, target),
+            screen_downstream_approach=screen,
+        ),
+        torch.tensor((0.0, 0.0, -1.0)),
+    )
+
+    calls = action._compute_batch_candidate_ik.call_args_list
+    assert len(calls) == len(results)
+    assert bool(ik_success.all()) is screen
+    if screen:
+        torch.testing.assert_close(calls[6].args[1], lift_qpos)
+        torch.testing.assert_close(calls[7].args[1], target_qpos)
 
 
 def test_pick_resolves_late_bound_scene_grasp_and_declares_dependency() -> None:

@@ -37,7 +37,13 @@ Native cylinders expose a circumscribed convex planning proxy per collider;
 the simulation retains analytic cylinders. Compound pieces are never combined
 into a single hull, and unsupported piece extraction fails explicitly.
 Disabling contact response retains planner geometry and does not permit a
-merged compound fallback.
+merged compound fallback. A voxel grid reaches `voxel_padding` past its mesh,
+and a robot sphere whose centre lies outside the grid reads no collision, so
+the planner raises the padding to the largest robot sphere plus its buffer and
+the activation distance. The generated world stores obstacles at their
+simulator-world poses; after building a backend the planner re-poses every
+static obstacle shape in that robot's base frame, as it does for dynamic
+obstacles on each update, unless the base is at the world origin.
 
 Generated robot YAML omits self-collision metadata. Both the motion planner
 and the exact trajectory collision checker load it through
@@ -53,6 +59,18 @@ the same control part and batch size for validation, including a backend
 created for EEF planning; only a cold validation call creates a joint backend.
 Disable self-collision in both solver rollouts and the selected graph planner's
 `resources_config.rollout_config`; RRT and PRM have separate configuration owners.
+
+`CuroboPlannerCfg.self_collision` opts in to planning-time self-collision. The
+runtime config then carries an ignore list from cuRobo's `RobotBuilder`
+(neighbouring links and default-configuration overlaps, without pruning sampled
+pairs) and locks joints outside the control part at their observed positions,
+so an idle arm is avoided where it is. `RobotBuilder` reads only URDF links,
+so a runtime TCP added through `extra_links` is replaced by its parent link
+when the ignore list is computed. A cached backend is rebuilt once those
+joints move beyond `self_collision_lock_tolerance`. The cached YAML and exact
+sample validation are unchanged. A skill that plans two arms from one
+observation, such as HandOver, sees the other arm where it was observed, not
+where the skill will move it; keep the option off for those calls.
 
 Shared pose conventions belong to [simulation](../simulation-system/simulation-system.md).
 cuRobo goal/scene adapters alone convert `xyzw` to native `wxyz`, exactly once;
