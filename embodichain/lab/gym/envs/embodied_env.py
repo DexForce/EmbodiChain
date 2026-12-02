@@ -2379,12 +2379,28 @@ class EmbodiedEnv(BaseEnv):
         # (including asynchronous snapshots). The existing state buffer retains
         # the source episode's initial state even when training exports fragments.
         _traj_buffer = getattr(self, "_traj_buffer", None)
-        valid_recording_ids = self.episode_context.filter_recordable(env_ids_to_process)
+        valid_recording_ids: torch.Tensor | None = None
+
+        def get_valid_recording_ids() -> torch.Tensor:
+            nonlocal valid_recording_ids
+            if valid_recording_ids is None:
+                valid_recording_ids = self.episode_context.filter_recordable(
+                    env_ids_to_process
+                )
+            return valid_recording_ids
+
         step_outcomes = kwargs.get("_step_outcomes")
         terminal_outcomes = {}
         if getattr(self, "_demo_episode_metadata", None):
             episode_ids = self.episode_context.episode_ids
-            for env_id in env_ids_to_process.tolist():
+            rows_helper = getattr(self.episode_context, "_rows", None)
+            row_ids = (
+                rows_helper(env_ids_to_process)
+                if rows_helper is not None
+                and env_ids_to_process.device == self.episode_context._device
+                else env_ids_to_process.tolist()
+            )
+            for env_id in row_ids:
                 metadata = self._demo_episode_metadata[env_id]
                 if (
                     "episode_outcome" not in metadata
@@ -2412,7 +2428,7 @@ class EmbodiedEnv(BaseEnv):
             and getattr(self.cfg, "trajectory_auto_save", False)
         ):
             with self._profiler.section("trajectory_save"):
-                for env_id in valid_recording_ids.tolist():
+                for env_id in get_valid_recording_ids().tolist():
                     trajectories[env_id] = self._save_trajectory_for_env(env_id)
 
         # Save dataset before clearing buffers for environments that are being reset
@@ -2468,13 +2484,14 @@ class EmbodiedEnv(BaseEnv):
                 for mode_cfgs in self.event_manager._mode_functor_cfgs.values():
                     for functor_cfg in mode_cfgs:
                         if isinstance(functor_cfg.func, record_camera_data):
-                            if save_data and valid_recording_ids.numel():
+                            recordable_ids = get_valid_recording_ids()
+                            if save_data and recordable_ids.numel():
                                 functor_cfg.func.save_and_clear(
-                                    env_ids=valid_recording_ids
+                                    env_ids=recordable_ids
                                 )
                             discard_ids = (
                                 env_ids_to_process[
-                                    ~torch.isin(env_ids_to_process, valid_recording_ids)
+                                    ~torch.isin(env_ids_to_process, recordable_ids)
                                 ]
                                 if save_data
                                 else env_ids_to_process
@@ -2517,7 +2534,12 @@ class EmbodiedEnv(BaseEnv):
     def _initialize_episode(
         self, env_ids: Sequence[int] | torch.Tensor | None = None, **kwargs: Any
     ) -> None:
-        env_ids_to_process = self.episode_context._ids(env_ids)
+        ids_and_rows = getattr(self.episode_context, "_ids_and_rows", None)
+        if ids_and_rows is not None:
+            env_ids_to_process, metadata_ids = ids_and_rows(env_ids)
+        else:
+            env_ids_to_process = self.episode_context._ids(env_ids)
+            metadata_ids = env_ids_to_process.cpu().tolist()
         replay = getattr(self, "_physical_replay", None)
         if replay is not None:
             replay.reset(self, env_ids_to_process)
@@ -2532,7 +2554,6 @@ class EmbodiedEnv(BaseEnv):
         rows = getattr(self, "_demo_episode_provenance", None)
         if rows is None:
             rows = self._demo_episode_provenance = [snapshot] * self.num_envs
-        metadata_ids = env_ids_to_process.cpu().tolist()
         for env_id in metadata_ids:
             rows[env_id] = snapshot
         episode_metadata = getattr(self, "_demo_episode_metadata", None)

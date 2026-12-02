@@ -58,17 +58,49 @@ class EpisodeContext:
         self._sources: list[dict[str, Any]] = [{} for _ in range(num_envs)]
         self._reasons: list[dict[str, Any]] = [{} for _ in range(num_envs)]
         self._active: dict[str, set[int]] = {}
+        self._scoped_ids: list[
+            tuple[torch.Tensor, int | None, tuple[int, ...] | None]
+        ] = []
 
     def _assert_thread(self) -> None:
         if threading.get_ident() != self._thread:
             raise RuntimeError("EpisodeContext belongs to the environment thread.")
 
-    def _ids(
+    def _lookup_scoped_ids(
+        self, env_ids: Any
+    ) -> tuple[torch.Tensor, tuple[int, ...] | None] | None:
+        if not self._scoped_ids or not isinstance(env_ids, torch.Tensor):
+            return None
+        for scoped_ids, scoped_version, scoped_rows in reversed(self._scoped_ids):
+            if env_ids is scoped_ids:
+                if scoped_version is not None and env_ids._version != scoped_version:
+                    return None
+                return scoped_ids, scoped_rows
+        return None
+
+    def _ids_and_rows(
         self, env_ids: Sequence[int] | torch.Tensor | slice | None
-    ) -> torch.Tensor:
+    ) -> tuple[torch.Tensor, tuple[int, ...]]:
         self._assert_thread()
+        scoped = self._lookup_scoped_ids(env_ids)
+        if scoped is not None:
+            scoped_ids, scoped_rows = scoped
+            if scoped_rows is None:
+                scoped_rows = tuple(scoped_ids.cpu().tolist())
+                for index in range(len(self._scoped_ids) - 1, -1, -1):
+                    if self._scoped_ids[index][0] is scoped_ids:
+                        self._scoped_ids[index] = (
+                            scoped_ids,
+                            self._scoped_ids[index][1],
+                            scoped_rows,
+                        )
+                        break
+            return scoped_ids, scoped_rows
         if env_ids is None:
-            return torch.arange(self._count, device=self._device)
+            return (
+                torch.arange(self._count, device=self._device),
+                tuple(range(self._count)),
+            )
         if isinstance(env_ids, slice):
             env_ids = list(range(self._count))[env_ids]
         if isinstance(env_ids, torch.Tensor):
@@ -77,25 +109,76 @@ class EpisodeContext:
                     "Environment IDs must be a one-dimensional integer selection."
                 )
             ids = env_ids.to(device=self._device, dtype=torch.long).clone()
-            if not (ids.is_cuda and ids.numel() <= 32):
-                if len(torch.unique(ids)) != len(ids) or bool(
-                    ((ids < 0) | (ids >= self._count)).any()
+            count = int(ids.numel())
+            if count == 0:
+                return ids, ()
+            if count <= 4096:
+                # Single readback validates uniqueness, bounds, and produces host rows.
+                values = ids.tolist()
+                if (
+                    len(set(values)) != count
+                    or min(values) < 0
+                    or max(values) >= self._count
                 ):
                     raise ValueError("Environment IDs must be unique valid rows.")
-                return ids
-            # A small CUDA reset needs one readback for both checks.
-            values = ids.tolist()
-        else:
-            values = list(env_ids)
-            if any(type(value) is not int for value in values):
-                raise ValueError("Environment IDs must be integers.")
-        if len(set(values)) != len(values) or any(
-            value < 0 or value >= self._count for value in values
+                return ids, tuple(values)
+            if len(torch.unique(ids)) != count or bool(
+                ((ids < 0) | (ids >= self._count)).any()
+            ):
+                raise ValueError("Environment IDs must be unique valid rows.")
+            return ids, tuple(ids.cpu().tolist())
+        values = list(env_ids)
+        if any(type(value) is not int for value in values):
+            raise ValueError("Environment IDs must be integers.")
+        if len(set(values)) != len(values) or (
+            values and (min(values) < 0 or max(values) >= self._count)
         ):
             raise ValueError("Environment IDs must be unique valid rows.")
-        if isinstance(env_ids, torch.Tensor):
+        return torch.tensor(values, device=self._device, dtype=torch.long), tuple(values)
+
+    def _ids(
+        self, env_ids: Sequence[int] | torch.Tensor | slice | None
+    ) -> torch.Tensor:
+        self._assert_thread()
+        scoped = self._lookup_scoped_ids(env_ids)
+        if scoped is not None:
+            return scoped[0]
+        if env_ids is None:
+            return torch.arange(self._count, device=self._device)
+        if (
+            isinstance(env_ids, torch.Tensor)
+            and env_ids.ndim == 1
+            and env_ids.dtype in (torch.int32, torch.int64)
+            and env_ids.numel() > 4096
+        ):
+            ids = env_ids.to(device=self._device, dtype=torch.long).clone()
+            if len(torch.unique(ids)) != len(ids) or bool(
+                ((ids < 0) | (ids >= self._count)).any()
+            ):
+                raise ValueError("Environment IDs must be unique valid rows.")
             return ids
-        return torch.tensor(values, device=self._device, dtype=torch.long)
+        ids, _ = self._ids_and_rows(env_ids)
+        return ids
+
+    def _rows(
+        self, env_ids: Sequence[int] | torch.Tensor | slice | None
+    ) -> tuple[int, ...]:
+        _, rows = self._ids_and_rows(env_ids)
+        return rows
+
+    @contextmanager
+    def _validated_ids_scope(
+        self, env_ids: Sequence[int] | torch.Tensor | slice | None
+    ) -> Iterator[torch.Tensor]:
+        """Validate a selection once and reuse its owned tensor and host rows in scope."""
+        self._assert_thread()
+        ids, rows = self._ids_and_rows(env_ids)
+        version = None if ids.is_inference() else ids._version
+        self._scoped_ids.append((ids, version, rows))
+        try:
+            yield ids
+        finally:
+            self._scoped_ids.pop()
 
     @property
     def episode_ids(self) -> tuple[int, ...]:
@@ -187,8 +270,8 @@ class EpisodeContext:
         """
         if type(source) is not str or not source or source != source.strip():
             raise ValueError("Check source must be a nonempty stripped string.")
-        ids = self._ids(env_ids)
-        rows = ids.cpu().tolist()
+        ids, rows_tuple = self._ids_and_rows(env_ids)
+        rows = list(rows_tuple)
         if self._active.get(source, set()).intersection(rows):
             raise RuntimeError(f"Check {source!r} already covers a selected row.")
         if rows:
@@ -290,10 +373,10 @@ class EpisodeContext:
                     del self._active[source]
 
     def _begin_episode(self, env_ids: Sequence[int] | torch.Tensor) -> None:
-        ids = self._ids(env_ids)
+        ids, rows = self._ids_and_rows(env_ids)
         self._initialized[ids] = False
         self._rejected[ids] = False
-        for row in ids.cpu().tolist():
+        for row in rows:
             self._episodes[row] += 1
             self._sources[row] = {}
             self._reasons[row] = {}
@@ -304,10 +387,10 @@ class EpisodeContext:
     def _abort_initialization(
         self, env_ids: Sequence[int] | torch.Tensor, error: BaseException
     ) -> None:
-        ids = self._ids(env_ids)
+        ids, rows = self._ids_and_rows(env_ids)
         self._initialized[ids] = False
         self._rejected[ids] = True
-        for row in ids.cpu().tolist():
+        for row in rows:
             self._reasons[row].setdefault(
                 "reset", {"reason": type(error).__name__ + ": " + str(error)}
             )

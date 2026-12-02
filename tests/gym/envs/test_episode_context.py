@@ -263,3 +263,60 @@ def test_tensor_selection_owns_unique_ordered_rows(device, width):
         rows.zero_()
         with pytest.raises(ValueError, match="unique valid rows"):
             ctx._ids(rows)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("inference", [False, True])
+def test_validated_ids_scope_reuses_rows_and_detects_mutation(
+    device: str, inference: bool
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    ctx = EpisodeContext(4100, device=device)
+    cm = torch.inference_mode() if inference else pytest.MonkeyPatch().context()
+    with cm:
+        raw = torch.tensor([95, 12, 4099, 0], device=device, dtype=torch.int32)
+        with ctx._validated_ids_scope(raw) as scoped:
+            raw.fill_(0)  # Mutating caller input must not affect scoped tensor.
+            assert ctx._ids(scoped) is scoped
+            ids_out, rows_out = ctx._ids_and_rows(scoped)
+            assert ids_out is scoped
+            assert rows_out == (95, 12, 4099, 0)
+            assert ctx._rows(scoped) == (95, 12, 4099, 0)
+            ctx._begin_episode(scoped)
+            ctx._finish_initialization(scoped)
+            assert ctx.filter_recordable(scoped).tolist() == [95, 12, 4099, 0]
+
+            # Nested scope preserves outer scope after exiting.
+            with ctx._validated_ids_scope([12]) as inner:
+                assert ctx._rows(inner) == (12,)
+                assert ctx._rows(scoped) == (95, 12, 4099, 0)
+            assert ctx._rows(scoped) == (95, 12, 4099, 0)
+
+            # In-place mutation of a normal tensor must invalidate the scoped hit.
+            if not inference:
+                scoped[0] = -1
+                with pytest.raises(ValueError, match="unique valid rows"):
+                    ctx._ids(scoped)
+                scoped[0] = 12  # duplicate
+                with pytest.raises(ValueError, match="unique valid rows"):
+                    ctx._ids_and_rows(scoped)
+        assert ctx._scoped_ids == []
+
+        # Empty selection and None selection work without errors.
+        with ctx._validated_ids_scope(
+            torch.empty(0, device=device, dtype=torch.int64)
+        ) as empty_scoped:
+            assert ctx._ids_and_rows(empty_scoped) == (empty_scoped, ())
+        with ctx._validated_ids_scope(None) as all_scoped:
+            assert all_scoped.numel() == 4100
+            assert len(ctx._rows(all_scoped)) == 4100
+
+        # Large selection > 4096 exercises device-side validation path too.
+        large = torch.arange(4097, device=device, dtype=torch.int64)
+        assert ctx._ids(large).numel() == 4097
+        large[-1] = 0
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids(large)
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids_and_rows(large)

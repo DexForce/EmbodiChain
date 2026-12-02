@@ -19,6 +19,7 @@ from __future__ import annotations
 import zlib
 
 import inspect
+from contextlib import nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
@@ -1054,71 +1055,79 @@ class BaseEnv(gym.Env):
                     "episode_prepare must accept zero arguments."
                 ) from error
         context = self.episode_context
-        reset_ids = context._ids(options.pop("reset_ids", None))
-        if "commit_env_ids" in options:
-            commit_ids = context._ids(options["commit_env_ids"])
-            if not bool(torch.isin(commit_ids, reset_ids).all()):
-                raise ValueError(
-                    "commit_env_ids must be a subset of the rows being reset."
-                )
-            options["commit_env_ids"] = commit_ids
-        if seed is not None:
-            seed = self._set_seed(seed)
-        super().reset(seed=seed)
-
-        with self._profiler.section("reset", is_root=True):
-            with self._profiler.section("is_task_success"):
-                self._task_success = self._task_success_before_reset(reset_ids)
-            # Consume old buffers before any physical state or eligibility changes.
-            before_reset = options
-            if step_outcomes is not None:
-                before_reset = dict(options, _step_outcomes=step_outcomes)
-            reset_outcomes = self._before_episode_reset(reset_ids, **before_reset)
-            context._begin_episode(reset_ids)
-            try:
-                with self._profiler.section("reset_objects_state"):
-                    self.sim.reset_objects_state(
-                        env_ids=reset_ids,
-                        excluded_uids=self._detached_uids_for_reset,
-                        excluded_sensor_uids=[
-                            sensor.uid for sensor in self.sensors.values()
-                        ],
+        raw_reset_ids = options.pop("reset_ids", None)
+        ids_scope = (
+            context._validated_ids_scope(raw_reset_ids)
+            if hasattr(context, "_validated_ids_scope")
+            else nullcontext(context._ids(raw_reset_ids))
+        )
+        with ids_scope as reset_ids:
+            if "commit_env_ids" in options:
+                commit_ids = context._ids(options["commit_env_ids"])
+                if not bool(torch.isin(commit_ids, reset_ids).all()):
+                    raise ValueError(
+                        "commit_env_ids must be a subset of the rows being reset."
                     )
-                for sensor in self.sensors.values():
-                    sensor.reset(env_ids=reset_ids)
-                    if isinstance(sensor, BaseSensor):
-                        sensor._invalidate_samples(reset_ids)
-                with self._profiler.section("initialize_episode"):
-                    self._initialize_episode(reset_ids, **options)
-                if prepare is not None:
-                    with self._profiler.section("episode_prepare"):
-                        prepare()
-                self._reset_physical_objective(reset_ids)
-                self._elapsed_steps.index_fill_(
-                    0, reset_ids.to(self._elapsed_steps.device), 0
-                )
-                with self.sim.render_frame(force_visualization=True):
-                    with self._profiler.section("get_obs"):
-                        observation_frame = self._capture_observation(**options)
-                        obs = observation_frame.policy
-                reward_manager = getattr(self, "reward_manager", None)
-                if reward_manager is not None:
-                    reward_manager.initialize_observation(observation_frame, reset_ids)
-                self._after_episode_reset(obs, reset_ids)
-                context._finish_initialization(reset_ids)
-                self._record_initial_observation(observation_frame, reset_ids)
-                with self._profiler.section("get_info"):
-                    info = self.get_info(**options)
-                if (
-                    getattr(self.cfg, "episode_context_in_info", True)
-                    and "episode_context" not in info
-                ):
-                    info["episode_context"] = context.snapshot()
-                if reset_outcomes:
-                    info["reset_episode_outcomes"] = reset_outcomes
-            except BaseException as error:
-                context._abort_initialization(reset_ids, error)
-                raise
+                options["commit_env_ids"] = commit_ids
+            if seed is not None:
+                seed = self._set_seed(seed)
+            super().reset(seed=seed)
+
+            with self._profiler.section("reset", is_root=True):
+                with self._profiler.section("is_task_success"):
+                    self._task_success = self._task_success_before_reset(reset_ids)
+                # Consume old buffers before any physical state or eligibility changes.
+                before_reset = options
+                if step_outcomes is not None:
+                    before_reset = dict(options, _step_outcomes=step_outcomes)
+                reset_outcomes = self._before_episode_reset(reset_ids, **before_reset)
+                context._begin_episode(reset_ids)
+                try:
+                    with self._profiler.section("reset_objects_state"):
+                        self.sim.reset_objects_state(
+                            env_ids=reset_ids,
+                            excluded_uids=self._detached_uids_for_reset,
+                            excluded_sensor_uids=[
+                                sensor.uid for sensor in self.sensors.values()
+                            ],
+                        )
+                    for sensor in self.sensors.values():
+                        sensor.reset(env_ids=reset_ids)
+                        if isinstance(sensor, BaseSensor):
+                            sensor._invalidate_samples(reset_ids)
+                    with self._profiler.section("initialize_episode"):
+                        self._initialize_episode(reset_ids, **options)
+                    if prepare is not None:
+                        with self._profiler.section("episode_prepare"):
+                            prepare()
+                    self._reset_physical_objective(reset_ids)
+                    self._elapsed_steps.index_fill_(
+                        0, reset_ids.to(self._elapsed_steps.device), 0
+                    )
+                    with self.sim.render_frame(force_visualization=True):
+                        with self._profiler.section("get_obs"):
+                            observation_frame = self._capture_observation(**options)
+                            obs = observation_frame.policy
+                    reward_manager = getattr(self, "reward_manager", None)
+                    if reward_manager is not None:
+                        reward_manager.initialize_observation(
+                            observation_frame, reset_ids
+                        )
+                    self._after_episode_reset(obs, reset_ids)
+                    context._finish_initialization(reset_ids)
+                    self._record_initial_observation(observation_frame, reset_ids)
+                    with self._profiler.section("get_info"):
+                        info = self.get_info(**options)
+                    if (
+                        getattr(self.cfg, "episode_context_in_info", True)
+                        and "episode_context" not in info
+                    ):
+                        info["episode_context"] = context.snapshot()
+                    if reset_outcomes:
+                        info["reset_episode_outcomes"] = reset_outcomes
+                except BaseException as error:
+                    context._abort_initialization(reset_ids, error)
+                    raise
         if request is not None and request.env is self:
             request.live = obs
         return obs, info
