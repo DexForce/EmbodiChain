@@ -1497,12 +1497,14 @@ class PickUp(
         pickup path (pre-grasp, grasp, lift and any downstream targets) is
         feasible and its weighted joint travel is lower.
         """
+        if options.approach_along_grasp_axis:
+            # The pickup approaches along the grasp's TCP +Z, which the twin shares.
+            approach_direction = grasp_xpos[:, :3, 2]
         mirrored = grasp_xpos.clone()
         mirrored[..., :3, 0] = -mirrored[..., :3, 0]
         mirrored[..., :3, 1] = -mirrored[..., :3, 1]
-        variants = torch.stack([grasp_xpos, mirrored], dim=1)[
-            :, None
-        ]  # (B, 1, 2, 4, 4)
+        # (B, 1, 2, 4, 4): one candidate, two roll variants
+        variants = torch.stack([grasp_xpos, mirrored], dim=1)[:, None]
         feasible, travel = self._grasp_path_feasibility(
             variants,
             object_pose,

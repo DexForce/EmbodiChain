@@ -4466,8 +4466,21 @@ def test_validated_grasp_motion_cost_ranks_the_reachable_labels() -> None:
         reachable,
         motion_cost=travel,
     )
+    # A collision check keeps a larger pool, but only the first two reachable
+    # labels are compared by motion; label 2, the nearest overall, is not.
+    limited = select_ranked_grasp(
+        (local, order, "physical"),
+        objects,
+        torch.arange(2),
+        "pick",
+        reachable,
+        check_selection=lambda poses, active: active,
+        motion_cost=travel,
+        motion_candidates=2,
+    )
     assert first.metadata["candidate_ids"] == [0, 0]
     assert nearest.metadata["candidate_ids"] == [2, 2]
+    assert limited.metadata["candidate_ids"] == [1, 1]
 
 
 @pytest.mark.parametrize("least_motion", (False, True))
@@ -4544,6 +4557,56 @@ def test_pick_least_motion_takes_the_fixed_grasp_half_turn_twin(
     )
 
     assert torch.allclose(selected, mirrored if twin_feasible else grasp_xpos)
+
+
+def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:
+    """With approach_along_grasp_axis the twin comparison pre-grasps along TCP +Z."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    # A sideways grasp: TCP +Z along world +X.
+    grasp_xpos = torch.tensor(
+        (
+            (0.0, 0.0, 1.0, 0.5),
+            (0.0, 1.0, 0.0, 0.0),
+            (-1.0, 0.0, 0.0, 0.2),
+            (0.0, 0.0, 0.0, 1.0),
+        )
+    ).repeat(NUM_ENVS, 1, 1)
+    seen: list[torch.Tensor] = []
+
+    def ik(
+        poses: torch.Tensor,
+        joint_seed: torch.Tensor,
+        manipulator: JointPositionTarget,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        del joint_seed, manipulator
+        seen.append(poses.clone())
+        return (
+            torch.ones(poses.shape[:3], dtype=torch.bool),
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = Mock(side_effect=ik)
+    options = PickUpOptions(
+        prefer_least_joint_motion=True,
+        fixed_object_to_eef=torch.eye(4),
+        approach_along_grasp_axis=True,
+        pre_grasp_distance=0.1,
+    )
+    action._least_motion_fixed_grasp(
+        grasp_xpos,
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        options,
+        torch.tensor((0.0, 0.0, -1.0)).expand(NUM_ENVS, -1),
+    )
+
+    pre_grasp = seen[0]
+    torch.testing.assert_close(
+        pre_grasp[..., :3, 3],
+        torch.tensor((0.4, 0.0, 0.2)).expand_as(pre_grasp[..., :3, 3]),
+    )
 
 
 @pytest.mark.parametrize("variant", (None, "closest"))

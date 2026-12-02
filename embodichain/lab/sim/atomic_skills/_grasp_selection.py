@@ -197,10 +197,10 @@ def select_ranked_grasp(
 ) -> AffordanceSample:
     """Apply Affordance branches to the best reachable, physically tested TCPs.
 
-    ``motion_cost`` optionally maps the collected reachable world TCPs ``(B, N, 4, 4)`` to a
-    ``(B, N)`` cost (e.g. joint displacement from the current arm configuration). The first
-    ``motion_candidates`` reachable labels are then ranked by that cost instead of by the
-    cache's order. ``None`` keeps the cache order.
+    ``motion_cost`` optionally maps reachable world TCPs ``(B, N, 4, 4)`` to a ``(B, N)``
+    cost (e.g. joint displacement from the current arm configuration). Only the first
+    ``motion_candidates`` reachable labels are ranked by that cost; any further labels in
+    the pool follow them in the cache's order. ``None`` keeps the cache order.
     """
     local, order, cache_key = labels
     # Affordance diversifies the first max(32, 4*count) feasible candidates.
@@ -236,11 +236,20 @@ def select_ranked_grasp(
     eligible = ids >= 0
     costs = ranks.to(poses.dtype)
     if motion_cost is not None and eligible.any():
-        # Rank the collected reachable labels by the caller's motion cost; keep
-        # the cache rank as a tie-breaker and a non-finite cost last.
-        motion = motion_cost(poses).to(poses.dtype)
+        # Rank the first ``motion_candidates`` reachable labels by the caller's
+        # motion cost, with the cache rank as a tie-breaker and a non-finite cost
+        # last. Labels collected beyond them (a larger pool kept for
+        # check_selection retries or sampling branches) follow in cache order.
+        compared = min(motion_candidates, capacity)
+        motion = torch.full_like(costs, 1.0e6)
+        motion[:, :compared] = motion_cost(poses[:, :compared]).to(motion)
         motion = motion.nan_to_num(nan=1.0e6, posinf=1.0e6, neginf=1.0e6)
-        costs = torch.where(eligible, motion + 1.0e-6 * costs, costs)
+        column = torch.arange(capacity, device=costs.device)[None, :]
+        costs = torch.where(
+            eligible & (column < compared),
+            motion + 1.0e-6 * costs,
+            torch.where(eligible, 1.0e7 + costs, costs),
+        )
     while True:
         sample = _sample_pose_candidates(
             AffordancePoseCandidates(poses, costs, eligible),
