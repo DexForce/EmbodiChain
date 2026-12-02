@@ -3023,3 +3023,171 @@ def test_labelled_fragment_rejects_invalid_supervision(bad):
         buf["continuity_id"][0, 2] = 1
     with pytest.raises(ValueError):
         LabelledGroup((3,), (True,), "place").validate(buf)
+
+
+def _l2_engine(*, release_policy="min_draws"):
+    engine = _make_fake_engine(buffer_size=4, max_episode_steps=4)
+    engine.run_id = 17
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 2
+    engine._group_draw_floor = 2
+    engine._group_counts = [2, 1, 0, 0]
+    engine._group_acknowledged = set()
+    engine.cfg.group_release_policy = release_policy
+    engine._group_batch_active = False
+    engine._last_group_release = None
+    buf = engine.shared_buffer
+    buf["ods_episode_id"] = torch.arange(4)[:, None].expand(4, 4).clone()
+    buf["ods_run_id"] = torch.full((4, 4), 17, dtype=torch.long)
+    buf["ods_generation"] = torch.tensor([1, 1, 2, 2])[:, None].expand(4, 4).clone()
+    buf["ods_frame_index"] = torch.arange(4)[None, :].expand(4, 4).clone()
+    buf["valid"][0, 1:] = False
+    buf["valid"][1, 3] = False
+    buf["continuity_id"][1, 2] = 1
+    return engine
+
+
+@pytest.mark.parametrize("horizon", [1, 3], ids=["bc-step", "act-chunk"])
+def test_l2_handoff_precedes_overwrite_and_preserves_targets_without_credits(horizon):
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20, max_entries=2),
+        anchors_per_episode=4,
+        horizon=horizon,
+        anchor_fields=["obs"],
+        generator=torch.Generator().manual_seed(5),
+    )
+    assert engine.try_refill_group() is None
+    assert cache.entries() == ()
+    engine._group_counts[1] += 1
+    source = engine.shared_buffer.clone()
+    # Emulate a writer replacing the released rows as soon as it is authorized.
+    engine._fill_signal.set = lambda: engine.shared_buffer["obs"].fill_(999)
+    assert engine.try_refill_group() == 3
+    assert [e.key for e in cache.entries()] == ["ods:17:0", "ods:17:1"]
+    assert engine.try_refill_group() == 3  # coalesced, no second insertion
+    for slot, entry in enumerate(cache.entries()):
+        batch = cache.read(entry.key)
+        assert batch["ods_run_id"].tolist() == [17] * 4
+        assert batch["ods_generation"].tolist() == [1] * 4
+        for k, frame in enumerate(batch["ods_frame_index"].tolist()):
+            end = 1 if slot == 1 and frame == 0 else frame
+            assert batch["action_is_pad"][k].tolist() == [
+                frame + t > end for t in range(horizon)
+            ]
+            torch.testing.assert_close(
+                batch["actions"][k],
+                source["actions"][slot, [min(frame + t, end) for t in range(horizon)]],
+            )
+            torch.testing.assert_close(batch["obs"][k], source["obs"][slot, frame])
+        batch["obs"].zero_()
+    assert engine._group_counts == [0, 0, 0, 0]
+    assert engine.get_stats()["sampled_chunks"] == 0
+    assert cache.read("ods:17:0")["obs"].ne(0).any()
+    with pytest.raises(ValueError, match="automatic L2"):
+        engine.try_refill_group_with_anchors(4, horizon, anchor_fields=["obs"])
+
+
+def test_l2_failed_copy_cannot_authorize_reuse_or_partially_replace_cache():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=4,
+        horizon=2,
+        anchor_fields=["obs"],
+    )
+    cache.put("prior", torch.tensor([7.0]))
+    engine._group_counts[1] += 1
+    # The first row is copied, but the second has no valid anchor.
+    engine.shared_buffer["valid"][1].zero_()
+    with pytest.raises(engine_module.DataUnavailableError):
+        engine.try_refill_group()
+    assert [e.key for e in cache.entries()] == ["prior"]
+    assert engine._progress.values[0] == 2
+    assert engine._group_counts == [2, 2, 0, 0]
+    assert engine.get_group_release() is None
+    assert not engine._fill_signal.is_set()
+
+
+def test_l2_does_not_bypass_durable_consumer_ack():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine(release_policy="consumer_ack")
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=2,
+        horizon=1,
+        anchor_fields=["obs"],
+    )
+    assert engine.try_refill_group() is None
+    assert cache.entries() == ()
+    engine.acknowledge_group(1)
+    assert engine.try_refill_group() == 3
+    assert len(cache.entries()) == 2
+    assert engine.get_group_release()["release_policy"] == "consumer_ack"
+
+
+def test_l2_capacity_preflight_and_disabled_capture():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    for cfg in (TensorCacheCfg(max_bytes=1), TensorCacheCfg(max_entries=1)):
+        with pytest.raises(ValueError, match="complete captured producer group"):
+            engine.configure_l2_cache(
+                cfg, anchors_per_episode=4, horizon=3, anchor_fields=["obs"]
+            )
+    assert engine.l2_cache is None
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=0),
+        anchors_per_episode=4,
+        horizon=3,
+        anchor_fields=["obs"],
+    )
+    engine._group_counts[1] += 1
+    assert engine.try_refill_group() == 3
+    assert cache.entries() == ()
+
+
+def test_bc_update_from_retired_l2_rows_leaves_online_credits_unchanged():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+    from embodichain.learning.sl import SupervisedBatch, SupervisedLearner, LossResult
+
+    engine = _l2_engine()
+    engine.shared_buffer["obs"].zero_()
+    engine.shared_buffer["obs"][..., 0] = 1
+    engine.shared_buffer["actions"].fill_(2)
+    engine._group_counts[1] += 1
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=4,
+        horizon=1,
+        anchor_fields=["obs"],
+    )
+    engine.try_refill_group()
+    rows = cache.read("ods:17:0", torch.tensor([2, 0]))
+    batch = SupervisedBatch(rows["obs"], rows["actions"][:, 0])
+
+    class BCObjective:
+        def compute_loss(self, model, batch):
+            return LossResult(
+                (model(batch.inputs) - batch.targets).square().mean(),
+                weight=len(batch.targets),
+            )
+
+    model = torch.nn.Linear(OBS_DIM, ACTION_DIM, bias=False)
+    torch.nn.init.zeros_(model.weight)
+    learner = SupervisedLearner(
+        model, BCObjective(), torch.optim.SGD(model.parameters(), lr=0.1)
+    )
+    learner.update(batch)
+    # For x[0]=1, target=2 and mean over A actions: gradient=-4/A.
+    torch.testing.assert_close(
+        model.weight[:, 0], torch.full((ACTION_DIM,), 0.4 / ACTION_DIM)
+    )
+    assert engine._group_counts == [0, 0, 0, 0]
+    assert engine.get_stats()["sampled_chunks"] == 0

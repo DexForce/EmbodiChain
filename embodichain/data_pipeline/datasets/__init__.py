@@ -22,6 +22,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .tensor_cache import TensorCache, TensorCacheCfg, TensorCacheEntry
     from .motion import MotionLibrary
     from .motion_sampling import MotionStartSampler, MotionStartSamplerCfg
     from .online_data import OnlineDataset
@@ -59,6 +60,9 @@ __all__ = [
     "validate_data_schema",
     "data_schema_fingerprint",
     "TensorShardStore",
+    "TensorCache",
+    "TensorCacheCfg",
+    "TensorCacheEntry",
 ]
 
 
@@ -83,6 +87,9 @@ def __getattr__(name: str) -> Any:
         "LeRobotDataSource": "lerobot",
         "LeRobotFieldMappingCfg": "lerobot",
         "TensorShardStore": "tensor_shards",
+        "TensorCache": "tensor_cache",
+        "TensorCacheCfg": "tensor_cache",
+        "TensorCacheEntry": "tensor_cache",
     }.get(name, "sampler")
     value = getattr(import_module(f"{__name__}.{module_name}"), name)
     globals()[name] = value

@@ -29,7 +29,7 @@ Datasets
 
 .. automodule:: embodichain.data_pipeline.datasets
    :members:
-   :exclude-members: MotionLibrary, MotionStartSampler, MotionStartSamplerCfg, TensorShardStore
+   :exclude-members: MotionLibrary, MotionStartSampler, MotionStartSamplerCfg, TensorShardStore, TensorCache, TensorCacheCfg, TensorCacheEntry
    :undoc-members:
    :show-inheritance:
 

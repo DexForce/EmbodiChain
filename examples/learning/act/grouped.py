@@ -190,6 +190,8 @@ def _source_hashes() -> dict[str, str]:
         package / "lab/gym/envs/embodied_env.py",
         package / "lab/gym/utils/gym_utils.py",
         package / "data_pipeline/engine/data.py",
+        package / "data_pipeline/datasets/tensor_cache.py",
+        package / "data_pipeline/datasets/_tensor_tree.py",
     )
     return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
@@ -672,6 +674,7 @@ def _train(
                 policy.config.chunk_size,
                 fields,
                 rng,
+                cache_bytes=spec.get("retired_cache_bytes", 1 << 30),
             )
             draw = producer.sampler.draw
         elif producer is not None:

@@ -10,7 +10,10 @@ Episode identities combine round and ordinal, independently of request quotas.
 
 `dataset.py` owns full-history aggregation and frame-uniform sampling.
 Generic immutable storage and byte-limited read caches belong to
-`data_pipeline/datasets/tensor_shards.py`. Collection indices preserve logical
+`data_pipeline/datasets/tensor_shards.py`; its LRU reads reuse the common
+`data_pipeline/datasets/tensor_cache.py` implementation also used by ODS L2.
+Cache eviction changes residency, never full-history sampling eligibility.
+Collection indices preserve logical
 sample order across transport-specific episode completion order. Index metadata
 is cumulative and remains proportional to history size.
 

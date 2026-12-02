@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 import copy
 import hashlib
@@ -29,25 +28,10 @@ import tempfile
 from typing import Any
 import torch
 
+from ._tensor_tree import _map, _leaves, _bytes
+from .tensor_cache import TensorCache, TensorCacheCfg
+
 __all__ = ["TensorShardStore"]
-
-
-def _map(tree: Any, fn: Callable[[torch.Tensor], torch.Tensor]) -> Any:
-    if isinstance(tree, torch.Tensor):
-        return fn(tree)
-    if isinstance(tree, Mapping) and tree and all(isinstance(k, str) for k in tree):
-        return {k: _map(v, fn) for k, v in sorted(tree.items())}
-    raise TypeError("Expected tensors and nonempty string-key mappings")
-
-
-def _leaves(tree: Any) -> list[torch.Tensor]:
-    result = []
-    _map(tree, lambda t: result.append(t) or t)
-    return result
-
-
-def _bytes(tree: Any) -> int:
-    return sum(t.numel() * t.element_size() for t in _leaves(tree))
 
 
 def _json(value: Any) -> bytes:
@@ -113,8 +97,7 @@ class TensorShardStore:
             )
         self.root = Path(root).resolve()
         self.cache_bytes, self.shard_bytes = cache_bytes, shard_bytes
-        self._cache: OrderedDict[str, Any] = OrderedDict()
-        self.resident_bytes = 0
+        self._cache = TensorCache(TensorCacheCfg(max_bytes=cache_bytes, eviction="lru"))
 
     def write(
         self,
@@ -280,10 +263,9 @@ class TensorShardStore:
             raise IndexError("Shard row outside its declared range")
         key = reference["sha256"]
         path = self._validate_ref(reference)
-        data = self._cache.pop(key, None)
-        if data is not None:
-            self.resident_bytes -= _bytes(data)
-        else:
+        data = self._cache._lookup(key)
+        cached = data is not None
+        if not cached:
             if _hash(path) != key:
                 raise ValueError("Tensor shard content changed")
             data = torch.load(path, map_location="cpu", weights_only=True)
@@ -298,18 +280,15 @@ class TensorShardStore:
             for key, values in reference.get("index", {}).items()
         ):
             raise ValueError("Shard index differs from its manifest")
-        if reference["tensor_bytes"] <= self.cache_bytes:
-            while (
-                self._cache
-                and self.resident_bytes + reference["tensor_bytes"] > self.cache_bytes
-            ):
-                _, old = self._cache.popitem(last=False)
-                self.resident_bytes -= _bytes(old)
-            self._cache[key] = data
-            self.resident_bytes += reference["tensor_bytes"]
+        if not cached:
+            self._cache._admit_owned({key: data})
         return _map(data, lambda t: t[indices])
 
     def clear_cache(self) -> None:
         """Drop resident copies without changing training eligibility."""
         self._cache.clear()
-        self.resident_bytes = 0
+
+    @property
+    def resident_bytes(self) -> int:
+        """Return resident tensor bytes in the common LRU cache."""
+        return self._cache.resident_bytes

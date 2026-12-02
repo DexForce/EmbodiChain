@@ -173,9 +173,12 @@ def test_missing_expert_stops_before_physical_step():
     assert env.ticks.tolist() == [0, 0]
 
 
-def test_complete_history_survives_cache_eviction_and_view_freezing(tmp_path):
+@pytest.mark.parametrize("cache_bytes", [0, 256])
+def test_complete_history_survives_cache_eviction_and_view_freezing(
+    tmp_path, cache_bytes
+):
     data = DaggerDataset(
-        tmp_path, schema={"actions": "delta"}, shard_bytes=256, cache_bytes=0
+        tmp_path, schema={"actions": "delta"}, shard_bytes=256, cache_bytes=cache_bytes
     )
     for r in DaggerCollector(VectorEnv(), max_episode_steps=4).collect(
         Constant(), Expert(), CollectionRequest(0, 0, 2, 0, 0)

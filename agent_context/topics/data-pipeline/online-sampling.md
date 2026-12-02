@@ -83,10 +83,17 @@ episode IDs and their committed counts for audit. The engine statistic
 `sampled_chunks` counts delivered anchors, including a batch whose optimizer
 update subsequently raised. Rows left resident at shutdown can have
 fewer draws than the recycling floor. The ACT example owns the deadline and
-physical scoring. Use `try_refill_group_with_anchors` for bounded RAM replay
-at eviction. It returns owned valid anchors and masked targets before the
-writer can reuse the group. Only newly displaced episodes return copies.
-Applications account for history separately from live slot credits.
+physical scoring. The owner can attach `configure_l2_cache` after READY for
+bounded retirement storage in the common `datasets/tensor_cache.py` implementation.
+Capture dimensions and RNG are caller-supplied; future `try_refill_group` calls
+retain owned anchors, masked targets and provenance before authorizing slot reuse.
+One whole capture group must fit the byte/entry limits. Failure does not authorize
+reuse, and history reads never earn live credits. The owner process/thread holds
+the cache; it is neither process-shared nor durable. Training selects replay keys,
+rows and ratios. Keep consumer-ack archive receipts separate from RAM retention.
+`try_refill_group_with_anchors` remains available without automatic L2 capture.
+The [L2 design and usage](../../../docs/architecture/ods-l2-cache.md) explains
+ownership, BC/ACT reads and DAgger's complete-history disk fallback.
 `OnlineDataEngineCfg.camera_color_channels` sets the expert rollout store to
 RGB or RGBA for both camera eyes. The expert writer stores the first three channels in an RGB
 store. Sensors retain their native observation layout.

@@ -65,6 +65,10 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
+    from embodichain.data_pipeline.datasets.tensor_cache import (
+        TensorCache,
+        TensorCacheCfg,
+    )
     from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.gym.envs.demo import DemoEpisodeResult
 
@@ -1457,6 +1461,8 @@ class OnlineDataEngine:
         self._group_batch_active = False
         self._last_group_release = None
         self._group_acknowledged: set[int] = set()
+        self._l2_cache: TensorCache | None = None
+        self._l2_capture: tuple | None = None
         if cfg.group_release_policy not in ("min_draws", "consumer_ack"):
             raise ValueError("Unknown grouped release policy")
         if (
@@ -2387,6 +2393,102 @@ class OnlineDataEngine:
         self.check_health()
         return self._group_counts
 
+    @property
+    def l2_cache(self) -> TensorCache | None:
+        """Return the optional owner-local history cache; reads grant no live credits."""
+        self._require_owner_process("L2 cache access")
+        return getattr(self, "_l2_cache", None)
+
+    def configure_l2_cache(
+        self,
+        cfg: TensorCacheCfg,
+        *,
+        anchors_per_episode: int,
+        horizon: int,
+        anchor_fields: Sequence[str | tuple[str, ...]],
+        generator: torch.Generator | None = None,
+    ) -> TensorCache:
+        """Attach bounded retirement storage to a READY grouped CPU engine once.
+
+        Args:
+            cfg: Byte/entry capacity and eviction policy. Zero bytes disables capture.
+            anchors_per_episode: Caller-selected number of retained valid anchors.
+            horizon: Caller-selected target length; one supports single-step BC.
+            anchor_fields: Observation/custom columns copied with targets. Source,
+                frame and continuity identities are always retained.
+            generator: Caller-owned CPU RNG for capture selection. The training
+                algorithm separately selects replay entries and rows.
+
+        Returns:
+            The common data-layer cache. Entries use run/episode-scoped keys and
+            contain owned CPU tensor mappings. Reads do not alter ODS credits.
+
+        Raises:
+            ValueError: A full staged producer group cannot fit the configured
+                limits, or the engine/capture declaration is unsupported.
+            RuntimeError: A cache has already been attached.
+
+        Capture finishes before reuse authorization. RAM copies do not replace
+        durable archive acknowledgement in consumer_ack mode. This is not a
+        shared-memory or checkpointable cache; retain this engine for language
+        resolution of its engine-local numeric language IDs.
+        """
+        from embodichain.data_pipeline.datasets.tensor_cache import TensorCache
+
+        self._require_groups()
+        if self.l2_cache is not None:
+            raise RuntimeError("An L2 cache is already configured")
+        _validate_group_sample(anchors_per_episode, horizon, anchor_fields)
+        if generator is not None and generator.device.type != "cpu":
+            raise ValueError("L2 capture requires a CPU generator")
+        cache = TensorCache(cfg)
+        fields = tuple(
+            dict.fromkeys(
+                (
+                    *anchor_fields,
+                    "ods_run_id",
+                    "ods_generation",
+                    "ods_frame_index",
+                    "continuity_id",
+                    "valid",
+                )
+            )
+        )
+        with self._lifecycle_condition, self._lock_index.get_lock():
+            buf = self.shared_buffer
+            frame_count = buf.shape[0] * buf.shape[1]
+            per_anchor = sum(
+                t.numel() * t.element_size() // frame_count
+                for t in buf.select(*fields).values(True, True)
+            )
+            per_anchor += (
+                horizon
+                * (
+                    buf["actions"].numel()
+                    * buf["actions"].element_size()
+                    // frame_count
+                    + 1
+                )
+                + 8
+            )
+            group_bytes = per_anchor * anchors_per_episode * self._gym_num_envs
+            if cfg.max_bytes and (
+                group_bytes > cfg.max_bytes
+                or (
+                    cfg.max_entries is not None and cfg.max_entries < self._gym_num_envs
+                )
+            ):
+                raise ValueError(
+                    "L2 capacity must hold one complete captured producer group"
+                )
+            self._l2_cache = cache
+            self._l2_capture = (
+                (anchors_per_episode, horizon, fields, generator)
+                if cfg.max_bytes
+                else None
+            )
+        return cache
+
     def try_refill_group(self) -> int | None:
         """Authorize the next group, coalesce an active request, or return None.
 
@@ -2423,6 +2525,10 @@ class OnlineDataEngine:
             The requested generation and its newly displaced episode batches.
 
         """
+        if self.l2_cache is not None:
+            raise ValueError(
+                "Use try_refill_group and l2_cache with automatic L2 capture"
+            )
         _validate_group_sample(anchors_per_episode, horizon, anchor_fields)
         return self._refill_group(
             anchors_per_episode, horizon, anchor_fields, generator
@@ -2499,6 +2605,23 @@ class OnlineDataEngine:
             if self._group_batch_active or (occupied and blocked):
                 return None, ()
             retired = ()
+            capture = getattr(self, "_l2_capture", None)
+            if occupied and capture is not None:
+                count, target_horizon, fields, rng = capture
+                # Until authorization below, the completed destination cannot be
+                # overwritten. Copy under the standard producer exclusion lock.
+                with self._lock_index.get_lock():
+                    copies = self._copy_retiring_anchors(
+                        start, width, count, target_horizon, fields, rng
+                    )
+                items = {
+                    f"ods:{self.run_id}:{int(batch['ods_episode_id'][0])}": batch.to_dict()
+                    for batch in copies
+                }
+                if len(items) != width:
+                    raise ValueError("Retiring ODS episode identities are not unique")
+                if not self._l2_cache._admit_owned(items):
+                    raise RuntimeError("L2 admission failed before group release")
             if occupied and anchors_per_episode:
                 with self._lock_index.get_lock():
                     retired = self._copy_retiring_anchors(

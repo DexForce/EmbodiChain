@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING
 import torch
 from tensordict import TensorDict
 
+from embodichain.data_pipeline.datasets import TensorCacheCfg
+
 if TYPE_CHECKING:
     from embodichain.data_pipeline.engine.data import OnlineDataEngine
 
@@ -35,7 +37,7 @@ MAX_HISTORY_DRAWS = 8
 
 
 class GroupReplay:
-    """Own the retired minibatches and the successfully committed step ledger."""
+    """Select live/history samples and record successfully committed optimizer steps."""
 
     def __init__(
         self,
@@ -46,6 +48,7 @@ class GroupReplay:
         horizon: int,
         fields: Sequence[str | tuple[str, ...]],
         generator: torch.Generator,
+        cache_bytes: int = 1 << 30,
     ) -> None:
         self.engine = engine
         self.enabled = enabled
@@ -57,53 +60,53 @@ class GroupReplay:
             seed + 3_100_000
         )
         self.history_rng = random.Random(seed + 3_200_000)
-        self.episodes: dict[int, TensorDict] = {}
+        self.cache = (
+            engine.configure_l2_cache(
+                TensorCacheCfg(max_bytes=cache_bytes, max_entries=MAX_EPISODES),
+                anchors_per_episode=ANCHORS_PER_EPISODE,
+                horizon=horizon,
+                anchor_fields=fields,
+                generator=self.frame_rng,
+            )
+            if enabled
+            else None
+        )
         self.steps: list[tuple[list[int], list[int]]] = []
         self.release_before_step: list[int] = []
         self.release_monotonic: list[float] = []
 
     def refill(self) -> int | None:
         """Keep bounded, owned samples only when an occupied group is released."""
-        if not self.enabled:
-            return self.engine.try_refill_group()
-        generation, retired = self.engine.try_refill_group_with_anchors(
-            ANCHORS_PER_EPISODE,
-            self.horizon,
-            anchor_fields=self.fields,
-            generator=self.frame_rng,
-        )
-        for episode in retired:
-            episode_id = int(episode["ods_episode_id"][0])
-            self.episodes[episode_id] = episode
-        while len(self.episodes) > MAX_EPISODES:
-            del self.episodes[next(iter(self.episodes))]
-        return generation
+        return self.engine.try_refill_group()
 
     @contextmanager
     def draw(self) -> Iterator[TensorDict]:
         """Mix live and distinct retired episodes, accounting after a successful update."""
-        count = min(MAX_HISTORY_DRAWS, self.batch_size - 1, len(self.episodes))
+        entries = self.cache.entries() if self.cache is not None else ()
+        count = min(MAX_HISTORY_DRAWS, self.batch_size - 1, len(entries))
         with self.engine.group_batch(
             self.batch_size - count,
             self.horizon,
             anchor_fields=self.fields,
             generator=self.generator,
         ) as live:
-            ids = self.history_rng.sample(list(self.episodes), count) if count else []
+            selected = self.history_rng.sample(entries, count) if count else []
+            ids = []
             parts = [live]
-            for episode_id in ids:
-                offset = self.history_rng.randrange(ANCHORS_PER_EPISODE)
-                parts.append(self.episodes[episode_id][offset : offset + 1])
+            for entry in selected:
+                offset = self.history_rng.randrange(entry.rows)
+                retained = TensorDict(
+                    self.cache.read(entry.key, torch.tensor([offset], device="cpu")),
+                    batch_size=[1],
+                )
+                ids.append(int(retained["ods_episode_id"][0]))
+                parts.append(retained.select(*live.keys()))
             yield torch.cat(parts) if ids else live
         self.steps.append((live["ods_episode_id"].tolist(), ids))
 
     def evidence(self) -> dict:
         """Return per-step episode IDs, release boundaries and retained tensor bytes."""
-        byte_count = sum(
-            t.numel() * t.element_size()
-            for episode in self.episodes.values()
-            for t in episode.values(True, True)
-        )
+        byte_count = self.cache.resident_bytes if self.cache is not None else 0
         return dict(
             steps=self.steps,
             release_before_step=self.release_before_step,
