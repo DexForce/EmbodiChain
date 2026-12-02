@@ -7,10 +7,12 @@ in the bundled `embodichain.extensions.models` extension. Generic numerical stat
 operations remain in `compute`; source storage belongs to data adapters.
 
 Interactive imitation learning in `embodichain.learning.il` owns DAgger action
-selection and round aggregation. A task collector supplies expert labels for
-the current observation. The fit callback receives the accumulated dataset
-handles and returns a new policy snapshot. Task qualification, persistence
-and the supervised objective belong to the respective adapters.
+selection, complete historical aggregation and round orchestration around the
+shared supervised learner. Collectors label every visited pre-action state.
+Task qualification and model-specific losses remain adapter-owned. The optional
+ODS transport archives groups before acknowledging reuse; streaming and stage
+allocation are explicit variants. See [DAgger contracts](dagger.md) for ownership,
+recovery, expert coverage and ACT target boundaries.
 The dual-camera StackCube example in `examples/learning/act/stack_cube/`
 connects this action contract to grouped ODS publication and ACT training.
 

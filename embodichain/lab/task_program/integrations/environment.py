@@ -577,6 +577,20 @@ class TaskProgramEnvironmentAdapter:
         return self._step_dt
 
     @property
+    def registration_fingerprint(self) -> str | None:
+        """Return the checked configured integration identity, when available.
+
+        Returns:
+            Fingerprint binding semantic, planning and recovery declarations, or
+            None for an adapter without a standard registered integration.
+        """
+        self._validate_registration_ownership()
+        if self._registration is None:
+            return None
+        self._registration.assert_unchanged()
+        return self._registration.fingerprint
+
+    @property
     def joint_command_mode(self) -> JointCommandMode:
         """Return the environment-owned expert joint command mode."""
         return self._joint_command_mode

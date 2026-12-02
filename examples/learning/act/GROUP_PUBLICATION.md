@@ -76,8 +76,9 @@ With a global batch of 32, each successful optimizer step uses up to eight
 distinct retired trajectories and fills the remaining positions from the
 active CPU slots. At an occupied-group release the engine copies 32 valid
 frame anchors per outgoing trajectory with its action targets, continuity
-boundaries and padding mask. The learner keeps the most recent 96 displaced
-trajectories in process RAM. With this protocol's 100-trajectory budget and
+boundaries and padding mask. ODS retains displaced anchors in the common data-layer L2 cache, bounded by
+96 entries and `retired_cache_bytes` (default 1 GiB). The learner owns the
+new/history sampling ratio and optimizer journal. With this protocol's 100-trajectory budget and
 20 active slots, at most 80 displaced trajectories are available.
 
 The per-step journal in `sampling.json` records live IDs, history IDs and

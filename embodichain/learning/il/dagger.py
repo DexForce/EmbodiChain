@@ -62,15 +62,20 @@ def dagger_actions(
     Inputs can be individual actions or complete proposed action chunks.
     """
     if (
-        student.ndim < 2
+        student.ndim < 1
         or expert.shape != student.shape
         or expert.dtype != student.dtype
+        or expert.device != student.device
     ):
         raise ValueError(
             "Expert and student proposals must have identical batched action layouts"
         )
     for mask in (takeover, expert_available):
-        if mask.shape != student.shape[:1] or mask.dtype != torch.bool:
+        if (
+            mask.shape != student.shape[:1]
+            or mask.dtype != torch.bool
+            or mask.device != student.device
+        ):
             raise ValueError("Expected one Boolean flag per lane")
     if torch.any(takeover & ~expert_available):
         raise ValueError("Takeover requires an expert action")

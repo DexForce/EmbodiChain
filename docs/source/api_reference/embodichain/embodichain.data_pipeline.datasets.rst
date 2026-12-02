@@ -30,6 +30,10 @@ Datasets and samplers for live simulation and bounded resident numeric data.
       SequenceDataset
       DataBudgetExhaustedError
       DataUnavailableError
+      TensorShardStore
+      TensorCacheCfg
+      TensorCacheEntry
+      TensorCache
 
    .. rubric:: Schema utilities
 
@@ -104,8 +108,35 @@ versions; it does not identify trajectory content or infer missing semantics.
 .. automodule:: embodichain.data_pipeline.datasets.schema
    :members:
 
+Shared L2 tensor retention
+--------------------------
+
+``TensorCache`` owns byte- and entry-bounded CPU tensor snapshots. Callers select
+explicit keys and row offsets; no training sampler or mixing policy is built in.
+FIFO retention supports ODS retirement, while LRU supports immutable disk shard
+reads. Public insertion and indexed reads return independent storage. The cache
+belongs to its creating process/thread and does not provide persistence.
+
+``OnlineDataEngine.configure_l2_cache`` attaches automatic retirement capture to
+a READY grouped CPU engine. Capture must finish before reuse authorization;
+history reads never earn online optimizer credits. DAgger retains every training
+row in disk shards regardless of memory eviction.
+
+.. automodule:: embodichain.data_pipeline.datasets.tensor_cache
+   :members:
+   :no-index:
+
 Offline dataset inspection
 --------------------------
+
+Immutable tensor corpora can use append-only, content-addressed shards.
+Manifests preserve every recorded row while a byte-limited read cache changes
+only residency. Indexing metadata still grows with history; the cache limit
+is not a bound on total application memory.
+
+.. automodule:: embodichain.data_pipeline.datasets.tensor_shards
+   :members:
+   :no-index:
 
 Validate saved episode/frame metadata, feature values, segment boundaries,
 and optional media evidence without constructing a simulator. Quality-aware

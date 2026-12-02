@@ -32,8 +32,72 @@ first unavailable label or segment change.
    dagger_actions
    expert_window_mask
    mixed_rollout_step
+   BetaScheduleCfg
+   DaggerCfg
+   ExpertLabels
+   ExpertPolicy
+   PolicyAdapter
+   CollectionRequest
+   CollectionBackend
+   TorchPolicyAdapter
+   DaggerCollector
+   DaggerDataset
+   DaggerDataView
+   single_step_batch
+   DaggerTrainer
+   StageReplayCfg
+   StageReplayPolicy
+   CoverageReleaseCfg
+   CoverageReleaseLedger
+   StreamingDaggerCfg
+   StreamingDaggerTrainer
+   TaskProgramExpertCfg
+   TaskProgramExpert
+   TaskProgramExpertUnavailable
 
 .. automodule:: embodichain.learning.il.dagger
+   :members:
+
+Standard rounds freeze collection policies, label every visited state, aggregate
+the complete historical corpus and update through the shared supervised learner.
+Policies and experts reset private randomness from each collection request.
+Recovery binds the committed round, data contents, optimizer and random streams;
+older checkpoints require a fresh destination if newer output already exists.
+
+.. automodule:: embodichain.learning.il.types
+   :members:
+
+.. automodule:: embodichain.learning.il.collector
+   :members:
+
+.. automodule:: embodichain.learning.il.dataset
+   :members:
+
+.. automodule:: embodichain.learning.il.trainer
+   :members:
+
+Optional ODS collection archives complete groups before acknowledging reuse.
+The worker factory owns task-specific policy and expert construction. Streaming
+is a separate asynchronous variant; its saved artifacts support warm starts,
+not exact restoration of live producers. Stage and coverage mechanisms are
+explicit experiments and do not imply a measured learning improvement.
+
+.. automodule:: embodichain.learning.il.ods
+   :members:
+
+.. automodule:: embodichain.learning.il.experiments
+   :members:
+
+.. automodule:: embodichain.learning.il.streaming
+   :members:
+
+Task Program experts use explicit full-joint controller targets and actual-step
+receipts. Nominal mode accepts expert-only execution. Feedback mode requires
+measured effects and in-flight tracking; this admission check is not a physical
+success certificate or an arbitrary-state recovery guarantee. The native adapter
+binds one environment and must be collected through its manual-reset wrapper.
+
+.. automodule:: embodichain.learning.il.task_program
    :members:
 
 Reinforcement Learning

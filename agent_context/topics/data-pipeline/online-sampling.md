@@ -58,9 +58,19 @@
 
 An owner can select producer-width publication by setting `group_min_draws`
 on a manual, uncapped CPU engine with provenance and at least two complete
-groups. Each request advances the write range by one group; READY follows the
+groups. Alternatively, explicit consumer acknowledgement releases durably
+received groups independently of optimizer draws. Each request advances the
+write range by one group; READY follows the
 first group's publication. The default whole-buffer lifecycle remains the
-contract for configs that omit this option.
+contract for configs that omit both grouped options.
+
+The consumer-acknowledgement release mode requires no draw floor. The creator
+copies completed groups in bounded row/frame slices, commits its archive, then
+calls the generation-specific acknowledgement method. Repeated acknowledgement
+is idempotent while resident; incomplete or released generations are rejected.
+Copying alone never authorizes reuse. Optional numeric payload fields carry
+caller-owned record columns, and producer context is passed only to an explicit
+labelled runner. ODS does not interpret learning-policy versions or stage labels.
 
 Use `snapshot_group` for owned calibration fields and `group_batch` for
 anchor observations and a masked future action window. Successful exit from
@@ -73,10 +83,17 @@ episode IDs and their committed counts for audit. The engine statistic
 `sampled_chunks` counts delivered anchors, including a batch whose optimizer
 update subsequently raised. Rows left resident at shutdown can have
 fewer draws than the recycling floor. The ACT example owns the deadline and
-physical scoring. Use `try_refill_group_with_anchors` for bounded RAM replay
-at eviction. It returns owned valid anchors and masked targets before the
-writer can reuse the group. Only newly displaced episodes return copies.
-Applications account for history separately from live slot credits.
+physical scoring. The owner can attach `configure_l2_cache` after READY for
+bounded retirement storage in the common `datasets/tensor_cache.py` implementation.
+Capture dimensions and RNG are caller-supplied; future `try_refill_group` calls
+retain owned anchors, masked targets and provenance before authorizing slot reuse.
+One whole capture group must fit the byte/entry limits. Failure does not authorize
+reuse, and history reads never earn live credits. The owner process/thread holds
+the cache; it is neither process-shared nor durable. Training selects replay keys,
+rows and ratios. Keep consumer-ack archive receipts separate from RAM retention.
+`try_refill_group_with_anchors` remains available without automatic L2 capture.
+The [L2 design and usage](../../../docs/architecture/ods-l2-cache.md) explains
+ownership, BC/ACT reads and DAgger's complete-history disk fallback.
 `OnlineDataEngineCfg.camera_color_channels` sets the expert rollout store to
 RGB or RGBA for both camera eyes. The expert writer stores the first three channels in an RGB
 store. Sensors retain their native observation layout.
