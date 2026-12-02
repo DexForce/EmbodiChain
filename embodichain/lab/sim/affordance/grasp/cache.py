@@ -166,22 +166,21 @@ def _grasp_label_manifest(paths: Sequence[Path]) -> dict[str, dict[str, str]]:
     return manifest
 
 
-@contextmanager
-def _external_grasp_label_files(
-    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
-) -> Iterator[None]:
-    """Resolve requested physical keys from the files and directories for one run."""
-    files, directories = _external_sources(paths) if manifest is None else ({}, set())
+def _internal_label_path(key: str) -> Path:
+    path = _LABEL_CACHE_DIR / f"{key}.pt"
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
+            "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
+        )
+    return path
 
-    @cache
-    def load(key: str) -> dict[str, torch.Tensor]:
-        if manifest is not None:
-            if key not in manifest:
-                raise FileNotFoundError(
-                    f"No --grasp-labels file was pinned for {key}.pt"
-                )
-            entry = manifest[key]
-            return _read_external_labels(Path(entry["path"]), entry["sha256"])
+
+def _external_label_resolver(paths: Sequence[Path]) -> Callable[[str], Path]:
+    """Resolve a physical cache key from the same files and directories as run-task."""
+    files, directories = _external_sources(paths)
+
+    def resolve(key: str) -> Path:
         matches = {
             candidate.resolve()
             for directory in directories
@@ -199,7 +198,29 @@ def _external_grasp_label_files(
                 f"--grasp-labels found different files for {key}: "
                 f"{', '.join(map(str, sorted(matches)))}"
             )
-        return _read_external_labels(matches.pop())
+        return matches.pop()
+
+    return resolve
+
+
+@contextmanager
+def _external_grasp_label_files(
+    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
+) -> Iterator[None]:
+    """Resolve requested physical keys from the files and directories for one run."""
+    resolve = _external_label_resolver(paths) if manifest is None else None
+
+    @cache
+    def load(key: str) -> dict[str, torch.Tensor]:
+        if manifest is not None:
+            if key not in manifest:
+                raise FileNotFoundError(
+                    f"No --grasp-labels file was pinned for {key}.pt"
+                )
+            entry = manifest[key]
+            return _read_external_labels(Path(entry["path"]), entry["sha256"])
+        assert resolve is not None
+        return _read_external_labels(resolve(key))
 
     token = _EXTERNAL_LABELS.set(load)
     try:
@@ -573,6 +594,8 @@ class ValidatedGraspCache:
         triangles: torch.Tensor,
         signature: dict,
         output_dir: Path | None,
+        *,
+        prepared_mesh: Path | None = None,
     ) -> Path:
         """Run one isolated validator under the per-key preparation lock."""
         directory = (
@@ -594,32 +617,19 @@ class ValidatedGraspCache:
                     print(f"Validating antipodal grasps for {path.name}", flush=True)
                     with TemporaryDirectory(dir=directory) as temp:
                         work = Path(temp)
-                        import trimesh
-
-                        # Text OBJ preserves float32 coordinates in the native mesh importer.
-                        trimesh.Trimesh(
-                            vertices=vertices.detach().cpu().numpy(),
-                            faces=triangles.detach().cpu().numpy(),
-                            process=False,
-                        ).export(work / "target.obj", digits=17)
-                        native_urdf = urdf
-                        if self.hand.get("extract_subtree") or self.hand.get(
-                            "mesh_paths"
-                        ):
-                            from embodichain.data.urdf import materialize_urdf_subtree
-
-                            native_urdf = materialize_urdf_subtree(
-                                urdf,
-                                self.hand["root_link"],
-                                mesh_paths={
-                                    k: get_data_path(v)
-                                    for k, v in self.hand.get("mesh_paths", {}).items()
-                                },
+                        if prepared_mesh is None:
+                            native_urdf = self._write_validation_assets(
+                                work, urdf, vertices, triangles
                             )
+                            mesh = work / "target.obj"
+                        else:
+                            mesh = prepared_mesh
+                            native_urdf = urdf
                         (work / "job.json").write_text(
                             json.dumps(
                                 signature
                                 | {
+                                    "mesh": str(mesh),
                                     "urdf": str(native_urdf),
                                     "save_evidence": output_dir is None,
                                 }
@@ -639,6 +649,32 @@ class ValidatedGraspCache:
                     f"{path} contains extra fields. Choose an output directory for pose-only labels."
                 )
         return path
+
+    def _write_validation_assets(
+        self, work: Path, urdf: Path, vertices: torch.Tensor, triangles: torch.Tensor
+    ) -> Path:
+        """Export the scaled target to target.obj and return the standalone hand URDF."""
+        import trimesh
+
+        # Text OBJ preserves float32 coordinates in the native mesh importer.
+        trimesh.Trimesh(
+            vertices=vertices.detach().cpu().numpy(),
+            faces=triangles.detach().cpu().numpy(),
+            process=False,
+        ).export(work / "target.obj", digits=17)
+        native_urdf = urdf
+        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+            from embodichain.data.urdf import materialize_urdf_subtree
+
+            native_urdf = materialize_urdf_subtree(
+                urdf,
+                self.hand["root_link"],
+                mesh_paths={
+                    k: get_data_path(v)
+                    for k, v in self.hand.get("mesh_paths", {}).items()
+                },
+            )
+        return native_urdf
 
     def precompute(
         self,
@@ -799,12 +835,7 @@ class ValidatedGraspCache:
                     "Supply a label file containing opening widths."
                 )
             return labels, key, algorithm
-        path = _LABEL_CACHE_DIR / f"{key}.pt"
-        if not path.is_file():
-            raise FileNotFoundError(
-                f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
-                "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
-            )
+        path = _internal_label_path(key)
         labels = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
         return labels, key, algorithm
 
@@ -895,7 +926,7 @@ def _generate(work: Path) -> None:
     label_grasps(
         job["config"],
         GraspSamplingCfg(**job["sampling"]),
-        work / "target.obj",
+        Path(job["mesh"]),
         Path(job["urdf"]),
         work / "labels.pt",
         work,

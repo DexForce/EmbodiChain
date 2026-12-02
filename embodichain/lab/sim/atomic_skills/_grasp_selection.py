@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
     from embodichain.toolkits.graspkit.pg_grasp import GraspPoseGenerator
     from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+    from .core import AtomicSkill
     from .bindings import EndpointBinding
     from .invocation import ResolvedSkillRequest
     from .state import PlanningContext
@@ -93,6 +96,113 @@ def grasp_commands(
     )
 
 
+@dataclass
+class _GraspApproach:
+    """Unit directions in the world or target link frame for one preview."""
+
+    directions: torch.Tensor
+    tcp_tolerance_deg: float | None
+    link_local: bool = False
+    use_preview_cone: bool = True
+
+
+def _preview_approaches(
+    skill: AtomicSkill,
+    request: ResolvedSkillRequest,
+    context: PlanningContext,
+    endpoints: Iterable[EndpointBinding],
+    *,
+    handover_from_held: bool,
+) -> dict[str, _GraspApproach]:
+    """Read invocation-owned approach settings while the discovery world is live."""
+    from .primitives.coordinated_pickment import CoordinatedPickment
+    from .primitives.hand_over import HandOver
+    from .primitives.open_door import OpenDoor
+
+    options = request.skill_options
+    if request.skill_id == "hand_over":
+        if not isinstance(skill, HandOver):
+            raise TypeError("Expected the mounted HandOver planner for grasp preview")
+        resolved = skill._preview_grasp_approaches(
+            request, context, from_held=handover_from_held
+        )
+        return {
+            hand: _GraspApproach(direction.detach().cpu(), tolerance)
+            for hand, (direction, tolerance) in resolved.items()
+        }
+
+    tolerance = None
+    link_local = request.skill_id in {"slide", "open_door"}
+    if link_local:
+        affordance = request.goal.semantics.affordance
+        direction = (
+            affordance.translation_axis
+            if request.skill_id == "slide"
+            else OpenDoor._approach_direction_local(affordance)
+        )
+    elif request.skill_id == "coordinated_pickment":
+        if not isinstance(skill, CoordinatedPickment):
+            raise TypeError(
+                "Expected the mounted CoordinatedPickment planner for grasp preview"
+            )
+        pose = skill._resolve_object_initial_pose(request.goal, context)
+        direction = torch.stack(
+            skill._candidate_approach_directions(
+                request.goal.semantics.affordance,
+                pose,
+                torch.nn.functional.normalize(
+                    options.left_to_right_arm_direction.to(pose), dim=0
+                ),
+                requested=options.approach_direction.to(pose),
+            )
+        )
+    else:
+        direction = options.approach_direction
+        if request.skill_id == "pick_up" and options.rotate_upright is None:
+            angle = options.approach_alignment_max_angle
+            tolerance = math.degrees(angle) if angle is not None else None
+    direction = torch.nn.functional.normalize(
+        direction.detach().cpu().float().reshape(-1, 3), dim=-1
+    )
+    approach = _GraspApproach(
+        direction,
+        tolerance,
+        link_local=link_local,
+        use_preview_cone=request.skill_id != "axis_align",
+    )
+    return {
+        endpoint.target.target_id: approach
+        for endpoint in endpoints
+        if endpoint.endpoint_id == "grasp"
+    }
+
+
+@dataclass
+class _GraspLabelInput:
+    """Mounted hand, scaled target and distinct execution command pairs for a call."""
+
+    hand: str
+    target: str
+    cache: ValidatedGraspCache
+    affordance: AntipodalAffordance
+    commands: torch.Tensor
+    pose_adjustment: dict | None
+    approach: _GraspApproach | None = None
+
+    def prepare(self, output_dir: Path | None) -> tuple[Path, ...]:
+        return tuple(
+            self.cache.precompute(
+                self.affordance.mesh_vertices,
+                self.affordance.mesh_triangles,
+                self.affordance.validation_attrs,
+                hand_commands=(opened, closed),
+                pose_adjustment=self.pose_adjustment,
+                output_dir=output_dir,
+            )
+            for opened, closed in self.commands
+        )
+
+
 def prepare_grasp_request(
     request: ResolvedSkillRequest,
     generators: Mapping[str, GraspPoseGenerator],
@@ -119,22 +229,43 @@ def prepare_grasp_request(
         Cache paths per hand, one for each distinct effective open/grasp pair.
         Skills and goals that bypass sampled physical labels return an empty mapping.
     """
+    return {
+        source.hand: source.prepare(output_dir)
+        for source in _grasp_label_inputs(
+            request,
+            generators,
+            context,
+            require_all_hands=require_all_hands,
+            handover_from_held=handover_from_held,
+        )
+    }
+
+
+def _grasp_label_inputs(
+    request: ResolvedSkillRequest,
+    generators: Mapping[str, GraspPoseGenerator],
+    context: PlanningContext,
+    *,
+    require_all_hands: bool,
+    handover_from_held: bool,
+    preview_skill: AtomicSkill | None = None,
+) -> Iterator[_GraspLabelInput]:
     from embodichain.lab.sim.affordance import AntipodalAffordance
 
     if request.skill_id not in SAMPLED_GRASP_SKILLS:
-        return {}
+        return
     goal, options = request.goal, request.skill_options
     affordance = getattr(getattr(goal, "semantics", None), "affordance", None)
     if (
         not isinstance(affordance, AntipodalAffordance)
         or getattr(goal, "grasp_xpos", None) is not None
     ):
-        return {}
+        return
     endpoints = request.binding.endpoints
     adjustment = None
     if request.skill_id == "pick_up":
         if options.fixed_object_to_eef is not None:
-            return {}
+            return
         adjustment = pickup_adjustment(options)
     elif request.skill_id == "hand_over":
         adjustment = handover_adjustment(options.grasp_retract_distance)
@@ -144,14 +275,14 @@ def prepare_grasp_request(
         request.skill_id == "coordinated_pickment"
         and options.paired_object_to_eef is not None
     ):
-        return {}
+        return
 
     dtype = (
         torch.float32
         if request.skill_id in {"hand_over", "coordinated_pickment"}
         else context.robot.qpos.dtype
     )
-    paths = {}
+    approaches = None
     for endpoint in endpoints:
         if endpoint.endpoint_id != "grasp":
             continue
@@ -169,18 +300,23 @@ def prepare_grasp_request(
                 dtype=dtype,
             )
             pairs = torch.stack(commands, dim=1).detach().cpu().unique(dim=0)
-            paths[part] = tuple(
-                cache.precompute(
-                    affordance.mesh_vertices,
-                    affordance.mesh_triangles,
-                    affordance.validation_attrs,
-                    hand_commands=(opened, closed),
-                    pose_adjustment=adjustment,
-                    output_dir=output_dir,
+            if preview_skill is not None and approaches is None:
+                approaches = _preview_approaches(
+                    preview_skill,
+                    request,
+                    context,
+                    endpoints,
+                    handover_from_held=handover_from_held,
                 )
-                for opened, closed in pairs
+            yield _GraspLabelInput(
+                part,
+                goal.semantics.entity_id,
+                cache,
+                affordance,
+                pairs,
+                adjustment,
+                approaches[part] if approaches is not None else None,
             )
-    return paths
 
 
 def select_ranked_grasp(

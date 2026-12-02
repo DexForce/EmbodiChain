@@ -113,6 +113,38 @@ def _resolve_hand(settings: dict, urdf: Path):
     return model, options
 
 
+def _label_scene_inputs(
+    config: dict, mesh_path: Path, urdf: Path
+) -> tuple[RigidObjectCfg, str | ParallelJawGripperCfg, dict]:
+    """Build the validator's target, hand and trial settings for labeling or replay."""
+    hand, options = _resolve_hand(config["gripper"], urdf)
+    rigid = dict(config.get("rigid", {}))
+    if (
+        rigid.get("body_type", "dynamic") != "dynamic"
+        or rigid.get("source") is not None
+        or rigid.get("semantic_shape") is not None
+    ):
+        raise ValueError(
+            "Labels require a dynamic target using the given mesh for sampling and simulation"
+        )
+    shape = dict(rigid.pop("shape", {}), fpath=str(mesh_path), shape_type="Mesh")
+    rigid.setdefault("init_pos", (0.0, 0.0, 0.25))
+    obj = RigidObjectCfg.from_dict(
+        dict(rigid, shape=shape, body_type="dynamic", uid="target")
+    )
+    return (
+        obj,
+        hand,
+        dict(
+            gripper_urdf=urdf,
+            physics=config.get("physics", "default"),
+            close_wait_steps=config.get("close_wait_steps", 60),
+            enable_disturbance=config.get("enable_disturbance", True),
+            **options,
+        ),
+    )
+
+
 def _generator(v, urdf, sampling, clearance, *, generator_settings=None):
     settings = generator_settings or {}
     hand = v.cfg
@@ -537,21 +569,7 @@ def _validate_and_save(
     candidate_transform,
 ):
     started = time.perf_counter()
-    hand, options = _resolve_hand(config["gripper"], urdf)
-    rigid = dict(config.get("rigid", {}))
-    if (
-        rigid.get("body_type", "dynamic") != "dynamic"
-        or rigid.get("source") is not None
-        or rigid.get("semantic_shape") is not None
-    ):
-        raise ValueError(
-            "Labels require a dynamic target using the given mesh for sampling and simulation"
-        )
-    shape = dict(rigid.pop("shape", {}), fpath=str(mesh_path), shape_type="Mesh")
-    rigid.setdefault("init_pos", (0.0, 0.0, 0.25))
-    obj = RigidObjectCfg.from_dict(
-        dict(rigid, shape=shape, body_type="dynamic", uid="target")
-    )
+    obj, hand, options = _label_scene_inputs(config, mesh_path, urdf)
     fingerprint = _fingerprint(
         config | {"sampling": sampling.to_dict()}, mesh_path, urdf, num_envs
     )
@@ -585,20 +603,10 @@ def _validate_and_save(
     placement_seed, direction_seed, geometry_seed = np.random.SeedSequence(
         sampling.seed
     ).spawn(3)
-    physics = config.get("physics", "default")
+    physics = options["physics"]
 
     def scene(size):
-        return GraspValidator(
-            obj,
-            hand,
-            num_envs=size,
-            gripper_urdf=urdf,
-            physics=physics,
-            close_wait_steps=config.get("close_wait_steps", 60),
-            enable_disturbance=config.get("enable_disturbance", True),
-            settle_on_init=False,
-            **options,
-        )
+        return GraspValidator(obj, hand, num_envs=size, settle_on_init=False, **options)
 
     v = None
     try:

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -42,6 +43,60 @@ def _trace(length=421):
     row[:, 3:12] = np.eye(3).reshape(9)
     row[:, 12:15] = [0.09, 1, 1]
     return row
+
+
+def test_grasp_video_tiles_follow_arena_order_and_blank_padding() -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _tile_frame
+
+    # Each camera carries its own ID, local row, local column, and opaque alpha.
+    colors = torch.empty(64, 128, 128, 4, dtype=torch.uint8)
+    colors[..., 0] = torch.arange(1, 65)[:, None, None]
+    colors[..., 1] = torch.arange(128)[None, :, None]
+    colors[..., 2] = torch.arange(128)
+    colors[..., 3] = 255
+    active = 10  # One full tile row and two tiles on the following row.
+    frame = _tile_frame(colors, active)
+    assert frame.shape == (1024, 1024, 3)
+    for index in range(active):
+        row, column = divmod(index, 8)
+        tile = frame[row * 128 : (row + 1) * 128, column * 128 : (column + 1) * 128]
+        torch.testing.assert_close(tile, colors[index, ..., :3])
+    assert not frame[128:256, 256:].any()
+    assert not frame[256:].any()
+
+
+def test_headless_recording_selects_sdl_driver_for_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp._video_output import (
+        headless_video_environment,
+    )
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "SDL_VIDEODRIVER"):
+        monkeypatch.delenv(key, raising=False)
+    assert headless_video_environment()["SDL_VIDEODRIVER"] == "offscreen"
+    assert "SDL_VIDEODRIVER" not in os.environ
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    assert headless_video_environment()["SDL_VIDEODRIVER"] == "dummy"
+    monkeypatch.delenv("SDL_VIDEODRIVER")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert "SDL_VIDEODRIVER" not in headless_video_environment()
+
+
+def test_grasp_video_publishes_repeated_multibyte_names(tmp_path: Path) -> None:
+    from embodichain.lab.sim.affordance.grasp._video_output import publish_video
+
+    key = "a" * 32 + "-" + "b" * 32
+    stage = tmp_path / "staged.mp4"
+    stage.write_bytes(b"first")
+    first = publish_video(stage, tmp_path, "eef", "物" * 64, key)
+    stage.unlink()
+    stage.write_bytes(b"second")
+    second = publish_video(stage, tmp_path, "eef", "物" * 64, key)
+    assert first.name.startswith("eef_物") and first.name.endswith(f"_{key}.mp4")
+    assert second.name.startswith("eef_物") and second.name.endswith(f"_{key}_1.mp4")
+    assert first.read_bytes() == b"first" and second.read_bytes() == b"second"
 
 
 def test_disturbance_precedes_hold_and_loss_is_final():
@@ -226,8 +281,8 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
 ) -> None:
     validator = trial_validator
     commands = []
-    validator.sim.update.side_effect = lambda step: commands.append(
-        validator.hand.set_qpos.call_args.args[0][0]
+    validator.sim.update.side_effect = lambda step, after_substep: after_substep(
+        grasp_validation.DT
     )
 
     validator.enable_disturbance = enabled
@@ -235,7 +290,12 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     # the world X and Y translation directions requested by the protocol.
     pose = np.eye(4)
     pose[:2, :2] = [[0, -1], [1, 0]]
-    (trial,) = validator.validate(pose[None])
+    (trial,) = validator.validate(
+        pose[None],
+        after_substep=lambda _dt: commands.append(
+            validator.hand.set_qpos.call_args.args[0][0]
+        ),
+    )
     # Each row is the three local stage positions followed by the finger command.
     assert commands[80 - 1].tolist() == pytest.approx([0, 0, 0.08, 0.6])
     np.testing.assert_allclose(
