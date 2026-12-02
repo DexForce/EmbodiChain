@@ -151,6 +151,84 @@ def test_continuous_path_selection_holds_last_solution_on_failure() -> None:
     torch.testing.assert_close(path, torch.tensor([[[0.1], [0.1], [0.3]]]))
 
 
+def _wide_limit_solver(
+    monkeypatch, solutions: torch.Tensor, wrap: bool
+) -> PytorchSolver:
+    """One-joint solver with +-10 rad limits returning fixed multi-start solutions."""
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.dof = 1
+    solver._num_samples = len(solutions)
+    solver._is_only_position_constraint = False
+    solver._seed_sampler = None
+    solver._solution_selection = "nearest"
+    solver._wrap_to_seed = wrap
+    solver.ik_nearest_weight = torch.ones(1)
+    solver.lower_qpos_limits = torch.tensor([-10.0])
+    solver.upper_qpos_limits = torch.tensor([10.0])
+    solver.set_tcp(np.eye(4))
+    monkeypatch.setattr(
+        solver,
+        "_compute_inverse_kinematics",
+        lambda target_pose, joint_seed: (
+            torch.ones(len(solutions), dtype=torch.bool),
+            solutions,
+        ),
+    )
+    return solver
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_nearest_selection_compares_whole_turn_equivalents(monkeypatch, wrap) -> None:
+    """A joint near +pi: the candidate just across pi is the nearest only after wrapping."""
+    # 3.2 rad is folded to 3.2 - 2*pi = -3.08, which looks 6.1 rad from the seed;
+    # 0.9 rad (another branch) looks nearer under the folded comparison.
+    solver = _wide_limit_solver(monkeypatch, torch.tensor([[3.2], [0.9]]), wrap)
+
+    success, qpos = solver.get_ik(torch.eye(4)[None], qpos_seed=torch.tensor([[3.0]]))
+
+    assert success.tolist() == [True]
+    expected = 3.2 if wrap else 0.9
+    torch.testing.assert_close(qpos, torch.tensor([[[expected]]]))
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_continuous_path_selection_compares_whole_turn_equivalents(wrap) -> None:
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.dof = 1
+    solver._wrap_to_seed = wrap
+    solver.ik_nearest_weight = torch.ones(1)
+    solver.lower_qpos_limits = torch.tensor([-10.0])
+    solver.upper_qpos_limits = torch.tensor([10.0])
+    # Previous waypoint at 3.0 rad; the next is 3.25 rad, folded to -3.03 rad.
+    candidates = torch.tensor([[[[-3.0332], [1.0]]]])
+    valid = torch.ones(1, 1, 2, dtype=torch.bool)
+
+    _, path = solver._select_continuous_ik_path(
+        candidates, valid, torch.tensor([[3.0]])
+    )
+
+    expected = -3.0332 + 2.0 * torch.pi if wrap else 1.0
+    torch.testing.assert_close(path, torch.tensor([[[expected]]]))
+
+
+@pytest.mark.no_sim
+def test_whole_turn_wrap_keeps_joints_limited_to_one_turn() -> None:
+    solver = object.__new__(PytorchSolver)
+    solver._wrap_to_seed = True
+    solver.lower_qpos_limits = torch.tensor([-3.2, -10.0])
+    solver.upper_qpos_limits = torch.tensor([3.2, 10.0])
+
+    wrapped = solver._wrap_candidates_to_reference(
+        torch.tensor([[-3.0, -3.0]]), torch.tensor([[3.0, 3.0]])
+    )
+
+    torch.testing.assert_close(wrapped, torch.tensor([[-3.0, -3.0 + 2.0 * torch.pi]]))
+
+
 @pytest.fixture
 def planar_cfg(tmp_path: Path) -> PytorchSolverCfg:
     """A two-link planar arm cannot satisfy a rotation about X."""

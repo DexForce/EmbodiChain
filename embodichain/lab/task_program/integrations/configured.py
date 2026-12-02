@@ -1103,6 +1103,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "release",
                 "release_at_target",
                 "arm_selection",
+                "receive_prefer_least_joint_motion",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1120,6 +1121,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "approach_lift_height",
                 "pre_grasp_distance",
                 "initial_lift_height",
+                "prefer_least_joint_motion",
+                "least_motion_candidates",
+                "joint_motion_weights",
                 "grasp_commit_fraction",
                 "approach_direction",
                 "left_to_right_arm_direction",
@@ -1190,6 +1194,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "approach_along_grasp_axis",
                             "initial_lift_height",
                             "cartesian_lift",
+                            "prefer_least_joint_motion",
+                            "least_motion_candidates",
+                            "joint_motion_weights",
                         )
                         if kind == "pick_up"
                         else ()
@@ -1202,6 +1209,31 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         if "cartesian_lift" in config:
             kwargs["cartesian_lift"] = _boolean(
                 config["cartesian_lift"], path=f"{path}.cartesian_lift"
+            )
+        if "prefer_least_joint_motion" in config:
+            kwargs["prefer_least_joint_motion"] = _boolean(
+                config["prefer_least_joint_motion"],
+                path=f"{path}.prefer_least_joint_motion",
+            )
+        if "least_motion_candidates" in config:
+            kwargs["least_motion_candidates"] = _integer(
+                config["least_motion_candidates"],
+                path=f"{path}.least_motion_candidates",
+                minimum=1,
+            )
+        if "joint_motion_weights" in config:
+            kwargs["joint_motion_weights"] = tuple(
+                _real(
+                    weight,
+                    path=f"{path}.joint_motion_weights[{index}]",
+                    minimum=0.0,
+                )
+                for index, weight in enumerate(
+                    _finite_tuple(
+                        config["joint_motion_weights"],
+                        path=f"{path}.joint_motion_weights",
+                    )
+                )
             )
         if "approach_along_grasp_axis" in config:
             kwargs["approach_along_grasp_axis"] = _boolean(
@@ -1782,6 +1814,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "receive_approach_tolerance_deg",
                     "release_at_target",
                     "arm_selection",
+                    "receive_prefer_least_joint_motion",
                 }
             ),
         )
@@ -1830,6 +1863,11 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             kwargs["arm_selection"] = _identifier(
                 config["arm_selection"],
                 path=f"{path}.arm_selection",
+            )
+        if "receive_prefer_least_joint_motion" in config:
+            kwargs["receive_prefer_least_joint_motion"] = _boolean(
+                config["receive_prefer_least_joint_motion"],
+                path=f"{path}.receive_prefer_least_joint_motion",
             )
         return HandOverOptions(**kwargs)
     raise ValueError(

@@ -154,6 +154,16 @@ class HandOverOptions(SkillOptions):
     followed by a later Place call without moving that workflow into Task Engine.
     """
 
+    receive_prefer_least_joint_motion: bool = field(default=False, kw_only=True)
+    """Choose the receiving grasp by joint travel among the first 32 reachable validated grasps.
+
+    The receiving arm's joint travel (sum of ``|dq|``) from its current posture to the
+    pre-grasp and on to the grasp ranks the candidates, as
+    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. ``False`` keeps the first
+    reachable grasp in the cache/cost order, which may need the receiving wrist to turn far
+    for an equivalent grasp.
+    """
+
     arm_selection: Literal["nearest", "bound"] = "nearest"
     """How the transfer participant is selected.
 
@@ -872,6 +882,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             on_support=False,
             context=context,
             sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+            least_motion=options.receive_prefer_least_joint_motion,
         )
         destination_grasp = destination_sample.poses
         if "validated_cache" not in destination_sample.metadata:
@@ -1452,6 +1463,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             on_support=False,
             context=context,
             sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+            least_motion=options.receive_prefer_least_joint_motion,
         )
         receive_grasp_success = receive_sample.success
         receive_grasp = receive_sample.poses
@@ -2140,8 +2152,13 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         on_support: bool = True,
         context: PlanningContext,
         sample_key: str,
+        least_motion: bool = False,
     ) -> AffordanceSample:
-        """Sample one grasp after applying the requested object-region filter."""
+        """Sample one grasp after applying the requested object-region filter.
+
+        With ``least_motion`` the validated grasps are ranked by the arm's joint travel to the
+        pre-grasp and grasp (see ``HandOverOptions.receive_prefer_least_joint_motion``).
+        """
         if object_pose.shape != (self.num_envs, 4, 4):
             raise ValueError(
                 "HandOver grasp object_pose must have shape "
@@ -2200,6 +2217,33 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                     [approach, poses, *(m[:, None] @ poses for m in motions)],
                 )
 
+            def travel(poses: torch.Tensor) -> torch.Tensor:
+                count = poses.shape[1]
+                env_kwargs = (
+                    {"env_ids": context.env_ids} if context.env_ids is not None else {}
+                )
+                approach = offset_pose(poses, -pre_grasp_distance * poses[..., :3, 2])
+                start = seed[:, None, :].expand(-1, count, -1)
+                pre_ok, pre_qpos = self.robot.compute_batch_ik(
+                    pose=approach,
+                    name=arm.control_part,
+                    joint_seed=start,
+                    **env_kwargs,
+                )
+                pre_qpos = pre_qpos.reshape(start.shape).to(start)
+                grasp_ok, grasp_qpos = self.robot.compute_batch_ik(
+                    pose=poses,
+                    name=arm.control_part,
+                    joint_seed=pre_qpos,
+                    **env_kwargs,
+                )
+                grasp_qpos = grasp_qpos.reshape(start.shape).to(start)
+                cost = (pre_qpos - start).abs().sum(-1) + (
+                    grasp_qpos - pre_qpos
+                ).abs().sum(-1)
+                ok = (pre_ok & grasp_ok).reshape(cost.shape).to(cost.device)
+                return torch.where(ok, cost, torch.full_like(cost, torch.inf))
+
             return select_ranked_grasp(
                 pool,
                 object_pose,
@@ -2207,6 +2251,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                **({"motion_cost": travel} if least_motion else {}),
             )
         candidates = affordance.get_grasp_candidates(
             generator,

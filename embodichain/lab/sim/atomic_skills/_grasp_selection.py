@@ -192,14 +192,24 @@ def select_ranked_grasp(
     *,
     sampling: AffordanceSamplingContext | None = None,
     check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    motion_candidates: int = 32,
 ) -> AffordanceSample:
-    """Apply Affordance branches to the best reachable, physically tested TCPs."""
+    """Apply Affordance branches to the best reachable, physically tested TCPs.
+
+    ``motion_cost`` optionally maps the collected reachable world TCPs ``(B, N, 4, 4)`` to a
+    ``(B, N)`` cost (e.g. joint displacement from the current arm configuration). The first
+    ``motion_candidates`` reachable labels are then ranked by that cost instead of by the
+    cache's order. ``None`` keeps the cache order.
+    """
     local, order, cache_key = labels
     # Affordance diversifies the first max(32, 4*count) feasible candidates.
     # A nominal request only needs the first reachable label.
     limit = max(32, 4 * sampling.count) if sampling and sampling.enabled else 1
     if check_selection is not None:
         limit = max(limit, 32)
+    if motion_cost is not None:
+        limit = max(limit, motion_candidates)
     capacity = max(1, min(limit, order.shape[1]))
     counts = torch.zeros(len(object_pose), dtype=torch.long, device=order.device)
     ranks = order.new_full((len(counts), capacity), -1)
@@ -224,9 +234,16 @@ def select_ranked_grasp(
 
     rows = torch.arange(len(counts), device=order.device)
     eligible = ids >= 0
+    costs = ranks.to(poses.dtype)
+    if motion_cost is not None and eligible.any():
+        # Rank the collected reachable labels by the caller's motion cost; keep
+        # the cache rank as a tie-breaker and a non-finite cost last.
+        motion = motion_cost(poses).to(poses.dtype)
+        motion = motion.nan_to_num(nan=1.0e6, posinf=1.0e6, neginf=1.0e6)
+        costs = torch.where(eligible, motion + 1.0e-6 * costs, costs)
     while True:
         sample = _sample_pose_candidates(
-            AffordancePoseCandidates(poses, ranks.to(poses.dtype), eligible),
+            AffordancePoseCandidates(poses, costs, eligible),
             sampling,
             env_ids=env_ids,
             key=key,

@@ -98,7 +98,10 @@ Candidate count `K` belongs to the solver; OPW implements this capability.
 Pytorch also implements it by choosing each valid multi-start candidate nearest
 to the preceding selected posture under `ik_nearest_weight`; this continuous
 path selection is independent of its ordinary per-target
-`ik_solution_selection` policy.
+`ik_solution_selection` policy. Both nearest comparisons fold candidates into
+`[-pi, pi]`; opt-in `PytorchSolverCfg.ik_wrap_to_seed` compares and returns the
+whole-turn equivalent nearest the seed or previous waypoint on joints whose
+limits exceed one turn, so a joint near `+-pi` keeps its branch.
 
 ## Computation and state ownership
 

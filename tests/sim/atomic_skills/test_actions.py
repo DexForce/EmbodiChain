@@ -4439,6 +4439,113 @@ def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:
     )
 
 
+def test_validated_grasp_motion_cost_ranks_the_reachable_labels() -> None:
+    """A motion cost reorders the collected reachable labels; none keeps cache order."""
+    from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
+
+    local = torch.eye(4).repeat(4, 1, 1)
+    local[:, 0, 3] = torch.tensor([0.0, 0.1, 0.2, 0.3])
+    objects = torch.eye(4).repeat(2, 1, 1)
+    order = torch.arange(4).expand(2, -1)
+
+    def reachable(world: torch.Tensor) -> torch.Tensor:
+        return torch.ones(world.shape[:2], dtype=torch.bool)
+
+    def travel(world: torch.Tensor) -> torch.Tensor:
+        # Label 2 needs the least joint motion; label 0 the most.
+        return (world[..., 0, 3] - 0.2).abs()
+
+    first = select_ranked_grasp(
+        (local, order, "physical"), objects, torch.arange(2), "pick", reachable
+    )
+    nearest = select_ranked_grasp(
+        (local, order, "physical"),
+        objects,
+        torch.arange(2),
+        "pick",
+        reachable,
+        motion_cost=travel,
+    )
+    assert first.metadata["candidate_ids"] == [0, 0]
+    assert nearest.metadata["candidate_ids"] == [2, 2]
+
+
+@pytest.mark.parametrize("least_motion", (False, True))
+def test_pick_least_motion_chooses_roll_variant_by_joint_travel(
+    least_motion: bool,
+) -> None:
+    """From a start both roll variants match equally, joint travel decides the side."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    grasp_xpos = torch.eye(4).repeat(NUM_ENVS, 1, 1, 1)
+    mirrored = grasp_xpos.clone()
+    mirrored[..., :3, 0] *= -1
+    mirrored[..., :3, 1] *= -1
+    # The current TCP matches the original roll, so the rotation error prefers it.
+    generator.robot.compute_fk.side_effect = None
+    generator.robot.compute_fk.return_value = grasp_xpos[:, 0]
+
+    def ik(
+        poses: torch.Tensor,
+        joint_seed: torch.Tensor,
+        manipulator: JointPositionTarget,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        del joint_seed, manipulator
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        qpos[..., 0, ARM_DOF - 1] = 3.0  # the original roll needs the wrist turned
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = Mock(side_effect=ik)
+    selected, success = action._select_feasible_grasp_variants(
+        grasp_xpos,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(prefer_least_joint_motion=least_motion),
+        torch.tensor((0.0, 0.0, -1.0)),
+    )
+
+    assert success.all()
+    assert torch.allclose(selected, mirrored if least_motion else grasp_xpos)
+
+
+@pytest.mark.parametrize("twin_feasible", (True, False))
+def test_pick_least_motion_takes_the_fixed_grasp_half_turn_twin(
+    twin_feasible: bool,
+) -> None:
+    """A fixed grasp is replaced by its half-turn twin only when the twin is reachable and nearer."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    grasp_xpos = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    mirrored = grasp_xpos.clone()
+    mirrored[..., :3, 0] *= -1
+    mirrored[..., :3, 1] *= -1
+
+    def ik(
+        poses: torch.Tensor,
+        joint_seed: torch.Tensor,
+        manipulator: JointPositionTarget,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        del joint_seed, manipulator
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        qpos[..., 0, ARM_DOF - 1] = 3.0
+        success = torch.ones(poses.shape[:3], dtype=torch.bool)
+        success[..., 1] = twin_feasible
+        return success, qpos
+
+    action._compute_batch_candidate_ik = Mock(side_effect=ik)
+    selected = action._least_motion_fixed_grasp(
+        grasp_xpos,
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(prefer_least_joint_motion=True),
+        torch.tensor((0.0, 0.0, -1.0)),
+    )
+
+    assert torch.allclose(selected, mirrored if twin_feasible else grasp_xpos)
+
+
 @pytest.mark.parametrize("variant", (None, "closest"))
 @pytest.mark.parametrize(
     "feasible_variants", ((True, True), (True, False), (False, True), (False, False))

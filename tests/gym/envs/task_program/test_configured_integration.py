@@ -5435,6 +5435,50 @@ def test_contact_path_options_decode_and_keep_inactive_identity() -> None:
             _decode_skill_options(declaration, path="options")
 
 
+def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+    from embodichain.lab.sim.atomic_skills import HandOverOptions
+
+    pick = _decode_skill_options(
+        {
+            "kind": "pick_up",
+            "prefer_least_joint_motion": True,
+            "least_motion_candidates": 8,
+            "joint_motion_weights": [2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
+        },
+        path="options",
+    )
+    handover = _decode_skill_options(
+        {"kind": "hand_over", "receive_prefer_least_joint_motion": True},
+        path="options",
+    )
+    assert pick.prefer_least_joint_motion is True
+    assert pick.least_motion_candidates == 8
+    assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
+    assert handover.receive_prefer_least_joint_motion is True
+    inactive_pick = _canonical_value(PickUpOptions())["fields"]
+    for name in (
+        "prefer_least_joint_motion",
+        "least_motion_candidates",
+        "joint_motion_weights",
+    ):
+        assert name not in inactive_pick
+    assert (
+        "receive_prefer_least_joint_motion"
+        not in _canonical_value(HandOverOptions())["fields"]
+    )
+    assert _canonical_value(pick)["fields"]["prefer_least_joint_motion"] is True
+    for declaration in (
+        {"kind": "pick_up", "prefer_least_joint_motion": 1},
+        {"kind": "pick_up", "least_motion_candidates": 0},
+        {"kind": "pick_up", "joint_motion_weights": [-1.0]},
+        {"kind": "axis_align", "prefer_least_joint_motion": True},
+        {"kind": "hand_over", "receive_prefer_least_joint_motion": "yes"},
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            _decode_skill_options(declaration, path="options")
+
+
 @pytest.mark.parametrize("orientation", ["quaternion_xyzw", "rotation_matrix"])
 def test_compact_pose_keeps_legacy_integration_identity(orientation: str) -> None:
     """Authoring shape must not change the resolved transform or registration."""
