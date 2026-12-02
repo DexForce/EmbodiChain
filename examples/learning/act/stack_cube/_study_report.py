@@ -236,7 +236,7 @@ def audit_evaluations(root: Path) -> dict[str, Any]:
                     ((red[..., :2] - blue[..., :2]).norm(dim=-1) < 0.04)
                     & (red[..., 2] - blue[..., 2] > 0.0468 + 0.04)
                     & ((tcp - red).norm(dim=-1) < 0.08)
-                    & (trace[..., 12:14].amax(-1) < 0.035)
+                    & (trace[..., 12:14].abs().amax(-1) < 0.035)
                 )
                 hovering[f"{seed}/{arm}"]["ever_aligned_hover12"] += int(
                     hold.unfold(0, 12, 1).all(-1).any(0).sum()
@@ -279,7 +279,7 @@ def audit_evaluations(root: Path) -> dict[str, Any]:
         "shared_scene_ids": 500,
         "all_paired_initials_matched": True,
         "hover_diagnostics": dict(hovering),
-        "hover_definition": "Observable proxy: red-blue XY <4cm, red center >8.68cm above blue, TCP-red <8cm, both fingers <3.5cm; held for12controls. Final hover uses the last12controls. This does not replace the expert's qualified-grasp predicate.",
+        "hover_definition": "Observable proxy: red-blue XY <4cm, red center >8.68cm above blue, TCP-red <8cm, both finger-position magnitudes <3.5cm; held for12controls. Final hover uses the last12controls. This does not replace the expert's qualified-grasp predicate.",
     }
 
 

@@ -125,6 +125,9 @@ fifty-scene batch. Each batch holds one allowed GPU across all fifteen
 seed/arm combinations and requires exact initial state/front/wrist RGB digests.
 Motion guards compare issued requests, TCP targets and actual object motion;
 the final time-limit reset is disabled during this fixed-horizon evaluation.
+The EEF observation stores signed left/right finger positions. Descriptive
+hover checks use both joint-position magnitudes. This reporting convention
+does not change the native released/stable acceptance conditions.
 
 The final report contains three tables for time/memory, stage outcomes and the
 complete five-method leaderboard. Per-seed results and paired scene intervals
