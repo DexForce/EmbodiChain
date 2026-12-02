@@ -45,7 +45,6 @@ EXPECTED_COMMANDS = {
     "gensim",
     "affordance",
     "label-grasps",
-    "visualize-grasps",
     "list-robot",
     "list-task",
     "show-task",
@@ -87,7 +86,6 @@ def test_affordance_help_lists_labeling_and_cache_commands(
     assert result.value.code == 0
     help_text = capsys.readouterr().out
     assert "label-grasps" in help_text
-    assert "visualize-grasps" in help_text
     assert "precompute-grasp-cache" in help_text
 
 

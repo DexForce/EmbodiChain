@@ -209,9 +209,10 @@ filename has no deployment key.
 
 ### Record a grid of cached grasps
 
-From the repository root, add `--record-video` to label the deployment and
-record its grasps in one command. The `.pt` files are ready for `run-task`
-before recording starts. This command saves the videos in `"$labels/videos"`.
+From the repository root, add `--record-video` to record the deployment's
+grasps. The command reuses matching pose files in `"$labels"` and generates
+any missing ones. All `.pt` files are ready for `run-task` before recording
+starts. The videos are saved in `"$labels/videos"`.
 
 ```bash
 task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
@@ -219,19 +220,12 @@ labels=outputs/grasp-labeling/franka_cube
 python -m embodichain label-grasps --gym-config "$task" --output-dir "$labels" --record-video
 ```
 
-To replay an existing cache, run the recorder directly. Its default output
-directory is `outputs/grasp-labeling/videos/`. Use `--output-dir` to change it.
-
-```bash
-python -m embodichain visualize-grasps --gym-config "$task" --grasp-labels "$labels"
-```
-
 For each gripper, target and cache key, the recorder keeps the first 64 cached
 poses that match a requested task approach, in file order. It compares the
 gripper axes and approach directions in the same frame. World-space directions
 stay fixed. Slide and OpenDoor link-local directions rotate with the target
-in each replay placement. Pose-only files use the object's settled placement.
-Full evidence files supply the original placement of each grasp. CoordinatedPickment
+in each replay placement. The recorder replays the cached poses with the object
+in its settled placement. CoordinatedPickment
 uses each hand's search directions, including the lateral and diagonal alternatives.
 
 The preview first checks that the calibrated closing axis is within the
@@ -244,10 +238,8 @@ example this selects approaches within 30° of world down. Multiple calls sharin
 a cache can contribute directions to the same video. If fewer than 64 poses
 match, the remaining tiles stay black. The command reports pairs with zero matches.
 
-The example delegates to `visualize_grasp_labels` in
-`embodichain.lab.sim.affordance.grasp.visualization`. Both commands resolve
-the deployment under NoRender, the renderer used to derive the labeling cache
-key. Once all label files are available and the discovery world has closed,
+The labeling command resolves the deployment and cache keys under NoRender.
+Once all label files are available and the discovery world has closed,
 a fresh Python process initializes FastRT. It reads the exact label paths
 and uses the scaled target mesh, mounted hand URDF and physical settings
 passed by the discovery process. Each pair runs one `GraspValidator.validate`
@@ -260,11 +252,16 @@ MP4. On Linux without a display, the recorder defaults SDL to `offscreen`.
 An explicitly set `SDL_VIDEODRIVER` takes precedence. Recording requires
 DexSim FastRT offscreen rendering with DLSS and FFmpeg with libx264.
 The example below selects the Franka deployment and label directory shown
-above. It also accepts the visualization CLI arguments for other deployments.
+above. Pass `--gym-config` or `--output-dir` to override either default.
 
 ```bash
 python examples/toolkits/grasp_labeling/record_video.py
 ```
+
+Python callers can pass individual keyed files to
+`embodichain.lab.sim.affordance.grasp.visualization.visualize_grasp_labels`.
+Pass an empty label sequence to replay the built-in full-evidence cache using
+each grasp's recorded object placement.
 
 ## Precompute the atomic-skill planning cache
 

@@ -27,7 +27,7 @@ import yaml
 from embodichain.cli.affordance import (
     _add_physics_option,
     _prepare_deployment,
-    _print_videos,
+    _print_paths,
 )
 from embodichain.data import get_data_path
 from embodichain.robot_registry import resolve_robot_cfg
@@ -137,12 +137,15 @@ def cli(argv: Sequence[str] | None = None) -> None:
                 _label_and_record_grasps,
             )
 
-            _print_videos(
-                parser,
-                _label_and_record_grasps(
-                    args.gym_config, args.output_dir, physics=args.physics
-                ),
-            )
+            try:
+                _print_paths(
+                    _label_and_record_grasps(
+                        args.gym_config, args.output_dir, physics=args.physics
+                    ),
+                    "No grasp videos were recorded.",
+                )
+            except (FileNotFoundError, ValueError) as error:
+                parser.exit(1, f"{parser.prog}: {error}\n")
         else:
             _prepare_deployment(args, output_dir=args.output_dir)
         return

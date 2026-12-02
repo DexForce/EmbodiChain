@@ -26,7 +26,7 @@ __all__ = ["main"]
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Dispatch grasp labeling, cache preparation or video recording.
+    """Dispatch grasp labeling or deployment cache preparation.
 
     Args:
         argv: Command-line arguments, or None for the process arguments.
@@ -43,76 +43,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         add_help=False,
         help="Prepare the grasps used by a Task Program deployment.",
     )
-    commands.add_parser(
-        "visualize-grasps",
-        add_help=False,
-        help="Record an 8 x 8 video of cached grasp poses for each deployment pair.",
-    )
     command, remaining = parser.parse_known_args(argv)
     if command.command == "label-grasps":
         from embodichain.lab.scripts.label_grasps import cli
 
         cli(remaining)
-    elif command.command == "visualize-grasps":
-        _visualize(remaining)
     else:
         _precompute(remaining)
-
-
-def _visualize(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
-        prog="embodichain affordance visualize-grasps",
-        description="Record up to 64 cached grasps matching the deployment's approach "
-        "directions and angular limits in one 8 x 8 video per gripper and target.",
-    )
-    parser.add_argument(
-        "--gym-config", required=True, help="Task Program deployment YAML"
-    )
-    parser.add_argument(
-        "--grasp-labels",
-        action="extend",
-        nargs="+",
-        type=Path,
-        metavar="PATH",
-        help="Directories or <cache-key>.pt files from label-grasps. "
-        "Omit to use the built-in validated cache.",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("outputs/grasp-labeling/videos"),
-        help="Directory for the MP4 files (default: %(default)s).",
-    )
-    _add_physics_option(parser)
-    args = parser.parse_args(argv)
-
-    from embodichain.lab.sim.affordance.grasp.visualization import (
-        visualize_grasp_labels,
-    )
-
-    _print_videos(
-        parser,
-        visualize_grasp_labels(
-            args.gym_config,
-            args.grasp_labels or (),
-            args.output_dir,
-            physics=args.physics,
-        ),
-    )
-
-
-def _print_videos(
-    parser: argparse.ArgumentParser, videos: Iterable[tuple[str, str, Path]]
-) -> None:
-    found = False
-    try:
-        for hand, target, path in videos:
-            print(f"{hand} / {target}: {path}", flush=True)
-            found = True
-    except (FileNotFoundError, ValueError) as error:
-        parser.exit(1, f"{parser.prog}: {error}\n")
-    if not found:
-        print("No grasp videos were recorded.")
 
 
 def _precompute(argv: Sequence[str]) -> None:
@@ -142,11 +79,16 @@ def _prepare_deployment(
         prepare_deployment_grasps,
     )
 
+    _print_paths(
+        prepare_deployment_grasps(args.gym_config, args.physics, output_dir=output_dir),
+        "This deployment uses no sampled grasp labels.",
+    )
+
+
+def _print_paths(paths: Iterable[tuple[str, str, Path]], empty_message: str) -> None:
     found = False
-    for hand, target, path in prepare_deployment_grasps(
-        args.gym_config, args.physics, output_dir=output_dir
-    ):
+    for hand, target, path in paths:
         found = True
         print(f"{hand} / {target}: {path}", flush=True)
     if not found:
-        print("This deployment uses no sampled grasp labels.")
+        print(empty_message)

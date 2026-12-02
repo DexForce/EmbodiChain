@@ -14,29 +14,31 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Record cached Franka cube grasps from the repeated pick-and-place deployment.
+"""Record an 8 × 8 grasp video for the Franka repeated pick-and-place deployment.
 
-Run from the repository root after preparing the deployment's labels:
+Run from the repository root. The example reuses keyed labels in the output
+directory and prepares any missing labels before recording.
 
-    task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
-    python -m embodichain label-grasps --gym-config "$task" --output-dir outputs/grasp-labeling/franka_cube
     python examples/toolkits/grasp_labeling/record_video.py
 
-Play each printed MP4 with ffplay. To visualize another deployment, pass the
-same arguments as ``python -m embodichain visualize-grasps``.
+Override ``--gym-config`` or ``--output-dir`` to record a different deployment
+or use another label directory. Videos are written to ``<output-dir>/videos/``.
 """
 
 from __future__ import annotations
 
 import sys
 
-from embodichain.cli.affordance import main
+from embodichain.lab.scripts.label_grasps import cli
 
 if __name__ == "__main__":
-    args = sys.argv[1:] or [
-        "--gym-config",
-        "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml",
-        "--grasp-labels",
-        "outputs/grasp-labeling/franka_cube",
-    ]
-    main(["visualize-grasps", *args])
+    cli(
+        [
+            "--record-video",
+            "--gym-config",
+            "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml",
+            "--output-dir",
+            "outputs/grasp-labeling/franka_cube",
+            *sys.argv[1:],
+        ]
+    )
