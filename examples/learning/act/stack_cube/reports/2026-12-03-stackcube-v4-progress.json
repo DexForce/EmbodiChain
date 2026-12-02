@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T01:49:56.983623+08:00",
+  "observed_at": "2026-12-03T01:54:24.735227+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "training",
@@ -132,11 +132,13 @@
       "stable_success_rate": null
     },
     "614202/B": {
-      "step": 0,
+      "step": 400,
       "done": false,
       "exit": null,
-      "episodes": 0,
-      "status": "queued",
+      "episodes": 10,
+      "RAM_GiB": 1.1,
+      "wait_seconds": 40.24759184010327,
+      "status": "training",
       "stable_success_rate": null
     },
     "614202/F": {
@@ -166,13 +168,13 @@
       "stable_success_rate": null
     },
     "614203/D": {
-      "step": 22100,
-      "done": false,
-      "exit": null,
+      "step": 24000,
+      "done": true,
+      "exit": 0,
       "episodes": 540,
       "RAM_GiB": 59.34,
-      "wait_seconds": 1301.3612347403541,
-      "status": "training",
+      "wait_seconds": 1301.5695295510814,
+      "status": "trained_awaiting_evaluation",
       "stable_success_rate": null
     },
     "614203/B": {
@@ -210,12 +212,12 @@
       "stable_success_rate": null
     },
     "614204/D": {
-      "step": 100,
+      "step": 800,
       "done": false,
       "exit": null,
-      "episodes": 10,
-      "RAM_GiB": 1.1,
-      "wait_seconds": 3.761151198297739,
+      "episodes": 20,
+      "RAM_GiB": 2.2,
+      "wait_seconds": 173.68760807719082,
       "status": "training",
       "stable_success_rate": null
     },
@@ -244,9 +246,9 @@
       "stable_success_rate": null
     }
   },
-  "completed_training_runs": 4,
+  "completed_training_runs": 5,
   "total_training_runs": 15,
-  "completed_effective_updates": 118200,
+  "completed_effective_updates": 121200,
   "total_effective_updates": 360000,
   "completed_formal_evaluation_batches": 0,
   "total_formal_evaluation_batches": 150,
@@ -510,6 +512,7 @@
     "bootstrap-614202": 2,
     "bootstrap-614203": 2,
     "train-614202-N": 2,
+    "train-614202-B": 4,
     "train-614202-D": 2
   },
   "excluded_gpu_indices": [
