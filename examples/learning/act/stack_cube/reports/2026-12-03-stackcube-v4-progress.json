@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T07:09:39.339398+08:00",
+  "observed_at": "2026-12-03T07:33:55.634295+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "evaluation",
@@ -266,7 +266,7 @@
   "total_training_runs": 15,
   "completed_effective_updates": 360000,
   "total_effective_updates": 360000,
-  "completed_formal_evaluation_batches": 0,
+  "completed_formal_evaluation_batches": 36,
   "total_formal_evaluation_batches": 150,
   "preflight_passed": true,
   "expert_calibration_stable": 50,
@@ -534,8 +534,10 @@
     "train-614203-B": 4,
     "confirmation-0": 1,
     "train-614202-N": 2,
+    "confirmation-150": 4,
     "train-614203-F": 4,
     "train-614203-FD": 5,
+    "confirmation-100": 1,
     "train-614204-B": 4,
     "train-614204-F": 5,
     "train-614202-B": 4,
@@ -2342,6 +2344,122 @@
       "scipy": "1.18.1",
       "zstandard": "0.25.0",
       "dexsim-engine": "0.6.0"
+    }
+  },
+  "partial_evaluation_first100": {
+    "observed_unix": 1796254199.0752046,
+    "passed": true,
+    "scope": "FIRST100 of frozen500 scenes only, partial descriptive panel; all training/checkpoints remain frozen",
+    "native_batches": 30,
+    "policy_episodes": 1500,
+    "shared_scene_ids": 100,
+    "paired_initials_exact": true,
+    "counts": {
+      "614202/N": {
+        "approach_red": 100,
+        "lift_red": 96,
+        "place_red": 94,
+        "release_red": 2,
+        "final_stable": 2
+      },
+      "614202/D": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 99,
+        "final_stable": 99
+      },
+      "614202/B": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 92,
+        "release_red": 91,
+        "final_stable": 91
+      },
+      "614202/F": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 99,
+        "release_red": 1,
+        "final_stable": 1
+      },
+      "614202/FD": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 100,
+        "final_stable": 100
+      },
+      "614203/N": {
+        "approach_red": 100,
+        "lift_red": 98,
+        "place_red": 98,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614203/D": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 100,
+        "final_stable": 100
+      },
+      "614203/B": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 100,
+        "final_stable": 100
+      },
+      "614203/F": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614203/FD": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 98,
+        "final_stable": 97
+      },
+      "614204/N": {
+        "approach_red": 100,
+        "lift_red": 98,
+        "place_red": 95,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614204/D": {
+        "approach_red": 100,
+        "lift_red": 99,
+        "place_red": 98,
+        "release_red": 94,
+        "final_stable": 92
+      },
+      "614204/B": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 98,
+        "final_stable": 98
+      },
+      "614204/F": {
+        "approach_red": 100,
+        "lift_red": 99,
+        "place_red": 96,
+        "release_red": 0,
+        "final_stable": 0
+      },
+      "614204/FD": {
+        "approach_red": 100,
+        "lift_red": 100,
+        "place_red": 100,
+        "release_red": 100,
+        "final_stable": 100
+      }
     }
   }
 }
