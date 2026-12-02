@@ -8,6 +8,16 @@ acting policy, copies observations before stepping, and emits owned CPU records.
 Expert inputs may be privileged; the student view alone enters supervised inputs.
 Episode identities combine round and ordinal, independently of request quotas.
 
+`task_program.py` supplies the optional native Task Program expert. It binds one
+physical row, the deployment's full-joint position/velocity action contract, and
+`expert.environment` with collector `auto_reset=False`. Queries cache proposals;
+the wrapper confirms only actual host steps before advancing the bridge and
+measuring validation. Nominal mode requires beta=1. Feedback mode admits only
+verified effects with in-flight tracking and rejects unqualified replay/parallel
+calls; it reuses authored recovery and does not infer arbitrary initial task
+state. Admission is not deployment physical qualification. See
+[expert qualification](../../../examples/learning/dagger/TASK_PROGRAM_EXPERT.md).
+
 `dataset.py` owns full-history aggregation and frame-uniform sampling.
 Generic immutable storage and byte-limited read caches belong to
 `data_pipeline/datasets/tensor_shards.py`; its LRU reads reuse the common

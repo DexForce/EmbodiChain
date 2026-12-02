@@ -3333,3 +3333,59 @@ def test_segment_contract_distinguishes_symbolic_hold_release_and_measured_lift(
     )
     assert accepted.tolist() == [False, True]
     assert reports[0]["assurance"] == "symbolic"
+
+
+@pytest.mark.parametrize("mode", ["position", "position_velocity"])
+def test_explicit_control_receipts_never_credit_queries_or_duplicates(mode):
+    bridge, runtime, clock = _bridge(duration=2 * STEP_DT, joint_command_mode=mode)
+    bridge.enable_control_feedback()
+    segments = iter(bridge.iter_segments())
+    segment = next(segments)
+    actions = iter(segment.actions)
+    proposal = next(actions)
+    assert clock.step_index == 0
+    with pytest.raises(ValueError, match="expert execution only"):
+        bridge.confirm_control_step(proposal, expected_step=0, proposal_executed=False)
+    assert clock.step_index == 0
+    bridge.confirm_control_step(proposal, expected_step=0, proposal_executed=True)
+    assert clock.step_index == 1
+    with pytest.raises(RuntimeError, match="No unconfirmed"):
+        bridge.confirm_control_step(proposal, expected_step=0, proposal_executed=True)
+    hold = next(actions)
+    assert clock.step_index == 1
+    bridge.confirm_control_step(hold, expected_step=1, proposal_executed=True)
+    with pytest.raises(StopIteration):
+        next(actions)
+    assert clock.step_index == 2
+    assert segment.validator().tolist() == [True, True]
+    with pytest.raises(StopIteration):
+        next(segments)
+    assert bridge.program_completed
+
+
+def test_explicit_control_abandon_does_not_consume_proposal():
+    bridge, runtime, clock = _bridge(duration=2 * STEP_DT)
+    bridge.enable_control_feedback()
+    segments = iter(bridge.iter_segments())
+    actions = iter(next(segments).actions)
+    next(actions)
+    bridge.abandon_before_reset("host_reset")
+    actions.close()
+    segments.close()
+    assert clock.step_index == 0
+    assert runtime.cancel_count == 1
+    assert not bridge.program_completed
+
+
+def test_explicit_control_requires_receipt_before_advancing_iterator():
+    bridge, _, clock = _bridge(duration=2 * STEP_DT)
+    bridge.enable_control_feedback()
+    segments = iter(bridge.iter_segments())
+    actions = iter(next(segments).actions)
+    next(actions)
+    with pytest.raises(RuntimeError):
+        next(actions)
+    assert clock.step_index == 0
+    bridge.abandon_before_reset("failed_host")
+    actions.close()
+    segments.close()

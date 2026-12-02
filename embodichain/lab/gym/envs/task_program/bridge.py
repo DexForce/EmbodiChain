@@ -1062,6 +1062,7 @@ class _SegmentLifecycle:
     validation: torch.Tensor | None = None
     runtime: SequentialSemanticCallExecutorPort | ParallelSemanticExecutor | None = None
     pending_action: ControllerAction | None = None
+    feedback_action: ControllerAction | None = None
     actions_started: bool = False
     sink_acceptance_baseline: int | None = None
     yielded_action_count: int = 0
@@ -1332,6 +1333,156 @@ class TaskProgramDemoBridge:
         )
         self._row_hold: tuple[torch.Tensor, ControllerAction] | None = None
         self._pending_rejected_ids: tuple[int, ...] = ()
+        self._explicit_control_feedback = False
+        self._allow_external_policy = False
+        self._closed_for_reset = False
+
+    def policy_feedback_rejections(self) -> tuple[str, ...]:
+        """Describe missing contracts for mixed-policy control.
+
+        Returns:
+            Static reasons why actual student commands cannot safely advance this
+            program's semantic state. This is not a physical success certificate.
+        """
+        from embodichain.lab.task_program.semantics.calls import RegisteredSemanticCall
+
+        if not isinstance(self._runtime, SemanticCallExecutor) or not hasattr(
+            self._program, "preflight_analyses"
+        ):
+            return ("compiled_semantic_analysis_unavailable",)
+        reasons = set()
+        if self._runtime._nominal_source_factory is not None:
+            reasons.add("fixed_nominal_source")
+        for analysis in self._program.preflight_analyses():
+            if analysis.kind == "parallel_branch":
+                reasons.add("parallel_feedback_unqualified")
+            selections = (
+                self._invocation_policies._presets_for_analysis(analysis)
+                if self._invocation_policies is not None
+                and analysis.kind != "parallel_branch"
+                else None
+            )
+            workflow = self._runtime.compiler.analyze(
+                analysis.calls,
+                workflow_id=analysis.analysis_id,
+                **({"preset_ids": selections} if selections is not None else {}),
+            )
+            for call in workflow.calls:
+                if call.effect_assurance.value != "verified":
+                    reasons.add("projected_effects")
+                if call.bound.preset.tracking_policy.in_flight is None:
+                    reasons.add("no_in_flight_feedback")
+                if isinstance(call.call, RegisteredSemanticCall):
+                    reasons.add("registered_call_feedback_unqualified")
+        return tuple(sorted(reasons))
+
+    def enable_control_feedback(self, *, allow_student: bool = False) -> None:
+        """Require explicit confirmation instead of iterator-based consumption.
+
+        Args:
+            allow_student: Admit external actions only with measured semantic
+                effects and in-flight feedback. Existing recovery budgets apply.
+        """
+        if self._segment_iterator_started or self._clock.step_index:
+            raise RuntimeError("Control feedback must be selected before execution")
+        if self._execution_trace is not None:
+            raise ValueError("Mixed control cannot create a nominal execution trace")
+        if type(allow_student) is not bool:
+            raise TypeError("allow_student must be Boolean")
+        reasons = self.policy_feedback_rejections() if allow_student else ()
+        if reasons:
+            raise ValueError(
+                "Task Program cannot accept student feedback: " + ", ".join(reasons)
+            )
+        self._explicit_control_feedback = True
+        self._allow_external_policy = allow_student
+
+    def confirm_control_step(
+        self,
+        action: ControllerAction,
+        *,
+        expected_step: int,
+        proposal_executed: bool,
+    ) -> None:
+        """Observe one real host step without crediting an unexecuted proposal.
+
+        Args:
+            action: Actual controller command passed to the environment.
+            expected_step: Clock index retained when the proposal was queried.
+            proposal_executed: Whether the exact expert command was selected.
+
+        Physical measurements must be captured before an environment reset.
+        The bridge never steps the environment here.
+        """
+        lifecycle = self._last_segment_lifecycle
+        if not self._explicit_control_feedback or self._closed_for_reset:
+            raise RuntimeError("Explicit control feedback is not active")
+        if lifecycle is None or lifecycle.pending_action is None:
+            raise RuntimeError("No unconfirmed proposal exists")
+        if type(expected_step) is not int or expected_step != self._clock.step_index:
+            raise ValueError("Stale or duplicate control-step receipt")
+        if type(proposal_executed) is not bool or not isinstance(
+            action, ControllerAction
+        ):
+            raise TypeError("Expected a controller action and Boolean execution source")
+        if not proposal_executed and not self._allow_external_policy:
+            raise ValueError("This program is qualified for expert execution only")
+        if proposal_executed:
+            proposed, actual = lifecycle.pending_action.value, action.value
+            if isinstance(proposed, torch.Tensor):
+                equal = (
+                    isinstance(actual, torch.Tensor)
+                    and proposed.dtype == actual.dtype
+                    and torch.equal(proposed, actual)
+                )
+            elif isinstance(proposed, TensorDict):
+                equal = (
+                    isinstance(actual, TensorDict)
+                    and proposed.keys() == actual.keys()
+                    and all(
+                        torch.equal(proposed[key], actual[key])
+                        for key in proposed.keys()
+                    )
+                )
+            else:
+                equal = False
+            if not equal:
+                raise ValueError("Executed expert command differs from the proposal")
+            self._record_consumed_action(lifecycle.pending_action)
+            feedback = lifecycle.pending_action.snapshot()
+        else:
+            feedback = ControllerAction(
+                action.value.clone(), metadata={"bridge_action_kind": "external_policy"}
+            )
+            lifecycle.metadata["external_policy_steps"] = (
+                lifecycle.metadata.get("external_policy_steps", 0) + 1
+            )
+        lifecycle.feedback_action = feedback
+        lifecycle.pending_action = None
+        self._clock.advance_after_env_step()
+
+    def abandon_before_reset(self, reason: str) -> None:
+        """Discard proposals when the host is about to reset or destroy the world.
+
+        Args:
+            reason: Explicit host reset/close reason.
+
+        This consumes no action, certifies no success, and cannot be used to
+        resume this bridge. Ordinary execution still uses the demo abort handshake.
+        """
+        if not self._explicit_control_feedback:
+            raise RuntimeError("Only explicit-control bridges can be abandoned")
+        self._closed_for_reset = True
+        lifecycle = self._last_segment_lifecycle
+        if lifecycle is not None:
+            lifecycle.pending_action = None
+            lifecycle.feedback_action = None
+            lifecycle.abort_started = True
+            lifecycle.abort_complete = True
+            runtime = lifecycle.runtime
+            if runtime is not None and not runtime.result.terminal:
+                runtime.cancel(reason)
+        self._sink.discard_pending()
 
     def request_row_rejection(
         self, env_ids: tuple[int, ...], safe_hold: ControllerAction, *, reason: str
@@ -1810,7 +1961,19 @@ class TaskProgramDemoBridge:
         lifecycle.pending_action = action.snapshot()
         lifecycle.yielded_action_count += 1
         yield action
-        if lifecycle.pending_action is not None:
+        if getattr(self, "_explicit_control_feedback", False):
+            if self._closed_for_reset:
+                return
+            if (
+                lifecycle.pending_action is not None
+                or lifecycle.feedback_action is None
+            ):
+                raise RuntimeError(
+                    "The host must confirm the actual control before the next proposal"
+                )
+            action = lifecycle.feedback_action
+            lifecycle.feedback_action = None
+        elif lifecycle.pending_action is not None:
             self._record_consumed_action(action)
             self._clock.advance_after_env_step()
             lifecycle.pending_action = None

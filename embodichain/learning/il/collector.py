@@ -89,6 +89,9 @@ class DaggerCollector:
             CPU tensor trees with pre-action inputs, labels and execution provenance.
         """
         request.validate()
+        validate_collection = getattr(expert, "validate_collection", None)
+        if validate_collection is not None:
+            validate_collection(self.env, auto_reset=self.auto_reset)
         policy.begin_collection(request)
         expert.begin_collection(request)
         if request.stage_probabilities:

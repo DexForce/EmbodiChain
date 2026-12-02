@@ -94,6 +94,11 @@ Human / MLLM / Agent
   -> env.step / recording / acceptance
 ```
 
+For interactive imitation learning, the optional
+[Task Program expert](../supervised-learning/dagger.md) selects explicit host-step
+confirmation on the Gym bridge. Iterator advancement alone does not acknowledge
+commands in that mode; reset abandonment cannot resume the old bridge.
+
 Compilation is provider-independent: it observes no live simulator state and
 generates no controller action. Live grounding occurs only after
 `TaskProgramEnvironmentAdapter` matches the compiled scene/profile/catalog
