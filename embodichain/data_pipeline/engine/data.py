@@ -2478,6 +2478,7 @@ class OnlineDataEngine:
         *,
         anchor_fields: Sequence[str | tuple[str, ...]],
         generator: torch.Generator | None = None,
+        balance: Literal["frames", "episodes"] = "frames",
     ) -> Iterator[TensorDict]:
         """Yield an owned batch and credit each draw only on successful context exit.
 
@@ -2488,9 +2489,21 @@ class OnlineDataEngine:
         repeats the final valid action within each continuity span. Engine
         statistics count delivered anchors as soon as the batch is copied.
         Use :meth:`get_group_release` for the committed counts at recycling.
+
+        Args:
+            batch_size: Number of training anchors, sampled with replacement.
+            horizon: Number of current/future targets per anchor.
+            anchor_fields: Input fields copied at the selected current frame.
+            generator: Optional generator on the buffer device.
+            balance: ``frames`` retains uniform eligible-frame sampling.
+                ``episodes`` gives each unlocked episode equal probability,
+                then samples uniformly among its eligible frames. This avoids
+                starving short expert-labelled fragments of committed draws.
         """
         counts = self._require_groups()
         _validate_group_sample(batch_size, horizon, anchor_fields)
+        if balance not in ("frames", "episodes"):
+            raise ValueError("balance must be frames or episodes")
         with (
             self._lifecycle_condition,
             self._progress.values.get_lock(),
@@ -2514,14 +2527,20 @@ class OnlineDataEngine:
             anchors = valid.nonzero()
             if not len(anchors):
                 raise DataUnavailableError("No unlocked valid group anchors")
-            rows, frames = anchors[
-                torch.randint(
+            if balance == "episodes":
+                frame_counts = torch.bincount(anchors[:, 0], minlength=self.buffer_size)
+                weights = frame_counts[anchors[:, 0]].to(torch.float32).reciprocal()
+                chosen = torch.multinomial(
+                    weights, batch_size, replacement=True, generator=generator
+                )
+            else:
+                chosen = torch.randint(
                     len(anchors),
                     (batch_size,),
                     generator=generator,
                     device=anchors.device,
                 )
-            ].unbind(1)
+            rows, frames = anchors[chosen].unbind(1)
             batch = _group_anchors(
                 buf, valid, continuity, rows, frames, horizon, anchor_fields
             )

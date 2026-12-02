@@ -6,6 +6,12 @@ environment. Supply a Panda URDF with its meshes and the link/joint names in
 to 224 pixels, proprioception and absolute control time. ACT predicts 20
 actions and replans every five controls.
 
+For the cold-start comparison of offline BC, roundwise DAgger, nominal ODS,
+streaming ODS + DAgger, and a frozen DAgger-corpus reference, use the separate
+[matched comparison entry](MATCHED_COMPARISON.md). It fixes the feedback expert,
+q1, objective and collection budgets across its applicable controls; the staged
+entry below retains its existing behavior.
+
 Each input JSON is an object with a `requests` array. Each request contains
 a unique `request_id`, an integer `seed`, seven `arm_joint_offsets`, and an
 `objects` mapping with `blue` and `red` entries. Each object has a `position`

@@ -2998,3 +2998,42 @@ def test_labelled_fragment_rejects_invalid_supervision(bad):
         buf["continuity_id"][0, 2] = 1
     with pytest.raises(ValueError):
         LabelledGroup((3,), (True,), "place").validate(buf)
+
+
+@pytest.mark.parametrize("balance", ["frames", "episodes"])
+def test_group_balance_does_not_starve_a_one_frame_fragment(balance: str) -> None:
+    """A one-frame label and a 100-frame demo can receive equal episode credit."""
+    engine = _make_fake_engine(buffer_size=2, max_episode_steps=100)
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 1
+    engine._group_draw_floor = 192
+    engine._group_counts = [0, 0]
+    engine._last_group_release = None
+    engine._group_batch_active = False
+    b = engine.shared_buffer
+    b["valid"][0, 1:] = False
+    b["ods_episode_id"] = torch.arange(2)[:, None].expand(2, 100).clone()
+    generator = torch.Generator(device="cpu").manual_seed(42)
+    with engine.group_batch(
+        2000, 3, anchor_fields=["obs"], generator=generator, balance=balance
+    ) as batch:
+        ids = batch["ods_episode_id"]
+        fraction = float((ids == 0).float().mean())
+        if balance == "episodes":
+            # Analytical episode probability is 1/2, independently of its length.
+            assert 0.45 < fraction < 0.55
+        else:
+            # Legacy frame probability is 1/101 and stays backward compatible.
+            assert fraction < 0.03
+        assert batch["action_is_pad"][ids == 0].tolist() == [[False, True, True]] * int(
+            (ids == 0).sum()
+        )
+    assert sum(engine._group_counts) == 2000
+    with pytest.raises(ArithmeticError):
+        with engine.group_batch(16, 1, anchor_fields=["obs"], balance=balance):
+            raise ArithmeticError("unsuccessful optimizer")
+    assert sum(engine._group_counts) == 2000
+    engine._lock_index[:] = [0, 1]
+    with engine.group_batch(16, 1, anchor_fields=["obs"], balance=balance) as batch:
+        assert batch["ods_episode_id"].tolist() == [1] * 16

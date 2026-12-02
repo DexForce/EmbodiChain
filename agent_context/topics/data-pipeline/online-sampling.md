@@ -77,6 +77,13 @@ physical scoring. Use `try_refill_group_with_anchors` for bounded RAM replay
 at eviction. It returns owned valid anchors and masked targets before the
 writer can reuse the group. Only newly displaced episodes return copies.
 Applications account for history separately from live slot credits.
+`group_batch(balance="frames")` preserves uniform eligible-frame sampling.
+The optional `balance="episodes"` instead gives each unlocked trajectory equal
+probability before drawing an eligible frame. This prevents short labelled
+fragments from being starved of delivery credits. A producer can finish a
+publication between a consumer's status read and live sampling; adapters that
+keep a separate metadata/replay index must reconcile the owned batch's episode
+IDs before looking up phases or other supervision-only annotations.
 `OnlineDataEngineCfg.camera_color_channels` sets the expert rollout store to
 RGB or RGBA for both camera eyes. The expert writer stores the first three channels in an RGB
 store. Sensors retain their native observation layout.

@@ -13,6 +13,11 @@ handles and returns a new policy snapshot. Task qualification, persistence
 and the supervised objective belong to the respective adapters.
 The dual-camera StackCube example in `examples/learning/act/stack_cube/`
 connects this action contract to grouped ODS publication and ACT training.
+Its `compare.py` entry owns the matched offline, roundwise DAgger and streaming
+ODS study. The [comparison guide](../../../examples/learning/act/stack_cube/MATCHED_COMPARISON.md)
+defines the frozen-corpus references, source-independent learner settings,
+lossless episode archives and paired physical evaluation. Collection and ODS
+delivery credits remain adapter-owned rather than supervised-learner state.
 
 ## Entry points
 
