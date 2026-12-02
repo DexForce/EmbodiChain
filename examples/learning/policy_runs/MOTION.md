@@ -31,6 +31,18 @@ credential for that World. Repeated command IDs retrieve the original receipt
 and conflicting reuse raises `COMMAND_ID_CONFLICT`. An offline stdio service
 can reopen persisted receipts scoped to the original Session ID.
 
+
+Before starting the dedicated UR5 host, prepare its physical grasp labels
+using the same installed SDK, deployment and assets as the host:
+
+```bash
+embodichain affordance precompute-grasp-cache \
+  --gym-config examples/expansion/asset_generalization/configs/cube_platform_pick_place/task.ur5.yaml \
+  --pair eef cube cube_grasp
+```
+
+Use the corresponding DexUni deployment when running the handoff variant.
+
 ## Mount the two MCP servers
 
 For the dedicated motion World, the DexSim MCP server provides status,

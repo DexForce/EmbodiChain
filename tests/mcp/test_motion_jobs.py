@@ -167,6 +167,8 @@ def test_grasp_is_revoked_when_measured_object_moves() -> None:
 def test_ur5_world_rejects_place_after_measured_grasp_loss(tmp_path: Path) -> None:
     """Check the real borrowed UR5 before and after a host-side cube move."""
     from contextlib import ExitStack
+    import subprocess
+    import sys
     import numpy as np
 
     import dexsim
@@ -178,6 +180,24 @@ def test_ur5_world_rejects_place_after_measured_grasp_loss(tmp_path: Path) -> No
     from examples.learning.policy_runs.ur5_motion_host import _DEPLOYMENT
     from examples.learning.policy_runs.ur5_pick_place import _Episode
 
+    # The deployed Pick uses physically validated grasp labels. Build the
+    # backend-specific cache in a separate process before opening our World.
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "embodichain",
+            "affordance",
+            "precompute-grasp-cache",
+            "--gym-config",
+            str(_DEPLOYMENT),
+            "--pair",
+            "eef",
+            "cube",
+            "cube_grasp",
+        ],
+        check=True,
+    )
     config = normalize_config(
         dict(backend="dexsim", renderer="fast-rt", device="cpu", headless=True, dt=0.01)
     )
