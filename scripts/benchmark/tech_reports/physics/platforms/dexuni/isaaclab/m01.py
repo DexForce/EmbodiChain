@@ -128,10 +128,17 @@ def main() -> None:
     """Construct a dynamic MuJoCo/VBD proxy scene and record its preview."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument(
+        "--no-video", action="store_true", help="Run the full replay without rendering"
+    )
+    parser.add_argument("--out", type=Path, help="Separate preview output")
     parser.add_argument("--repeat", type=int, default=1)
     add_launcher_args(parser)
     parser.set_defaults(visualizer=[])
     args = parser.parse_args()
+    if args.measure and args.out is not None:
+        parser.error("--out is only available for previews")
+    render = not (args.measure or args.no_video)
     started = time.perf_counter()
     if args.measure:
         from scripts.benchmark.tech_reports.physics.experiments.dexuni.m01_measurement import (
@@ -140,7 +147,7 @@ def main() -> None:
 
         output = measurement_directory("isaaclab", args.repeat)
     else:
-        output = OUTPUT / "preview/isaaclab"
+        output = args.out or OUTPUT / "preview/isaaclab"
     inputs = load_inputs()
     cfg, mesh, names = inputs["config"], inputs["mesh"], inputs["names"]
     fingers = [n for n in names if "FINGER" in n]
@@ -154,7 +161,7 @@ def main() -> None:
     usd = str(OUTPUT / "inputs/w1_usd/robot/robot.usda")
     beam_usd = OUTPUT / "inputs/beam.usda"
     # The previewed authored mesh stays unchanged while timing.
-    if not args.measure:
+    if not args.measure and (render or not beam_usd.is_file()):
         _write_beam_usd(mesh, cfg, beam_usd)
     pipeline = NewtonCollisionPipelineCfg(
         broad_phase="nxn",
@@ -262,7 +269,7 @@ def main() -> None:
                 pos=tuple(cfg["soft_center"])
             ),
         )
-        if not args.measure:
+        if render:
             light = AssetBaseCfg(
                 prim_path="/World/Light", spawn=sim_utils.DomeLightCfg(intensity=600.0)
             )
@@ -328,7 +335,7 @@ def main() -> None:
         scene.write_data_to_sim()
         scene.update(0.0)
         camera = None
-        if not args.measure:
+        if render:
             camera = scene["camera"]
             camera.set_world_poses_from_view(
                 eyes=torch.tensor([cfg["camera"]["eye"]], device=sim.device),
@@ -434,7 +441,15 @@ def main() -> None:
                 time.perf_counter() - started,
             )
         else:
-            record_preview("isaaclab", inputs, step, readings, capture, diagnostics)
+            record_preview(
+                "isaaclab",
+                inputs,
+                step,
+                readings,
+                capture if render else None,
+                diagnostics,
+                output=output,
+            )
 
 
 if __name__ == "__main__":

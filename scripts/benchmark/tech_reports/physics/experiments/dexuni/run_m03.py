@@ -30,6 +30,10 @@ import time
 
 REPO = Path(__file__).resolve().parents[6]
 sys.path.insert(0, str(REPO))
+
+from scripts.benchmark.tech_reports.physics.experiments.dexuni.paths import (
+    platform_python,
+)
 from scripts.benchmark.tech_reports.physics.experiments.dexuni.m03_common import (
     OUTPUT,
     digest,
@@ -43,8 +47,8 @@ from scripts.benchmark.tech_reports.physics.experiments.dexuni.s04_measurement i
 TECH = REPO / "scripts/benchmark/tech_reports"
 MEASUREMENT = OUTPUT / "measurement"
 PYTHONS = {
-    "embodichain": REPO / ".venv/bin/python",
-    "isaaclab": Path("/home/oem/app/IsaacLab/.venv/bin/python"),
+    "embodichain": platform_python("embodichain"),
+    "isaaclab": platform_python("isaaclab"),
 }
 __all__ = ["prepare", "run_all_benchmarks", "main"]
 

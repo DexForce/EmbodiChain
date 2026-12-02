@@ -38,6 +38,9 @@ from dexsim.engine.newton_physics import (
     ParticleDragControl,
 )
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+from scripts.benchmark.tech_reports.physics.platforms.dexuni.embodichain._replay_articulation import (
+    add_replay_articulation,
+)
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
@@ -194,7 +197,8 @@ def main() -> None:
 
     robot = garment = camera = None
     try:
-        robot = sim.add_articulation(
+        robot = add_replay_articulation(
+            sim,
             ArticulationCfg(
                 uid="w1",
                 fpath=str(preview_robot(OUTPUT / "inputs/w1_v030/robot.urdf", args)),
@@ -206,9 +210,9 @@ def main() -> None:
                     fixed_base=True,
                     self_collision_enabled=True,
                     newton_mimic_stabilizer=False,
-                    newton_force_sdf=True,
                 ),
-            )
+            ),
+            force_sdf=True,
         )
         sim.add_runtime_control(
             lambda arena, index: KinematicJointTrajectoryControl(

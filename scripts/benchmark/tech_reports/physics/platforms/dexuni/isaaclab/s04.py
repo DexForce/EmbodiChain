@@ -135,14 +135,21 @@ def main() -> None:
     """Construct a dynamic MuJoCo/VBD proxy scene and record its preview."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument(
+        "--no-video", action="store_true", help="Run the full replay without rendering"
+    )
+    parser.add_argument("--out", type=Path, help="Separate preview output")
     parser.add_argument("--repeat", type=int, default=1)
     add_launcher_args(parser)
     parser.set_defaults(visualizer=[])
     args = parser.parse_args()
+    if args.measure and args.out is not None:
+        parser.error("--out is only available for previews")
+    render = not (args.measure or args.no_video)
     output = (
         measurement_directory("isaaclab", args.repeat)
         if args.measure
-        else OUTPUT / "preview/isaaclab"
+        else (args.out or OUTPUT / "preview/isaaclab")
     )
     started = time.perf_counter()
     inputs = load_inputs()
@@ -158,7 +165,7 @@ def main() -> None:
     usd = str(OUTPUT / "inputs/w1_usd/robot/robot.usda")
     soft_usd = OUTPUT / "inputs/soft.usda"
     # The approved authored mesh is immutable during measurement.
-    if not args.measure:
+    if not args.measure and (render or not soft_usd.is_file()):
         _write_soft_usd(mesh, cfg, soft_usd)
     pipeline = NewtonCollisionPipelineCfg(
         broad_phase="nxn",
@@ -278,7 +285,7 @@ def main() -> None:
                 pos=tuple(cfg["soft_center"])
             ),
         )
-        if not args.measure:
+        if render:
             light = AssetBaseCfg(
                 prim_path="/World/Light", spawn=sim_utils.DomeLightCfg(intensity=600.0)
             )
@@ -341,7 +348,7 @@ def main() -> None:
         scene.write_data_to_sim()
         scene.update(0.0)
         camera = None
-        if not args.measure:
+        if render:
             camera = scene["camera"]
             camera.set_world_poses_from_view(
                 eyes=torch.tensor([cfg["camera"]["eye"]], device=sim.device),
@@ -451,7 +458,15 @@ def main() -> None:
                 time.perf_counter() - started,
             )
         else:
-            record_preview("isaaclab", inputs, step, readings, capture, diagnostics)
+            record_preview(
+                "isaaclab",
+                inputs,
+                step,
+                readings,
+                capture if render else None,
+                diagnostics,
+                output=output,
+            )
 
 
 if __name__ == "__main__":

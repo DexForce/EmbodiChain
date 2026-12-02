@@ -36,6 +36,10 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[6]
 sys.path.insert(0, str(REPO))
+
+from scripts.benchmark.tech_reports.physics.experiments.dexuni.paths import (
+    platform_python,
+)
 from scripts.benchmark.tech_reports.physics.experiments.dexuni.s04_common import OUTPUT
 from scripts.benchmark.tech_reports.physics.experiments.dexuni.s04_measurement import (
     completion_checks,
@@ -418,8 +422,8 @@ def run_all_benchmarks(resume: bool = False) -> None:
     if [(a["platform"], a["repeat"]) for a in attempts] != plan[: len(attempts)]:
         raise ValueError("Attempts are not a prefix of the serialized plan")
     interpreters = {
-        "embodichain": REPO / ".venv/bin/python",
-        "isaaclab": Path("/home/oem/app/IsaacLab/.venv/bin/python"),
+        "embodichain": platform_python("embodichain"),
+        "isaaclab": platform_python("isaaclab"),
     }
     env = dict(os.environ, PYTHONUNBUFFERED="1")
     manifest = json.loads((OUTPUT / "manifest.json").read_text())

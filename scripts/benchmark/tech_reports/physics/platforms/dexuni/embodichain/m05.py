@@ -34,6 +34,12 @@ import dexsim
 import newton
 from dexsim.engine.newton_physics import KinematicJointTrajectoryControl
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+from dexsim.engine.newton_physics.runtime_control.contact_material import (
+    resolve_contact_shape_ids,
+)
+from scripts.benchmark.tech_reports.physics.platforms.dexuni.embodichain._replay_articulation import (
+    add_replay_articulation,
+)
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
@@ -157,7 +163,8 @@ def main() -> None:
 
     robot = bag = block = camera = None
     try:
-        robot = sim.add_articulation(
+        robot = add_replay_articulation(
+            sim,
             ArticulationCfg(
                 uid="w1",
                 fpath=str(preview_robot(OUTPUT / "inputs/w1_v030/robot.urdf", args)),
@@ -168,9 +175,9 @@ def main() -> None:
                 root_props=ArticulationRootPropertiesCfg(
                     fixed_base=True,
                     newton_mimic_stabilizer=False,
-                    newton_force_sdf=contact["robot_force_sdf"],
                 ),
-            )
+            ),
+            force_sdf=contact["robot_force_sdf"],
         )
         sim.add_runtime_control(
             lambda arena, index: KinematicJointTrajectoryControl(
@@ -345,9 +352,12 @@ def main() -> None:
         selected = set(face_pairs[:, 1]) | set(edge_pairs[:, 1])
         full_surface = {}
         for name in ("table", "rigid_block", *contact["full_surface_contact_links"]):
-            found = {
-                i for i, label in enumerate(pipeline.model.shape_label) if name in label
-            }
+            target, links = (
+                ("arena_0/w1", (name,))
+                if name in contact["full_surface_contact_links"]
+                else (f"arena_0/{name}", None)
+            )
+            found = set(resolve_contact_shape_ids(sim.spawn_result, target, links))
             if not found or not found <= selected:
                 raise RuntimeError(f"Missing M05 full-surface contact for {name}")
             full_surface[name] = True

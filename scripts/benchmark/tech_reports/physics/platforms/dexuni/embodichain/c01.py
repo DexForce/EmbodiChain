@@ -40,6 +40,12 @@ from dexsim.engine.newton_physics import (
     KinematicJointTrajectoryControl,
 )
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+from dexsim.engine.newton_physics.runtime_control.contact_material import (
+    resolve_contact_shape_ids,
+)
+from scripts.benchmark.tech_reports.physics.platforms.dexuni.embodichain._replay_articulation import (
+    add_replay_articulation,
+)
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
@@ -231,7 +237,8 @@ def main() -> None:
                 ),
             )
 
-        robot = sim.add_articulation(
+        robot = add_replay_articulation(
+            sim,
             ArticulationCfg(
                 uid="w1",
                 fpath=str(preview_robot(output / "inputs/w1_v030/robot.urdf", args)),
@@ -241,9 +248,9 @@ def main() -> None:
                 root_props=ArticulationRootPropertiesCfg(
                     fixed_base=True,
                     newton_mimic_stabilizer=False,
-                    newton_force_sdf=True,
                 ),
-            )
+            ),
+            force_sdf=True,
         )
         sim.add_runtime_control(
             lambda arena, index: KinematicJointTrajectoryControl(
@@ -350,7 +357,7 @@ def main() -> None:
                 uid="bread",
                 shape=MeshCfg(
                     vertices=mesh["bread_vertices"],
-                    compute_uv=True,
+                    compute_uv=not args.no_video,
                     visual_material=VisualMaterialCfg(
                         uid="bread",
                         base_color=[1.0, 1.0, 1.0, 1.0],
@@ -504,26 +511,24 @@ def main() -> None:
         selected = set(faces[:, 1]) | set(edges[:, 1])
         surface_audit = {}
         for name in scene["full_surface_contact_targets"]:
-            found = {
-                i for i, label in enumerate(pipeline.model.shape_label) if name in label
-            }
+            found = set(
+                resolve_contact_shape_ids(sim.spawn_result, f"arena_0/{name}", None)
+            )
             if not found or not found <= selected:
                 raise RuntimeError(f"Missing C01 full-surface support: {name}")
             surface_audit[name] = sorted(found)
         finger_shapes = {
-            i
-            for i, label in enumerate(pipeline.model.shape_label)
-            if any(
-                n in label
-                for n in (
-                    "left_finger1",
-                    "left_finger2",
-                    "right_finger1",
-                    "right_finger2",
+            side: [
+                int(index)
+                for index in resolve_contact_shape_ids(
+                    sim.spawn_result,
+                    "arena_0/w1",
+                    (f"{side}_finger1", f"{side}_finger2"),
                 )
-            )
+            ]
+            for side in ("left", "right")
         }
-        if finger_shapes & selected:
+        if any(not ids or selected.intersection(ids) for ids in finger_shapes.values()):
             raise RuntimeError("C01 fingers must use per-node contact")
         # Read the initialized Newton arrays, not just the requested configs.
         material_ids = model.dexuni.particle_material_id.numpy()
@@ -659,12 +664,7 @@ def main() -> None:
             value = dict(sim.spawn_result.get_solver_diagnostics())
             ke = model.shape_material_ke.numpy()
             finger_ke = {}
-            for side in ("left", "right"):
-                indices = [
-                    i
-                    for i, label in enumerate(model.shape_label)
-                    if any(f"{side}_finger{n}" in label for n in (1, 2))
-                ]
+            for side, indices in finger_shapes.items():
                 if not indices or not np.allclose(
                     ke[indices], contact[f"{side}_finger_ke"]
                 ):

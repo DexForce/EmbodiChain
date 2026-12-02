@@ -1,6 +1,11 @@
 # Environment and data setup
 
-This suite depends on [DexSim adaptation PR #829](https://github.com/DexForce/EmbodiChain/pull/829), including commit `1eef39896e8bbcb1e092bfab553fbbb8812fc478`. The report-only PR targets main and should be reviewed separately; full simulation requires that adaptation.
+The current EmbodiChain workers use the source-resolution and runtime
+contracts from [DexSim adaptation PR #829](https://github.com/DexForce/EmbodiChain/pull/829)
+and were revalidated with [PR #1306](https://github.com/DexForce/EmbodiChain/pull/1306)
+and the local `py312` DexSim development build. See the PR validation for the
+specific SDK revision. The archived comparisons keep their original runtime
+identities.
 
 EmbodiChain workers use the repository Python environment. Isaac Lab workers
 use a separate Isaac Lab/Newton installation. Native DexSim adapters are
@@ -78,6 +83,25 @@ Asset restoration does not install the simulator environments or rewrite
 remaining SDK/interpreter paths; see portability limits above. Native geometry
 regeneration is a separate diagnostic workflow and can still need its original
 source checkout. No downloads or hashing occur in timed simulation loops.
+
+## Full headless replay
+
+Restore the pinned inputs and run each worker from the repository root in its
+platform environment. Use an independent output directory for each new replay.
+
+- S01-C/T, S02 and S03 use `--images none --kind full --out-root PATH`. Set
+  `DEXUNI_ALLOW_PILOT=1` and `DEXUNI_INPUT_ROOT` to the matching restored
+  `inputs/` directory. S01-C/T share `s01_fixed_five`. S03 resolves the
+  converted Franka USD from that same input tree.
+- M01–M05, S04, C01 and C02 accept `--no-video --out PATH` on EmbodiChain.
+  M06 uses `--no-video --out-dir PATH` with a new subdirectory of the task's
+  `preview/` or `history/` tree.
+- Batch launchers select the current Python for EmbodiChain and accept explicit
+  `DEXUNI_EMBODICHAIN_PYTHON` and `DEXUNI_ISAACLAB_PYTHON` overrides.
+  Set `DEXUNI_EMBODICHAIN_PYTHON` when the Isaac Lab C02 worker needs to launch
+  the reference IK process in the EmbodiChain environment.
+- Headless replays validate the runtime and frozen trajectory. The archived
+  five-repeat measurements retain their original protocol and results.
 
 ## Offline checks
 

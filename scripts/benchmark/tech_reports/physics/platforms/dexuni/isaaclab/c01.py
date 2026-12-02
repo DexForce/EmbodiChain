@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 """Audit native Isaac Lab/Newton support for C01's sealed isothermal cavity.
 
-Run: /home/oem/app/IsaacLab/.venv/bin/python scripts/benchmark/tech_reports/physics/platforms/dexuni/isaaclab/m05.py
+Run: /home/oem/app/IsaacLab/.venv/bin/python scripts/benchmark/tech_reports/physics/platforms/dexuni/isaaclab/c01.py
 The installed native VBD has no cavity pressure term. Save the evidence and
 report this limitation; a plain closed cloth mesh is not an equivalent C01.
 No simulation, fabricated video, custom pressure solver, or timing is produced.
@@ -42,11 +42,15 @@ __all__ = ["main"]
 def main() -> None:
     """Record versioned API and source evidence for this experiment's limit."""
     parser = argparse.ArgumentParser(description=__doc__)
+    reference = (
+        Path(__file__).resolve().parents[4].parents[2]
+        / "outputs/benchmarks/tech_reports/dexuni/c01_supermarket_packing"
+    )
+    parser.add_argument("--reference", type=Path, default=reference)
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(__file__).resolve().parents[4].parents[2]
-        / "outputs/benchmarks/tech_reports/dexuni/c01_supermarket_packing/analysis/isaaclab_support.json",
+        default=reference / "analysis/isaaclab_support.json",
     )
     parser.add_argument(
         "--isaaclab-source",
@@ -107,7 +111,7 @@ def main() -> None:
         raise RuntimeError(
             "Pressure API candidates found; review before classifying support"
         )
-    native_manifest = args.out.parents[1] / "manifest.json"
+    native_manifest = args.reference / "manifest.json"
     reference = json.loads(native_manifest.read_text())
     audit = dict(
         task="C01",

@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 """Share the reference feedback planner across Python runtimes.
 
-Only kinematic IK runs in this native 3.11 process. The requesting platform
+Only kinematic IK runs in the configured EmbodiChain interpreter. The requesting platform
 owns every cloth and rigid-body physics step; IPC contains observed bag nodes
 and returned joint/TCP targets, never commanded particle or payload poses.
 An explicit trajectory JSON may adjust only the robot targets for Isaac trials.
@@ -26,7 +26,6 @@ import argparse
 import importlib.util
 import json
 from multiprocessing.connection import Client, Listener
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -37,9 +36,6 @@ from typing import Any
 import numpy as np
 
 __all__ = ["ReferenceController"]
-REPO = Path("/home/oem/code/repos/EmbodiChain")
-SDK = "/home/oem/code/repos/dexsimforembodychain/dexsim/modules/dexsim/build_Release/lib/python_package"
-NEWTON = "/home/oem/miniconda3/envs/dexsim1/lib/python3.11/site-packages"
 
 
 class _TrajectoryTargets:
@@ -223,37 +219,56 @@ class ReferenceController:
     """Use the original kinematic controller while keeping physics local."""
 
     def __init__(self, output: Path) -> None:
+        from scripts.benchmark.tech_reports.physics.experiments.dexuni.paths import (
+            platform_python,
+        )
+
         self.directory = Path(tempfile.mkdtemp(prefix="c02_ctrl_"))
         address = str(self.directory / "socket")
-        self.log = (output / "analysis/controller.log").open("w")
-        env = os.environ.copy()
-        env["PYTHONPATH"] = SDK + ":" + NEWTON
-        self.process = subprocess.Popen(
-            [
-                str(REPO / ".venv/bin/python"),
-                str(output / "source/c02_controller.py"),
-                "--serve",
-                str(output),
-                "--address",
-                address,
-            ],
-            env=env,
-            stdout=self.log,
-            stderr=subprocess.STDOUT,
-        )
-        for _ in range(600):
-            if self.process.poll() is not None:
-                raise RuntimeError(
-                    "Reference IK process failed; see analysis/controller.log"
+        log_path = output / "analysis/controller.log"
+        self.log = log_path.open("w")
+        process = None
+        connection = None
+        try:
+            process = subprocess.Popen(
+                [
+                    str(platform_python("embodichain")),
+                    str(output / "source/c02_controller.py"),
+                    "--serve",
+                    str(output),
+                    "--address",
+                    address,
+                ],
+                stdout=self.log,
+                stderr=subprocess.STDOUT,
+            )
+            for _ in range(600):
+                if process.poll() is not None:
+                    raise RuntimeError(f"Reference IK process failed. See {log_path}")
+                if Path(address).exists():
+                    break
+                time.sleep(0.1)
+            else:
+                raise TimeoutError(
+                    f"Reference IK process did not start. See {log_path}"
                 )
-            if Path(address).exists():
-                break
-            time.sleep(0.1)
-        else:
-            self.process.terminate()
-            raise TimeoutError("Reference IK startup")
-        self.connection = Client(address, family="AF_UNIX", authkey=b"c02-reference")
-        meta = self.connection.recv()
+            connection = Client(address, family="AF_UNIX", authkey=b"c02-reference")
+            meta = connection.recv()
+        except BaseException:
+            if connection is not None:
+                connection.close()
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            self.log.close()
+            shutil.rmtree(self.directory, ignore_errors=True)
+            raise
+        self.process = process
+        self.connection = connection
         self.joint_names = meta["joint_names"]
         self.initial_joint_positions = meta["initial"]
         self.targets = meta["targets"]

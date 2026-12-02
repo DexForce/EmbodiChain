@@ -36,6 +36,9 @@ import warp as wp
 from dexsim.engine.newton_physics import RealtimeKinematicJointControl
 from dexsim.engine.newton_physics.runtime_control.base import GraphRuntimeControl
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+from scripts.benchmark.tech_reports.physics.platforms.dexuni.embodichain._replay_articulation import (
+    add_replay_articulation,
+)
 from embodichain.utils import configclass
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
@@ -213,7 +216,8 @@ def main() -> None:
                 mass_props=MassPropertiesCfg(density=density),
             )
 
-        robot = sim.add_articulation(
+        robot = add_replay_articulation(
+            sim,
             ArticulationCfg(
                 uid="w1",
                 fpath=str(urdf),
@@ -223,7 +227,6 @@ def main() -> None:
                 attrs=attrs(1.2),
                 root_props=ArticulationRootPropertiesCfg(
                     fixed_base=True,
-                    newton_kinematic=True,
                     newton_mimic_stabilizer=False,
                 ),
                 link_attrs={
@@ -231,7 +234,8 @@ def main() -> None:
                         link_names_expr=hands, attrs=attrs(1.2, 0.0015)
                     )
                 },
-            )
+            ),
+            kinematic=True,
         )
         control = RealtimeKinematicJointControl(
             "arena_0/w1",

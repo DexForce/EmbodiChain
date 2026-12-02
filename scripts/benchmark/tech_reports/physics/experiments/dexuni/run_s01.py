@@ -36,6 +36,12 @@ import time
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[6]
+sys.path.insert(0, str(REPO))
+
+from scripts.benchmark.tech_reports.physics.experiments.dexuni.paths import (
+    platform_python,
+)
+
 TECH = REPO / "scripts/benchmark/tech_reports"
 PLATFORMS = ("embodichain", "isaaclab")
 __all__ = ["summarize_steps", "main"]
@@ -311,8 +317,8 @@ def main() -> None:
         PYTHONUNBUFFERED="1",
     )
     python = {
-        "embodichain": REPO / ".venv/bin/python",
-        "isaaclab": Path.home() / "app/IsaacLab/.venv/bin/python",
+        "embodichain": platform_python("embodichain"),
+        "isaaclab": platform_python("isaaclab"),
     }
     attempts: list[dict] = []
     (batch / "logs").mkdir()

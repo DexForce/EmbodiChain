@@ -42,11 +42,15 @@ __all__ = ["main"]
 def main() -> None:
     """Record versioned API and source evidence for this experiment's limit."""
     parser = argparse.ArgumentParser(description=__doc__)
+    reference = (
+        Path(__file__).resolve().parents[4].parents[2]
+        / "outputs/benchmarks/tech_reports/dexuni/m05_inflatable_pouch_load"
+    )
+    parser.add_argument("--reference", type=Path, default=reference)
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(__file__).resolve().parents[4].parents[2]
-        / "outputs/benchmarks/tech_reports/dexuni/m05_inflatable_pouch_load/analysis/isaaclab_support.json",
+        default=reference / "analysis/isaaclab_support.json",
     )
     parser.add_argument(
         "--isaaclab-source",
@@ -107,7 +111,7 @@ def main() -> None:
         raise RuntimeError(
             "Pressure API candidates found; review before classifying support"
         )
-    native_manifest = args.out.parents[1] / "manifest.json"
+    native_manifest = args.reference / "manifest.json"
     reference = json.loads(native_manifest.read_text())
     audit = dict(
         task="M05",

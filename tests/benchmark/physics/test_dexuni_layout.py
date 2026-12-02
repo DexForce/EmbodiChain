@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +47,62 @@ def test_source_and_output_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
         == REPO / "outputs/benchmarks/tech_reports/dexuni/development/s01t"
     )
     assert not any(name in sys.modules for name in ("dexsim", "isaaclab"))
+
+
+def test_platform_workers_follow_configured_interpreters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEXUNI_EMBODICHAIN_PYTHON", raising=False)
+    assert paths.platform_python("embodichain") == Path(sys.executable)
+    for platform in ("embodichain", "isaaclab"):
+        interpreter = tmp_path / platform / "bin/python"
+        monkeypatch.setenv(f"DEXUNI_{platform.upper()}_PYTHON", str(interpreter))
+        assert paths.platform_python(platform) == interpreter
+
+
+@pytest.mark.parametrize("eager", (True, False))
+def test_replay_options_preserve_source_collision_settings(eager: bool) -> None:
+    spawn = pytest.importorskip("dexsim.spawn")
+    from scripts.benchmark.tech_reports.physics.platforms.dexuni.embodichain._replay_articulation import (
+        add_replay_articulation,
+    )
+
+    collision = SimpleNamespace(newton=None)
+    descriptor = SimpleNamespace(
+        newton_kinematic=False, links=[SimpleNamespace(collisions=[collision])]
+    )
+    pending = []
+
+    def configure_source(source):
+        source.links[0].collisions[0].newton = spawn.NewtonCollisionDesc(
+            gap=0.001, force_sdf=False
+        )
+
+    def declare(kind, uid, source, *, configure_source):
+        if eager:
+            configure_source(source)
+        else:
+            pending.append(configure_source)
+
+    scene = SimpleNamespace(declare=declare)
+
+    def add_articulation(cfg):
+        scene.declare(
+            "articulation", "w1", descriptor, configure_source=configure_source
+        )
+        return descriptor
+
+    sim = SimpleNamespace(_spawn_scene=scene, add_articulation=add_articulation)
+    assert (
+        add_replay_articulation(sim, object(), force_sdf=True, kinematic=True)
+        is descriptor
+    )
+    for configure in pending:
+        configure(descriptor)
+    assert descriptor.newton_kinematic
+    assert collision.newton.force_sdf
+    assert collision.newton.gap == pytest.approx(0.001)
+    assert scene.declare is declare
 
 
 def test_input_override_is_resolved_without_creation(

@@ -243,10 +243,17 @@ def main() -> None:
     """Construct the kinematic W1 + VBD cloth scene and record its preview."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument(
+        "--no-video", action="store_true", help="Run the full replay without rendering"
+    )
+    parser.add_argument("--out", type=Path, help="Separate preview output")
     parser.add_argument("--repeat", type=int, default=1)
     add_launcher_args(parser)
     parser.set_defaults(visualizer=[])
     args = parser.parse_args()
+    if args.measure and args.out is not None:
+        parser.error("--out is only available for previews")
+    render = not (args.measure or args.no_video)
     started = time.perf_counter()
     measure_dir = None
     if args.measure:
@@ -261,7 +268,7 @@ def main() -> None:
     usd = str(OUTPUT / "inputs/w1_usd/robot/robot.usda")
     cloth_usd = OUTPUT / "inputs/cloth.usda"
     # The previewed authored mesh stays unchanged while timing.
-    if not args.measure:
+    if not args.measure and (render or not cloth_usd.is_file()):
         _write_cloth_usd(mesh, cloth_cfg["color"], cloth_usd)
     contact = cfg["self_contact"]
     physics = NewtonCfg(
@@ -339,7 +346,7 @@ def main() -> None:
                 pos=tuple(float(v) for v in CLOTH_CENTER)
             ),
         )
-        if not args.measure:
+        if render:
             light = AssetBaseCfg(
                 prim_path="/World/Light", spawn=sim_utils.DomeLightCfg(intensity=600.0)
             )
@@ -406,7 +413,11 @@ def main() -> None:
             model = NewtonManager.get_model()
             if np.any(model.particle_inv_mass.numpy() <= 0):
                 raise RuntimeError("All M02 cloth nodes must remain dynamic")
-            output = measure_dir if args.measure else OUTPUT / "preview/isaaclab"
+            output = (
+                measure_dir
+                if args.measure
+                else (args.out or OUTPUT / "preview/isaaclab")
+            )
             output.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(
                 output / "model.npz",
@@ -442,7 +453,7 @@ def main() -> None:
             scene.write_data_to_sim()
             scene.update(0.0)
             camera = None
-            if not args.measure:
+            if render:
                 camera = scene["camera"]
                 camera.set_world_poses_from_view(
                     eyes=torch.tensor([camera_cfg["eye"]], device=sim.device),
@@ -529,7 +540,15 @@ def main() -> None:
                     time.perf_counter() - started,
                 )
             else:
-                record_preview("isaaclab", inputs, step, readings, capture, diagnostics)
+                record_preview(
+                    "isaaclab",
+                    inputs,
+                    step,
+                    readings,
+                    capture if render else None,
+                    diagnostics,
+                    output=output,
+                )
     finally:
         NewtonM02VBDManager.replay = None
 

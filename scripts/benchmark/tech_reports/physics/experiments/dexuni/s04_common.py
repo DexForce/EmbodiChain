@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
@@ -106,7 +107,7 @@ def record_preview(
     inputs: dict,
     step: Callable[[int], None],
     readings: Callable[[], dict[str, np.ndarray]],
-    capture: Callable[[], np.ndarray],
+    capture: Callable[[], np.ndarray] | None,
     diagnostics: Callable[[], dict],
     *,
     output: Path | None = None,
@@ -118,13 +119,10 @@ def record_preview(
         inputs: Frozen scene and named joint command arrays.
         step: Advance one outer step with the indexed joint target.
         readings: Read positions without changing simulation state.
-        capture: Render the current state to an RGB array.
+        capture: Render an RGB frame, or None for a headless replay.
         diagnostics: Read initialized physics settings and graph state.
         output: Optional separate preview directory.
     """
-    import imageio.v2 as imageio
-    from PIL import Image, ImageDraw, ImageFont
-
     output = output or OUTPUT / "preview" / platform
     output.mkdir(parents=True, exist_ok=True)
     config = inputs["config"]
@@ -142,10 +140,6 @@ def record_preview(
         },
     }
     states: dict[str, list] = {}
-    try:
-        font = ImageFont.truetype("DejaVuSans.ttf", 20)
-    except OSError:
-        font = ImageFont.load_default()
     phases = (
         (2.8, "approach"),
         (4.3, "close"),
@@ -157,13 +151,25 @@ def record_preview(
         (12.01, "observe"),
     )
     try:
-        with imageio.get_writer(
-            str(output / "video.mp4"),
-            fps=30,
-            codec="libx264",
-            quality=8,
-            macro_block_size=2,
-        ) as writer:
+        with ExitStack() as stack:
+            writer = None
+            if capture is not None:
+                import imageio.v2 as imageio
+                from PIL import Image, ImageDraw, ImageFont
+
+                try:
+                    font = ImageFont.truetype("DejaVuSans.ttf", 20)
+                except OSError:
+                    font = ImageFont.load_default()
+                writer = stack.enter_context(
+                    imageio.get_writer(
+                        str(output / "video.mp4"),
+                        fps=30,
+                        codec="libx264",
+                        quality=8,
+                        macro_block_size=2,
+                    )
+                )
             for frame in range(config["steps"] + 1):
                 if frame:
                     step(frame)
@@ -177,7 +183,7 @@ def record_preview(
                     if not np.isfinite(array).all():
                         raise ValueError(f"Nonfinite {name} at frame {frame}")
                     states.setdefault(name, []).append(array.copy())
-                if frame % 2 == 0:
+                if capture is not None and writer is not None and frame % 2 == 0:
                     image = Image.fromarray(
                         np.asarray(capture(), dtype=np.uint8)[..., :3]
                     )

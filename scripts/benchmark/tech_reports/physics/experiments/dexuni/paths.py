@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import sys
 
 __all__ = [
     "REPO_ROOT",
@@ -33,6 +34,7 @@ __all__ = [
     "OUTPUTS",
     "input_dir",
     "output_dir",
+    "platform_python",
     "franka_usd",
     "frozen_robot_urdf",
     "require_pilot",
@@ -45,6 +47,24 @@ PLATFORMS = TECH_ROOT / "physics/platforms/dexuni"
 ASSETS = TECH_ROOT / "assets/physics/dexuni"
 OUTPUTS = TECH_ROOT.parents[2] / "outputs/benchmarks/tech_reports/dexuni"
 _TASKS = {"s01c", "s01t", "s02", "s03"}
+
+
+def platform_python(platform: str) -> Path:
+    """Return the configured worker interpreter for one platform.
+
+    Args:
+        platform: EmbodiChain or Isaac Lab worker name.
+
+    Returns:
+        The selected interpreter path, with home-directory expansion.
+    """
+    if platform == "embodichain":
+        return Path(os.getenv("DEXUNI_EMBODICHAIN_PYTHON", sys.executable)).expanduser()
+    if platform == "isaaclab":
+        return Path(
+            os.getenv("DEXUNI_ISAACLAB_PYTHON", "~/app/IsaacLab/.venv/bin/python")
+        ).expanduser()
+    raise ValueError(f"Unknown benchmark platform: {platform!r}")
 
 
 def input_dir(task: str) -> Path:

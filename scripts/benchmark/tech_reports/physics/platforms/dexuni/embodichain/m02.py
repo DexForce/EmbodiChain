@@ -91,12 +91,16 @@ def main() -> None:
     """Create all objects through SimulationManager and record one episode."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument(
+        "--no-video", action="store_true", help="Run the full replay without rendering"
+    )
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument(
         "--robot-urdf", type=Path, help="Alternate robot for a separate untimed preview"
     )
     parser.add_argument("--out", type=Path, help="Separate preview output")
     args = parser.parse_args()
+    render = not (args.measure or args.no_video)
     if args.measure and (args.out is not None or args.robot_urdf is not None):
         parser.error("Preview overrides cannot be used with --measure")
     started = time.perf_counter()
@@ -123,7 +127,7 @@ def main() -> None:
             robot_ik_gizmo=None,
             render_cfg=(
                 RenderCfg(renderer="no-render")
-                if args.measure
+                if not render
                 else RenderCfg(renderer="rt", spp=4)
             ),
             physics_cfg=NewtonPhysicsCfg(
@@ -226,7 +230,7 @@ def main() -> None:
         )
         camera = None
         fx = width / 2 / np.tan(np.deg2rad(camera_cfg["hfov"]) / 2)
-        if not args.measure:
+        if render:
             sim.add_light(
                 LightCfg(
                     uid="key",
@@ -361,7 +365,7 @@ def main() -> None:
                 inputs,
                 step,
                 readings,
-                capture,
+                capture if render else None,
                 diagnostics,
                 output=output,
             )
