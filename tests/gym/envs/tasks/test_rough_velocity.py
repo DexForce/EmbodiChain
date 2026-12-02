@@ -1630,3 +1630,57 @@ def test_fused_contact_history_and_times_matches_pytorch_bit_exact() -> None:
             wp_f, wp_h, 0.02, wp_air, wp_cnt, wp_lair, wp_lcnt, cache=cache
         )
         assert cache["contact"][1] is None and prev_cmd is not None
+
+
+def test_push_interval_countdown_matches_naive_and_invalidates_on_external_write():
+    def make_env():
+        env = object.__new__(RoughVelocityEnv)
+        env.cfg = SimpleNamespace(randomization=True, sim_steps_per_control=4)
+        env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+        env.sim = SimpleNamespace(device=torch.device("cpu"))
+        env._locomotion_generator = torch.Generator(device="cpu").manual_seed(123)
+        env._push_remaining = torch.tensor([0.10, 0.25, 0.50, 1.00], dtype=torch.float32)
+        env._push_steps_until_check = 0
+        env._push_remaining_tracked = None
+        env._push_remaining_version = None
+        env._state_cache = None
+        env._reference_scan_reuse = None
+        env._observation_cache = None
+        root_vel = torch.zeros((4, 6), dtype=torch.float32)
+        pushes: list[tuple[int, list[int], torch.Tensor]] = []
+        step_idx = [0]
+
+        def set_state(**kwargs):
+            pushes.append((step_idx[0], kwargs["env_ids"].tolist(), kwargs["root_velocity"].clone()))
+
+        env.robot = SimpleNamespace(
+            body_data=SimpleNamespace(root_vel=root_vel), set_state=set_state
+        )
+        return env, pushes, step_idx
+
+    env_fast, pushes_fast, step_fast = make_env()
+    env_ref, pushes_ref, step_ref = make_env()
+
+    for step in range(80):
+        step_fast[0] = step
+        step_ref[0] = step
+        # Reference disables countdown every step so naive nonzero runs every step.
+        env_ref._push_steps_until_check = 0
+        env_ref._push_remaining_tracked = None
+        env_fast._apply_reference_interval_events()
+        env_ref._apply_reference_interval_events()
+
+    assert len(pushes_fast) == len(pushes_ref) and len(pushes_fast) == 4
+    for (s1, ids1, v1), (s2, ids2, v2) in zip(pushes_fast, pushes_ref):
+        assert s1 == s2 and ids1 == ids2
+        torch.testing.assert_close(v1, v2, atol=0.0, rtol=0.0)
+    torch.testing.assert_close(
+        env_fast._push_remaining, env_ref._push_remaining, atol=0.0, rtol=0.0
+    )
+
+    # External direct mutation of _push_remaining must invalidate cached bound immediately.
+    assert env_fast._push_steps_until_check > 10
+    env_fast._push_remaining[2] = 0.01
+    step_fast[0] = 80
+    env_fast._apply_reference_interval_events()
+    assert pushes_fast[-1][0] == 80 and pushes_fast[-1][1] == [2]

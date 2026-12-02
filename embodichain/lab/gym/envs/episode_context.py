@@ -168,11 +168,29 @@ class EpisodeContext:
 
     @contextmanager
     def _validated_ids_scope(
-        self, env_ids: Sequence[int] | torch.Tensor | slice | None
+        self,
+        env_ids: Sequence[int] | torch.Tensor | slice | None,
+        *,
+        rows: tuple[int, ...] | None = None,
     ) -> Iterator[torch.Tensor]:
         """Validate a selection once and reuse its owned tensor and host rows in scope."""
         self._assert_thread()
-        ids, rows = self._ids_and_rows(env_ids)
+        if (
+            rows is not None
+            and isinstance(env_ids, torch.Tensor)
+            and env_ids.ndim == 1
+            and env_ids.dtype in (torch.int32, torch.int64)
+            and len(rows) == int(env_ids.numel())
+        ):
+            if any(type(value) is not int for value in rows):
+                raise ValueError("Environment IDs must be integers.")
+            if len(set(rows)) != len(rows) or (
+                rows and (min(rows) < 0 or max(rows) >= self._count)
+            ):
+                raise ValueError("Environment IDs must be unique valid rows.")
+            ids = env_ids.to(device=self._device, dtype=torch.long).clone()
+        else:
+            ids, rows = self._ids_and_rows(env_ids)
         version = None if ids.is_inference() else ids._version
         self._scoped_ids.append((ids, version, rows))
         try:

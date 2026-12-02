@@ -141,10 +141,14 @@ class _AutoResetOptions(dict[str, Any]):
     """Keep detached step reports with the internal reset that consumes them."""
 
     def __init__(
-        self, reset_ids: torch.Tensor, outcomes: dict[int, dict[str, Any]] | None
+        self,
+        reset_ids: torch.Tensor,
+        outcomes: dict[int, dict[str, Any]] | None,
+        host_env_ids: tuple[int, ...] | None = None,
     ) -> None:
         super().__init__(reset_ids=reset_ids)
         self.outcomes = outcomes
+        self.host_env_ids = host_env_ids
 
 
 class BaseEnv(gym.Env):
@@ -1041,6 +1045,7 @@ class BaseEnv(gym.Env):
             request.preserve_before_reset(request.live)
         is_auto_reset = isinstance(options, _AutoResetOptions)
         step_outcomes = options.outcomes if is_auto_reset else None
+        auto_host_ids = options.host_env_ids if is_auto_reset else None
         options = {} if options is None else dict(options)
         options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
@@ -1056,9 +1061,13 @@ class BaseEnv(gym.Env):
         context = self.episode_context
         raw_reset_ids = options.pop("reset_ids", None)
         ids_scope = (
-            context._validated_ids_scope(raw_reset_ids)
-            if hasattr(context, "_validated_ids_scope")
-            else nullcontext(context._ids(raw_reset_ids))
+            context._validated_ids_scope(raw_reset_ids, rows=auto_host_ids)
+            if hasattr(context, "_validated_ids_scope") and auto_host_ids is not None
+            else (
+                context._validated_ids_scope(raw_reset_ids)
+                if hasattr(context, "_validated_ids_scope")
+                else nullcontext(context._ids(raw_reset_ids))
+            )
         )
         with ids_scope as reset_ids:
             if "commit_env_ids" in options:
@@ -1340,6 +1349,18 @@ class BaseEnv(gym.Env):
                     step_outcomes = self._seal_step_outcomes(
                         reset_env_ids, terminateds, truncateds, info
                     )
+                    sealed_rows = getattr(self, "_last_sealed_step_rows", None)
+                    host_reset_ids = None
+                    if sealed_rows is not None:
+                        self._last_sealed_step_rows = None
+                        s_tensor, s_ver, s_host = sealed_rows
+                        cur_ver = (
+                            None
+                            if reset_env_ids.is_inference()
+                            else reset_env_ids._version
+                        )
+                        if s_tensor is reset_env_ids and s_ver == cur_ver:
+                            host_reset_ids = s_host
                     if not no_auto_reset:
                         # Snapshot completed rows before reset reuses buffers.
                         info["terminal_env_ids"] = reset_env_ids.clone()
@@ -1358,7 +1379,9 @@ class BaseEnv(gym.Env):
                                 # An outer wrapper may truncate the remaining rows.
                                 request.preserve_before_reset(obs)
                             obs, reset_info = self.reset(
-                                options=_AutoResetOptions(reset_env_ids, step_outcomes)
+                                options=_AutoResetOptions(
+                                    reset_env_ids, step_outcomes, host_reset_ids
+                                )
                             )
                         if reset_info.get("reset_episode_outcomes"):
                             info.setdefault("terminal_outcomes", {}).update(

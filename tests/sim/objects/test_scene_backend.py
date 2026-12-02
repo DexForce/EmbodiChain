@@ -1591,3 +1591,41 @@ def test_scene_root_pose_reads_preserve_stream_order_and_public_layout():
         torch.testing.assert_close(second, torch.cat((native[:, 4:], native[:, :4]), dim=1))
     b.synchronize()
     assert buffers[0] is buffers[1] and buffers[1] is not buffers[2]
+
+
+def test_scene_articulation_full_permutation_apply_skips_fetch_and_preserves_inference_safety():
+    batch = _ArticulationBatch()
+    fetches = 0
+
+    def counted_fetch(out):
+        nonlocal fetches
+        fetches += 1
+        out.copy_(batch.target_position)
+        return len(batch)
+
+    batch.fetch_joint_target_position = counted_fetch
+    view = SceneArticulationView(SimpleNamespace(backend="newton"), batch, torch.device("cpu"))
+    values = torch.tensor([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]])
+
+    # Inside inference_mode with full host permutation (2, 0, 1): skips fetch, writes exact inverse map.
+    with torch.inference_mode():
+        view.apply_state(None, (2, 0, 1), target_qpos=values)
+    assert fetches == 0
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[20.0, 30.0, 10.0], [50.0, 60.0, 40.0]])
+    )
+
+    # Exiting inference_mode must still allow in-place reuse of the cached scratch buffer.
+    values2 = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    view.apply_state(None, (2, 0, 1), target_qpos=values2)
+    assert fetches == 0
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[2.0, 3.0, 1.0], [5.0, 6.0, 4.0]])
+    )
+
+    # Partial selection still fetches existing DOFs and updates only selected columns.
+    view.apply_state(None, torch.tensor([1]), target_qpos=torch.tensor([[99.0], [88.0]]))
+    assert fetches == 1
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[2.0, 99.0, 1.0], [5.0, 88.0, 4.0]])
+    )

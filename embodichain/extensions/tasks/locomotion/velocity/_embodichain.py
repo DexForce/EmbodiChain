@@ -158,11 +158,16 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
 
         super()._init_sim_state(**kwargs)
         self.add_detached_uids_for_reset([self.robot.uid])
+        policy_joint_indices = tuple(
+            self.robot.joint_names.index(name) for name in config.joint_names
+        )
         self.policy_joint_ids = torch.tensor(
-            [self.robot.joint_names.index(name) for name in config.joint_names],
+            policy_joint_indices,
             dtype=torch.long,
             device=self.device,
         )
+        self._policy_joint_ids_host = policy_joint_indices
+        self._policy_joint_ids_tensor = self.policy_joint_ids
         self.foot_link_ids = torch.tensor(
             [self.robot.link_names.index(name) for name in self.foot_link_names],
             dtype=torch.long,
@@ -681,6 +686,15 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         self.reward_command[ids] = self.command[ids]
         self._invalidate_task_cache()
 
+    def _policy_joint_ids_for_write(self) -> tuple[int, ...] | torch.Tensor:
+        """Return host joint indices when policy_joint_ids is unchanged."""
+        host = getattr(self, "_policy_joint_ids_host", None)
+        if host is not None and self.policy_joint_ids is getattr(
+            self, "_policy_joint_ids_tensor", None
+        ):
+            return host
+        return self.policy_joint_ids
+
     def _write_episode_initial_state(
         self,
         env_ids: torch.Tensor,
@@ -690,7 +704,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         """Write the sampled default root and joint state."""
         self.robot.set_state(
             env_ids=env_ids,
-            joint_ids=self.policy_joint_ids,
+            joint_ids=self._policy_joint_ids_for_write(),
             root_pose=root_pose,
             qpos=joint_position,
             target_qpos=joint_position,

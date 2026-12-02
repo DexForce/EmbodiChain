@@ -2067,7 +2067,14 @@ class EmbodiedEnv(BaseEnv):
         pending = []
         sealed = []
         accepted = []
-        for env_id in env_ids.tolist():
+        rows_helper = getattr(self.episode_context, "_rows", None)
+        row_ids = (
+            rows_helper(env_ids)
+            if rows_helper is not None
+            and env_ids.device == self.episode_context._device
+            else env_ids.tolist()
+        )
+        for env_id in row_ids:
             snapshot = rows[env_id].get("episode_outcome")
             if snapshot is None or snapshot["execution"]["source"] == "environment":
                 pending.append(env_id)
@@ -2329,6 +2336,11 @@ class EmbodiedEnv(BaseEnv):
                 info=info,
                 return_detached=True,
             )
+        self._last_sealed_step_rows = (
+            env_ids,
+            None if env_ids.is_inference() else env_ids._version,
+            tuple(int(row) for row, *_ in terminal_rows),
+        )
         return reports
 
     def _before_episode_reset(
@@ -2400,12 +2412,32 @@ class EmbodiedEnv(BaseEnv):
                 and env_ids_to_process.device == self.episode_context._device
                 else env_ids_to_process.tolist()
             )
+            unsealed_lengths: dict[int, int] | None = None
+            if getattr(self, "_demo_steps", None) is not None:
+                unsealed_rows = [
+                    env_id
+                    for env_id in row_ids
+                    if "episode_outcome" not in self._demo_episode_metadata[env_id]
+                ]
+                if unsealed_rows:
+                    rollout_steps = getattr(self, "rollout_steps", None)
+                    steps_tensor = (
+                        rollout_steps
+                        if rollout_steps is not None and self.rollout_buffer is not None
+                        else self._demo_steps
+                    )
+                    unsealed_idx = torch.tensor(
+                        unsealed_rows, dtype=torch.long, device=steps_tensor.device
+                    )
+                    unsealed_lengths = dict(
+                        zip(unsealed_rows, steps_tensor[unsealed_idx].tolist())
+                    )
             for env_id in row_ids:
                 metadata = self._demo_episode_metadata[env_id]
                 if (
                     "episode_outcome" not in metadata
-                    and getattr(self, "_demo_steps", None) is not None
-                    and _demo_recorded_length(self, env_id) > 0
+                    and unsealed_lengths is not None
+                    and unsealed_lengths.get(env_id, 0) > 0
                 ):
                     metadata.update(self.get_demo_episode_metadata(env_id))
                     self._seal_episode_outcome(

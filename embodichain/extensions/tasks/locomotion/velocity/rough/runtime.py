@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+import math
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -191,6 +192,13 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._push_remaining = torch.empty(self.num_envs, device=self.device).uniform_(
             10.0, 15.0, generator=self._locomotion_generator
         )
+        self._push_steps_until_check = max(1, math.floor(10.0 / self.step_dt) - 1)
+        self._push_remaining_tracked = self._push_remaining
+        self._push_remaining_version = (
+            None
+            if self._push_remaining.is_inference()
+            else self._push_remaining._version
+        )
         self._height_scanner = None
         if self._reference_terrain is not None:
             from dexsim.engine.newton_physics.backend_registry import get_newton_backend
@@ -270,7 +278,9 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._position_target.copy_(self._locomotion_action_term.processed_actions)
         if not self.explicit_pd_effort_control:
             self.robot.body_data.articulation_view.apply_state(
-                None, self.policy_joint_ids, target_qpos=self._position_target
+                None,
+                self._policy_joint_ids_for_write(),
+                target_qpos=self._position_target,
             )
         self._last_action_trace = self.action_manager.action_trace()
         return action
@@ -498,8 +508,22 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
     def _apply_reference_interval_events(self) -> None:
         """Apply velocity pushes after rewards and episode resets."""
         if getattr(self.cfg, "randomization", False):
-            self._push_remaining.sub_(self.step_dt)
-            ids = (self._push_remaining <= 0.0).nonzero().flatten()
+            remaining = self._push_remaining
+            tracked = getattr(self, "_push_remaining_tracked", None)
+            tracked_version = getattr(self, "_push_remaining_version", None)
+            countdown = getattr(self, "_push_steps_until_check", 0)
+            valid_bound = (
+                tracked is remaining
+                and tracked_version is not None
+                and not remaining.is_inference()
+                and remaining._version == tracked_version
+            )
+            remaining.sub_(self.step_dt)
+            if valid_bound and countdown > 1:
+                self._push_steps_until_check = countdown - 1
+                self._push_remaining_version = remaining._version
+                return
+            ids = (remaining <= 0.0).nonzero().flatten()
             if ids.numel():
                 velocity = self.robot.body_data.root_vel[ids].clone()
                 velocity[:, :2].uniform_(
@@ -519,9 +543,20 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     else None
                 )
                 self._observation_cache = None
-                self._push_remaining[ids] = torch.empty(
+                remaining[ids] = torch.empty(
                     ids.numel(), device=self.device
                 ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+            if remaining.numel() > 0 and not remaining.is_inference():
+                min_remaining = float(remaining.min().item())
+                self._push_steps_until_check = max(
+                    1, math.floor(min_remaining / self.step_dt) - 1
+                )
+                self._push_remaining_tracked = remaining
+                self._push_remaining_version = remaining._version
+            else:
+                self._push_steps_until_check = 0
+                self._push_remaining_tracked = None
+                self._push_remaining_version = None
 
     def step(
         self,
@@ -723,7 +758,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             joint_velocity = self._reference_initial_states["qvel"][selected]
         self.robot.set_state(
             env_ids=ids,
-            joint_ids=self.policy_joint_ids,
+            joint_ids=self._policy_joint_ids_for_write(),
             root_pose=pose,
             qpos=joint,
             qvel=joint_velocity,
@@ -743,9 +778,24 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self._previous_physics_joint_velocity,
         ):
             buffer.index_fill_(0, ids, 0.0)
-        self._push_remaining[ids] = torch.empty(
+        remaining = self._push_remaining
+        tracked = getattr(self, "_push_remaining_tracked", None)
+        tracked_version = getattr(self, "_push_remaining_version", None)
+        was_valid = (
+            tracked is remaining
+            and tracked_version is not None
+            and not remaining.is_inference()
+            and remaining._version == tracked_version
+        )
+        remaining[ids] = torch.empty(
             ids.numel(), device=self.device
         ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+        if was_valid:
+            self._push_steps_until_check = min(
+                getattr(self, "_push_steps_until_check", 0),
+                max(1, math.floor(10.0 / self.step_dt) - 1),
+            )
+            self._push_remaining_version = remaining._version
         self._observation_cache = None
         self._invalidate_task_cache()
 

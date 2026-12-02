@@ -514,6 +514,7 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         self._root_pose_scratch: torch.Tensor | None = None
         self._root_pose_stream = None
         self._joint_apply_scratch: dict[str, torch.Tensor] = {}
+        self._dof_perm_cache: dict[tuple[int, ...], torch.Tensor | None] = {}
 
     def _validate_homogeneous_layout(self) -> None:
         """Require the uniform topology promised by one EC Articulation."""
@@ -978,6 +979,56 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
             and root_pose is None
             and root_velocity is None
             and not clear_dynamics
+            and rows is None
+            and isinstance(columns, tuple)
+            and len(columns) == self.dof
+            and self.dof > 0
+        ):
+            inv_perm = self._dof_perm_cache.get(columns, False)
+            if inv_perm is False:
+                if len(set(columns)) == self.dof:
+                    inv = [0] * self.dof
+                    for src_idx, dst_col in enumerate(columns):
+                        inv[dst_col] = src_idx
+                    with torch.inference_mode(False):
+                        inv_perm = torch.tensor(
+                            inv, dtype=torch.long, device=self.device
+                        )
+                else:
+                    inv_perm = None
+                if len(self._dof_perm_cache) >= 32:
+                    self._dof_perm_cache.clear()
+                self._dof_perm_cache[columns] = inv_perm
+            if inv_perm is not None:
+                expected = (self._row_count, self.dof)
+                for name, value in fields.items():
+                    if tuple(value.shape) != expected:
+                        raise ValueError(
+                            f"Expected {name} shape {expected}, got {tuple(value.shape)}."
+                        )
+                for name, value in tuple(fields.items()):
+                    scratch = self._joint_apply_scratch.get(name)
+                    if scratch is None:
+                        with torch.inference_mode(False):
+                            scratch = torch.empty(
+                                expected,
+                                dtype=torch.float32,
+                                device=self.device,
+                            )
+                        self._joint_apply_scratch[name] = scratch
+                    torch.index_select(
+                        value.to(self.device, torch.float32),
+                        1,
+                        inv_perm,
+                        out=scratch,
+                    )
+                    fields[name] = scratch
+                columns = None
+        if (
+            fields
+            and root_pose is None
+            and root_velocity is None
+            and not clear_dynamics
             and (rows is not None or isinstance(columns, torch.Tensor))
         ):
             # Selected control commands use the existing full-batch scatter
@@ -999,16 +1050,19 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
             for name, value in tuple(fields.items()):
                 scratch = self._joint_apply_scratch.get(name)
                 if scratch is None:
-                    scratch = torch.empty(
-                        (self._row_count, self.dof),
-                        dtype=torch.float32,
-                        device=self.device,
-                    )
+                    with torch.inference_mode(False):
+                        scratch = torch.empty(
+                            (self._row_count, self.dof),
+                            dtype=torch.float32,
+                            device=self.device,
+                        )
                     self._joint_apply_scratch[name] = scratch
                 _checked_batch_call(self.batch, f"fetch_{name}", scratch)
-                scratch[selected_rows[:, None], selected_columns] = value.to(
-                    self.device, torch.float32
-                )
+                converted = value.to(self.device, torch.float32)
+                if rows is None:
+                    scratch.index_copy_(1, selected_columns, converted)
+                else:
+                    scratch[selected_rows[:, None], selected_columns] = converted
                 fields[name] = scratch
             rows = columns = None
         if root_pose is not None:

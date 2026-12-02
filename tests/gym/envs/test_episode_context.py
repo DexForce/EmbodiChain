@@ -320,3 +320,28 @@ def test_validated_ids_scope_reuses_rows_and_detects_mutation(
             ctx._ids(large)
         with pytest.raises(ValueError, match="unique valid rows"):
             ctx._ids_and_rows(large)
+
+
+def test_validated_ids_scope_reuses_pretransferred_host_rows(monkeypatch):
+    ctx = EpisodeContext(16, torch.device("cpu"))
+    raw = torch.tensor([5, 2, 11], dtype=torch.int64)
+    tolist_calls = 0
+    orig_tolist = torch.Tensor.tolist
+
+    def counted_tolist(self, *args, **kwargs):
+        nonlocal tolist_calls
+        tolist_calls += 1
+        return orig_tolist(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "tolist", counted_tolist)
+    with ctx._validated_ids_scope(raw, rows=(5, 2, 11)) as scoped:
+        assert ctx._rows(scoped) == (5, 2, 11)
+        assert ctx._ids(scoped) is scoped
+    assert tolist_calls == 0
+
+    with pytest.raises(ValueError, match="unique valid rows"):
+        with ctx._validated_ids_scope(raw, rows=(5, 5, 11)):
+            pass
+    with pytest.raises(ValueError, match="unique valid rows"):
+        with ctx._validated_ids_scope(raw, rows=(5, 2, 99)):
+            pass
