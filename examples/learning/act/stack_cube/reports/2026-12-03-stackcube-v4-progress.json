@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T05:49:17.417353+08:00",
+  "observed_at": "2026-12-03T06:04:31.078177+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "training",
@@ -156,7 +156,7 @@
       "done": false,
       "exit": null,
       "episodes": 0,
-      "status": "queued",
+      "status": "preloading",
       "stable_success_rate": null
     },
     "614203/N": {
@@ -190,13 +190,13 @@
       "stable_success_rate": null
     },
     "614203/F": {
-      "step": 12300,
-      "done": false,
-      "exit": null,
+      "step": 24000,
+      "done": true,
+      "exit": 0,
       "episodes": 300,
       "RAM_GiB": 32.96,
       "wait_seconds": 0.0,
-      "status": "training",
+      "status": "trained_awaiting_evaluation",
       "stable_success_rate": null
     },
     "614203/FD": {
@@ -238,7 +238,7 @@
       "stable_success_rate": null
     },
     "614204/F": {
-      "step": 500,
+      "step": 13900,
       "done": false,
       "exit": null,
       "episodes": 300,
@@ -256,9 +256,9 @@
       "stable_success_rate": null
     }
   },
-  "completed_training_runs": 10,
+  "completed_training_runs": 11,
   "total_training_runs": 15,
-  "completed_effective_updates": 252800,
+  "completed_effective_updates": 277900,
   "total_effective_updates": 360000,
   "completed_formal_evaluation_batches": 0,
   "total_formal_evaluation_batches": 150,
@@ -520,6 +520,7 @@
     "bootstrap-614204": 2,
     "native-preflight": 2,
     "train-614204-N": 2,
+    "train-614202-FD": 4,
     "bootstrap-614202": 2,
     "bootstrap-614203": 2,
     "train-614203-B": 4,
