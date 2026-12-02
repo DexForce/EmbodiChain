@@ -308,9 +308,6 @@ def record(
     link_state_order: list[str] | None = None,
 ) -> None:
     """Record physical outer states and an optional full 30 fps video."""
-    import imageio.v2 as imageio
-    from PIL import Image, ImageDraw
-
     native = inputs["manifest"]
     joints = inputs["joints"]
     total = 3840 if until is None else min(3840, round(until * 60))
@@ -345,6 +342,9 @@ def record(
         manifest["controller"] += "; explicit platform-specific robot TCP correction"
     try:
         if capture is not None:
+            import imageio.v2 as imageio
+            from PIL import Image, ImageDraw
+
             writer = imageio.get_writer(
                 preview / "video.mp4",
                 fps=30,
