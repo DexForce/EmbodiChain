@@ -811,7 +811,10 @@ def test_cli_rejects_changed_environment_and_policy_semantics(tmp_path, monkeypa
             train_from_config(str(config_path), resume=first["latest_checkpoint_path"])
 
 
-def test_resume_checks_training_events_but_allows_evaluation_output_changes(tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_checks_training_events_but_allows_evaluation_output_changes(
+    tmp_path, legacy
+):
     """Enabled training events change the task even outside the Gym declaration."""
     config = _config("ppo")
     config["trainer"]["events"] = {
@@ -822,10 +825,17 @@ def test_resume_checks_training_events_but_allows_evaluation_output_changes(tmp_
         "eval": {"video": {"func": "record_camera_data", "params": {}}},
     }
     gym_config = {"id": "EmbodiedEnv-v1"}
-    source = _trainer(tmp_path / "source")
-    source._checkpoint_context = _checkpoint_context(config, gym_config)
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source, config, "train.json", run, gym_config="gym.json", gym_data=gym_config
+    )
     source.train(16)
     path = source.save_checkpoint()
+    if legacy:
+        payload = torch.load(path, weights_only=True)
+        del payload["metadata"]["context"]["train_events"]
+        torch.save(payload, path)
     restored = _trainer(tmp_path / "restored")
     candidate = deepcopy(config)
     candidate["trainer"]["events"]["eval"]["video"]["params"]["save_path"] = "new"
@@ -844,6 +854,99 @@ def test_resume_checks_training_events_but_allows_evaluation_output_changes(tmp_
         with pytest.raises(ValueError, match="train_events"):
             incompatible.load_checkpoint(path)
         _assert_state_equal(before, incompatible.policy.state_dict())
+
+
+@pytest.mark.parametrize("suffix,eventful", [(".json", True), (".yaml", False)])
+def test_legacy_native_checkpoint_migrates_history_and_then_restores_portably(
+    tmp_path, suffix, eventful
+):
+    config = _config("ppo")
+    if eventful:
+        config["trainer"]["events"] = {
+            "train": {"randomize": {"func": "randomize", "interval_step": 2}}
+        }
+    gym_config = {"id": "EmbodiedEnv-v1"}
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source,
+        config,
+        f"train{suffix}",
+        run,
+        gym_config=f"gym{suffix}",
+        gym_data=gym_config,
+    )
+    source.train(16)
+    path = source.save_checkpoint()
+    payload = torch.load(path, weights_only=True)
+    del payload["metadata"]["context"]["train_events"]
+    torch.save(payload, path)
+    source.train(32)
+    manifest = RunManifest.load(run)
+    assert Path(path) not in manifest.checkpoints.values()
+
+    restored = _trainer(tmp_path / "restored")
+    restored._checkpoint_context = _checkpoint_context(config, gym_config)
+    restored.load_checkpoint(path)
+    assert restored.global_step == 16
+    _assert_state_equal(payload["policy"], restored.policy.state_dict())
+    migrated = restored.save_checkpoint()
+    migrated_payload = torch.load(migrated, weights_only=True)
+    assert migrated_payload["metadata"]["context"]["train_events"] == (
+        config["trainer"].get("events", {}).get("train", {})
+    )
+
+    for snapshot in manifest.configs.values():
+        snapshot.unlink()
+    (run / "run-manifest.json").unlink()
+    portable = _trainer(tmp_path / "portable")
+    portable._checkpoint_context = _checkpoint_context(config, gym_config)
+    portable.load_checkpoint(migrated)
+    assert portable.global_step == restored.global_step
+    _assert_state_equal(restored.policy.state_dict(), portable.policy.state_dict())
+
+
+@pytest.mark.parametrize("failure", ["manifest", "train", "context", "gym"])
+def test_legacy_native_checkpoint_requires_matching_source_before_mutation(
+    tmp_path, failure
+):
+    config = _config("ppo")
+    config["trainer"]["events"] = {
+        "train": {"randomize": {"func": "randomize", "interval_step": 2}}
+    }
+    gym_config = {"id": "EmbodiedEnv-v1"}
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source, config, "train.json", run, gym_config="gym.json", gym_data=gym_config
+    )
+    source.train(16)
+    path = source.save_checkpoint()
+    payload = torch.load(path, weights_only=True)
+    del payload["metadata"]["context"]["train_events"]
+    torch.save(payload, path)
+    manifest = RunManifest.load(run)
+    if failure == "manifest":
+        (run / "run-manifest.json").unlink()
+    elif failure == "train":
+        manifest.configs["train"].unlink()
+    elif failure == "context":
+        changed = deepcopy(config)
+        changed["policy"]["actor"]["network_cfg"]["activation"] = "relu"
+        manifest.configs["train"].write_text(json.dumps(changed))
+    else:
+        manifest.configs["gym"].write_text(json.dumps({"id": "DifferentEnv-v1"}))
+
+    # An empty current declaration cannot establish that the legacy run had no
+    # events: it must not bypass missing-source validation.
+    config["trainer"]["events"]["train"] = {}
+    restored = _trainer(tmp_path / "restored")
+    restored._checkpoint_context = _checkpoint_context(config, gym_config)
+    before = deepcopy(restored.policy.state_dict())
+    with pytest.raises(ValueError, match="Legacy native v2.*source run"):
+        restored.load_checkpoint(path)
+    _assert_state_equal(before, restored.policy.state_dict())
+    assert restored.global_step == 0
 
 
 @pytest.mark.parametrize("failure_stage", ["algorithm", "resume"])
@@ -917,8 +1020,9 @@ def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     assert calls == ["cleanup"]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 def test_componentized_gym_snapshot_reloads_after_source_components_are_removed(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, legacy
 ):
     from embodichain.lab.gym.utils.gym_utils import (
         config_to_cfg,
@@ -991,6 +1095,10 @@ def test_componentized_gym_snapshot_reloads_after_source_components_are_removed(
     )
     trainer.train(16)
     checkpoint = trainer.save_checkpoint()
+    if legacy:
+        payload = torch.load(checkpoint, weights_only=True)
+        del payload["metadata"]["context"]["train_events"]
+        torch.save(payload, checkpoint)
     environment.unlink()
     embodiment.unlink()
     deployment.unlink()

@@ -103,6 +103,65 @@ def _gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
+    """Record stable CLI declarations, including an explicitly empty event set."""
+    policy = dict(cfg_data["policy"])
+    policy.pop("initial_log_std", None)
+    trainer = cfg_data["trainer"]
+    result = {"policy": policy, "learning_env": trainer.get("learning_env")}
+    if gym_data is not None:
+        result["gym"] = gym_data
+        # Raw declarations are stable across runs; resolved recorder output
+        # directories and instantiated functors are runtime-owned state.
+        result["train_events"] = trainer.get("events", {}).get("train", {})
+    result["best_eval_metric"] = trainer.get("best_eval_metric", "eval/avg_reward")
+    result["best_eval_mode"] = trainer.get("best_eval_mode", "max")
+    return result
+
+
+def _legacy_training_context(
+    path: str | Path, saved: Mapping[str, Any], snapshot_hash: str | None
+) -> dict[str, Any]:
+    """Recover omitted v2 event declarations from the checkpoint's source run."""
+    from embodichain.learning.rl.policy_evaluation.manifest import (
+        RUN_MANIFEST_NAME,
+        RunManifest,
+    )
+    from embodichain.utils.utility import load_config
+
+    path = Path(path).expanduser().resolve()
+    source = next(
+        (root for root in path.parents if (root / RUN_MANIFEST_NAME).is_file()), None
+    )
+    message = (
+        "Legacy native v2 checkpoint lacks metadata.context.train_events; "
+        "resume requires its source run manifest and matching train/Gym snapshots. "
+        "Keep the checkpoint inside its original run for this one-time migration."
+    )
+    if source is None:
+        raise ValueError(message)
+    try:
+        # Historical checkpoints belong to this run too; latest/best are
+        # selectors, not an exhaustive inventory of valid checkpoint files.
+        manifest = RunManifest.load(source, check_files=False)
+        config = load_config(manifest.configs["train"])
+        gym = load_config(manifest.configs["gym"])
+        recovered = _plain(_checkpoint_context(config, gym))
+        events = recovered.pop("train_events")
+        if not isinstance(events, Mapping):
+            raise ValueError("Source training events must be a mapping.")
+        if snapshot_hash == _gym_snapshot_fingerprint(gym):
+            recovered["gym"] = saved["gym"]
+        differences = _differences(saved, recovered, "metadata.context")
+        if differences:
+            raise ValueError(
+                "Source snapshots differ from checkpoint: " + ", ".join(differences)
+            )
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"{message} {error}") from error
+    return {**saved, "train_events": events}
+
+
 def _space_layout(space: Any) -> Any:
     if space is None:
         return None
@@ -287,7 +346,9 @@ def _sync_errors(error: Exception | None, distributed: bool) -> None:
         raise RuntimeError("Checkpoint operation failed: " + "; ".join(failures))
 
 
-def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
+def _validate(
+    trainer: Any, payload: Any, scheduler: str, path: str | Path
+) -> list[str]:
     if scheduler not in {"restore", "restart"}:
         raise ValueError("resume_scheduler must be 'restore' or 'restart'.")
     if not isinstance(payload, Mapping):
@@ -333,6 +394,15 @@ def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
             "Checkpoint metadata.context must contain the current configuration mapping."
         )
     saved_context = saved_metadata["context"]
+    if (
+        "gym" in saved_context
+        and "gym" in current_context
+        and "train_events" not in saved_context
+    ):
+        # Old native v2 files omitted both nonempty and empty declarations.
+        # Never infer which case applied from the current run's configuration.
+        saved_context = _legacy_training_context(path, saved_context, snapshot_hash)
+        saved_metadata["context"] = saved_context
     if (
         snapshot_hash is not None
         and isinstance(saved_context, Mapping)
@@ -510,7 +580,7 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
     error = None
     try:
         payload = torch.load(path, map_location="cpu", weights_only=True)
-        unavailable = _validate(trainer, payload, scheduler)
+        unavailable = _validate(trainer, payload, scheduler, path)
     except Exception as exc:
         error = exc
     _sync_errors(error, distributed)

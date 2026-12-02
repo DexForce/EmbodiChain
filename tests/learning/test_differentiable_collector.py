@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 from differentiable_env_support import LinearDifferentiableEnv
 
 
@@ -112,13 +114,38 @@ def test_collector_preserves_caller_selected_policy_mode(training: bool) -> None
     assert policy.training is training
 
 
-@pytest.mark.parametrize("policy_type", [ActorOnly, ActorCritic])
+@pytest.mark.parametrize(
+    "policy_type,stateful_component",
+    [
+        (ActorOnly, None),
+        (ActorCritic, None),
+        (ActorCritic, "critic"),
+        (ActorCritic, "critic_obs_normalizer"),
+    ],
+)
 @pytest.mark.parametrize("deterministic", [False, True])
 def test_collection_matches_full_policy_outputs_and_pathwise_gradients(
-    policy_type: type[ActorOnly] | type[ActorCritic], deterministic: bool
+    policy_type: type[ActorOnly] | type[ActorCritic],
+    stateful_component: str | None,
+    deterministic: bool,
 ) -> None:
     env = LinearDifferentiableEnv()
     policy = _make_policy(env.device, policy_type)
+    if stateful_component is not None:
+        setattr(
+            policy,
+            stateful_component,
+            nn.Sequential(nn.BatchNorm1d(1), nn.Dropout(0.5), nn.Linear(1, 1)),
+        )
+    calls = []
+    if isinstance(policy, ActorCritic):
+        for name in ("critic_obs_normalizer", "critic"):
+            getattr(policy, name).register_forward_hook(
+                lambda module, args, output, name=name: calls.append(
+                    (name, torch.is_grad_enabled(), output.requires_grad)
+                )
+            )
+    reference = deepcopy(policy)
     parameters = (policy.actor.weight, policy.log_std)
     seed, horizon, entropy_coefficient = 17, 3, 0.1
     torch.manual_seed(seed)
@@ -129,6 +156,9 @@ def test_collection_matches_full_policy_outputs_and_pathwise_gradients(
         step.policy_output["entropy"].sum() for step in rollout.transitions
     )
     actual_gradients = torch.autograd.grad(collection_loss, parameters)
+    actual_rng = torch.get_rng_state()
+    actual_calls = calls.copy()
+    calls.clear()
 
     # The public full-output sampler is the compatibility reference. It must
     # continue serving callers that also consume likelihoods and values.
@@ -136,11 +166,12 @@ def test_collection_matches_full_policy_outputs_and_pathwise_gradients(
     observation, _ = env.reset()
     expected_loss = observation.new_zeros(())
     for step in rollout.transitions:
-        output = policy.get_differentiable_action(
+        output = reference.get_differentiable_action(
             TensorDict({"obs": observation}, [env.num_envs]),
             deterministic=deterministic,
         )
         assert {"sample_log_prob", "value"} <= set(output.keys())
+        assert "value" not in step.policy_output.keys()
         torch.testing.assert_close(step.action, output["action"], rtol=0, atol=0)
         torch.testing.assert_close(
             step.policy_output["entropy"], output["entropy"], rtol=0, atol=0
@@ -149,8 +180,15 @@ def test_collection_matches_full_policy_outputs_and_pathwise_gradients(
         expected_loss = (
             expected_loss - reward.sum() - entropy_coefficient * output["entropy"].sum()
         )
-    expected_gradients = torch.autograd.grad(expected_loss, parameters)
+    expected_gradients = torch.autograd.grad(
+        expected_loss, (reference.actor.weight, reference.log_std)
+    )
     torch.testing.assert_close(actual_gradients, expected_gradients)
+    torch.testing.assert_close(
+        policy.state_dict(), reference.state_dict(), rtol=0, atol=0
+    )
+    assert torch.equal(actual_rng, torch.get_rng_state())
+    assert actual_calls == calls
 
 
 @pytest.mark.parametrize("policy_type", [ActorOnly, ActorCritic])

@@ -34,6 +34,7 @@ from torch.utils.tensorboard import SummaryWriter
 
 from embodichain.learning.rl.checkpoint import (
     _atomic_write,
+    _checkpoint_context,
     _gym_snapshot_fingerprint,
     _resolve_resume,
     _sync_errors,
@@ -722,23 +723,6 @@ def train_from_config(
                 logger.log_info("Training interrupted by user")
     if rank == 0:
         logger.log_info("Training finished")
-
-
-def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
-    policy = dict(cfg_data["policy"])
-    policy.pop("initial_log_std", None)
-    trainer = cfg_data["trainer"]
-    result = {"policy": policy, "learning_env": trainer.get("learning_env")}
-    if gym_data is not None:
-        result["gym"] = gym_data
-        train_events = trainer.get("events", {}).get("train", {})
-        if train_events:
-            # Raw declarations are stable across runs; resolved recorder output
-            # directories and instantiated functors are runtime-owned state.
-            result["train_events"] = train_events
-    result["best_eval_metric"] = trainer.get("best_eval_metric", "eval/avg_reward")
-    result["best_eval_mode"] = trainer.get("best_eval_mode", "max")
-    return result
 
 
 def _freeze_gym_config(gym_data: dict, source_path: str | Path) -> dict:

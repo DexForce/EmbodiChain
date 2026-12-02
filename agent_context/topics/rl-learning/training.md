@@ -57,8 +57,8 @@ output run remain separate. Selectors follow the exact manifest entry, fail when
 the entry or its file is missing, and never fall back to another checkpoint.
 Training selection defers unrelated file existence checks through
 `RunManifest.load(check_files=False)`; default manifest loading still validates
-every referenced file for evaluation. Schema-v2 files restore independently of
-source-run snapshots and historical checkpoints. Resume keeps the historical
+every referenced file for evaluation. Current schema-v2 files restore independently
+of source-run snapshots and historical checkpoints. Resume keeps the historical
 best score but does not copy its file: the new run gets a best entry only after
 an evaluation improves that score.
 Budgets are absolute targets and environments start
@@ -69,8 +69,13 @@ The loader checks semantic and structural compatibility before updating state,
 including effective APG rollout, gradient-accumulation and action settings.
 Native CLI training-event declarations, including execution order, also
 participate in this check; generated run output paths and evaluation-only event
-settings do not. Eventful v2 checkpoints that lack these declarations cannot
-establish compatibility and are rejected rather than silently inferred.
+settings do not. New native files record even an empty training-event mapping.
+Legacy native v2 files missing this field require their source run manifest and
+matching train/Gym snapshots to recover the original declarations before checking
+compatibility. They must remain inside that source run for the first resume;
+missing or mismatched evidence is rejected before learning state changes, even
+when the current configuration has no events. Saving after migration produces a
+self-contained checkpoint. Current settings never fill missing historical events.
 CLI and Python API checkpoints interoperate; absent shared CLI context produces
 a warning while available runtime metadata is checked.
 Variable-horizon APG transition budgets use the actual update count to check
@@ -227,9 +232,13 @@ because custom transforms and
 normalizers may modify their inputs in place.
 
 The differentiable collector uses a private built-in sampling path that retains
-actions and entropy without building unused likelihood/value graphs. Public
-`get_differentiable_action` keeps full outputs, and custom sampling overrides use
-that public path. APG actor-critic evaluates values at its own update boundary.
+actions and entropy without storing unused likelihood/value outputs. Critic
+observation preparation, normalization and forward still run with the original
+grad mode to preserve state, RNG and custom hooks; unused value graphs are
+released after sampling. Public `get_differentiable_action` keeps full outputs,
+and custom sampling overrides use that public path. APG actor-critic freezes
+critic statistics during collection and evaluates values for fitting at its own
+update boundary.
 APG batches CUDA reporting scalars at each segment's existing pre-backward
 boundary and combines ordinary same-device gradient finite checks into one
 host read. Every segment still backpropagates and validates before the next;

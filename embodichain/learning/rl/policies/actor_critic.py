@@ -362,7 +362,7 @@ class ActorCritic(Policy):
     def _collect_differentiable_action(
         self, tensordict: TensorDict, deterministic: bool = False
     ) -> TensorDict:
-        """Collect pathwise actions without unused value or likelihood graphs."""
+        """Collect pathwise actions without retaining unused value graphs."""
         if (
             getattr(self.get_differentiable_action, "__func__", None)
             is not ActorCritic.get_differentiable_action
@@ -388,7 +388,7 @@ class ActorCritic(Policy):
         action_only: bool = False,
     ) -> TensorDict:
         actor_obs = tensordict["obs"]
-        critic_obs = None if action_only else self._critic_observation(tensordict)
+        critic_obs = self._critic_observation(tensordict)
         dist = self._distribution(actor_obs)
         mean = dist.mean
         if deterministic:
@@ -404,7 +404,12 @@ class ActorCritic(Policy):
             tensordict["sample_log_prob"] = dist.log_prob(action).sum(dim=-1)
             tensordict["action_mean"] = dist.mean
             tensordict["action_std"] = dist.stddev
-            tensordict["value"] = self._value(critic_obs)
+        # Even an unused critic can update buffers, consume RNG or run hooks.
+        # Preserve its forward and grad mode, but do not retain its value graph
+        # in differentiable rollouts that consume only actions and entropy.
+        value = self._value(critic_obs)
+        if not action_only:
+            tensordict["value"] = value
         return tensordict
 
     def get_value(self, tensordict: TensorDict) -> TensorDict:
