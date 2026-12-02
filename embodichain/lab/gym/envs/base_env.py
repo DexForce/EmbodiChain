@@ -1039,9 +1039,8 @@ class BaseEnv(gym.Env):
         if request is not None and request.env is self and request.live is not None:
             # An outer same-step autoreset may recycle the sensor buffers.
             request.preserve_before_reset(request.live)
-        step_outcomes = (
-            options.outcomes if isinstance(options, _AutoResetOptions) else None
-        )
+        is_auto_reset = isinstance(options, _AutoResetOptions)
+        step_outcomes = options.outcomes if is_auto_reset else None
         options = {} if options is None else dict(options)
         options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
@@ -1116,13 +1115,17 @@ class BaseEnv(gym.Env):
                     self._after_episode_reset(obs, reset_ids)
                     context._finish_initialization(reset_ids)
                     self._record_initial_observation(observation_frame, reset_ids)
-                    with self._profiler.section("get_info"):
-                        info = self.get_info(**options)
-                    if (
-                        getattr(self.cfg, "episode_context_in_info", True)
-                        and "episode_context" not in info
-                    ):
-                        info["episode_context"] = context.snapshot()
+                    if is_auto_reset:
+                        # BaseEnv.step() consumes only reset_episode_outcomes.
+                        info = {}
+                    else:
+                        with self._profiler.section("get_info"):
+                            info = self.get_info(**options)
+                        if (
+                            getattr(self.cfg, "episode_context_in_info", True)
+                            and "episode_context" not in info
+                        ):
+                            info["episode_context"] = context.snapshot()
                     if reset_outcomes:
                         info["reset_episode_outcomes"] = reset_outcomes
                 except BaseException as error:
