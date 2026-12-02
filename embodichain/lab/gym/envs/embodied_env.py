@@ -149,6 +149,80 @@ if TYPE_CHECKING:
 __all__ = ["EmbodiedEnvCfg", "EmbodiedEnv"]
 
 
+_OUTCOME_IMMUTABLE_TYPES = frozenset((type(None), bool, int, float, str, bytes))
+_OUTCOME_IN_PROGRESS = object()
+
+
+class _OutcomeDeepCopyFallback(Exception):
+    """Signal fallback to copy.deepcopy for non-plain containers or custom types."""
+
+
+def _clone_outcome_value(
+    value: Any,
+    *,
+    _immutable: frozenset[type] = _OUTCOME_IMMUTABLE_TYPES,
+    _type: Any = type,
+    _id: Any = id,
+    _in_progress: object = _OUTCOME_IN_PROGRESS,
+) -> Any:
+    """Deep-copy plain outcome payloads without generic copy.deepcopy dispatch.
+
+    Preserves deep container isolation, intra-report shared references, cyclic
+    plain dicts/lists, and unknown fields; falls back to copy.deepcopy for
+    custom types, container subclasses, or cyclic tuples.
+    """
+    if _type(value) in _immutable:
+        return value
+    memo: dict[int, Any] = {}
+
+    def clone_node(node: Any) -> Any:
+        node_type = _type(node)
+        if node_type in _immutable:
+            return node
+        obj_id = _id(node)
+        existing = memo.get(obj_id)
+        if existing is not None:
+            if existing is _in_progress:
+                raise _OutcomeDeepCopyFallback
+            return existing
+        if node_type is dict:
+            cloned: dict[Any, Any] = {}
+            memo[obj_id] = cloned
+            for key, item in node.items():
+                cloned[
+                    key if _type(key) in _immutable else clone_node(key)
+                ] = item if _type(item) in _immutable else clone_node(item)
+            return cloned
+        if node_type is list:
+            cloned_list: list[Any] = []
+            memo[obj_id] = cloned_list
+            for item in node:
+                cloned_list.append(
+                    item if _type(item) in _immutable else clone_node(item)
+                )
+            return cloned_list
+        if node_type is tuple:
+            if not node:
+                return node
+            memo[obj_id] = _in_progress
+            items = [
+                item if _type(item) in _immutable else clone_node(item)
+                for item in node
+            ]
+            if all(a is b for a, b in zip(items, node)):
+                memo[obj_id] = node
+                return node
+            cloned_tuple = tuple(items)
+            memo[obj_id] = cloned_tuple
+            return cloned_tuple
+        raise _OutcomeDeepCopyFallback
+
+    try:
+        return clone_node(value)
+    except _OutcomeDeepCopyFallback:
+        return copy.deepcopy(value)
+
+
 def _outcome_row(value: Any, env_id: int) -> Any:
     if isinstance(value, torch.Tensor):
         return _outcome_row(value[env_id].detach().cpu().tolist(), env_id)
@@ -2070,11 +2144,13 @@ class EmbodiedEnv(BaseEnv):
         eligible: bool,
         program_accepted: bool | None = None,
         info: Mapping[str, Any] | None = None,
+        return_detached: bool = False,
     ) -> dict[str, Any]:
         """Own the terminal row before any recorder or reset can consume it."""
         metadata = self._demo_episode_metadata[env_id]
         if "episode_outcome" in metadata:
-            return metadata["episode_outcome"]
+            existing = metadata["episode_outcome"]
+            return _clone_outcome_value(existing) if return_detached else existing
         for key in ("task_outcome", "physical_objective"):
             if info is not None:
                 if key in info:
@@ -2096,60 +2172,98 @@ class EmbodiedEnv(BaseEnv):
             and getattr(self, "termination_manager", None) is not None
         ):
             metadata["task_initial_state"] = self.get_task_initial_state(env_id)
-        outcome = {
-            "identity": {
-                **{
-                    key: metadata.get(key)
-                    for key in (
-                        "run_uuid",
-                        "episode_uuid",
-                        "env_id",
-                        "seed",
-                        "program_run_id",
-                        "program_hash",
-                        "config_hash",
-                    )
+
+        run_uuid = metadata.get("run_uuid")
+        episode_uuid = metadata.get("episode_uuid")
+        meta_env_id = metadata.get("env_id")
+        seed = metadata.get("seed")
+        program_run_id = metadata.get("program_run_id")
+        program_hash = metadata.get("program_hash")
+        config_hash = metadata.get("config_hash")
+        length = metadata["length"]
+        completed = metadata["completed"]
+        accepted = metadata["success"]
+        terminated = metadata["terminated"]
+        truncated = metadata["truncated"]
+        reason = metadata["terminal_reason"]
+        raw_segments = metadata.get("segments", ())
+        objective = metadata.get("physical_objective")
+        conditions = metadata.get("task_outcome")
+        progress_mgr = getattr(self, "task_program_progress", None)
+        has_extra_payloads = bool(
+            raw_segments
+            or objective is not None
+            or conditions is not None
+            or final is not None
+            or progress_mgr is not None
+        )
+
+        def build_outcome(*, clone_payloads: bool) -> dict[str, Any]:
+            physical: dict[str, Any] = {
+                "objective": _clone_outcome_value(objective) if clone_payloads else None,
+                "conditions": _clone_outcome_value(conditions) if clone_payloads else None,
+                "final_acceptance": _clone_outcome_value(final) if clone_payloads else None,
+            }
+            if clone_payloads and progress_mgr is not None:
+                physical["stage_progress"] = _clone_outcome_value(
+                    _outcome_row(progress_mgr.snapshot(), env_id)
+                )
+            return {
+                "identity": {
+                    "run_uuid": run_uuid,
+                    "episode_uuid": episode_uuid,
+                    "env_id": meta_env_id,
+                    "seed": seed,
+                    "program_run_id": program_run_id,
+                    "program_hash": program_hash,
+                    "config_hash": config_hash,
+                    "episode": episode_id,
                 },
-                "episode": episode_id,
-            },
-            "execution": {
-                "source": source,
-                "length": metadata["length"],
-                "completed": metadata["completed"],
-                "program_accepted": program_accepted,
-                "segments": [
-                    copy.deepcopy(_segment_outcome(segment, env_id))
-                    for segment in metadata.get("segments", ())
-                ],
-            },
-            "physical": {
-                "objective": copy.deepcopy(metadata.get("physical_objective")),
-                "conditions": copy.deepcopy(metadata.get("task_outcome")),
-                "final_acceptance": copy.deepcopy(final),
-                **(
-                    {
-                        "stage_progress": copy.deepcopy(
-                            _outcome_row(self.task_program_progress.snapshot(), env_id)
-                        )
-                    }
-                    if getattr(self, "task_program_progress", None) is not None
-                    else {}
-                ),
-            },
-            "acceptance": {
-                "eligible": eligible,
-                "accepted": metadata["success"],
-                "reason": metadata["terminal_reason"],
-            },
-            "termination": {
-                "terminated": metadata["terminated"],
-                "truncated": metadata["truncated"],
-                "reason": metadata["terminal_reason"],
-            },
-            "persistence": None,
-        }
+                "execution": {
+                    "source": source,
+                    "length": length,
+                    "completed": completed,
+                    "program_accepted": program_accepted,
+                    "segments": (
+                        [
+                            _clone_outcome_value(_segment_outcome(segment, env_id))
+                            for segment in raw_segments
+                        ]
+                        if clone_payloads and raw_segments
+                        else []
+                    ),
+                },
+                "physical": physical,
+                "acceptance": {
+                    "eligible": eligible,
+                    "accepted": accepted,
+                    "reason": reason,
+                },
+                "termination": {
+                    "terminated": terminated,
+                    "truncated": truncated,
+                    "reason": reason,
+                },
+                "persistence": None,
+            }
+
+        outcome = build_outcome(clone_payloads=has_extra_payloads)
         metadata["episode_outcome"] = outcome
-        return outcome
+        if not return_detached:
+            return outcome
+        if not has_extra_payloads and (
+            type(run_uuid) in _OUTCOME_IMMUTABLE_TYPES
+            and type(episode_uuid) in _OUTCOME_IMMUTABLE_TYPES
+            and type(meta_env_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(seed) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_run_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_hash) in _OUTCOME_IMMUTABLE_TYPES
+            and type(config_hash) in _OUTCOME_IMMUTABLE_TYPES
+            and type(episode_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_accepted) in _OUTCOME_IMMUTABLE_TYPES
+        ):
+            return build_outcome(clone_payloads=False)
+        return _clone_outcome_value(outcome)
 
     def _seal_step_outcomes(
         self,
@@ -2194,7 +2308,7 @@ class EmbodiedEnv(BaseEnv):
             term, trunc = bool(term), bool(trunc)
             metadata = self._demo_episode_metadata[row]
             if "episode_outcome" in metadata:
-                reports[row] = copy.deepcopy(metadata["episode_outcome"])
+                reports[row] = _clone_outcome_value(metadata["episode_outcome"])
                 continue
             accepted = bool(succeeded) and not trunc
             metadata.update(
@@ -2207,14 +2321,13 @@ class EmbodiedEnv(BaseEnv):
                     "truncated" if trunc else "success" if accepted else "failure"
                 ),
             )
-            reports[row] = copy.deepcopy(
-                self._seal_episode_outcome(
-                    row,
-                    episode_id=episode_ids[row],
-                    source="rl" if "task_outcome" in info else "environment",
-                    eligible=accepted,
-                    info=info,
-                )
+            reports[row] = self._seal_episode_outcome(
+                row,
+                episode_id=episode_ids[row],
+                source="rl" if "task_outcome" in info else "environment",
+                eligible=accepted,
+                info=info,
+                return_detached=True,
             )
         return reports
 
@@ -2289,7 +2402,9 @@ class EmbodiedEnv(BaseEnv):
                     if step_outcomes is not None and env_id in step_outcomes:
                         terminal_outcomes[env_id] = step_outcomes[env_id]
                     else:
-                        terminal_outcomes[env_id] = copy.deepcopy(metadata["episode_outcome"])
+                        terminal_outcomes[env_id] = _clone_outcome_value(
+                            metadata["episode_outcome"]
+                        )
         trajectories = {}
         if (
             save_data
