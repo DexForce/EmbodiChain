@@ -122,13 +122,22 @@ def load_layouts(layout_dir: str | Path) -> LoadedLayouts:
                 "Scene Engine source configuration or asset contents changed."
             )
         source = scene_layout_input_from_export(
-            output_root, scene_id=loaded.prepared.source.scene_id
+            output_root,
+            scene_id=loaded.prepared.source.scene_id,
+            include_authored_support=loaded.prepared.source.main_support_bounds
+            is not None,
         )
         if source.fingerprint != loaded.prepared.source.fingerprint:
             raise ValueError("Scene Engine source changed after layouts were saved.")
+        export_root = (
+            output_root
+            if (output_root / "scene_config.json").is_file()
+            else output_root / "scene_export"
+        )
+        _, config = _read_json(export_root / "scene_config.json")
         return LoadedLayouts(
             output_root,
-            {uid: np.array(pose) for uid, pose in source.poses.items()},
+            {entry["uid"]: _entry_pose(entry) for entry in _rigid_entries(config)},
             loaded.variants,
             tuple(f"candidate_{i:06d}" for i in range(len(loaded.variants))),
         )
@@ -180,7 +189,7 @@ def _load(directory: Path, paths: list[Path]) -> LoadedLayouts:
         ),
         "export_dir": Path(os.path.relpath(export_root, base_path.parent)).as_posix(),
     }
-    baseline = _cached_base(base_path, source, entries, _support_groups(graph))
+    baseline = _cached_base(base_path, source, entries, _support_groups(graph, entries))
     if baseline is None:
         raise ValueError(
             "Saved baseline or source no longer matches; regenerate layouts."
@@ -537,16 +546,18 @@ def preview_layouts(
     ):
         raise ValueError("interval must be finite and greater than zero.")
     loaded = load_layouts(layout_dir)
-    from embodichain.gen_sim.scene_engine.cli.preview import preview_scene_export
+    from embodichain.lab.scripts.preview_scene import preview_scene
+    from embodichain.lab.sim import SimulationManagerCfg
 
-    preview_scene_export(
-        output_root=loaded.output_root,
-        device=device,
-        headless=headless,
-        visualization=visualization,
+    preview_scene(
+        loaded.output_root / "scene_usd" / "scene.usda",
+        sim_cfg=SimulationManagerCfg(
+            sim_device=device,
+            headless=headless,
+            **({"visualization": visualization} if visualization is not None else {}),
+        ),
         joint_control=False,
         on_frame=_Playback(loaded, float(interval)).update,
-        advance_physics=False,
     )
 
 

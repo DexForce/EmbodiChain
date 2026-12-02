@@ -18,6 +18,11 @@ from __future__ import annotations
 import torch
 import pytest
 
+from embodichain.extensions.models.policy import nmg as nmg_module
+from embodichain.extensions.models.policy._nmg_observation import (
+    _WaypointObservationLayout,
+)
+from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg,
     MotionGenOptions,
@@ -34,6 +39,8 @@ from embodichain.lab.sim.motion.planners.neural_planner import NeuralPlanOptions
 from embodichain.lab.sim.motion.planners.toppra_planner import retime_joint_paths
 from embodichain.lab.sim.motion.planners.utils import TrajectorySampleMethod
 from embodichain.lab.sim.sim_manager import SimulationManager
+
+pytestmark = pytest.mark.no_sim
 
 NUM_ARM_JOINTS = 7
 NUM_WAYPOINTS = 5
@@ -60,7 +67,6 @@ NMG_OBSERVATION_BLOCKS = (
     "waypoint_rel_quat",
     "waypoint_joint_err",
 )
-_REAL_ONNX_POLICY = neural_planner_module._OnnxPolicy
 
 
 def _create_fake_onnx_model(tmp_path) -> str:
@@ -72,13 +78,20 @@ def _create_fake_onnx_model(tmp_path) -> str:
 class FakeOnnxPolicy:
     obs_dim = OBS_DIM
     fixed_batch_size = 1
-    observation_metadata = neural_planner_module._WaypointObservationLayout(
+    observation_metadata = _WaypointObservationLayout(
         NUM_WAYPOINTS, NUM_ARM_JOINTS, True, True
     ).onnx_metadata
 
-    def __init__(self, path, providers=None):
+    @classmethod
+    def from_onnx(cls, path, *, enable_grad=False, **kwargs):
+        assert enable_grad is False
+        return cls(path, **kwargs)
+
+    def __init__(self, path, providers=None, *, cuda_use_tf32=None, device=None):
         self.path = path
         self.providers = providers
+        self.cuda_use_tf32 = cuda_use_tf32
+        self.device = device
         self.last_obs = None
 
     def __call__(self, obs: torch.Tensor) -> torch.Tensor:
@@ -88,13 +101,20 @@ class FakeOnnxPolicy:
 
 @pytest.fixture(autouse=True)
 def _mock_onnx_policy(monkeypatch):
-    monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", FakeOnnxPolicy)
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", FakeOnnxPolicy)
 
 
 class FakeRobot:
     uid = "fake_robot"
     device = torch.device("cpu")
     num_instances = 1
+    joint_names = [f"joint{i}" for i in range(NUM_ARM_JOINTS)]
+
+    def get_joint_ids(self, name: str) -> list[int]:
+        return list(range(NUM_ARM_JOINTS))
+
+    def get_qvel_limits(self, *, joint_ids: list[int]) -> torch.Tensor:
+        return torch.full((self.num_instances, len(joint_ids)), 4.0)
 
     def get_qpos(self, name: str | None = None, target: bool = False) -> torch.Tensor:
         return torch.zeros(1, NUM_ARM_JOINTS)
@@ -151,7 +171,7 @@ def test_neural_planner_observation_width_matches_nmg_contract(
     capacity: int,
     expected_width: int,
 ):
-    layout = neural_planner_module._WaypointObservationLayout(capacity, 7, True)
+    layout = _WaypointObservationLayout(capacity, 7, True)
 
     assert layout.dim == expected_width
     assert layout.fingerprint == NMG_OBSERVATION_FINGERPRINTS[capacity]
@@ -160,7 +180,7 @@ def test_neural_planner_observation_width_matches_nmg_contract(
 
 def test_ur5_periodic_observation_matches_nmg_export(tmp_path, monkeypatch):
     """UR5 policy consumes raw joints followed by sin/cos in the ONNX contract."""
-    layout = neural_planner_module._WaypointObservationLayout(5, 6, True, True, True)
+    layout = _WaypointObservationLayout(5, 6, True, True, True)
     assert layout.dim == 186
     assert layout.fingerprint == (
         "5cd10ef20e627bdc17b9fd4f1c038d6615faad192796168695de0afa92c4dd49"
@@ -175,7 +195,7 @@ def test_ur5_periodic_observation_matches_nmg_export(tmp_path, monkeypatch):
         output_dim = 6
         observation_metadata = layout.onnx_metadata
 
-    monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", FakeUr5Policy)
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", FakeUr5Policy)
     monkeypatch.setattr(
         SimulationManager,
         "get_instance",
@@ -186,7 +206,6 @@ def test_ur5_periodic_observation_matches_nmg_export(tmp_path, monkeypatch):
             robot_uid="fake_robot",
             onnx_model_path=_create_fake_onnx_model(tmp_path),
             control_part="main_arm",
-            num_arm_joints=6,
             joint_periodic_features=True,
         )
     )
@@ -212,59 +231,53 @@ def test_ur5_periodic_observation_matches_nmg_export(tmp_path, monkeypatch):
     torch.testing.assert_close(obs[:, layout.slices["joint_cos"]], joint.cos())
 
 
-def test_neural_planner_default_observation_width_matches_k5_nmg_export():
-    assert NeuralPlannerCfg().num_waypoints == NUM_WAYPOINTS
+def test_neural_planner_observation_width_matches_k5_nmg_export():
     assert neural_planner_module._waypoint_obs_dim(5, use_relative_obs=True) == 186
     assert neural_planner_module._waypoint_obs_dim(5, use_relative_obs=False) == 116
 
 
-def test_neural_onnx_policy_preserves_distinct_dynamic_batch_rows(tmp_path):
-    """The ONNX consumer keeps numerical parity for batch one and batch three."""
-    onnx = pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
-    weight = torch.zeros(OBS_DIM, NUM_ARM_JOINTS, dtype=torch.float32)
-    weight[:NUM_ARM_JOINTS] = torch.eye(NUM_ARM_JOINTS)
-    graph = onnx.helper.make_graph(
-        [onnx.helper.make_node("MatMul", ["obs", "weight"], ["action"])],
-        "nmg-dynamic-batch-contract",
-        [
-            onnx.helper.make_tensor_value_info(
-                "obs", onnx.TensorProto.FLOAT, ["batch", OBS_DIM]
-            )
-        ],
-        [
-            onnx.helper.make_tensor_value_info(
-                "action", onnx.TensorProto.FLOAT, ["batch", NUM_ARM_JOINTS]
-            )
-        ],
-        [onnx.numpy_helper.from_array(weight.numpy(), name="weight")],
-    )
-    model = onnx.helper.make_model(
-        graph,
-        opset_imports=[onnx.helper.make_opsetid("", 17)],
-    )
-    layout = neural_planner_module._WaypointObservationLayout(5, 7, True)
-    onnx.helper.set_model_props(model, layout.onnx_metadata)
-    model.ir_version = 10
-    model_path = tmp_path / "dynamic_batch_contract.onnx"
-    onnx.save(model, model_path)
-    policy = _REAL_ONNX_POLICY(model_path)
-    observation = torch.zeros(3, OBS_DIM)
-    observation[:, :NUM_ARM_JOINTS] = torch.tensor(
-        [
-            [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
-            [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0],
-            [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0],
-        ]
-    )
+def test_neural_planner_reads_joint_count_and_capacity_from_onnx(tmp_path, monkeypatch):
+    """The released six-joint, twelve-slot layout needs no dimension config."""
+    layout = _WaypointObservationLayout(12, 6, True)
 
-    batch_one = policy(observation[:1])
-    batch_three = policy(observation)
+    class ReleasedPolicy(FakeOnnxPolicy):
+        output_dim = 6
+        obs_dim = 391
+        observation_metadata = layout.onnx_metadata
 
-    torch.testing.assert_close(batch_one, observation[:1, :NUM_ARM_JOINTS])
-    torch.testing.assert_close(batch_three, observation[:, :NUM_ARM_JOINTS])
-    torch.testing.assert_close(batch_three[:1], batch_one)
-    assert policy.observation_metadata == layout.onnx_metadata
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", ReleasedPolicy)
+    monkeypatch.setattr(
+        SimulationManager, "get_instance", lambda *args: FakeSimulationManager()
+    )
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+        )
+    )
+    targets = [PlanState.from_qpos(torch.zeros(1, 6)) for _ in range(8)]
+    _, _, joint_waypoints, valid_mask, *_ = planner._parse_waypoints(targets)
+
+    assert joint_waypoints.shape == (1, 12, 6)
+    assert valid_mask.tolist() == [[1.0] * 8 + [0.0] * 4]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("num_arm_joints", 6), ("num_waypoints", 12)]
+)
+def test_neural_planner_checks_explicit_dimensions_against_metadata(
+    tmp_path, monkeypatch, field, value
+):
+    monkeypatch.setattr(
+        SimulationManager, "get_instance", lambda *args: FakeSimulationManager()
+    )
+    cfg = NeuralPlannerCfg(
+        robot_uid="fake_robot",
+        onnx_model_path=_create_fake_onnx_model(tmp_path),
+        **{field: value},
+    )
+    with pytest.raises(ValueError, match=f"Configured {field}"):
+        NeuralPlanner(cfg)
 
 
 def test_neural_planner_rejects_mismatched_observation_metadata(tmp_path, monkeypatch):
@@ -278,13 +291,11 @@ def test_neural_planner_rejects_mismatched_observation_metadata(tmp_path, monkey
 
     class MismatchedMetadataPolicy(FakeOnnxPolicy):
         observation_metadata = {
-            **neural_planner_module._WaypointObservationLayout(
-                5, 7, True
-            ).onnx_metadata,
+            **_WaypointObservationLayout(5, 7, True).onnx_metadata,
             "nmg.canonicalize_quat_obs": "false",
         }
 
-    monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", MismatchedMetadataPolicy)
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", MismatchedMetadataPolicy)
 
     with pytest.raises(ValueError, match="observation layout metadata mismatch"):
         NeuralPlanner(
@@ -296,7 +307,17 @@ def test_neural_planner_rejects_mismatched_observation_metadata(tmp_path, monkey
         )
 
 
-def test_neural_planner_rejects_missing_observation_metadata(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("nmg.num_controlled_joints", None),
+        ("nmg.num_waypoints", "invalid"),
+        ("nmg.num_waypoints", "0"),
+    ],
+)
+def test_neural_planner_rejects_invalid_observation_dimensions(
+    tmp_path, monkeypatch, key, value
+):
     model_path = _create_fake_onnx_model(tmp_path)
     fake_sim = FakeSimulationManager()
     monkeypatch.setattr(
@@ -305,12 +326,20 @@ def test_neural_planner_rejects_missing_observation_metadata(tmp_path, monkeypat
         classmethod(lambda cls, instance_id=0: fake_sim),
     )
 
-    class MissingMetadataPolicy(FakeOnnxPolicy):
-        observation_metadata = {}
+    metadata = dict(FakeOnnxPolicy.observation_metadata)
+    if value is None:
+        metadata.pop(key)
+    else:
+        metadata[key] = value
 
-    monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", MissingMetadataPolicy)
+    class InvalidMetadataPolicy(FakeOnnxPolicy):
+        observation_metadata = metadata
 
-    with pytest.raises(ValueError, match="observation layout metadata mismatch"):
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", InvalidMetadataPolicy)
+
+    with pytest.raises(
+        ValueError, match=f"observation layout metadata mismatch: {key}"
+    ):
         NeuralPlanner(
             NeuralPlannerCfg(
                 robot_uid="fake_robot",
@@ -483,7 +512,7 @@ def _rollout(tmp_path, monkeypatch, *, policy=None, **cfg_overrides):
         classmethod(lambda cls, instance_id=0: fake_sim),
     )
     if policy is not None:
-        monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", policy)
+        monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", policy)
     motion_generator = MotionGenerator(
         cfg=MotionGenCfg(
             planner_cfg=NeuralPlannerCfg(
@@ -537,6 +566,127 @@ def test_neural_planner_constraints_replace_timing_and_bound_dynamics(
     assert retimed.xpos_list.shape[:2] == retimed.positions.shape[:2]
 
 
+def test_neural_request_limits_are_capped_and_isolated(tmp_path, monkeypatch):
+    from embodichain.compute.trajectory import retime_to_control_grid
+
+    manager = FakeSimulationManager()
+    robot_caps = torch.tensor([[0.5] + [3.0] * (NUM_ARM_JOINTS - 1)])
+    monkeypatch.setattr(
+        manager.robot, "get_qvel_limits", lambda *, joint_ids: robot_caps[:, joint_ids]
+    )
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", SaturatingOnnxPolicy)
+    generator = MotionGenerator(
+        MotionGenCfg(
+            planner_cfg=NeuralPlannerCfg(
+                robot_uid="fake_robot",
+                onnx_model_path=_create_fake_onnx_model(tmp_path),
+                control_part="main_arm",
+            )
+        )
+    )
+    goal = [PlanState.from_qpos(torch.ones(1, NUM_ARM_JOINTS))]
+    request = NeuralPlanOptions(constraints={"velocity": 3.0, "acceleration": 1.0})
+    capped = generator.planner.plan(goal, request)
+    slower_request = NeuralPlanOptions(
+        constraints={
+            "velocity": [3.0] * (NUM_ARM_JOINTS - 1) + [0.2],
+            "acceleration": 1.0,
+        }
+    )
+    slower = generator.generate(
+        goal,
+        MotionGenOptions(
+            plan_opts=slower_request,
+            velocity_limit=0.3,
+            acceleration_limit=0.4,
+        ),
+    )
+    raw = generator.generate(goal, MotionGenOptions(acceleration_limit=0.5))
+
+    assert all(plan.is_all_success() for plan in (capped, slower, raw))
+    torch.testing.assert_close(capped.policy_rollout_positions, raw.positions)
+    torch.testing.assert_close(slower.policy_rollout_positions, raw.positions)
+    # A 1-rad rest-to-rest move with v=0.5 and a=1 takes at least 2.5 s.
+    assert capped.duration.item() >= 2.5 - 1e-6
+    assert capped.velocities.abs().max().item() == pytest.approx(0.5, abs=1e-5)
+    assert capped.accelerations.abs().max().item() <= 1.0 + 1e-6
+    assert slower.velocities.abs().max().item() == pytest.approx(0.2, abs=1e-5)
+    assert slower.accelerations.abs().max().item() == pytest.approx(0.4, abs=1e-5)
+    assert slower.duration.item() > capped.duration.item() > raw.duration.item()
+    assert raw.velocities.abs().max().item() == pytest.approx(20.0)
+    assert request.constraints == {"velocity": 3.0, "acceleration": 1.0}
+    assert slower_request.constraints["acceleration"] == 1.0
+    assert generator.planner.cfg.constraints is None
+
+    command_dt = 0.02
+    q, qd, _, _ = retime_to_control_grid(capped.positions, capped.dt, command_dt)
+    assert (q.diff(dim=1) / command_dt).abs().max().item() <= 0.5 + 1e-6
+    assert (qd.diff(dim=1) / command_dt).abs().max().item() <= 1.0 + 1e-3
+
+
+@pytest.mark.parametrize("request_bounds", [False, True], ids=["planner", "request"])
+def test_neural_retiming_accepts_zero_acceleration_for_a_stationary_joint(
+    tmp_path, monkeypatch, request_bounds
+):
+    class OneMovingJointPolicy(FakeOnnxPolicy):
+        def __call__(self, obs: torch.Tensor) -> torch.Tensor:
+            action = super().__call__(obs)
+            action[:, 1] = 1.0
+            return action
+
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", OneMovingJointPolicy)
+    manager = FakeSimulationManager()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    bounds = (
+        [[0.0, 0.0]] + [[-1.0, 1.0]] * (NUM_ARM_JOINTS - 1)
+        if request_bounds
+        else [0.0] + [1.0] * (NUM_ARM_JOINTS - 1)
+    )
+    generator = MotionGenerator(
+        MotionGenCfg(
+            planner_cfg=NeuralPlannerCfg(
+                robot_uid=manager.robot.uid,
+                onnx_model_path=_create_fake_onnx_model(tmp_path),
+                control_part="main_arm",
+                constraints=(
+                    {"velocity": 1.0}
+                    if request_bounds
+                    else {"velocity": 1.0, "acceleration": bounds}
+                ),
+            )
+        )
+    )
+    goal = torch.zeros(1, NUM_ARM_JOINTS)
+    goal[0, 1] = 0.4
+    result = generator.generate(
+        [PlanState.from_qpos(goal)],
+        MotionGenOptions(
+            plan_opts=NeuralPlanOptions(
+                constraints={"acceleration": bounds} if request_bounds else None,
+            ),
+            acceleration_limit=0.5,
+        ),
+    )
+
+    assert result.is_all_success()
+    torch.testing.assert_close(result.positions[:, -1], goal.double())
+    assert torch.count_nonzero(result.accelerations[..., 0]) == 0
+    assert result.accelerations[..., 1].abs().max() == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("config_type", [NeuralPlannerCfg, NeuralPlanOptions])
+def test_neural_constraints_copy_computed_tensor_values(config_type):
+    source = 2.0 * torch.ones(NUM_ARM_JOINTS, requires_grad=True)
+    config = config_type(constraints={"velocity": source})
+    with torch.no_grad():
+        source.zero_()
+
+    copied_limits = config.copy().constraints["velocity"]
+    assert not copied_limits.requires_grad
+    torch.testing.assert_close(copied_limits, torch.full_like(source, 2.0))
+
+
 def test_retime_joint_paths_rejects_malformed_input():
     positions = torch.zeros(1, 4, NUM_ARM_JOINTS)
     limits = {"velocity": 1.0, "acceleration": 1.0}
@@ -558,6 +708,95 @@ def test_retime_joint_paths_rejects_malformed_input():
             constraints=limits,
             path_lengths=torch.tensor([5]),
         )
+
+
+def test_arrival_retiming_keeps_event_stop_after_control_grid_and_hold():
+    from embodichain.compute.trajectory._arrival_timing import _resample_at_arrivals
+
+    path = torch.tensor(
+        [[[0.0, 0.0], [0.2, 0.1], [0.4, 0.2], [0.6, 0.3], [0.8, 0.4]]],
+        dtype=torch.float64,
+    )
+    limits = {"velocity": 2.0, "acceleration": 4.0}
+    options = dict(
+        constraints=limits,
+        sample_method=TrajectorySampleMethod.TIME,
+        sample_interval=0.01,
+    )
+    original = retime_joint_paths(path, **options)
+    stopped = retime_joint_paths(
+        path, arrival_indices=torch.tensor([[2, 4]]), **options
+    )
+    assert stopped.success.tolist() == [True]
+    assert stopped.dt.sum() > original.dt.sum()
+    output = _resample_at_arrivals(
+        stopped.positions, stopped.dt, 0.04, stopped.waypoint_indices
+    )
+    arrivals = output["waypoint_indices"][0]
+    torch.testing.assert_close(output["positions"][0, arrivals], path[0, [2, 4]])
+    split = int(arrivals[0])
+    q = output["positions"]
+    compiled = (
+        torch.cat(
+            (
+                q[:, : split + 1],
+                q[:, split : split + 1].expand(-1, 3, -1),
+                q[:, split:],
+            ),
+            dim=1,
+        )
+        .float()
+        .double()
+    )
+    velocity = compiled.diff(dim=1) / 0.04
+    acceleration = velocity.diff(dim=1) / 0.04
+    assert velocity.abs().max() <= 2.002
+    assert acceleration.abs().max() <= 4.004
+
+
+def test_arrival_retiming_preserves_distinct_stationary_visits():
+    result = retime_joint_paths(
+        torch.zeros(1, 4, 2),
+        constraints={"velocity": 2.0, "acceleration": 4.0},
+        arrival_indices=torch.tensor([[1, 2, 3]]),
+        sample_method=TrajectorySampleMethod.TIME,
+        sample_interval=0.01,
+    )
+    assert result.success.tolist() == [True]
+    assert result.waypoint_indices.tolist() == [[1, 2, 3]]
+    torch.testing.assert_close(
+        result.dt, torch.tensor([[0.0, 0.01, 0.01, 0.01]], dtype=torch.float64)
+    )
+
+
+def test_arrival_retiming_keeps_failed_rows_and_tail_derivatives_zero():
+    paths = torch.tensor(
+        [
+            [[0.0], [0.1], [0.2], [0.2]],
+            [[0.0], [0.5], [1.0], [1.5]],
+            [[1.0], [2.0], [3.0], [float("nan")]],
+        ],
+        dtype=torch.float64,
+    )
+    result = retime_joint_paths(
+        paths,
+        constraints={"velocity": 2.0, "acceleration": 4.0},
+        sample_method=TrajectorySampleMethod.TIME,
+        sample_interval=0.1,
+        arrival_indices=torch.tensor([[2], [2], [2]]),
+    )
+    assert result.success.tolist() == [True, True, False]
+    short_length = int((result.dt[0] > 0).sum()) + 1
+    assert short_length < result.positions.shape[1]
+    torch.testing.assert_close(
+        result.positions[0, short_length:],
+        paths[0, -1].expand_as(result.positions[0, short_length:]),
+    )
+    for name in ("velocities", "accelerations", "dt"):
+        assert torch.count_nonzero(getattr(result, name)[0, short_length:]) == 0
+    for name in ("positions", "velocities", "accelerations", "dt"):
+        assert torch.count_nonzero(getattr(result, name)[2]) == 0
+    assert result.waypoint_indices[2].tolist() == [-1]
 
 
 def test_retime_joint_paths_slices_a_single_cpu_path_to_its_valid_prefix():
@@ -621,12 +860,14 @@ def test_retime_joint_paths_solves_a_cpu_batch_in_one_call(monkeypatch):
     monkeypatch.setattr(
         toppra_module,
         "_retime_toppra_warp",
-        lambda *args, **kwargs: calls.append(1) or original(*args, **kwargs),
+        lambda *args, **kwargs: calls.append(args[0].shape)
+        or original(*args, **kwargs),
     )
     batched = retime_joint_paths(paths, constraints=limits)
 
-    # Rows are no longer solved one after another on the CPU.
-    assert len(calls) == 1
+    # The compute backend receives the whole batch, without allocating the
+    # fixed-width learning output in this native planner adapter.
+    assert calls == [paths.shape]
     assert bool(batched.success.all())
     for index, row in enumerate(rows):
         assert float(batched.dt[index].sum()) == pytest.approx(
@@ -644,7 +885,7 @@ def test_retime_joint_paths_promotes_half_precision_before_warp():
     )
 
     assert result.success.tolist() == [True, True]
-    assert result.positions.dtype == torch.float32
+    assert result.positions.dtype == torch.float64
 
 
 def test_retiming_samples_on_the_control_period_not_the_rollout_step_count(
@@ -745,7 +986,7 @@ def test_retimed_waypoint_check_keeps_order_and_runs_once_per_waypoint(
     assert len(calls) == 2
 
 
-def test_retimed_waypoint_check_allows_repeated_stationary_targets(
+def test_retimed_waypoint_check_requires_distinct_repeated_target_visits(
     tmp_path, monkeypatch
 ):
     model_path = _create_fake_onnx_model(tmp_path)
@@ -783,6 +1024,10 @@ def test_retimed_waypoint_check_allows_repeated_stationary_targets(
 
     reached = planner._retimed_reaches_waypoints(positions, poses, waypoints, 3)
 
+    assert reached.tolist() == [False]
+    positions = torch.cat((positions, positions[:, -1:].expand(-1, 2, -1)), dim=1)
+    poses = torch.eye(4).repeat(1, 4, 1, 1)
+    reached = planner._retimed_reaches_waypoints(positions, poses, waypoints, 3)
     assert reached.tolist() == [True]
 
 
@@ -965,6 +1210,31 @@ def test_neural_planner_fk_preserves_xyzw_for_asymmetric_rotation(
     torch.testing.assert_close(fk_pose[:, 3:7], quaternion)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_neural_planner_fk_keeps_quaternion_sign_near_half_turn(device):
+    """FK roundoff across a half-turn keeps the same observation hemisphere."""
+    from embodichain.utils.math import matrix_from_quat
+
+    planner = NeuralPlanner.__new__(NeuralPlanner)
+    planner._canonicalize_quat_obs = True
+    planner._policy_frame_from_world = torch.eye(4, device=device)
+    planner._runtime_tcp_from_policy_tcp = torch.eye(4, device=device)
+
+    # Positive and negative w model float32 FK evaluating the same half-turn.
+    axis = torch.tensor([0.8, 0.0, 0.6], device=device)
+    quaternion = torch.cat(
+        (axis.expand(2, -1), torch.tensor([[2.0e-7], [-2.0e-7]], device=device)),
+        dim=-1,
+    )
+    pose = torch.eye(4, device=device).repeat(2, 1, 1)
+    pose[:, :3, :3] = matrix_from_quat(quaternion)
+
+    observed = planner._policy_pose_xyzw(pose)[:, 3:7]
+
+    torch.testing.assert_close(observed[:, :3], axis.expand(2, -1))
+    torch.testing.assert_close(matrix_from_quat(observed), pose[:, :3, :3])
+
+
 def test_neural_planner_reach_check_passes_xyzw_to_math(monkeypatch):
     """The XYZW math API should receive planner quaternions unchanged."""
     planner = NeuralPlanner.__new__(NeuralPlanner)
@@ -973,6 +1243,7 @@ def test_neural_planner_reach_check_passes_xyzw_to_math(monkeypatch):
     planner._pos_eps = 1.0e-6
     planner._rot_eps = 1.0e-6
     planner._joint_eps = 1.0e-6
+    planner._policy_tcp_to_runtime_origin = torch.zeros(3)
 
     ee_quaternion = torch.tensor([[1.0, 2.0, 3.0, 4.0]], dtype=torch.float32)
     ee_quaternion = ee_quaternion / torch.linalg.vector_norm(
@@ -1008,6 +1279,55 @@ def test_neural_planner_reach_check_passes_xyzw_to_math(monkeypatch):
     assert reached.item()
     torch.testing.assert_close(captured["q1"], ee_quaternion)
     torch.testing.assert_close(captured["q2"], ee_quaternion)
+
+
+@pytest.mark.parametrize("runtime_error,expected", [(0.0104, False), (0.0096, True)])
+@pytest.mark.parametrize("tcp_rotation", [0.0, 0.3])
+def test_pose_arrival_checks_runtime_tcp_origin(
+    tmp_path, monkeypatch, runtime_error, expected, tcp_rotation
+):
+    """A rotated TCP offset must not move the task's 1 cm acceptance ball."""
+    from embodichain.utils.math import axis_angle_to_rotation_matrix
+
+    fake_sim = FakeSimulationManager()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        classmethod(lambda cls, instance_id=0: fake_sim),
+    )
+    offset = torch.eye(4)
+    offset[2, 3] = -0.01
+    offset[:3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([tcp_rotation, 0.0, 0.0])
+    )
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            control_part="main_arm",
+            runtime_tcp_from_policy_tcp=offset.tolist(),
+        )
+    )
+    current = torch.eye(4)[None]
+    current[0, 0, 3] = runtime_error
+    current[0, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([0.0, -0.09 if expected else 0.09, 0.0])
+    )
+    pos, quat, joints, _, pm, rm, jm, _ = planner._parse_waypoints(
+        [PlanState.from_xpos(torch.eye(4)[None])]
+    )
+    reached = planner._is_active_reached(
+        torch.zeros(1, NUM_ARM_JOINTS),
+        planner._policy_pose_xyzw(current),
+        pos,
+        quat,
+        joints,
+        pm,
+        rm,
+        jm,
+        torch.zeros(1, dtype=torch.long),
+    )
+    assert reached.item() is expected
 
 
 def test_neural_planner_builds_joint_constraint_observation(tmp_path, monkeypatch):
@@ -1273,7 +1593,7 @@ def test_motion_generator_neural_preserves_failed_rollout_positions(
             action[:, 0] = 1.0
             return action
 
-    monkeypatch.setattr(neural_planner_module, "_OnnxPolicy", MovingFakeOnnxPolicy)
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", MovingFakeOnnxPolicy)
     model_path = _create_fake_onnx_model(tmp_path)
     fake_sim = FakeSimulationManager()
     monkeypatch.setattr(
@@ -1313,6 +1633,7 @@ def test_motion_generator_neural_preserves_failed_rollout_positions(
 def test_neural_planner_rejects_pytorch_checkpoint(tmp_path, monkeypatch):
     pytorch_checkpoint_path = tmp_path / "checkpoint.pt"
     pytorch_checkpoint_path.write_bytes(b"not-an-onnx-model")
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", NeuralMotionGenerator)
     fake_sim = FakeSimulationManager()
     monkeypatch.setattr(
         SimulationManager,
@@ -1320,7 +1641,7 @@ def test_neural_planner_rejects_pytorch_checkpoint(tmp_path, monkeypatch):
         classmethod(lambda cls, instance_id=0: fake_sim),
     )
 
-    with pytest.raises(ValueError, match="only accepts standalone .onnx"):
+    with pytest.raises(ValueError, match=r"only accepts standalone \.onnx"):
         NeuralPlanner(
             NeuralPlannerCfg(
                 robot_uid="fake_robot",
@@ -1516,6 +1837,7 @@ def test_joint_reach_uses_inclusive_maximum_error(error, expected):
     planner.device = torch.device("cpu")
     planner._num_waypoints = 1
     planner._pos_eps, planner._rot_eps, planner._joint_eps = 0.01, 0.1, 0.01
+    planner._policy_tcp_to_runtime_origin = torch.zeros(3)
     q = torch.full((1, NUM_ARM_JOINTS), error)
     ee = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
     pose_mask = torch.zeros(1, 1)
@@ -1533,36 +1855,499 @@ def test_joint_reach_uses_inclusive_maximum_error(error, expected):
     assert reached.item() is expected
 
 
-@pytest.mark.no_sim
-def test_onnx_runtime_respects_host_thread_budget(monkeypatch, tmp_path):
-    import sys
-    from types import SimpleNamespace
-
-    session = SimpleNamespace(
-        get_inputs=lambda: [SimpleNamespace(name="obs", shape=[None, 32])],
-        get_outputs=lambda: [SimpleNamespace(name="action", shape=[None, 7])],
-        get_modelmeta=lambda: SimpleNamespace(custom_metadata_map={}),
-        get_providers=lambda: ["CPUExecutionProvider"],
-    )
-    received = {}
-
-    def create_session(path, *, sess_options, providers):
-        received["options"] = sess_options
-        return session
-
-    monkeypatch.setitem(
-        sys.modules,
-        "onnxruntime",
-        SimpleNamespace(
-            SessionOptions=SimpleNamespace,
-            GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL="all"),
-            InferenceSession=create_session,
+@pytest.mark.parametrize("retime", [False, True])
+def test_shared_policy_uses_each_arms_frame_for_targets_and_rollout(
+    tmp_path, monkeypatch, retime
+):
+    """Equivalent local requests have identical policy inputs after arm switches."""
+    bases = {
+        "left_arm": torch.tensor(
+            [
+                [-1.0, 0.0, 0.0, 0.5],
+                [0.0, -1.0, 0.0, 0.3],
+                [0.0, 0.0, 1.0, 0.5],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
         ),
+        "right_arm": torch.tensor(
+            [
+                [0.0, -1.0, 0.0, -0.4],
+                [1.0, 0.0, 0.0, -0.2],
+                [0.0, 0.0, 1.0, 0.8],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ),
+    }
+    local_pose = torch.eye(4)
+    local_pose[:3, 3] = torch.tensor([0.3, 0.1, 0.2])
+
+    class MountedRobot(FakeRobot):
+        def compute_fk(self, qpos, name=None, to_matrix=False, **kwargs):
+            return (bases[name] @ local_pose).expand(qpos.shape[0], -1, -1).clone()
+
+        def compute_batch_fk(self, qpos, name=None, **kwargs):
+            return (bases[name] @ local_pose).expand(*qpos.shape[:2], -1, -1).clone()
+
+    manager = FakeSimulationManager()
+    manager.robot = MountedRobot()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            num_waypoints=NUM_WAYPOINTS,
+            max_steps=1,
+            policy_frame_from_world_by_control_part={
+                part: torch.linalg.inv(base).tolist() for part, base in bases.items()
+            },
+            constraints={"velocity": 0.2, "acceleration": 0.5} if retime else None,
+        )
     )
-    messages = []
-    monkeypatch.setattr(neural_planner_module.logger, "log_info", messages.append)
-    monkeypatch.setattr(torch, "get_num_threads", lambda: 3)
-    _REAL_ONNX_POLICY(tmp_path / "policy.onnx")
-    assert messages == ["NMG ONNX execution providers: CPUExecutionProvider"]
-    assert received["options"].intra_op_num_threads == 3
-    assert received["options"].inter_op_num_threads == 1
+    observations = []
+    for part in ("left_arm", "right_arm", "left_arm"):
+        target = (bases[part] @ local_pose).unsqueeze(0)
+        result = planner.plan(
+            [PlanState.from_xpos(target)],
+            NeuralPlanOptions(control_part=part, start_qpos=torch.zeros(1, 7)),
+        )
+        assert result.success.tolist() == [True]
+        torch.testing.assert_close(result.xpos_list[:, -1], target)
+        observations.append(planner._policy.last_obs)
+    torch.testing.assert_close(observations[0], observations[1], atol=1e-6, rtol=1e-6)
+    torch.testing.assert_close(observations[0], observations[2], atol=1e-6, rtol=1e-6)
+    # EEF translation is expressed in the original single-arm training frame.
+    torch.testing.assert_close(observations[0][0, 7:10], local_pose[:3, 3])
+
+    with pytest.raises(ValueError, match="No NMG policy-frame transform"):
+        planner.plan(
+            [PlanState.from_xpos(torch.eye(4).unsqueeze(0))],
+            NeuralPlanOptions(
+                control_part="unmapped_arm", start_qpos=torch.zeros(1, 7)
+            ),
+        )
+
+
+@pytest.mark.parametrize("retime", [False, True])
+@pytest.mark.parametrize("preserve_arrivals", [False, True])
+def test_packed_arms_share_inference_and_match_independent_rollouts(
+    tmp_path, monkeypatch, retime, preserve_arrivals
+):
+    """Two scene rows × two arms preserve different goals, budgets and failures."""
+    bases = {
+        "left_arm": torch.tensor(
+            [
+                [-1.0, 0.0, 0.0, 0.5],
+                [0.0, -1.0, 0.0, 0.3],
+                [0.0, 0.0, 1.0, 0.5],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ),
+        "right_arm": torch.tensor(
+            [
+                [0.0, -1.0, 0.0, -0.4],
+                [1.0, 0.0, 0.0, -0.2],
+                [0.0, 0.0, 1.0, 0.8],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ),
+    }
+
+    class StepPolicy(FakeOnnxPolicy):
+        fixed_batch_size = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.observations = []
+
+        def __call__(self, obs):
+            self.observations.append(obs.clone())
+            return torch.full((obs.shape[0], 7), 0.5)
+
+    class MountedRobot(FakeRobot):
+        num_instances = 2
+        joint_names = [
+            f"{part}_{index}" for part in bases for index in range(NUM_ARM_JOINTS)
+        ]
+
+        def get_joint_ids(self, name):
+            return [
+                i for i, joint in enumerate(self.joint_names) if joint.startswith(name)
+            ]
+
+        def get_qvel_limits(self, *, joint_ids):
+            caps = torch.full((self.num_instances, len(self.joint_names)), 4.0)
+            # Only the second scene's right shoulder has this lower speed cap.
+            caps[1, NUM_ARM_JOINTS] = 0.16
+            return caps[:, joint_ids]
+
+        def compute_fk(self, qpos, name=None, **kwargs):
+            # The simulator has two scene rows, not four packed actor rows.
+            assert qpos.shape == (2, 7)
+            local = torch.eye(4).repeat(2, 1, 1)
+            local[:, :3, 3] = qpos[:, :3]
+            return bases[name] @ local
+
+        def compute_batch_fk(self, qpos, name=None, **kwargs):
+            assert qpos.shape[0] == 2
+            local = torch.eye(4).repeat(*qpos.shape[:2], 1, 1)
+            local[..., :3, 3] = qpos[..., :3]
+            return bases[name] @ local
+
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", StepPolicy)
+    manager = FakeSimulationManager()
+    manager.robot = MountedRobot()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            batch_control_parts=True,
+            preserve_waypoint_arrivals=preserve_arrivals,
+            num_waypoints=NUM_WAYPOINTS,
+            action_scale=0.2,
+            policy_frame_from_world_by_control_part={
+                part: torch.linalg.inv(base).tolist() for part, base in bases.items()
+            },
+            constraints={"velocity": 2.0, "acceleration": 4.0} if retime else None,
+        )
+    )
+    pose_goals = torch.eye(4).repeat(2, 1, 1)
+    pose_goals[:, :3, 3] = torch.tensor([[0.4, 0.4, 0.4], [0.6, 0.6, 0.6]])
+    targets = {
+        "left_arm": [PlanState.from_qpos(torch.tensor([[0.1] * 7, [0.3] * 7]))],
+        "right_arm": [
+            PlanState.from_qpos(torch.tensor([[0.2] * 7, [0.1] * 7])),
+            PlanState.from_xpos(bases["right_arm"] @ pose_goals),
+        ],
+    }
+    options = {
+        "left_arm": NeuralPlanOptions(
+            control_part="left_arm",
+            start_qpos=torch.zeros(2, 7),
+            max_steps=2,
+            constraints={"velocity": 0.08} if retime else None,
+        ),
+        "right_arm": NeuralPlanOptions(
+            control_part="right_arm", start_qpos=torch.zeros(2, 7), max_steps=4
+        ),
+    }
+    packed = planner.plan_multi_part(targets, options)
+    if retime:
+        assert packed["left_arm"].velocities.abs().max().item() <= 0.08 + 1e-6
+        assert (
+            0.08 < packed["right_arm"].velocities[0].abs().max().item() <= 0.16 + 1e-6
+        )
+    observed = planner._policy.observations
+    assert len(observed) == 4
+    assert all(obs.shape == (4, OBS_DIM) for obs in observed)
+    torch.testing.assert_close(
+        observed[0][:, 7:10], torch.zeros(4, 3), atol=1e-6, rtol=0
+    )
+    # The left arm's converged first row holds at .1; its exhausted second row
+    # holds at .2 while the right arm continues through its fourth policy step.
+    torch.testing.assert_close(
+        observed[-1][:, :7], torch.tensor([[0.1] * 7, [0.2] * 7, [0.3] * 7, [0.3] * 7])
+    )
+    for result in packed.values():
+        assert result.policy_batching == {
+            "scene_batch_size": 2,
+            "control_part_count": 2,
+            "actor_batch_size": 4,
+            "policy_forward_calls": 4,
+        }
+        assert result.success.tolist() == [True, False]
+    assert packed["left_arm"].policy_rollout_lengths.tolist() == [2, 3]
+    assert packed["right_arm"].policy_rollout_lengths.tolist() == [5, 5]
+    assert packed["left_arm"].policy_rollout_positions.shape == (2, 3, 7)
+    assert packed["right_arm"].policy_rollout_positions.shape == (2, 5, 7)
+
+    planner._policy.observations.clear()
+    separate = {part: planner.plan(targets[part], options[part]) for part in targets}
+    assert len(planner._policy.observations) == 6
+    for part in targets:
+        for name in (
+            "success",
+            "positions",
+            "velocities",
+            "accelerations",
+            "dt",
+            "xpos_list",
+            "policy_rollout_positions",
+            "policy_rollout_lengths",
+        ):
+            torch.testing.assert_close(
+                getattr(packed[part], name), getattr(separate[part], name)
+            )
+
+
+def test_synchronized_arms_share_visits_and_isolate_failed_environments(
+    tmp_path, monkeypatch
+):
+    """An early arm waits for its partner, including before repeated visits."""
+    parts = ("left_arm", "right_arm")
+    b = 3
+    mounts = {
+        "left_arm": torch.eye(4),
+        "right_arm": torch.tensor(
+            [
+                [0.0, -1.0, 0.0, 0.4],
+                [1.0, 0.0, 0.0, -0.5],
+                [0.0, 0.0, 1.0, 0.3],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ),
+    }
+
+    class PairedPolicy(FakeOnnxPolicy):
+        fixed_batch_size = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.batch_sizes = []
+
+        def __call__(self, obs):
+            self.batch_sizes.append(obs.shape[0])
+            # Row 2 of the right arm fails immediately; row 1 simply runs out
+            # of steps. Every other proposal advances all joints by 0.1 rad.
+            actions = torch.full((2 * b, NUM_ARM_JOINTS), 0.5)
+            actions[-1] = torch.nan
+            return actions
+
+    class PairedRobot(FakeRobot):
+        num_instances = b
+        control_parts = {part: list(range(NUM_ARM_JOINTS)) for part in parts}
+        joint_names = [
+            f"{part}_joint{idx}" for part in parts for idx in range(NUM_ARM_JOINTS)
+        ]
+
+        def get_joint_ids(self, name):
+            start = parts.index(name) * NUM_ARM_JOINTS
+            return list(range(start, start + NUM_ARM_JOINTS))
+
+        def get_solver(self, name):
+            return self if name in parts else None
+
+        def get_qpos_limits(self, name=None):
+            limits = super().get_qpos_limits(name).repeat(b, 1, 1)
+            if name == "right_arm":
+                limits[1, :, 1] = 0.38
+            return limits
+
+        def get_qvel_limits(self, *, joint_ids):
+            return torch.full((b, len(joint_ids)), 0.35)
+
+        def compute_fk(self, qpos, name=None, **kwargs):
+            assert qpos.shape == (b, NUM_ARM_JOINTS)
+            return self.compute_batch_fk(qpos, name=name)
+
+        def compute_batch_fk(self, qpos, name=None, **kwargs):
+            assert qpos.shape[0] == b
+            local = torch.eye(4).repeat(*qpos.shape[:-1], 1, 1)
+            local[..., :3, 3] = qpos[..., :3]
+            return mounts[name] @ local
+
+    monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", PairedPolicy)
+    manager = FakeSimulationManager()
+    manager.robot = PairedRobot()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            batch_control_parts=True,
+            max_steps=6,
+            dt=0.04,
+            policy_frame_from_world_by_control_part={
+                part: torch.linalg.inv(mount).tolist() for part, mount in mounts.items()
+            },
+        )
+    )
+    start = torch.tensor([0.0, 0.05, -0.10])[:, None].repeat(1, NUM_ARM_JOINTS)
+    left_first = torch.tensor([0.10, 0.15, 0.10])[:, None].repeat(1, NUM_ARM_JOINTS)
+    right_first = torch.tensor([0.30, 0.95, 0.30])[:, None].repeat(1, NUM_ARM_JOINTS)
+    joint_targets = {parts[0]: left_first, parts[1]: right_first}
+    tcp_targets = {
+        part: manager.robot.compute_fk(target + 0.20, name=part)
+        for part, target in joint_targets.items()
+    }
+    targets = {
+        part: [
+            PlanState.from_qpos(joint_targets[part]),
+            PlanState.from_xpos(tcp_targets[part]),
+            PlanState.from_xpos(tcp_targets[part]),
+        ]
+        for part in parts
+    }
+    options = {
+        parts[0]: NeuralPlanOptions(
+            start_qpos=start,
+            constraints={
+                "velocity": [[-0.22, 0.25]] * NUM_ARM_JOINTS,
+                "acceleration": 2.0,
+            },
+        ),
+        parts[1]: NeuralPlanOptions(
+            start_qpos=start,
+            constraints={"velocity": 1.0, "acceleration": 2.0},
+        ),
+    }
+
+    plans = planner.plan_multi_part(targets, options, synchronize_waypoints=True)
+    left, right = plans.values()
+    assert planner._policy.batch_sizes == [2 * b] * 6
+    assert left.success.tolist() == right.success.tolist() == [True, False, False]
+    torch.testing.assert_close(left.dt, right.dt)
+    torch.testing.assert_close(left.waypoint_indices, right.waypoint_indices)
+    assert left.policy_waypoint_indices.tolist() == [[1, 5, 6], [1, -1, -1], [-1] * 3]
+    assert right.policy_waypoint_indices.tolist() == [[3, 5, 6], [-1] * 3, [-1] * 3]
+    torch.testing.assert_close(
+        left.policy_rollout_positions[0, 1:4], left_first[0].expand(3, -1)
+    )
+    assert right.policy_rollout_positions[1].amax() == pytest.approx(0.38)
+
+    for part, plan in plans.items():
+        visits = plan.waypoint_indices[0]
+        assert bool((visits.diff() > 0).all())
+        torch.testing.assert_close(
+            plan.positions[0, visits[0]].float(), joint_targets[part][0]
+        )
+        torch.testing.assert_close(
+            plan.xpos_list[0, visits[1:]], tcp_targets[part][0].expand(2, -1, -1)
+        )
+        if part == parts[0]:
+            assert plan.velocities.max() <= 0.250001
+            assert plan.velocities.min() >= -0.220001
+        else:
+            assert plan.velocities.abs().max() <= 0.350001
+        assert plan.accelerations.abs().max() <= 2.000001
+        assert not plan.dt[1:].any()
+        assert (plan.waypoint_indices[1:] == -1).all()
+        torch.testing.assert_close(
+            plan.positions[1:].float(), start[1:, None].expand(-1, plan.dt.shape[1], -1)
+        )
+
+
+def test_synchronized_parts_reject_different_waypoint_counts(tmp_path, monkeypatch):
+    manager = FakeSimulationManager()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            batch_control_parts=True,
+        )
+    )
+    goal = PlanState.from_qpos(torch.zeros(1, NUM_ARM_JOINTS))
+    targets = {"left_arm": [goal, goal], "right_arm": [goal]}
+    options = {part: NeuralPlanOptions() for part in targets}
+    with pytest.raises(ValueError, match="equal waypoint counts"):
+        planner.plan_multi_part(targets, options, synchronize_waypoints=True)
+
+
+def test_packed_arms_reject_fixed_single_row_policy(tmp_path, monkeypatch):
+    manager = FakeSimulationManager()
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            batch_control_parts=True,
+        )
+    )
+    targets = {
+        part: [PlanState.from_qpos(torch.zeros(1, 7))]
+        for part in ("left_arm", "right_arm")
+    }
+    options = {
+        part: NeuralPlanOptions(start_qpos=torch.zeros(1, 7)) for part in targets
+    }
+    with pytest.raises(ValueError, match="Export a dynamic-batch policy"):
+        planner.plan_multi_part(targets, options)
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    "device",
+    ["cpu", "cuda:0", "cuda:3"],
+    ids=["host", "default_device", "other_device"],
+)
+def test_neural_planner_forwards_explicit_precision_and_device(
+    tmp_path, monkeypatch, device
+):
+    manager = FakeSimulationManager()
+    manager.robot.device = torch.device(device)
+    monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
+    # Device propagation needs no CUDA tensors; frame conversion is covered
+    # independently by the planner's CPU geometry tests.
+    monkeypatch.setattr(
+        NeuralPlanner, "_as_transform", lambda self, value, name: torch.eye(4)
+    )
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=_create_fake_onnx_model(tmp_path),
+            control_part="main_arm",
+            onnx_cuda_use_tf32=False,
+        )
+    )
+    assert planner._policy.cuda_use_tf32 is False
+    assert planner._policy.device == torch.device(device)
+
+
+@pytest.mark.no_sim
+def test_retimed_rollout_retains_limit_waypoints_on_a_coarse_clock(
+    tmp_path, monkeypatch
+):
+    model_path = _create_fake_onnx_model(tmp_path)
+    fake_sim = FakeSimulationManager()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        classmethod(lambda cls, instance_id=0: fake_sim),
+    )
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(
+            robot_uid="fake_robot",
+            onnx_model_path=model_path,
+            control_part="main_arm",
+            dt=1.0,
+            constraints={"velocity": 2.0, "acceleration": 4.0},
+        )
+    )
+    positions = torch.zeros(1, 3, NUM_ARM_JOINTS, dtype=torch.float64)
+    positions[0, :, 0] = torch.tensor([0.8, 1.0, 1.0])
+    positions[0, :, 1] = torch.tensor([0.0, 0.02, 0.04])
+    # Both a plateau at the position cap and an interior goal must survive.
+    joint_targets = torch.zeros(1, NUM_WAYPOINTS, NUM_ARM_JOINTS, dtype=torch.float64)
+    joint_targets[:, :2] = positions[:, 1:]
+    joint_mask = torch.zeros(1, NUM_WAYPOINTS)
+    joint_mask[:, :2] = 1.0
+    no_mask = torch.zeros_like(joint_mask)
+    quaternions = torch.zeros(1, NUM_WAYPOINTS, 4)
+    quaternions[..., 3] = 1.0
+    waypoints = (
+        torch.zeros(1, NUM_WAYPOINTS, 3),
+        quaternions,
+        joint_targets,
+        no_mask,
+        no_mask,
+        joint_mask,
+    )
+    lower, upper = torch.full((NUM_ARM_JOINTS,), -1.0), torch.ones(NUM_ARM_JOINTS)
+    result = planner._retimed_result(
+        torch.tensor([True]),
+        positions,
+        "main_arm",
+        constraints=planner.cfg.constraints,
+        path_lengths=torch.tensor([3]),
+        arrival_indices=torch.tensor([[1, 2]]),
+        waypoints=waypoints,
+        episode_k=2,
+        qpos_limits=(lower, upper),
+    )
+    assert result.success.tolist() == [True]
+    torch.testing.assert_close(result.positions, positions)
+    assert result.positions.max() == 1.0
+    assert result.dt[0, 1:].min() > 0
+    assert result.velocities.abs().max() <= 2.0 + 1e-8
+    assert result.accelerations.abs().max() <= 4.0 + 1e-8

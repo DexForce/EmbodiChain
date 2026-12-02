@@ -1,5 +1,11 @@
 # Running examples
 
+The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
+records the official `gaussian_pick_place` task deployments from the task
+extension, using standardized public 3DGS backgrounds, independent collision
+supports, and third-person/wrist RGB cameras.
+Use `embodichain run-example gym/gaussian_pick_place/run --scene office`.
+
 Use the path of any Python script under this directory, with or without `.py`:
 
 ```bash
@@ -7,9 +13,18 @@ embodichain run-example --list
 embodichain run-example sim/motion/planners/curobo_planner --help
 embodichain run-example ods/simple_bc_demo/train --help
 embodichain run-example learning/nerd --help
+embodichain run-example learning/lewm/cube --help
 embodichain run-example learning/rwm --help
-embodichain run-example sim/atomic_action --skill place --variants 8
-embodichain run-example sim/atomic_action/coordinated_pickment --help
+embodichain run-example learning/rigidformer demo --help
+embodichain run-example sim/atomic_skill --skill place --variants 8
+embodichain run-example sim/atomic_skill/coordinated_pickment --help
+```
+
+The DexUni pouring example plans a fresh Franka grasp, pour and place sequence
+with live fluid physics. It requires CUDA and a DexSim build with DFSPH support:
+
+```bash
+embodichain run-example sim/demo/franka_dexuni_pour_demo --help
 ```
 
 A directory with `__main__.py` can be selected by its directory path. All arguments
@@ -36,19 +51,132 @@ The [NeRD showcase](learning/nerd/README.md) prepares pinned external resources,
 trains through the shared SL recipe, exports models and evaluates saved
 transitions. Its private support code owns teacher collection, historical
 training and reference experiments. Reusable models and codecs are installed
-as `embodichain_models`; downloaded datasets, weights and raw reference assets
+as `embodichain.extensions.models`; downloaded datasets, weights and raw reference assets
 are stored outside the repository and wheel.
+
+The [LeWM Cube example](learning/lewm/cube/README.md) prepares the official
+Cube corpus, adapts the published visual encoder to native camera observations,
+and evaluates the fixed queries in DexUni. It exports weights and optional MP4
+previews to caller-owned directories.
+
+The [RP1 PartyMimic example](learning/partymimic/README.md) runs an official
+sparse5 ONNX export to carry a crate along level ground and onto a platform.
+It records the DexUni rollouts, payload welds, and foot contacts.
 
 The [SL data-source example](learning/sl_data_source/README.md) connects resident
 causal windows to explicit action or state-transition encoders, and describes
 caller-owned online sampling and the limits of exact recovery.
 
+The [differentiable FK example](learning/differentiable_fk/README.md) trains a local
+Franka joint predictor through fixed FK using TCP pose supervision and the shared
+SL trainer. Its browser preview compares initialized and trained predictions on
+held-out targets, with frozen inference for interactive target edits.
+
 The [RWM fitting example](learning/rwm/README.md) qualifies controlled supervised
 state-transition fitting and state/action gradients. Its generated recipes use
-the installable `embodichain_models.dynamics.rwm` model family and shared SL
+the installable `embodichain.extensions.models.dynamics.rwm` model family and shared SL
 trainer; its corpus generation and acceptance helpers remain private to the example.
 
-The [Atomic Skill example catalog](sim/atomic_action/README.md) owns all per-skill,
-coordinated-manipulation and recovery demonstrations. The two source-checkout
-walkthroughs under `scripts/tutorials/atomic_action/` teach single-arm and dual-arm
-API composition; they reuse the canonical example setup.
+The [Sharpa in-hand example](learning/sharpa_inhand/README.md) trains cylinder
+rotation with native eight-scale, domain-randomized physics, EmbodiChain APG
+actor updates and the pinned upstream teacher/world model, then evaluates saved
+policies against frozen source receipts.
+
+The [Wuji in-hand example](learning/wuji_inhand/README.md) adapts that learner
+to the 20-joint Wuji hand with authored actuator limits and screened holding
+states. It is evaluated separately from Sharpa and does not imply identical
+randomization or an algorithm comparison.
+
+The [visual ACT example](learning/act/README.md) collects Franka PushCube
+demonstrations, trains an RGB and proprioception action-chunking policy, and
+evaluates checkpoints on independently seeded simulator scenes.
+
+The [RigidFormer showcase](learning/rigidformer/README.md) prepares official
+weights and geometry, trains and evaluates the model, and runs an engine demo
+with Newton spheres beside a free model rollout. The demo opens a native window
+or records an engine-camera video with `--headless`.
+
+The [Atomic Skill example catalog](sim/atomic_skill/README.md) contains standalone
+skill, coordinated-manipulation and Atomic Skill recovery demonstrations.
+The two source-checkout walkthroughs under `scripts/tutorials/atomic_skill/`
+teach single-arm and dual-arm API composition using the canonical example setup.
+
+The [Task Program recovery example](sim/task_program/recovery/README.md) runs
+physical fault injections and verifies replanning, retries, workflow recovery,
+safe termination, and parallel row isolation.
+
+The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
+samples stable cup placements and saves physically verified object-local TCP
+poses with `embodichain affordance label-grasps`. Add `--save-evidence` to
+include opening widths and trial measurements.
+
+The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
+six fixed episodes and checks their outcomes in live simulation.
+[RoboCasa365 physical replay](sim/robocasa365/README.md)
+
+The [scene and robot feasibility preview](expansion/scene_robot_feasibility/README.md)
+compares an authored installation with task-conditioned joint layout/deployment
+search in an offline 3D viewer. It replays measured successful episodes, exposes
+failed candidates and keeps independent region validation separate.
+
+The [GenSim workflow configuration](gensim/README.md) runs image task planning,
+scene generation, native binding and configured Task Program execution through
+`embodichain gensim run`.
+The [scripted GenSim reproduction](gensim/scripted_pick_place/README.md) rebuilds
+fixed table/cube inputs and executes the same binding/deployment workflow,
+preserving the measured pickup/placement verdict, graph frontend and wall time.
+
+The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
+compares a stopped duration objective with autograd optimization of free path
+nodes. Its CPU browser preview displays gradients, finite-difference checks and
+trajectories on a shared physical clock, with portable export and replay.
+
+The [camera ground visibility example](sim/camera_ground_visibility.py) uses one
+physical ground across four Arenas. Training and debug cameras independently
+include it, then change selected environment policies and reset one camera row.
+It saves RGB mosaics, depth arrays and capture-policy metadata. This requires the
+DexSim camera render-category API; the default camera configuration continues to
+work with older SDKs. Ground hidden in a camera still supports the falling box.
+
+The [Library Pick/Place example](gym/library_pick_place/README.md) combines the
+existing Library Gaussian scan with a verified Dual UR5 task. It records every
+initial, control and terminal RGB-D boundary, saves the native trajectory, and
+provides a CPU-only offline integrity and physical-result verifier.
+
+The [Expansion Engine showcase](expansion/engine/showcase/README.md) demonstrates
+native and real-demonstration-driven experts through the shared engine. Its offline
+viewer pairs measured 3D playback with RGB-D, recipes, source clocks and explicit
+capability/acceptance results. Full and quick modes preserve unrun and failed cases;
+recovery and portability diagnostics keep their evidence separate from expert data.
+
+
+## Newton cable runtime
+
+The [create-cable tutorial](../scripts/tutorials/sim/create_cable.py) creates a
+procedural cable with one fixed segment, steps it under gravity, reads world
+segment state and restores the episode creation state. Use a CUDA-enabled
+EmbodiChain installation to run it with the native viewer or with two headless
+environments.
+
+```bash
+python scripts/tutorials/sim/create_cable.py
+python scripts/tutorials/sim/create_cable.py --headless --renderer no-render --num-envs 2
+```
+
+EmbodiChain defaults to DexUni when no solver is selected;
+legacy `auto`/`AutoSolverCfg` selections must migrate to `dexuni` or the concrete
+solver needed by the scene. Explicit `semi_implicit` remains required for
+Newton gradient mode.
+
+The [cable Viser demo](sim/demo/cable_viser.py) displays replicated segment
+capsules in the browser:
+
+```bash
+python -m embodichain run-example sim/demo/cable_viser --num-envs 2 --port 8080 --duration 12
+```
+
+The [NMG v1 examples](sim/motion/planners/nmg/README.md) use pinned ONNX policies
+to follow eight joint and Cartesian goals on Franka and PiPER. They record
+retimed free motion and live recovery from a simulated joint disturbance. Two
+dual Franka examples show synchronized free-space motion and a proximity
+interlock using paired NMG waypoints.

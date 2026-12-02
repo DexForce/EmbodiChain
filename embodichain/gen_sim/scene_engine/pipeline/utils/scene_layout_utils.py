@@ -17,13 +17,42 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
+from embodichain.gen_sim.scene_engine.core.scene import Scene
+from embodichain.gen_sim.scene_engine.core.scene_graph import SceneGraph
 from embodichain.gen_sim.scene_engine.core.scene_object import SceneObject
 from embodichain.gen_sim.scene_engine.pipeline.utils.scene_generation_utils import (
     layout_object_to_transform_matrix,
     load_glb_mesh,
     transform_matrix_to_layout_object,
 )
+
+
+def apply_rest_pose_preserving_yaw(
+    layout: dict[str, object],
+    *,
+    rest_rotation_y_up: np.ndarray,
+    local_center: np.ndarray,
+) -> dict[str, object]:
+    """Use the reviewed local rest pose while retaining projected heading and center."""
+    transform = layout_object_to_transform_matrix(layout)
+    original_linear = transform[:3, :3].copy()
+    scale = np.linalg.norm(original_linear, axis=0)
+    previous_heading_frame = (original_linear / scale) @ rest_rotation_y_up.T
+    forward = previous_heading_frame[:, 2]
+    if np.hypot(forward[0], forward[2]) > 1e-8:
+        yaw = np.arctan2(forward[0], forward[2])
+    else:
+        right = previous_heading_frame[:, 0]
+        yaw = np.arctan2(-right[2], right[0])
+
+    rest_linear = (
+        Rotation.from_euler("y", yaw).as_matrix() @ rest_rotation_y_up
+    ) * scale
+    transform[:3, :3] = rest_linear
+    transform[:3, 3] += (original_linear - rest_linear) @ local_center
+    return transform_matrix_to_layout_object(str(layout["id"]), transform)
 
 
 def update_scene_object_y_up_pose_from_z_up_support(
@@ -73,6 +102,124 @@ def translate_scene_object_y_up_by_z_up_delta(
             scene_object.center_xy[0] + dx,
             scene_object.center_xy[1] + dy,
         ]
+
+
+def rotate_scene_z_up_world(
+    *,
+    scene: Scene,
+    rotation_degrees: float,
+    scene_graph: SceneGraph | None = None,
+    pivot_xy: list[float] | None = None,
+) -> None:
+    """Rotate every final scene pose and support point about world z.
+
+    The generated meshes remain unchanged. The same rigid world transform is
+    applied to positions, orientations, and persisted z-up XY support metadata
+    so the exported scene stays internally consistent.
+
+    Args:
+        scene: Final generated scene whose object poses use the internal y-up frame.
+        rotation_degrees: Counterclockwise world-z rotation in degrees.
+        scene_graph: Optional saved world-axis relations and tabletop regions.
+            Directional graph metadata requires a multiple of 90 degrees.
+        pivot_xy: XY coordinates of the vertical rotation axis in Z-up metres.
+            Defaults to the world origin.
+
+    Raises:
+        ValueError: If the rotation is not finite or a scene pose is incomplete.
+    """
+    angle = float(rotation_degrees)
+    if not np.isfinite(angle):
+        raise ValueError("rotation_degrees must be finite.")
+    pivot = np.asarray(
+        [0.0, 0.0] if pivot_xy is None else two_floats(pivot_xy, field_name="pivot_xy")
+    )
+    if angle % 360.0 == 0.0:
+        return
+
+    if scene_graph is not None and (
+        scene_graph.relations
+        or any(node.table_region is not None for node in scene_graph.nodes)
+    ):
+        steps = round(angle / 90.0)
+        if not np.isclose(angle, steps * 90.0):
+            raise ValueError(
+                "Directional scene graphs require a multiple of 90 degrees."
+            )
+        directions = {
+            "left_of": (-1, 0),
+            "right_of": (1, 0),
+            "in_front_of": (0, 1),
+            "behind": (0, -1),
+        }
+        regions = {
+            "left_back": (-1, -1),
+            "back_center": (0, -1),
+            "right_back": (1, -1),
+            "left_center": (-1, 0),
+            "center": (0, 0),
+            "right_center": (1, 0),
+            "left_front": (-1, 1),
+            "front_center": (0, 1),
+            "right_front": (1, 1),
+        }
+
+        def rotated(vector: tuple[int, int]) -> tuple[int, int]:
+            x, y = vector
+            for _ in range(steps % 4):
+                x, y = -y, x
+            return x, y
+
+        direction_names = {value: key for key, value in directions.items()}
+        region_names = {value: key for key, value in regions.items()}
+        for relation in scene_graph.relations:
+            relation.relation = direction_names[rotated(directions[relation.relation])]
+        for node in scene_graph.nodes:
+            if node.table_region is not None:
+                node.table_region = region_names[rotated(regions[node.table_region])]
+
+    world_rotation = np.eye(4)
+    world_rotation[:3, :3] = Rotation.from_euler("z", angle, degrees=True).as_matrix()
+    rotation_xy = world_rotation[:2, :2]
+    translation_xy = pivot - rotation_xy @ pivot
+    world_rotation[:2, 3] = translation_xy
+    basis = y_up_to_z_up_matrix()
+    inverse_basis = np.linalg.inv(basis)
+
+    for scene_object in scene.objects:
+        y_up_layout = scene_object_y_up_layout(scene_object)
+        z_up_transform = (
+            basis @ layout_object_to_transform_matrix(y_up_layout) @ inverse_basis
+        )
+        rotated_y_up_transform = inverse_basis @ world_rotation @ z_up_transform @ basis
+        rotated_layout = transform_matrix_to_layout_object(
+            scene_object.id,
+            rotated_y_up_transform,
+        )
+        scene_object.pos = rotated_layout["pos"]
+        scene_object.rot = rotated_layout["rot"]
+        scene_object.scale = rotated_layout["scale"]
+
+        if scene_object.center_xy is not None:
+            scene_object.center_xy = (
+                rotation_xy @ two_floats(scene_object.center_xy, field_name="center_xy")
+                + translation_xy
+            ).tolist()
+        for field_name in ("support_contour_xy", "support_optimization_rect_xy"):
+            points = getattr(scene_object, field_name)
+            if points is None:
+                continue
+            setattr(
+                scene_object,
+                field_name,
+                [
+                    (
+                        rotation_xy @ two_floats(point, field_name=field_name)
+                        + translation_xy
+                    ).tolist()
+                    for point in points
+                ],
+            )
 
 
 def measure_scene_object_z_up_world_aabb(

@@ -7,10 +7,36 @@ program and full log together. For the Quickstart, reproduce with seed 7,
 `--num_envs 1 --max_episodes 1`, Default physics, and data saving disabled.
 If the failure occurs during execution, add `--debug-mode` to the complete
 Quickstart command to print the failed demo result and per-segment diagnostics.
+For configuration failures, begin with the
+[resolved deployment report](deployment.md#inspect-the-resolved-deployment)
+to identify the selected files, backend, and effective bindings.
 
 The two errors explicitly marked **reproduced** below were observed on the
 {doc}`validation` baseline. Other entries describe diagnostic branches; a symptom
 alone is not proof of its listed possible causes.
+
+## Debug with a repository skill
+
+Invoke `$add-task-program` in its **Validate/repair** mode. Supply the runnable
+deployment, any `--task-program` override, and the first error or failed segment.
+The detailed workflow lives in `.agents/skills/add-task-program/references/validation.md`.
+
+1. **Check the configuration offline.** Run the [deployment inspector](deployment.md#inspect-the-resolved-deployment)
+   with `--json --explain`. Use `normalized_program` to check the flow,
+   `calls[].authored_path` to find the failing occurrence in YAML, and
+   `resolved_configuration` to identify which component supplied a value.
+2. **Trace the first failed binding.** Check the physical UID and semantic ID,
+   then the embodiment resource and the selected call catalog. For an unknown
+   call, check its spelling and availability first. Use `$add-semantic-call`
+   when the intended operation needs a new registered lowering.
+3. **Reproduce execution failures.** Keep the deployment and seed fixed, run
+   one environment with `--debug-mode`, and inspect the first failed call.
+   Compare the planning or effect result with the segment's
+   `metadata.post_policies` and `metadata.validation` to locate the failure.
+
+> Use `$add-task-program` to diagnose this deployment. Static preflight passes,
+> but the first Place fails its position validator at seed 7. Trace the selected
+> target and compare it with the measured resting pose in the attached log.
 
 ## The program or a component file cannot be found
 
@@ -19,7 +45,7 @@ alone is not proof of its listed possible causes.
 component paths resolve relative to the deployment file. A physical environment
 component by itself is not a runnable deployment.
 
-**Diagnose:** rerun `embodichain show-task embodichain_tasks:repeated_pick_place`
+**Diagnose:** rerun `embodichain show-task embodichain.extensions.tasks:repeated_pick_place`
 and compare its deployment with the Quickstart's complete package reference.
 Check that the downloaded file is YAML rather than an HTML error page. For a
 local deployment, inspect its `environment`, `embodiment`, and `task_program`
@@ -30,12 +56,23 @@ Do not copy only `task.franka.yaml` into an empty directory while retaining
 relative component paths. Python `load_task_program()` takes a filesystem path;
 it does not implement the launcher's package-resource lookup.
 
+## The requested physics backend does not match the deployment
+
+**First check** the runnable deployment's `environment` selector. A
+`default`/`newton` mapping can select either declared variant with `--physics`.
+A single `environment.component` declares one backend in the selected file.
+
+**Repair** by using the backend declared by the component, or by selecting a
+deployment with a component for the requested backend. The selected environment
+file supplies its own physics settings. See
+[select a task and environment](deployment.md#select-a-task-and-environment).
+
 ## A scene object is unknown
 
 **Reproduced:** changing the first Pick to `object: missing_cube` raises:
 
 ```text
-TaskProgramValidationError: $.program.body.items[0].steps.call.object: program.body.items[0].steps.call.object: Unknown scene entity 'missing_cube'. [reference_validation_failed]
+TaskProgramValidationError: $.program.repeat.body[0].steps.pick.object: program.body.items[0].steps.call.object: Unknown scene entity 'missing_cube'. [reference_validation_failed]
 ```
 
 **First check:** that exact program path. The bracket index is zero-based.
@@ -63,6 +100,17 @@ one configuration owner is not automatically valid in another.
 **Repair:** remove the field. Use the full downloadable programs as structural
 references, and consult [motion timing](recipes.md#change-motion-timing) for
 execution-policy changes. This reproduced error also occurred before stepping.
+
+## The MLLM response fails at a `call` path
+
+With `mllm_payload_mismatch`, check the original JSON at the reported path.
+The MLLM frontend looks up each `call` in its original position under the
+explicit program tree. For example, a sequential call can be at
+`program.items[0].call`.
+
+Emit an `invoke` node with a nested `call` object at that position. See
+[choosing a form](authoring.md#choosing-a-form) for the recommended JSON shape
+and the call subset accepted by the MLLM frontend.
 
 ## A call is unknown or has no lowerer
 
@@ -106,7 +154,7 @@ or an unavailable grasp/IK solution. Preserve the failure trace from `--debug-mo
 **Repair:** restore a known working target, then change one value at a time. If
 the original deployment fails, inspect installation/assets and robot setup before
 changing the program. See {doc}`robot_profiles` and
-{doc}`/overview/sim/atomic_actions/index` for integration-level planning diagnostics.
+{doc}`/overview/sim/atomic_skills/index` for integration-level planning diagnostics.
 
 ## Motion finishes but position or stability checks fail
 

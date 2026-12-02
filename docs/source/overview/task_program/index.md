@@ -2,10 +2,11 @@
 
 # Task Program
 
-Task Program lets you customize an expert demonstration by describing **what
-objects to pick, where to place them, and in what order**. Reuse an existing
-scene and robot, edit a YAML program, and run it through the normal environment
-launcher. You do not need to write a motion planner or an integration to start.
+Task Program describes **what a robot should do and what counts as success**.
+A program declares Semantic Calls, their order, named targets, and the checks
+on each segment. A deployment binds the program to a physical scene, a robot,
+and an execution policy. Start by reusing an existing deployment and changing
+its program YAML.
 
 **Start with {doc}`quickstart`: run a Franka example, change two moves, check the
 cube's resting position, and save one trajectory.**
@@ -13,8 +14,9 @@ cube's resting position, and save one trajectory.**
 ```{toctree}
 :hidden:
 
-quickstart
+authoring
 recipes
+deployment
 troubleshooting
 validation
 architecture
@@ -33,7 +35,7 @@ supplies the scene, robot, available calls and execution settings.
 The {doc}`quickstart` uses `repeated_pick_place/task.franka.yaml`, a single
 Franka Panda in the Default physics environment, without trajectory expansion.
 The complete original file is available as a
-{download}`download <../../../../extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`.
+{download}`download <../../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`.
 
 ## What do I need?
 
@@ -48,10 +50,14 @@ checkout is only needed for the separate maintainer checks.
 
 | Your goal | Start here | Continue with |
 |---|---|---|
-| Customize a trajectory in an existing task | {doc}`quickstart` | {doc}`recipes`, then {doc}`troubleshooting` |
+| Interpret an instruction and photograph into an unbound semantic task graph | {doc}`/features/generative_sim/task_engine` | {doc}`scene_registry` and {doc}`robot_profiles` for runtime binding |
+| Customize a trajectory in an existing task | {doc}`quickstart` | {doc}`recipes` for common changes |
+| Write or generate a program | {doc}`authoring` | [Choose a YAML or JSON form](authoring.md#choosing-a-form) and [define segment checks](authoring.md#define-segments-and-their-outcomes) |
+| Use a coding agent to implement or debug a task | [Choose a repository skill](authoring.md#implement-a-task-with-repository-skills) | [Diagnose a failing deployment](troubleshooting.md#debug-with-a-repository-skill) |
+| Select components, validate a deployment, or track policy progress | {doc}`deployment` | {doc}`troubleshooting` for failures |
 | Learn the language without starting simulation | {doc}`/tutorial/task_program_python` | {doc}`architecture` |
 | Bind a new scene, robot or skill | {doc}`/tutorial/task_program` | {doc}`scene_registry`, {doc}`robot_profiles` |
-| Understand the compiler and runtime | {doc}`architecture` | {doc}`/api_reference/embodichain/embodichain.lab.task_program` |
+| Trace the system architecture, callable modules, and execution workflow | {doc}`architecture` | {doc}`/api_reference/embodichain/embodichain.lab.task_program` |
 
 ## How do I know it worked?
 
@@ -66,6 +72,11 @@ the saved episode can be read. Passing these checks establishes position and
 stability for that run; it does not establish every possible physical property.
 See [assurance and acceptance](architecture.md#effect-assurance-is-mandatory).
 
+## Concise programs and demonstration skills
+
+See {doc}`authoring` for shorthand and explicit forms, named targets, measured
+holds, and named Demo Skills with automatic occurrence-bound sources.
+
 ## What stays with the integration?
 
 Programs can only name objects and calls supported by their selected integration.
@@ -73,6 +84,10 @@ Changing an `instruction` changes the description and language annotation;
 the structured calls determine the actions. A new object, robot, unregistered
 call or different motion policy needs integration/deployment work. Follow
 {doc}`/tutorial/task_program` for those changes.
+
+Task Engine produces candidate declarations and a semantic graph for inspection.
+Its image workflow requires a later scene/robot integration before Task Program
+execution; declaration coverage does not establish physical task success.
 
 For later workflows, see {doc}`/guides/offline_expert_datasets` for recording and
 consumption, {doc}`/guides/run_task` for expansion and launcher options, and
@@ -89,7 +104,7 @@ links remain available below.
 
 <a id="semantic-layer"></a>
 
-[Semantic layer](architecture.md#semantic-layer)
+[Available calls and services](architecture.md#what-a-program-can-call)
 
 <a id="program-schema"></a>
 

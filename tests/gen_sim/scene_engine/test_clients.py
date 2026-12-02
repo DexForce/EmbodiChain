@@ -19,14 +19,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from embodichain.gen_sim.scene_engine.clients import articulated_generation
-from embodichain.gen_sim.scene_engine.clients import geometry_generation
-from embodichain.gen_sim.scene_engine.clients import image_generation
-from embodichain.gen_sim.scene_engine.clients import image_segmentation
+from embodichain.gen_sim.services.adapters import articulated_generation
+from embodichain.gen_sim.services.adapters import geometry_generation
+from embodichain.gen_sim.services.adapters import image_generation
+from embodichain.gen_sim.services.adapters import image_segmentation
 from embodichain.gen_sim.scene_engine.llms import load_config
 
 
@@ -99,11 +100,11 @@ def test_clients_load_their_required_dotenv_values(
         "SCENE_ENGINE_IMAGE_GENERATION_BY_PROMPT_PATH": "/generate_image_by_prompt",
     }
     articulated_generation_values = {
-        "SCENE_ENGINE_ARTICULATED_GENERATION_BASE_URL": "http://articulation/",
-        "SCENE_ENGINE_ARTICULATED_GENERATION_TIMEOUT_S": "7200",
-        "SCENE_ENGINE_ARTICULATED_GENERATION_MAX_ATTEMPTS": "2",
-        "SCENE_ENGINE_ARTICULATED_GENERATION_HEALTH_PATH": "/health",
-        "SCENE_ENGINE_ARTICULATED_GENERATION_GENERATE_PATH": "/generate_articulation",
+        "ASSET_ENGINE_ARTICULATED_GENERATION_BASE_URL": "http://articulation/",
+        "ASSET_ENGINE_ARTICULATED_GENERATION_TIMEOUT_S": "7200",
+        "ASSET_ENGINE_ARTICULATED_GENERATION_MAX_ATTEMPTS": "2",
+        "ASSET_ENGINE_ARTICULATED_GENERATION_HEALTH_PATH": "/health",
+        "ASSET_ENGINE_ARTICULATED_GENERATION_GENERATE_PATH": "/generate_articulation",
     }
     llm_values = {
         "OPENAI_API_KEY": "test-key",
@@ -127,7 +128,7 @@ def test_clients_load_their_required_dotenv_values(
     )
     monkeypatch.setattr(
         articulated_generation,
-        "read_scene_engine_env_values",
+        "read_asset_engine_env_values",
         lambda *_: articulated_generation_values,
     )
     monkeypatch.setattr(
@@ -261,6 +262,106 @@ def test_articulated_generation_client_posts_image_and_returns_server_json(
     assert session.post_call["data"] == {"prompt": "a cabinet with one opening door"}
 
 
+@pytest.mark.parametrize("defect", ["empty", "root", "joint", "body", "limits"])
+def test_articulated_usdc_rejects_invalid_physics(tmp_path: Path, defect: str) -> None:
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    path = tmp_path / "asset.usdc"
+    if defect == "empty":
+        path.touch()
+    else:
+        stage = Usd.Stage.CreateNew(str(path))
+        root = UsdGeom.Xform.Define(stage, "/Asset").GetPrim()
+        if defect != "root":
+            UsdPhysics.ArticulationRootAPI.Apply(root)
+        for name in ("base", "lever"):
+            prim = UsdGeom.Cube.Define(stage, f"/Asset/{name}").GetPrim()
+            UsdPhysics.RigidBodyAPI.Apply(prim)
+        if defect != "joint":
+            joint = UsdPhysics.RevoluteJoint.Define(stage, "/Asset/hinge")
+            joint.CreateBody0Rel().SetTargets(["/Asset/base"])
+            joint.CreateBody1Rel().SetTargets(
+                ["/missing" if defect == "body" else "/Asset/lever"]
+            )
+            joint.CreateAxisAttr("X")
+            joint.CreateLowerLimitAttr(10 if defect == "limits" else -10)
+            joint.CreateUpperLimitAttr(10)
+        stage.GetRootLayer().Save()
+    with pytest.raises(RuntimeError, match="Invalid articulation USDC"):
+        articulated_generation._validate_articulated_usdc(path)
+
+
+@pytest.mark.parametrize("closed", [0.05, float("nan"), True])
+def test_articulated_usdc_rejects_invalid_declared_prismatic_closed_endpoint(
+    tmp_path: Path, closed: object
+) -> None:
+    from pxr import Sdf, Usd, UsdGeom, UsdPhysics
+
+    path = tmp_path / "drawer.usdc"
+    stage = Usd.Stage.CreateNew(str(path))
+    root = UsdGeom.Xform.Define(stage, "/Asset").GetPrim()
+    UsdPhysics.ArticulationRootAPI.Apply(root)
+    for name in ("base", "drawer"):
+        UsdPhysics.RigidBodyAPI.Apply(
+            UsdGeom.Cube.Define(stage, f"/Asset/{name}").GetPrim()
+        )
+    joint = UsdPhysics.PrismaticJoint.Define(stage, "/Asset/slide")
+    joint.CreateBody0Rel().SetTargets(["/Asset/base"])
+    joint.CreateBody1Rel().SetTargets(["/Asset/drawer"])
+    joint.CreateAxisAttr("Y")
+    joint.CreateLowerLimitAttr(0.0)
+    joint.CreateUpperLimitAttr(1.0)
+    joint.GetPrim().CreateAttribute(
+        "gen_sim:closedPosition",
+        (
+            Sdf.ValueTypeNames.Bool
+            if isinstance(closed, bool)
+            else Sdf.ValueTypeNames.Double
+        ),
+    ).Set(closed)
+    stage.GetRootLayer().Save()
+    with pytest.raises(RuntimeError, match="closed endpoint"):
+        articulated_generation._validate_articulated_usdc(path)
+
+
+@pytest.mark.parametrize(
+    ("limits", "closed"),
+    [((-0.003, 0.0), None), ((0.2, 0.3), None), ((0.0, 0.1), 0.1)],
+    ids=[
+        "button-without-semantics",
+        "offset-slider-without-semantics",
+        "declared-closed",
+    ],
+)
+def test_articulated_usdc_accepts_optional_prismatic_closed_endpoint(
+    tmp_path: Path, limits: tuple[float, float], closed: float | None
+) -> None:
+    from pxr import Sdf, Usd, UsdGeom, UsdPhysics
+
+    path = tmp_path / "drawer.usdc"
+    stage = Usd.Stage.CreateNew(str(path))
+    root = UsdGeom.Xform.Define(stage, "/Asset").GetPrim()
+    UsdPhysics.ArticulationRootAPI.Apply(root)
+    for name in ("base", "drawer"):
+        UsdPhysics.RigidBodyAPI.Apply(
+            UsdGeom.Cube.Define(stage, f"/Asset/{name}").GetPrim()
+        )
+    joint = UsdPhysics.PrismaticJoint.Define(stage, "/Asset/slide")
+    joint.CreateBody0Rel().SetTargets(["/Asset/base"])
+    joint.CreateBody1Rel().SetTargets(["/Asset/drawer"])
+    joint.CreateAxisAttr("Y")
+    joint.CreateLowerLimitAttr(limits[0])
+    joint.CreateUpperLimitAttr(limits[1])
+    if closed is not None:
+        joint.GetPrim().CreateAttribute(
+            "gen_sim:closedPosition", Sdf.ValueTypeNames.Double
+        ).Set(closed)
+    stage.GetRootLayer().Save()
+    original = path.read_bytes()
+    articulated_generation._validate_articulated_usdc(path)
+    assert path.read_bytes() == original
+
+
 def test_image_generation_client_posts_prompt_and_writes_png(
     tmp_path: Path,
 ) -> None:
@@ -318,12 +419,14 @@ def test_image_generation_client_rejects_non_png_response(tmp_path: Path) -> Non
         session=session,
     )
 
-    with pytest.raises(RuntimeError, match="request failed after 1 attempts") as exc:
+    from embodichain.gen_sim.services import ServiceResponseError
+
+    with pytest.raises(ServiceResponseError, match="response is not a PNG image"):
         client.generate_image_by_prompt(
             prompt="a red mug on a wooden table",
             output_path=tmp_path / "generated.png",
         )
-    assert "response is not a PNG image" in str(exc.value.__cause__)
+    assert not (tmp_path / "generated.png").exists()
 
 
 def test_segmentation_client_posts_prompt_and_returns_rle_masks(tmp_path: Path) -> None:
@@ -441,3 +544,262 @@ def test_geometry_client_posts_masks_and_downloads_glbs(tmp_path: Path) -> None:
     assert session.post_call is not None
     assert session.post_call["url"] == "http://geometry/objects"
     assert (tmp_path / "output/cup.glb").read_bytes() == b"glTF-mesh"
+
+
+class _GeometryJobSession(_Session):
+    """Replay one accepted task and its status GETs without a remote service."""
+
+    def __init__(self, polls: list[object]) -> None:
+        super().__init__(get_payload={})
+        self.polls = iter(polls)
+        self.posts = 0
+        self.task_gets: list[tuple[str, float]] = []
+
+    def post(self, url: str, **kwargs: object) -> _Response:
+        self.posts += 1
+        return _Response({"status": "queued", "request_id": "accepted-job"})
+
+    def get(self, url: str, *, timeout: float) -> _Response:
+        if url.endswith("/tasks/accepted-job"):
+            self.task_gets.append((url, timeout))
+            outcome = next(self.polls)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if isinstance(outcome, _Response):
+                return outcome
+            return _Response(outcome)
+        return _Response({}, content=b"glTF-mesh")
+
+
+def _completed_geometry_job() -> dict[str, object]:
+    return {
+        "ok": True,
+        "status": "succeeded",
+        "request_id": "accepted-job",
+        "result": {
+            "objects": [
+                {
+                    "name": "cup",
+                    "mesh": "/cup.glb",
+                    "rotation_quaternion_wxyz": [1, 0, 0, 0],
+                    "translation": [0, 0, 0],
+                    "scale": [1, 1, 1],
+                }
+            ]
+        },
+    }
+
+
+def _run_geometry_job(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    session: _GeometryJobSession,
+    *,
+    poll_timeout_s: float = 3.0,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    clock = [0.0]
+
+    def advance(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(
+        geometry_generation,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock[0], sleep=advance),
+    )
+    image = tmp_path / "image.png"
+    image.write_bytes(b"png")
+    client = geometry_generation.GeometryGenerationClient(
+        base_url="http://geometry",
+        timeout_s=30,
+        max_attempts=4,
+        health_path="/health",
+        generate_objects_path="/objects",
+        session=session,
+        poll_timeout_s=poll_timeout_s,
+        poll_interval_s=0.1,
+    )
+    return client.generate_objects(
+        image_path=image, object_masks=[("cup", image)], output_root=tmp_path / "output"
+    )
+
+
+def test_geometry_job_accepts_queued_polling_until_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    completed = _completed_geometry_job()
+    session = _GeometryJobSession(
+        [
+            {"status": "queued"},
+            {"status": "waiting for GPU"},
+            {"status": "running"},
+            completed,
+        ]
+    )
+
+    response, _ = _run_geometry_job(tmp_path, monkeypatch, session)
+
+    assert response == completed
+    assert (tmp_path / "output/cup.glb").read_bytes() == b"glTF-mesh"
+    assert session.posts == 1
+    assert len(session.task_gets) == 4
+
+
+def _http_failure(status_code: int):
+    response = geometry_generation.requests.Response()
+    response.status_code = status_code
+    return geometry_generation.requests.HTTPError(response=response)
+
+
+@pytest.mark.parametrize("failure", ["timeout", "connection", "429", "503"])
+def test_geometry_job_retries_only_transient_status_gets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    if failure == "timeout":
+        error = geometry_generation.requests.Timeout("private transport detail")
+    elif failure == "connection":
+        error = geometry_generation.requests.ConnectionError("private transport detail")
+    else:
+        error = _http_failure(int(failure))
+    session = _GeometryJobSession([error, _completed_geometry_job()])
+
+    response, _ = _run_geometry_job(tmp_path, monkeypatch, session)
+
+    assert response["status"] == "succeeded"
+    assert session.posts == 1
+    assert len(session.task_gets) == 2
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_geometry_job_reports_terminal_status_without_provider_error_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    from embodichain.gen_sim.services import ServiceResponseError
+
+    session = _GeometryJobSession(
+        [{"status": status, "error": "private-provider-error-body"}]
+    )
+
+    with pytest.raises(ServiceResponseError) as error:
+        _run_geometry_job(tmp_path, monkeypatch, session)
+
+    assert "accepted-job" in str(error.value)
+    assert status in str(error.value)
+    assert "private-provider-error-body" not in str(error.value)
+    assert session.posts == 1
+
+
+@pytest.mark.parametrize("invalid", ["malformed_json", "unknown_status", "HTTP_403"])
+def test_geometry_job_preserves_unknown_submission_for_unresolved_polling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    from embodichain.gen_sim.services import SubmissionUnknown
+
+    class MalformedResponse(_Response):
+        def json(self) -> object:
+            raise ValueError("private-provider-error-body")
+
+    if invalid == "malformed_json":
+        outcome = MalformedResponse({})
+    elif invalid == "unknown_status":
+        outcome = {"status": "private-provider-error-body"}
+    else:
+        outcome = _http_failure(403)
+    session = _GeometryJobSession([outcome])
+
+    with pytest.raises(SubmissionUnknown) as error:
+        _run_geometry_job(tmp_path, monkeypatch, session)
+
+    assert "accepted-job" in str(error.value)
+    assert "private-provider-error-body" not in str(error.value)
+    assert session.posts == 1
+    assert len(session.task_gets) == 1
+
+
+def test_geometry_job_retries_transient_gets_only_within_polling_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.services import ServiceTimeout
+
+    # A 0.25-second budget permits GETs at virtual times 0, 0.1 and 0.2.
+    session = _GeometryJobSession([geometry_generation.requests.Timeout()] * 4)
+
+    with pytest.raises(ServiceTimeout, match="accepted-job"):
+        _run_geometry_job(tmp_path, monkeypatch, session, poll_timeout_s=0.25)
+
+    assert session.posts == 1
+    assert len(session.task_gets) == 3
+    assert [timeout for _, timeout in session.task_gets] == pytest.approx(
+        [0.25, 0.15, 0.05]
+    )
+
+
+def test_articulated_upload_hashes_the_same_expanded_image_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+    import os
+
+    pytest.importorskip("pxr")
+    from pxr import Sdf, Usd, UsdGeom, UsdPhysics
+
+    image = tmp_path / "reference.png"
+    image.write_bytes(b"reference-image")
+    asset = tmp_path / "fixture.usdc"
+    stage = Usd.Stage.CreateNew(str(asset))
+    root = UsdGeom.Xform.Define(stage, "/asset").GetPrim()
+    stage.SetDefaultPrim(root)
+    UsdPhysics.ArticulationRootAPI.Apply(root)
+    for name in ("base", "drawer"):
+        UsdPhysics.RigidBodyAPI.Apply(
+            UsdGeom.Cube.Define(stage, f"/asset/{name}").GetPrim()
+        )
+    joint = UsdPhysics.PrismaticJoint.Define(stage, "/asset/slide")
+    joint.CreateBody0Rel().SetTargets(["/asset/base"])
+    joint.CreateBody1Rel().SetTargets(["/asset/drawer"])
+    joint.CreateLowerLimitAttr(0.0)
+    joint.CreateUpperLimitAttr(0.1)
+    joint.GetPrim().CreateAttribute(
+        "gen_sim:closedPosition", Sdf.ValueTypeNames.Double
+    ).Set(0.0)
+    stage.GetRootLayer().Save()
+    content = asset.read_bytes()
+
+    class Session(_Session):
+        def __init__(self):
+            super().__init__(get_payload={})
+
+        def post(self, url, **kwargs):
+            self.post_call = kwargs
+            return _Response({"request_id": "test"})
+
+        def get(self, url, **kwargs):
+            self.get_calls.append((url, kwargs.get("timeout")))
+            if url.endswith("/tasks/test"):
+                return _Response(
+                    {
+                        "status": "succeeded",
+                        "result": {"artifacts": {"usdc": "fixture.usdc"}},
+                    }
+                )
+            return _Response({}, content=content)
+
+    session = Session()
+    client = articulated_generation.ArticulatedGenerationClient(
+        base_url="http://mock",
+        timeout_s=30,
+        max_attempts=1,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    output = client.generate_articulated_usdc(
+        prompt="drawer",
+        image_path="~/" + os.path.relpath(image, Path.home()),
+        output_path=tmp_path / "output.usdc",
+    )
+    assert output.read_bytes() == content
+    evidence = json.loads(output.with_suffix(".request.json").read_text())
+    assert evidence["image_sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
+    assert len(session.get_calls) == 2

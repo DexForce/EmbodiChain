@@ -8,12 +8,14 @@ calls are declarative language instructions, not an independent execution API.
 This page is for **integration authors** who bind scenes, robot profiles and
 execution policies. To customize an existing task by editing only its program,
 start with :doc:`/overview/task_program/quickstart`.
+See :doc:`/overview/task_program/deployment` for the component ownership table,
+the static inspector, and the checks to perform after a run.
 
 The optional :doc:`task_program_python` introduces the typed language without
 starting simulation; it is not a prerequisite for the Quickstart.
 
-Use :doc:`atomic_actions` instead when Python code should construct and execute
-typed ``ActionInvocation`` values directly. The architecture and ownership
+Use :doc:`atomic_skills` instead when Python code should construct and execute
+typed ``SkillInvocation`` values directly. The architecture and ownership
 rules are described in :doc:`/overview/task_program/architecture`.
 
 What you will configure
@@ -49,14 +51,14 @@ In a source checkout, the official repeated Pick/Place example is a complete
 reference. Its physical backends live under ``envs/``; the UR5 deployment additionally
 references ``expansion/repeated_pick_place.yaml`` through ``expansion.config``:
 
-* ``extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml``
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml``
   and ``envs/newton.yaml``;
-* ``extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task_program/``;
-* ``extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml``;
-* ``extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml``;
-* ``extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/expansion/repeated_pick_place.yaml``;
-* ``extensions/embodichain_tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml``;
-* ``extensions/embodichain_tasks/configs/components/execution_policies/trajectory_open_loop.yaml``.
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/``;
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml``;
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml``;
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/expansion/repeated_pick_place.yaml``;
+* ``embodichain/extensions/tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml``;
+* ``embodichain/extensions/tasks/configs/components/execution_policies/trajectory_open_loop.yaml``.
 
 These files have explicit ownership rather than generic deep-merge semantics.
 The deployment must select components that satisfy the task's scene and
@@ -111,13 +113,13 @@ The reusable environment owns physical simulation entities and ordinary
 environment values, including its explicit physics backend. Here is the complete
 Default environment used by the Quickstart:
 
-.. literalinclude:: ../../../extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
+.. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
    :language: yaml
 
 The complete Franka deployment selects environment variants, Task Program
 components and an embodiment. It does not enable expansion:
 
-.. literalinclude:: ../../../extensions/embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+.. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
    :language: yaml
 
 During ``config_to_cfg()``, the component resolver expands these selections,
@@ -175,7 +177,7 @@ file decoding before any live environment is constructed. Unlike the CLI,
    )
 
    program = load_task_program(
-       "extensions/embodichain_tasks/configs/tasks/manipulation/"
+       "embodichain/extensions/tasks/configs/tasks/manipulation/"
        "repeated_pick_place/task_program/program.yaml",
        integration=TaskProgramIntegrationCfg(
            robot_profile="ur5_dh_pgi_140_80",
@@ -205,7 +207,7 @@ Run the complete configuration with the normal environment CLI:
 
    embodichain run-task \
      --gym_config \
-     embodichain_tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+     embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
      --headless
 
 To select another compatible program while keeping the trusted integration:
@@ -254,14 +256,15 @@ boundaries.
 Use registered semantic calls carefully
 ---------------------------------------
 
-Use ``RegisteredSemanticCallCfg`` only when a task needs an allowlisted shared
-lowering that is not one of Pick, Place, or HandOver. Its arguments remain
-declarative. The trusted simulation registration owns the matching lowerer
-factory and fingerprints its call ID, revision, and target atomic descriptor.
+Use ``RegisteredSemanticCallCfg`` to select an allowlisted shared lowerer with
+declarative arguments. The trusted simulation registration owns the matching
+lowerer factory and fingerprints its call ID, revision, and target atomic
+descriptor. Built-in calls and their arguments are listed in
+:doc:`/overview/task_program/authoring`.
 
 Do not place a callable, dotted import, simulator object, or task-local motion
 generator in the program. If a reusable behavior is fundamentally a new motion
-primitive, add it to Atomic Actions first and then expose a declarative
+primitive, add it to Atomic Skills first and then expose a declarative
 registered call through Task Program.
 
 Next steps
@@ -271,7 +274,7 @@ Next steps
   and live providers;
 * :doc:`/overview/task_program/robot_profiles` — resource graphs,
   command presets, and effect assurance;
-* :doc:`/overview/task_program/index` — schema, compilation,
+* :doc:`/overview/task_program/architecture` — schema, compilation,
   parallel safety, and adapter lifecycle;
-* :doc:`/overview/sim/atomic_actions/builtin_actions` — the atomic primitives
+* :doc:`/overview/sim/atomic_skills/builtin_skills` — the atomic primitives
   reached after lowering.

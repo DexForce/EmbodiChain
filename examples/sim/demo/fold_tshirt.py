@@ -76,7 +76,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--disable-cuda-graph",
         action="store_true",
-        help="Use direct Newton stepping and enable particle-friction scheduling.",
+        help="Use direct Newton stepping with the same selected friction policy.",
+    )
+    parser.add_argument(
+        "--particle-friction",
+        choices=("constant", "scripted"),
+        default="constant",
+        help=(
+            "Cloth friction policy: constant retains the first-release CUDA Graph "
+            "demo's coefficient of 0.5; scripted follows the grasp-phase track."
+        ),
+    )
+    parser.add_argument(
+        "--solver-preset",
+        choices=("surface-fast", "reference"),
+        default="surface-fast",
+        help=(
+            "Surface solver policy; reference uses ordinary VBD updates. "
+            "Both policies retain 20 iterations."
+        ),
     )
     parser.add_argument(
         "--real-time",
@@ -174,6 +192,7 @@ GROUND_POSITION = (0.0, 0.0, -0.01)
 GROUND_SIZE = (8.0, 8.0, 0.02)
 SHIRT_POSITION = (0.55, 0.0, 1.189)
 SHIRT_SCALE = 0.0080 * 0.8
+SHIRT_CONTACT_FRICTION = 0.5
 CONTACT_SCRIPT_TRANSITIONS = np.asarray(
     [4.21, 16.8, 19.0, 22.18, 27.4, 31.4],
     dtype=np.float32,
@@ -354,22 +373,27 @@ def initialize_simulation(
             use_cuda_graph=use_cuda_graph,
             solver_cfg={
                 "solver_type": "dexuni",
-                "iterations": SOLVER_ITERATIONS,
-                "particle_enable_self_contact": True,
-                "particle_self_contact_radius": 0.002,
-                "particle_self_contact_margin": 0.002,
-                "particle_topological_contact_filter_threshold": 1,
-                "particle_rest_shape_contact_exclusion_radius": 0.005,
-                "particle_vertex_contact_buffer_size": 96,
-                "particle_edge_contact_buffer_size": 128,
-                "particle_collision_detection_interval": -1,
-                "self_contact_bvh_rebuild_interval_frames": 15,
-                "rigid_contact_max": 0,
-                "step_rigid_bodies": False,
-                "soft_contact_margin": 0.008,
-                "soft_contact_ke": 3.0e5,
-                "soft_contact_kd": 5.0e-2,
-                "soft_contact_mu": 0.5,
+                "vbd_preset": (
+                    "surface-fast" if args.solver_preset == "surface-fast" else None
+                ),
+                # Keep bending conflicts while reducing sequential color groups.
+                "particle_coloring": "deterministic_smallest_last_interchange",
+                "joint_mode": "kinematic",
+                "contact_mode": "soft",
+                "vbd_options": {
+                    "iterations": SOLVER_ITERATIONS,
+                    # Keep the reference displacement tolerance for both policies.
+                    "particle_displacement_threshold": 0.0,
+                    "particle_enable_self_contact": True,
+                    "particle_self_contact_radius": 0.002,
+                    "particle_self_contact_margin": 0.002,
+                    "particle_topological_contact_filter_threshold": 1,
+                    "particle_rest_shape_contact_exclusion_radius": 0.005,
+                    "particle_vertex_contact_buffer_size": 96,
+                    "particle_edge_contact_buffer_size": 128,
+                    "particle_collision_detection_interval": -1,
+                },
+                "collision_options": {"soft_contact_margin": 0.008},
             },
             # DexUni owns its particle-shape contacts and collision detection.
             collision_cfg=None,
@@ -519,6 +543,11 @@ def create_shirt(
             init_rot=(0.0, 0.0, -90.0),
             particle_radius=0.008,
             attrs=SurfaceDeformablePhysicsCfg(
+                contact_material={
+                    "stiffness": 3.0e5,
+                    "damping": 5.0e-2,
+                    "dynamic_friction": SHIRT_CONTACT_FRICTION,
+                },
                 density=200.0,
                 surface_props=SurfaceElementPropertiesCfg(
                     tri_ke=1.5e3,
@@ -539,7 +568,7 @@ def register_runtime_controls(
     trajectory_time_scale: float,
     *,
     static_w1: bool,
-    use_cuda_graph: bool,
+    scripted_particle_friction: bool,
 ) -> None:
     """Register the folding trajectory and phase-dependent contact materials."""
     transition_times = (
@@ -553,16 +582,20 @@ def register_runtime_controls(
             for sample_time, value in zip(contact_times, values, strict=True)
         )
 
-    particle_friction = friction_track((0.5, 1.2, 0.0, 0.5, 1.2, 0.0, 0.5))
+    # The first-release Graph demo kept cloth friction at 0.5. Changing this
+    # track changes the grasps; select it independently of Graph execution.
+    particle_friction = (
+        friction_track((0.5, 1.2, 0.0, 0.5, 1.2, 0.0, 0.5))
+        if scripted_particle_friction
+        else ((0.0, SHIRT_CONTACT_FRICTION),)
+    )
     w1_friction = friction_track((0.25, 1.2, 0.0, 0.25, 1.2, 0.0, 0.25))
     table_friction = friction_track((0.5, 0.12, 0.5, 0.5, 0.12, 0.5, 0.5))
 
-    # This global particle control is host-side. Graph mode keeps the initial
-    # soft_contact_mu while the graph-compatible rigid schedules still run.
-    if not use_cuda_graph:
-        sim.register_particle_contact_material_schedule(
-            {"dynamic_friction": particle_friction}
-        )
+    # The object material track participates in DexUni graph replay.
+    sim.register_particle_contact_material_schedule(
+        {"dynamic_friction": particle_friction}, uid="shirt"
+    )
     sim.register_contact_material_schedule(
         "w1",
         {"dynamic_friction": w1_friction},
@@ -585,7 +618,7 @@ def register_runtime_controls(
 
 def configure_window_camera(sim: SimulationManager) -> None:
     """Frame both W1 arms and the shirt on the table."""
-    window = sim.get_world().get_windows()
+    window = sim.viewer
     if window is not None:
         window.set_look_at(
             eye=np.asarray([1.15, -2.10, 1.65], dtype=np.float32),
@@ -639,7 +672,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             trajectory_fps,
             args.trajectory_time_scale,
             static_w1=args.static_w1,
-            use_cuda_graph=use_cuda_graph,
+            scripted_particle_friction=args.particle_friction == "scripted",
         )
         sim.prepare()
 
@@ -648,7 +681,7 @@ def main(args: argparse.Namespace | None = None) -> None:
                 f"W1 trajectory has {trajectory.shape[1]} columns, but the "
                 f"articulation has {robot.dof} DOFs."
             )
-        if not args.headless and sim.open_window():
+        if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
             sim.set_emission_light([1.0, 1.0, 1.0], 90.0)
             configure_window_camera(sim)
 
@@ -659,7 +692,8 @@ def main(args: argparse.Namespace | None = None) -> None:
             f"cuda_graph={use_cuda_graph} | "
             f"frames={len(trajectory)} | trajectory_fps={trajectory_fps:.3f} | "
             f"dof={robot.dof} | cloth_particles={particle_count} | "
-            f"material={args.cloth_material}"
+            f"material={args.cloth_material} | solver_preset={args.solver_preset} | "
+            f"particle_friction={args.particle_friction}"
         )
 
         fps_window_start: float | None = None

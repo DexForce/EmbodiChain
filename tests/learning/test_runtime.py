@@ -30,6 +30,7 @@ from embodichain.learning.rl.runtime import (
 )
 from embodichain.lab.sim import SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 
 def _policy_config() -> dict:
@@ -65,18 +66,29 @@ class GymEnvironment:
         self.closed += 1
 
 
-def test_gym_environment_applies_runtime_overrides(tmp_path, monkeypatch):
+@pytest.mark.parametrize("composition", [None, {"discount": 0.9}])
+@pytest.mark.parametrize("web", [False, True])
+def test_gym_environment_applies_runtime_overrides(
+    tmp_path, monkeypatch, composition, web
+):
     gym_config = tmp_path / "gym.yaml"
     gym_config.write_text("id: Example\n", encoding="utf-8")
     env_cfg = SimpleNamespace(
         num_envs=8,
-        sim_cfg=None,
+        sim_cfg=(
+            SimulationManagerCfg(
+                headless=True, render_cfg=RenderCfg(renderer="no-render")
+            )
+            if web
+            else None
+        ),
         profiler=None,
+        rl_task=SimpleNamespace(reward_composition=composition),
     )
     built = GymEnvironment()
     monkeypatch.setattr(
         "embodichain.learning.rl.runtime.config_to_cfg",
-        lambda value, manager_modules: env_cfg,
+        lambda value, manager_modules, source_path=None: env_cfg,
     )
     monkeypatch.setattr(
         "embodichain.learning.rl.runtime.build_env",
@@ -84,10 +96,11 @@ def test_gym_environment_applies_runtime_overrides(tmp_path, monkeypatch):
     )
 
     runtime = _build_gym_environment(
-        {"trainer": {"gym_config": "gym.yaml"}},
+        {"trainer": {"gym_config": "gym.yaml"}, "policy": _policy_config()},
         simulation_device=torch.device("cpu"),
         num_envs=1,
-        headless=True,
+        headless=not web,
+        **({"visualization": VisualizationCfg(backend="dexsim-web")} if web else {}),
         renderer="hybrid",
         gpu_id=0,
         seed=17,
@@ -100,6 +113,7 @@ def test_gym_environment_applies_runtime_overrides(tmp_path, monkeypatch):
     assert runtime.env_cfg.seed == 17
     assert runtime.env_cfg.sim_cfg.sim_device == torch.device("cpu")
     assert runtime.env_cfg.sim_cfg.headless is True
+    assert runtime.env_cfg.sim_cfg.web is web
     assert runtime.env_cfg.sim_cfg.render_cfg.renderer == "hybrid"
 
 
@@ -117,7 +131,7 @@ def test_gym_runtime_preserves_task_renderer_when_override_is_omitted(
     original_render_cfg = env_cfg.sim_cfg.render_cfg
     monkeypatch.setattr(
         "embodichain.learning.rl.runtime.config_to_cfg",
-        lambda value, manager_modules: env_cfg,
+        lambda value, manager_modules, source_path=None: env_cfg,
     )
     monkeypatch.setattr(
         "embodichain.learning.rl.runtime.build_env",
@@ -241,3 +255,48 @@ def test_active_trainer_cameras_reserve_renderer_before_environment_build(
             )
         ],
     )
+
+
+def test_learning_environment_rejects_config_resource_collision():
+    from embodichain.learning.rl.runtime import _build_learning_environment
+
+    with pytest.raises(ValueError, match="config and resources overlap"):
+        _build_learning_environment(
+            {"trainer": {"learning_env": {"name": "Unused", "cfg": {"model": "file"}}}},
+            device=torch.device("cpu"),
+            num_envs=2,
+            resources={"model": object()},
+        )
+
+
+def test_reward_discount_mismatch_rejects_before_simulator_construction(
+    tmp_path, monkeypatch
+):
+    from embodichain.learning.rl import runtime
+
+    source = tmp_path / "gym.yaml"
+    source.write_text("id: Example\n")
+    monkeypatch.setattr(
+        runtime,
+        "config_to_cfg",
+        lambda *args, **kwargs: SimpleNamespace(
+            rl_task=SimpleNamespace(reward_composition={"discount": 0.9})
+        ),
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Simulator must not be built for inconsistent reward discounts")
+
+    monkeypatch.setattr(runtime, "build_env", forbidden)
+    with pytest.raises(ValueError, match="algorithm gamma"):
+        _build_gym_environment(
+            {
+                "trainer": {"gym_config": str(source)},
+                "algorithm": {"name": "ppo", "cfg": {"gamma": 0.99}},
+            },
+            simulation_device=torch.device("cpu"),
+            num_envs=1,
+            headless=True,
+            renderer=None,
+            gpu_id=0,
+        )

@@ -17,7 +17,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -25,9 +28,111 @@ from embodichain.cli import _task_catalog as catalog
 from embodichain.cli.main import main
 
 
+def test_runtime_resources_prefer_the_selected_source_checkout(tmp_path: Path) -> None:
+    foreign = tmp_path / "foreign_configs"
+    foreign.mkdir()
+    (foreign / "__init__.py").write_text("ORIGIN = 'another checkout'\n")
+    root = Path(__file__).resolve().parents[1]
+    script = """
+import importlib.abc
+import importlib.machinery
+import importlib.util
+from importlib.resources import files
+from pathlib import Path
+import sys
+
+class StaleEditableFinder(importlib.abc.MetaPathFinder):
+    @classmethod
+    def find_spec(cls, fullname, path=None, target=None):
+        if fullname == 'embodichain.extensions.tasks.configs':
+            return importlib.util.spec_from_file_location(fullname, sys.argv[1])
+
+sys.meta_path.insert(sys.meta_path.index(importlib.machinery.PathFinder) + 1, StaleEditableFinder())
+import embodichain.extensions.tasks
+assert Path(str(files('embodichain.extensions.tasks.configs'))).resolve() == Path(sys.argv[2]).resolve()
+from embodichain.extensions.tasks.locomotion.velocity.contracts._config import load_task_data
+assert len(load_task_data('anymal_c_flat')['robot']['joint_names']) == 12
+assert 'embodichain.extensions.tasks.embodichain.extensions.tasks' not in sys.modules
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(foreign / "__init__.py"),
+            str(root / "embodichain/extensions/tasks/configs"),
+        ],
+        cwd=root,
+        text=True,
+        capture_output=True,
+        timeout=45,
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(
+                [
+                    str(root),
+                    str(root / "extensions"),
+                    str(root / "embodichain/extensions/tasks"),
+                    os.environ.get("PYTHONPATH", ""),
+                ]
+            ),
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def write(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def test_pick_place_catalog_groups_tasks_and_preserves_deployment_lookups() -> None:
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "embodichain/extensions/tasks/configs/tasks"
+    )
+    tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
+    task = catalog._select_task(
+        tasks, "embodichain.extensions.tasks:gaussian_pick_place"
+    )
+    assert {
+        t.key for t in tasks if t.task_path[:-1] == ("manipulation", "pick_place")
+    } == {
+        "gaussian_pick_place",
+        "repeated_pick_place",
+        "workspace_pose_pick_place",
+    }
+    acceptance = catalog._select_task(tasks, "scene_first")
+    assert acceptance.key == "workspace_pose_pick_place"
+    assert acceptance.default_deployment == "scene_first_acceptance"
+    repeated = catalog._select_task(tasks, "repeated_pick_place")
+    for key in (
+        "rubiks_cube_pick_place",
+        "embodichain.extensions.tasks:rubiks_cube_pick_place",
+    ):
+        alias = catalog._select_task(tasks, key)
+        assert alias.qualified_key == repeated.qualified_key
+        assert alias.default_deployment == "ur5_rubiks_cube"
+        (rubiks,) = alias.deployments
+        assert rubiks in repeated.deployments
+        assert rubiks.env_id == "TaskProgramRubiksCubePickPlace-v1"
+        assert (
+            rubiks.resource
+            == root / "manipulation/rubiks_cube_pick_place/task.ur5.yaml"
+        )
+    assert task.default_deployment == "office"
+    assert {deployment.name: deployment.env_id for deployment in task.deployments} == {
+        "office": "FrankaGSPickPlace-Office-v1",
+        "discoverse": "FrankaGSPickPlace-Discoverse-v1",
+        "robosimgs": "FrankaGSPickPlace-Robosimgs-v1",
+        "dexuni": "TaskProgramOfficeUR5-DexUni-v1",
+    }
+    assert all(
+        deployment.capabilities == {catalog._TASK_PROGRAM}
+        and deployment.physics
+        == ("newton" if deployment.name == "dexuni" else "default")
+        for deployment in task.deployments
+    )
 
 
 @pytest.fixture
@@ -75,27 +180,28 @@ def test_only_linked_deployment_acquires_rl(task_root: Path) -> None:
     assert a.embodiments == ("Arm",)
 
 
-@pytest.mark.parametrize(
-    "prefix", ["embodichain_tasks/configs", "extensions/embodichain_tasks/configs"]
-)
 def test_official_agent_references_match_outside_checkout(
-    task_root: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
+    task_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Both config prefixes retain RL discovery without matching CWD files."""
+    """Use the packaged YAML path to match agent and deployment metadata."""
     monkeypatch.chdir(task_root)
     write(
         task_root / "manipulation/pick/agents/ppo.json",
-        {"trainer": {"gym_config": f"{prefix}/tasks/manipulation/pick/task.a.yaml"}},
+        {
+            "trainer": {
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/manipulation/pick/task.a.yaml"
+            }
+        },
     )
-    (task,) = catalog._load_catalog({"embodichain_tasks": task_root})
+    (task,) = catalog._load_catalog({"embodichain.extensions.tasks": task_root})
     deployment = task.deployments[0]
     assert (
         deployment.config_ref
-        == "extensions/embodichain_tasks/configs/tasks/manipulation/pick/task.a.yaml"
+        == "embodichain/extensions/tasks/configs/tasks/manipulation/pick/task.a.yaml"
     )
     assert catalog._RL in deployment.capabilities
     assert deployment.agent_refs == (
-        "extensions/embodichain_tasks/configs/tasks/manipulation/pick/agents/ppo.json",
+        "embodichain/extensions/tasks/configs/tasks/manipulation/pick/agents/ppo.json",
     )
 
 
@@ -191,14 +297,27 @@ def test_show_and_filtered_gallery_use_static_records(
     assert "Pick &lt;cube&gt;" not in output.read_text()
 
 
-def test_environment_component_supplies_backend(task_root: Path) -> None:
+@pytest.mark.parametrize(
+    ("component", "backend"),
+    [
+        ("env.yaml", "newton"),
+        (
+            "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/env.yaml",
+            "default",
+        ),
+    ],
+    ids=["relative", "packaged"],
+)
+def test_environment_component_supplies_backend(
+    task_root: Path, component: str, backend: str
+) -> None:
     write(
         task_root / "manipulation/pick/task.a.yaml",
-        {"id": "Pick-A-v1", "environment": {"component": "env.yaml"}},
+        {"id": "Pick-A-v1", "environment": {"component": component}},
     )
     write(task_root / "manipulation/pick/env.yaml", {"physics": "newton"})
     (task,) = catalog._load_catalog({"demo": task_root})
-    assert task.deployments[0].physics == "newton"
+    assert task.deployments[0].physics == backend
 
 
 def test_duplicate_authored_fields_fail(task_root: Path) -> None:
@@ -214,8 +333,12 @@ def test_metadata_rejects_non_runnable_config(task_root: Path) -> None:
         catalog._load_catalog({"demo": task_root})
 
 
+@pytest.mark.parametrize(
+    "inferred,declared,expected",
+    [(True, None, True), (True, False, False), (False, True, True)],
+)
 def test_runtime_only_and_registered_capabilities_are_preserved(
-    task_root: Path, monkeypatch: pytest.MonkeyPatch
+    task_root: Path, monkeypatch: pytest.MonkeyPatch, inferred, declared, expected
 ) -> None:
     from types import SimpleNamespace
     from embodichain.lab.gym.utils import registration
@@ -227,17 +350,20 @@ def test_runtime_only_and_registered_capabilities_are_preserved(
         task_program_registration=None,
         task_program_adapter_factory=None,
         supports_rl=True,
+        supports_handwritten_demo=declared,
     )
     monkeypatch.setattr(registration, "REGISTERED_ENVS", {"Runtime-v1": spec})
     monkeypatch.setattr(
         env, "get_registered_learning_env_names", lambda: ["UnconfiguredRL"]
     )
-    monkeypatch.setattr(catalog, "_implements_handwritten_demo", lambda cls: True)
+    monkeypatch.setattr(catalog, "_implements_handwritten_demo", lambda cls: inferred)
     tasks = catalog._load_catalog({"demo": task_root})
     catalog._augment_runtime(tasks, ["demo"])
     runtime = catalog._select_task(tasks, "demo:runtime").deployments[0]
     assert runtime.config_ref is None
-    assert runtime.capabilities == {catalog._HANDWRITTEN_DEMO, catalog._RL}
+    assert runtime.capabilities == (
+        {catalog._HANDWRITTEN_DEMO, catalog._RL} if expected else {catalog._RL}
+    )
     assert catalog._select_task(tasks, "runtime:UnconfiguredRL").deployments[
         0
     ].capabilities == {catalog._RL}
@@ -246,10 +372,13 @@ def test_runtime_only_and_registered_capabilities_are_preserved(
 def test_official_catalogs_resolve_real_deployments() -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "extensions/embodichain_tasks/configs/tasks"
+        / "embodichain/extensions/tasks/configs/tasks"
     )
-    tasks = catalog._load_catalog({"embodichain_tasks": root})
+    tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
     pick = catalog._select_task(tasks, "repeated_pick_place")
+    handover = catalog._select_task(tasks, "hand_over")
+    variants = {d.name: d.env_id for d in handover.deployments}
+    assert variants[handover.default_deployment] == "HandOver-DualUR5Robotiq140-v1"
     assert {d.name for d in pick.deployments} >= {
         "franka",
         "ur5",
@@ -266,6 +395,102 @@ def test_official_catalogs_resolve_real_deployments() -> None:
         for deployment in task.deployments:
             if deployment.config_ref:
                 assert deployment.resource.is_file()
+
+
+def test_official_dexuni_deployments_resolve_to_the_selected_solver() -> None:
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "embodichain/extensions/tasks/configs/tasks"
+    )
+    tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
+    ppo_tasks = {
+        "cart_pole",
+        "humanoid",
+        "push_cube",
+        "peg_insertion",
+        "gear_meshing",
+        "nut_threading",
+    }
+    expected = ppo_tasks | {
+        "carton_stocking",
+        "drawer_storage",
+        "gaussian_pick_place",
+        "hand_over",
+        "workspace_pose_pick_place",
+        "blocks_ranking_rgb",
+        "blocks_ranking_size",
+        "match_object_container",
+        "place_object_drawer",
+        "stack_blocks_two",
+        "stack_cups",
+    }
+    seen = set()
+    for task in tasks:
+        if task.key not in expected:
+            continue
+        (dexuni,) = [d for d in task.deployments if d.name == "dexuni"]
+        assert dexuni.physics == "newton"
+        assert dexuni.env_id.endswith("-DexUni-v1")
+        assert all(
+            d.env_id != dexuni.env_id for d in task.deployments if d.name != "dexuni"
+        )
+        deployment = catalog._load_mapping(dexuni.resource)
+        if "environment" in deployment:
+            deployment = catalog._load_mapping(
+                dexuni.resource.parent / deployment["environment"]["component"]
+            )
+        assert deployment["physics_config"]["solver_cfg"]["solver_type"] == "dexuni"
+        if task.key in ppo_tasks:
+            training = next(
+                (d for d in task.deployments if d.name == "dexuni_nominal"), dexuni
+            )
+            assert training.physics == "newton"
+            (agent,) = training.agent_refs
+            assert Path(agent).name.endswith((".dexuni.yaml", ".dexuni.json"))
+        seen.add(task.key)
+    assert seen == expected
+
+
+def test_official_portfolio_keeps_deployment_purposes_and_evidence_separate() -> None:
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "embodichain/extensions/tasks/configs/tasks"
+    )
+    tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
+    assert all(
+        d.purpose in catalog._PURPOSES for task in tasks for d in task.deployments
+    )
+    pour = catalog._select_task(tasks, "pour_water")
+    assert pour.default_deployment == "franka_fluid"
+    assert {d.env_id for d in pour.deployments} == {
+        "PourCup-Franka-Fluid-v1",
+        "PourWater-v1",
+        "PourWater-CobotMagic-Fluid-v1",
+        "PourWater-TianjiMarvin-v1",
+        "PourWater-DualUR5-v1",
+        "PourWater-DexforceW1V030Pika-v1",
+    }
+    rigid = next(d for d in pour.deployments if d.name == "cobotmagic")
+    fluid = next(d for d in pour.deployments if d.name == "cobotmagic_fluid")
+    assert (rigid.env_id, rigid.physics, rigid.validation) == (
+        "PourWater-v1",
+        "default",
+        None,
+    )
+    assert (fluid.env_id, fluid.physics) == ("PourWater-CobotMagic-Fluid-v1", "newton")
+    assert fluid.validation["deployment"] == fluid.name
+    assert catalog._select_task(tasks, "pour_cup").qualified_key == pour.qualified_key
+    research = catalog._portfolio_view(tasks, "research", False)
+    stack = catalog._select_task(research, "stack_blocks_two")
+    assert [d.env_id for d in stack.deployments] == ["StackBlocksTwoPolicy-v1"]
+    featured = catalog._portfolio_view(tasks, None, True)
+    drawer = catalog._select_task(featured, "drawer_storage")
+    assert drawer.default_deployment == "ur5"
+    assert drawer.deployments[0].validation["attempts"] == 10
+    assert all(task.key != "cart_pole" for task in featured)
+    assert (
+        catalog._select_task(tasks, "cart_pole").deployments[0].purpose == "reference"
+    )
 
 
 def test_offline_gallery_explains_runtime_capability_limit(
@@ -305,21 +530,6 @@ def test_authored_nested_deployment_stays_in_one_logical_task(task_root: Path) -
     tasks = catalog._load_catalog({"demo": task_root})
     assert len(tasks) == 1
     assert tasks[0].deployments[0].env_id == "Nested-v1"
-
-
-def test_official_discovery_prefers_core_colocated_worktree(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    stale_package = tmp_path / "stale"
-    (stale_package / "tasks").mkdir(parents=True)
-    monkeypatch.setattr(
-        catalog.importlib.resources, "files", lambda name: stale_package
-    )
-    expected = (
-        Path(__file__).resolve().parents[1]
-        / "extensions/embodichain_tasks/configs/tasks"
-    )
-    assert catalog._task_config_roots(("embodichain_tasks",)) == (expected,)
 
 
 def test_validation_links_independent_physical_failure(
@@ -413,3 +623,105 @@ def test_agent_relative_config_precedes_cwd_reference(
     (task,) = catalog._load_catalog({"demo": task_root})
     assert catalog._RL in task.deployments[0].capabilities
     assert catalog._RL not in task.deployments[1].capabilities
+
+
+def test_carton_source_and_ordinary_rgbd_deployments_without_loading_assets(
+    monkeypatch,
+) -> None:
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "embodichain/extensions/tasks/configs/tasks"
+    )
+
+    def forbidden(*args):
+        raise AssertionError("catalog browsing must not initialize source assets")
+
+    monkeypatch.setattr("embodichain.data.get_data_class", forbidden)
+    task = next(
+        t
+        for t in catalog._load_catalog({"embodichain.extensions.tasks": root})
+        if t.qualified_key == "embodichain.extensions.tasks:carton_stocking"
+    )
+    assert task.default_deployment == "panda"
+    deployments = {deployment.name: deployment for deployment in task.deployments}
+    assert set(deployments) == {"panda", "panda_rgbd", "dexuni"}
+    assert deployments["panda"].env_id == "CartonStockingPanda-v1"
+    assert deployments["panda"].capabilities == {catalog._TASK_PROGRAM}
+    assert deployments["panda"].requires_dataset_dir
+    assert "--dataset-dir ./datasets" in deployments["panda"].command
+    assert deployments["panda_rgbd"].env_id == "CartonStockingPandaRGBD-v1"
+    assert deployments["panda_rgbd"].capabilities == {catalog._TASK_PROGRAM}
+    assert not deployments["panda_rgbd"].requires_dataset_dir
+    assert "--dataset-dir" not in deployments["panda_rgbd"].command
+
+
+@pytest.mark.parametrize("variant", [False, True], ids=["primary", "variant"])
+def test_grouped_runtime_deployments_keep_identity_and_purpose(
+    task_root, monkeypatch, variant: bool
+) -> None:
+    from types import SimpleNamespace
+    from embodichain.lab.gym.utils import registration
+    from embodichain.learning.rl import env
+
+    path = task_root / "manipulation/pick/catalog.yaml"
+    write(path, {**json.loads(path.read_text()), "group": "pick_place"})
+    if variant:
+        directory = task_root / "manipulation/alternate"
+        write(directory / "task.yaml", {"id": "Alternate-v1", "physics": "default"})
+        write(
+            directory / "catalog.yaml",
+            {
+                "task_key": "alternate",
+                "variant_of": "pick",
+                "title": "Alternate Pick",
+                "summary": "An additional deployment for picking.",
+                "default_deployment": "alternate",
+                "deployments": {"alternate": {"config": "task.yaml"}},
+            },
+        )
+    module = "demo.manipulation.alternate" if variant else "demo.manipulation.pick"
+    cls = type("PickEnv", (), {"__module__": module})
+    spec = SimpleNamespace(
+        cls=cls,
+        supports_handwritten_demo=False,
+        supports_rl=True,
+        task_program_registration=None,
+        task_program_adapter_factory=None,
+    )
+    monkeypatch.setattr(
+        registration, "REGISTERED_ENVS", {"PickAlt": spec, "PickResearch": spec}
+    )
+    monkeypatch.setattr(env, "get_registered_learning_env_names", lambda: [])
+    write(
+        task_root / "portfolio.yaml",
+        {
+            "pick": {
+                "purpose": "training",
+                "featured": ["PickAlt"],
+                "overrides": {"PickResearch": "research"},
+            }
+        },
+    )
+    roots = {"demo": task_root}
+    static = catalog._load_catalog(roots)
+    configured = {"a", "b", "alternate"} if variant else {"a", "b"}
+    assert {
+        d.name for d in catalog._select_task(static, "pick").deployments
+    } == configured
+    tasks = catalog._load_catalog(roots, runtime_packages=["demo"])
+    (pick,) = tasks
+    assert catalog._select_task(tasks, "demo:pick") is pick
+    assert pick.task_path == ("manipulation", "pick_place", "pick")
+    if variant:
+        alias = catalog._select_task(tasks, "demo:alternate")
+        assert alias.key == pick.key
+        assert alias.default_deployment == "alternate"
+        assert [d.env_id for d in alias.deployments] == ["Alternate-v1"]
+    training = catalog._portfolio_view(tasks, "training", False)
+    assert {d.name for d in training[0].deployments} == configured | {"PickAlt"}
+    assert [
+        d.name for d in catalog._portfolio_view(tasks, None, True)[0].deployments
+    ] == ["PickAlt"]
+    assert [
+        d.name for d in catalog._portfolio_view(tasks, "research", False)[0].deployments
+    ] == ["PickResearch"]

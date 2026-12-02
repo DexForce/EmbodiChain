@@ -55,11 +55,11 @@ from embodichain.lab.task_program.semantics import (
     HeldObjectStateExpectation,
 )
 from embodichain.utils.utility import load_config
-from embodichain_robots import TianjiMarvinCfg
+from embodichain.extensions.robots import TianjiMarvinCfg
 
 _CONFIGS = (
     Path(__file__).parents[4]
-    / "extensions/embodichain_tasks/configs/tasks/manipulation"
+    / "embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _DEPLOYMENTS = (
     ("repeated_pick_place", "TaskProgramRepeatedPickPlace-TianjiMarvin-v1", 6),
@@ -131,7 +131,8 @@ def test_marvin_deployments_preflight_and_register(
 ) -> None:
     """Each real task selects compatible contracts and registers EmbodiedEnv."""
     monkeypatch.setattr(
-        "embodichain_robots.tianji.marvin.cfg.get_data_path", lambda value: value
+        "embodichain.extensions.robots.tianji.marvin.cfg.get_data_path",
+        lambda value: value,
     )
     path, payload, physical, deployment = _deployment(task)
     registration = deployment.integration.registration
@@ -205,7 +206,8 @@ def test_marvin_grasp_tcp_aligns_with_physical_hand_axes(
     from embodichain.lab.sim.motion.solvers import SSIKSolverCfg
 
     monkeypatch.setattr(
-        "embodichain_robots.tianji.marvin.cfg.get_data_path", lambda value: value
+        "embodichain.extensions.robots.tianji.marvin.cfg.get_data_path",
+        lambda value: value,
     )
     path, payload, _, _ = _deployment("repeated_pick_place")
     cfg = config_to_cfg(payload, source_path=path)
@@ -237,7 +239,7 @@ def test_marvin_stack_open_fingers_clear_the_cube_support() -> None:
     asset = Path(cfg.robot.fpath)
     robot_xml = ET.parse(asset).getroot()
     preset = deployment.integration.registration.robot_profile_binding.presets[0]
-    grasp = preset.action_option_templates["pick"].fixed_object_to_eef.numpy()
+    grasp = preset.skill_option_templates["pick"].fixed_object_to_eef.numpy()
 
     def origin_pose(origin: ET.Element | None) -> np.ndarray:
         result = np.eye(4)
@@ -329,55 +331,88 @@ def test_marvin_constraint_evidence_reads_negative_two_finger_displacement(
     assert observation.valid.tolist() == [True, True, True, True]
 
 
-def test_marvin_pour_lowers_scene_and_targets_without_changing_program_steps(
+def test_marvin_pour_matches_the_low_table_scene_and_four_segment_program(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The 750 mm table variant shifts assets and targets together by 125 mm."""
+    """Marvin's rigid scene and pose targets use the 750 mm tabletop."""
     monkeypatch.setattr(
-        "embodichain_robots.tianji.marvin.cfg.get_data_path", lambda value: value
+        "embodichain.extensions.robots.tianji.marvin.cfg.get_data_path",
+        lambda value: value,
     )
     path, payload, _, deployment = _deployment("tableware/pour_water")
-    reference = load_config(path.parent / "task.cobotmagic.yaml")
     scene = load_config(path.parent / payload["environment"]["component"])
-    original_scene = load_config(path.parent / reference["environment"]["component"])
-    assert scene.pop("environment_id") != original_scene.pop("environment_id")
+    assert scene["physics"] == "default"
     assert (
-        scene["env"]["dataset"]["lerobot"]["params"]["robot_meta"].pop("robot_type")
+        scene["env"]["dataset"]["lerobot"]["params"]["robot_meta"]["robot_type"]
         == "TianjiMarvin"
     )
-    assert (
-        original_scene["env"]["dataset"]["lerobot"]["params"]["robot_meta"].pop(
-            "robot_type"
-        )
-        == "CobotMagic"
-    )
-    for category in ("background", "rigid_object"):
-        for entity, original in zip(
-            scene["simulation"][category],
-            original_scene["simulation"][category],
-            strict=True,
-        ):
-            position, original_position = entity.pop("init_pos"), original.pop(
-                "init_pos"
-            )
-            assert position[:2] == original_position[:2]
-            assert position[2] == pytest.approx(original_position[2] - 0.125)
-    assert scene == original_scene
-    program = load_config(path.parent / payload["task_program"]["program"])
-    original_program = load_config(path.parent / reference["task_program"]["program"])
-    targets, original_targets = program.pop("targets"), original_program.pop("targets")
-    assert targets.keys() == original_targets.keys()
-    for name, target in targets.items():
-        position = target["values"][0].pop("position")
-        original_position = original_targets[name]["values"][0].pop("position")
-        assert position[:2] == original_position[:2]
-        assert position[2] == pytest.approx(original_position[2] - 0.125)
-        assert target == original_targets[name]
-    assert program == original_program
+    positions = {
+        entity["uid"]: entity["init_pos"]
+        for category in ("background", "rigid_object")
+        for entity in scene["simulation"][category]
+    }
+    assert positions == {
+        "table": pytest.approx((0.725, 0.0, 0.700)),
+        "cup": pytest.approx((0.75, 0.1, 0.796)),
+        "bottle": pytest.approx((0.75, -0.1, 0.837)),
+    }
+    targets = deployment.load_program().targets
+    expected_positions = {
+        "bottle_return_pose": positions["bottle"],
+        "bottle_release_pose": (0.75, -0.1, 0.844),
+        "bottle_pour_pose": (0.777645, 0.046435, 0.976),
+        "cup_rest_pose": positions["cup"],
+    }
+    assert targets.keys() == expected_positions.keys()
+    for name, pose in targets.items():
+        assert pose.position == pytest.approx(expected_positions[name], abs=1e-6)
+        assert pose.quaternion_xyzw == (0.0, 0.0, 0.0, 1.0)
+        assert pose.kind == "pose" and pose.frame == "world"
+
+    from embodichain.lab.task_program.language.authoring import normalize_task_program
+
+    program = load_config(deployment.program_path)
+    segments = normalize_task_program(program).declaration["program"]["items"]
+    assert [segment["steps"]["call"] for segment in segments] == [
+        {"kind": "pick", "object": "bottle", "grasp": "bottle_grasp"},
+        {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {"target": "cup_pour_pose"},
+        },
+        {
+            "kind": "registered",
+            "call_id": "simulation.pour",
+            "arguments": {"object": "bottle"},
+        },
+        {
+            "kind": "place",
+            "object": "bottle",
+            "at": {"kind": "target_ref", "target": "bottle_release_pose"},
+        },
+    ]
+    (arrival_check,) = segments[1]["validators"]
+    assert arrival_check == {
+        "kind": "object_near_target",
+        "object": "bottle",
+        "target": "bottle_pour_pose",
+        "position_tolerance": 0.01,
+    }
+    assert segments[3]["post"] == [
+        {"kind": "wait_stable", "entity": "bottle"},
+        {"kind": "wait_stable", "entity": "cup"},
+    ]
+    assert [
+        (check["target"], check["position_tolerance"])
+        for check in segments[3]["validators"]
+    ] == [
+        ("bottle_return_pose", 0.05),
+        ("cup_rest_pose", 0.002),
+    ]
     cfg = config_to_cfg(payload, source_path=path)
     assert cfg.target_control_frequency == 100
     preset = deployment.integration.registration.robot_profile_binding.presets[0]
     assert preset.motion_policy.sample_count == 160
-    assert preset.action_option_templates[
+    assert preset.skill_option_templates[
         "simulation.pour"
     ].rotate_angle == pytest.approx(-torch.pi / 3)

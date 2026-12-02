@@ -37,6 +37,8 @@ from .._validation import _identifier, _rigid_pose
 from ..geometry import SupportSurfaceConfig, detect_support_region
 from ..query import _backend_tensor
 from .contracts import ScenePoseChange, SceneVariant
+from .conditions import SceneLayoutCondition, _condition_prepared
+from ._root_support import _root_support_offsets
 from ._layout_numeric import (
     _hierarchy_batch_limit,
     _numeric_geometry,
@@ -44,13 +46,10 @@ from ._layout_numeric import (
     _specification,
 )
 from ._policy import (
-    IntraGroupRandomizationCfg,
     SceneRandomizationPolicyCfg,
-    _decode_intra,
-    _intra_payload,
+    _policy_data,
     _validate_backend,
     _validate_generation_parameters,
-    _validate_intra,
 )
 
 if TYPE_CHECKING:
@@ -109,6 +108,8 @@ class SceneLayoutInput:
         faces: Triangle indices for each entity's complete mesh.
         parent_by_uid: Parent UID for every entity except the main support.
         movable_entity_ids: Allowed changed entities; None permits all children.
+        main_support_bounds: Optional validated lower and upper XYZ corners of
+            one horizontal safe rectangle in the local arena frame.
 
     Inputs are copied and read-only. Unselected descendants follow their parent;
     entities excluded from the permission set must remain fixed in arena space.
@@ -121,6 +122,7 @@ class SceneLayoutInput:
     faces: Mapping[str, object]
     parent_by_uid: Mapping[str, str]
     movable_entity_ids: tuple[str, ...] | None = None
+    main_support_bounds: Sequence[Sequence[float]] | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.scene_id, "scene_id")
@@ -175,6 +177,20 @@ class SceneLayoutInput:
         object.__setattr__(self, "faces", MappingProxyType(faces))
         object.__setattr__(self, "parent_by_uid", MappingProxyType(parents))
         object.__setattr__(self, "movable_entity_ids", permissions)
+        if self.main_support_bounds is not None:
+            bounds = np.asarray(self.main_support_bounds, dtype=np.float64)
+            if (
+                bounds.shape != (2, 3)
+                or not np.isfinite(bounds).all()
+                or np.any(bounds[0, :2] >= bounds[1, :2])
+                or bounds[0, 2] != bounds[1, 2]
+            ):
+                raise ValueError(
+                    "Main support bounds must form a horizontal rectangle."
+                )
+            object.__setattr__(
+                self, "main_support_bounds", tuple(map(tuple, bounds.tolist()))
+            )
         object.__setattr__(self, "_fingerprint", _digest(self.to_dict()))
 
     def to_dict(self) -> dict:
@@ -189,6 +205,11 @@ class SceneLayoutInput:
             "faces": {uid: value.tolist() for uid, value in self.faces.items()},
             "parent_by_uid": dict(self.parent_by_uid),
             "movable_entity_ids": list(self.movable_entity_ids),
+            **(
+                {"main_support_bounds": [list(row) for row in self.main_support_bounds]}
+                if self.main_support_bounds is not None
+                else {}
+            ),
         }
 
     @property
@@ -230,10 +251,13 @@ def scene_layout_input_from_sim(
         poses[uid] = (
             entity.get_local_pose(to_matrix=True)[env_id].detach().cpu().numpy()
         )
-        vertices[uid] = (
-            entity.get_vertices(env_ids=[env_id], scale=True)[0].detach().cpu().numpy()
-        )
-        faces[uid] = entity.get_triangles(env_ids=[env_id])[0].detach().cpu().numpy()
+        if hasattr(entity, "get_semantic_mesh"):
+            semantic_vertices, semantic_faces = entity.get_semantic_mesh([env_id])
+        else:
+            semantic_vertices = entity.get_vertices(env_ids=[env_id], scale=True)
+            semantic_faces = entity.get_triangles(env_ids=[env_id])
+        vertices[uid] = semantic_vertices[0].detach().cpu().numpy()
+        faces[uid] = semantic_faces[0].detach().cpu().numpy()
         if hasattr(entity, "get_body_scale"):
             scales = entity.get_body_scale().detach().cpu().numpy()
             if not np.allclose(scales, scales[env_id], rtol=0, atol=1e-8):
@@ -247,66 +271,6 @@ def scene_layout_input_from_sim(
         parent_by_uid,
         None if movable_entity_ids is None else tuple(movable_entity_ids),
     )
-
-
-def _policy_data(cfg: SceneRandomizationPolicyCfg | Mapping) -> dict:
-    if isinstance(cfg, Mapping):
-        raw = dict(cfg)
-        cfg = SceneRandomizationPolicyCfg(**raw)
-    if not isinstance(cfg, SceneRandomizationPolicyCfg):
-        raise TypeError("policy must be a SceneRandomizationPolicyCfg or mapping")
-    cfg = cfg.copy()
-    cfg.validate()
-    _validate_backend(backend=cfg.backend, device=cfg.device, batch_size=cfg.batch_size)
-    if cfg.backend != "batched":
-        raise ValueError(
-            "The source-independent layout API supports backend='batched'."
-        )
-    _validate_generation_parameters(
-        seed=0,
-        candidate_count=1,
-        max_attempts=1,
-        collision_margin_m=cfg.collision_margin_m,
-    )
-    if type(cfg.randomize_groups) is not bool:
-        raise ValueError("randomize_groups must be a boolean.")
-    intra = cfg.intra_group
-    if isinstance(intra, dict) or intra is None:
-        intra = _decode_intra(intra)
-    if intra is None:
-        intra = IntraGroupRandomizationCfg()
-    _validate_intra(intra)
-    if not isinstance(cfg.group_xy_offset_bounds_m, dict):
-        raise ValueError("group_xy_offset_bounds_m must map root UIDs to XY bounds.")
-    for uid, bounds in cfg.group_xy_offset_bounds_m.items():
-        if bounds is None:
-            raise ValueError(
-                "Root XY bounds must be explicit lower/upper corners; omit unbounded roots."
-            )
-        _decode_intra(
-            {
-                "targets": {
-                    uid: {"xy_offset_bounds_m": bounds, "yaw_delta_range_deg": [0, 0]}
-                }
-            }
-        )
-    if cfg.group_xy_offset_bounds_m and not cfg.randomize_groups:
-        raise ValueError("Root XY bounds require randomize_groups=True.")
-    if cfg.group_targets is not None and (
-        isinstance(cfg.group_targets, str)
-        or len(set(cfg.group_targets)) != len(cfg.group_targets)
-    ):
-        raise ValueError("group_targets must contain unique root UIDs.")
-    return {
-        "backend": cfg.backend,
-        "device": cfg.device,
-        "batch_size": cfg.batch_size,
-        "collision_margin_m": float(cfg.collision_margin_m),
-        "randomize_groups": cfg.randomize_groups,
-        "group_targets": None if cfg.group_targets is None else list(cfg.group_targets),
-        "group_xy_offset_bounds_m": deepcopy(cfg.group_xy_offset_bounds_m),
-        "intra_group": _intra_payload(intra),
-    }
 
 
 @dataclass(frozen=True)
@@ -418,12 +382,19 @@ def prepare_scene_randomization(
     key = _digest(
         {
             "source": source.fingerprint,
-            "extractor": "scene-layout-support/v3",
+            "extractor": "scene-layout-support/v4",
+            "root_offsets": policy["group_xy_offset_bounds_m"],
+            "movable_roots": sorted(selected_roots),
             "intra": policy["intra_group"],
         }
     )
     geometry = None
     table = None
+    authored_table = (
+        tuple(tuple(point[:2]) for point in source.main_support_bounds)
+        if source.main_support_bounds is not None
+        else None
+    )
     path = None if cache_dir is None else Path(cache_dir) / (key + ".json")
     if path is not None and path.exists():
         from .persistence import _read_json
@@ -442,6 +413,8 @@ def prepare_scene_randomization(
         ):
             raise ValueError("Prepared main support bounds are invalid.")
         table = tuple(tuple(float(value) for value in row) for row in bounds)
+        if authored_table is not None and table != authored_table:
+            raise ValueError("Prepared bounds differ from the authored main support.")
     if geometry is None:
         supports = {}
         for parent in sorted(active):
@@ -475,23 +448,31 @@ def prepare_scene_randomization(
             supports[parent] = support
         geometry = {"nodes": nodes, "supports": supports}
     if table is None:
-        transform = np.asarray(source.poses[source.support_uid])
-        points = (
-            source.vertices[source.support_uid] @ transform[:3, :3].T + transform[:3, 3]
-        )
-        region = detect_support_region(
-            source.support_uid,
-            points,
-            source.faces[source.support_uid],
-            config=SupportSurfaceConfig(preserve_holes=True),
-        )
-        rectangle = region.optimization_rectangle
-        if rectangle is None:
-            raise ValueError(
-                "Main support has no conservative rectangular sampling region."
+        table = authored_table
+        if table is None:
+            transform = np.asarray(source.poses[source.support_uid])
+            points = (
+                source.vertices[source.support_uid] @ transform[:3, :3].T
+                + transform[:3, 3]
             )
-        lo_x, lo_y, hi_x, hi_y = rectangle.bounds
-        table = ((lo_x, lo_y), (hi_x, hi_y))
+            region = detect_support_region(
+                source.support_uid,
+                points,
+                source.faces[source.support_uid],
+                config=SupportSurfaceConfig(preserve_holes=True),
+            )
+            rectangle = region.optimization_rectangle
+            if rectangle is None:
+                raise ValueError(
+                    "Main support has no conservative rectangular sampling region."
+                )
+            lo_x, lo_y, hi_x, hi_y = rectangle.bounds
+            table = ((lo_x, lo_y), (hi_x, hi_y))
+        offsets = _root_support_offsets(
+            source, nodes, table, policy["group_xy_offset_bounds_m"], selected_roots
+        )
+        if offsets:
+            geometry["root_support_offsets"] = offsets
         if path is not None:
             from .persistence import _write_atomic
 
@@ -568,6 +549,7 @@ def generate_scene_variants(
     candidate_count: int = 10,
     max_attempts: int = 1000,
     start_ordinal: int = 0,
+    conditions: SceneLayoutCondition | None = None,
 ) -> SceneRandomizationBatch:
     """Generate a batch without loading meshes or constructing simulation objects.
 
@@ -577,10 +559,17 @@ def generate_scene_variants(
         candidate_count: Requested valid layouts.
         max_attempts: Whole-layout proposal budget.
         start_ordinal: First logical proposal; allows bounded continuation.
+        conditions: Optional owned arena-pose anchors. They restrict existing
+            root XY/member XY-yaw domains and never authorize extra motion.
+            Moving ancestors must be anchored explicitly. Empty conditions
+            preserve the ordinary sequence. Infeasible geometry exhausts the
+            declared proposal budget without moving or repairing anchors.
 
     Returns:
         Complete or budget-exhausted proposals with exact continuation ordinal.
     """
+    if conditions is not None:
+        prepared = _condition_prepared(prepared, conditions)
     _validate_generation_parameters(
         seed=seed,
         candidate_count=candidate_count,
@@ -597,11 +586,28 @@ def generate_scene_variants(
     ):
         raise ValueError("Requested CUDA device is unavailable.")
     spec = _specification(prepared._geometry, policy, device)
+    anchored_roots = (
+        tuple(
+            i
+            for i in prepared._movable_roots
+            if prepared._geometry["nodes"][i]["uid"] in conditions.poses
+        )
+        if conditions is not None
+        else ()
+    )
     limit = (
         _hierarchy_batch_limit(policy["batch_size"], len(spec[-1]))
         if policy["randomize_groups"]
         else policy["batch_size"]
     )
+    support_offsets = prepared._geometry.get("root_support_offsets", {})
+    root_support_offsets = {
+        i: torch.as_tensor(
+            support_offsets[node["uid"]], dtype=spec[0].dtype, device=device
+        )
+        for i, node in enumerate(prepared._geometry["nodes"])
+        if node["uid"] in support_offsets
+    }
     deltas, samples, ordinals = [], [], []
     accepted = attempts = 0
     while attempts < max_attempts and accepted < candidate_count:
@@ -616,6 +622,8 @@ def generate_scene_variants(
             group_margin=policy["collision_margin_m"],
             support_gap=policy["intra_group"]["support_gap_m"],
             movable_roots=prepared._movable_roots,
+            anchored_roots=anchored_roots,
+            root_support_offsets=root_support_offsets,
             root_offset_bounds={
                 i: torch.tensor(
                     policy["group_xy_offset_bounds_m"][node["uid"]],
@@ -653,6 +661,11 @@ def generate_scene_variants(
             ("generator", _ALGORITHM),
             ("source_sha256", prepared.source.fingerprint),
             ("geometry_sha256", prepared.geometry_sha256),
+            *(
+                (("conditions_sha256", _digest(conditions.to_dict())),)
+                if conditions is not None and conditions.poses
+                else ()
+            ),
         ),
     )
     return SceneRandomizationBatch(

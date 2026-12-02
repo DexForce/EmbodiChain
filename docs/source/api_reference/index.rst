@@ -32,7 +32,7 @@ The core ``embodichain`` framework includes these top-level packages:
 
 ``lab``
     The simulation laboratory: the ``sim`` core (scene, objects, sensors, IK
-    solvers, planners, atomic actions), the ``gym`` environment framework,
+    solvers, planners, atomic skills), the ``gym`` environment framework,
     real-device controllers (``devices``), and browser ``visualization``.
 
 ``toolkits``
@@ -44,11 +44,17 @@ The core ``embodichain`` framework includes these top-level packages:
     Shared trainable components, supervised updates and offline orchestration,
     plus on-policy RL algorithms (PPO/GRPO), rollout buffers, collectors and
     RL policy builders. Concrete model families live in the bundled
-    ``embodichain_models`` library.
+    ``embodichain.extensions.models`` library.
 
 ``utils``
     Shared utilities: the ``@configclass`` decorator, logging, math/tensor
     helpers, file/string/device helpers, and legacy computation import aliases.
+
+``mcp``
+    MCP server and robot state queries for a running DexSim Runtime session.
+
+``gen_sim``
+    Asset and scene generation, scene adapters, and semantic task planning.
 
 .. currentmodule:: embodichain
 
@@ -62,6 +68,20 @@ The core ``embodichain`` framework includes these top-level packages:
    toolkits
    learning
    utils
+
+.. toctree::
+   :maxdepth: 2
+
+   embodichain.mcp <embodichain/embodichain.mcp>
+   embodichain/embodichain.gen_sim
+
+Official Extensions
+-------------------
+
+.. toctree::
+   :maxdepth: 2
+
+   extensions/index
 
 Public API Coverage
 -------------------
@@ -85,20 +105,3 @@ documentation. CI runs this same checker after style checks and before tests.
    :maxdepth: 1
 
    public_api
-   benchmarks
-   locomotion_tasks
-
-
-.. toctree::
-   :maxdepth: 2
-
-   robot_catalogs
-   model_catalogs
-   model_rigidformer
-
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Locomotion robots
-
-   locomotion_robots

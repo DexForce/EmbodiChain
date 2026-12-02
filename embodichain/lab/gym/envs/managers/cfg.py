@@ -70,6 +70,22 @@ class FunctorCfg:
 
 
 @configclass
+class ConditionCfg(FunctorCfg):
+    """A measured task condition called as ``func(env, **params)``."""
+
+
+@configclass
+class RLTaskCfg:
+    """Named success (all), failure (any), and truncation (any) conditions."""
+
+    success: dict[str, ConditionCfg] = dict()
+    failure: dict[str, ConditionCfg] = dict()
+    truncation: dict[str, ConditionCfg] = dict()
+    reward_composition: dict[str, Any] | None = None
+    skill: dict[str, Any] | None = None
+
+
+@configclass
 class EventCfg(FunctorCfg):
     """Configuration for a event functor.
 
@@ -129,6 +145,13 @@ class ObservationCfg(FunctorCfg):
     or a existing key to modify, eg:
         - `robot/qpos`: shape of (num_envs, num_dofs)
     `/` is used to separate different levels of hierarchy in the observation dictionary.
+    """
+
+    consumers: tuple[Literal["policy", "recording"], ...] = ("policy",)
+    """Consumers of this channel. Non-policy consumers require a described raw
+    :class:`~embodichain.lab.gym.envs.managers.observation_types.ObservationSample` from an add
+    functor. They never add fields to the policy observation space. Modify
+    functors apply only to the policy view, leaving raw channels unchanged.
     """
 
 
@@ -378,3 +401,16 @@ class DatasetFunctorCfg(FunctorCfg):
     ``max_episodes`` instead of being discarded and retried. Empty plans and
     execution exceptions remain uncommitted.
     """
+
+
+__all__ = [
+    "FunctorCfg",
+    "ConditionCfg",
+    "RLTaskCfg",
+    "EventCfg",
+    "ObservationCfg",
+    "SceneEntityCfg",
+    "RewardCfg",
+    "ActionTermCfg",
+    "DatasetFunctorCfg",
+]

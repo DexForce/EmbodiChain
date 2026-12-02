@@ -69,6 +69,14 @@ class _Robot:
     def get_joint_ids(self, name: str) -> list[int]:
         return [self.joint_names.index(joint) for joint in self.control_parts[name]]
 
+    def get_qpos_limits(
+        self, *, joint_ids: list[int], env_ids: list[int] | None = None
+    ) -> torch.Tensor:
+        limits = torch.tensor([[-3.0, 3.0]], dtype=torch.float64).expand(
+            self.num_instances, len(self.joint_names), 2
+        )
+        return (limits if env_ids is None else limits[env_ids])[:, joint_ids]
+
     def get_qvel_limits(self, *, joint_ids: list[int]) -> torch.Tensor:
         return self.velocities[:, joint_ids]
 
@@ -86,6 +94,29 @@ def test_part_limits_follow_waypoint_order_and_strictest_environment() -> None:
     assert constraints == {"velocity": None, "acceleration": [0.9, 1.4]}
 
 
+def test_request_intersects_signed_config_and_robot_limits() -> None:
+    # The arm's columns are elbow then shoulder. Their shared robot caps
+    # across the two environments are respectively 1.2 and 0.6 rad/s.
+    resolved = _resolve_joint_constraints(
+        _Robot(),
+        {"velocity": [[-2.0, 0.7], [-0.4, 0.9]], "acceleration": [1.0, 1.5]},
+        request_constraints={
+            "velocity": [1.8, 0.8],
+            "acceleration": [[-3.0, 0.5], [-1.0, 3.0]],
+        },
+        control_part="arm",
+        dof=2,
+    )
+    torch.testing.assert_close(
+        resolved["velocity"],
+        torch.tensor([[-1.2, 0.7], [-0.4, 0.6]], dtype=torch.float64),
+    )
+    torch.testing.assert_close(
+        resolved["acceleration"],
+        torch.tensor([[-1.0, 0.5], [-1.0, 1.5]], dtype=torch.float64),
+    )
+
+
 def test_single_row_planning_does_not_read_other_environment_caps() -> None:
     resolved = _resolve_joint_constraints(
         _Robot(), {}, control_part="arm", dof=2, batch_size=1
@@ -95,16 +126,18 @@ def test_single_row_planning_does_not_read_other_environment_caps() -> None:
     )
 
 
-@pytest.mark.parametrize("velocity_request", [None, 1.0])
+@pytest.mark.parametrize(
+    "velocity_request", [None, 1.0, [[-1.0, 0.8], [-1.0, 1.0], [0.0, 0.0]]]
+)
 def test_zero_speed_caps_survive_limit_resolution(
-    velocity_request: float | None,
+    velocity_request: float | list[list[float]] | None,
 ) -> None:
     robot = _Robot()
     robot.velocities[:, 2] = 0.0
     constraints = _resolve_joint_constraints(
         robot, {"velocity": velocity_request}, dof=3
     )
-    assert constraints["velocity"][2].item() == 0.0
+    assert torch.count_nonzero(constraints["velocity"][2]) == 0
 
 
 def _zero_speed_planner(planner_type: str) -> ToppraPlanner | TrapezoidalPlanner:
@@ -336,6 +369,7 @@ def test_invalid_acceleration_request_fails_before_planning(value: float) -> Non
 @pytest.mark.parametrize("planner_type", ["toppra", "trapezoidal"])
 def test_facade_and_direct_plans_apply_robot_limits(planner_type: str) -> None:
     robot = _Robot()
+    expected_dtype = torch.float64 if planner_type == "toppra" else torch.float32
     planner_class, cfg_class = (
         (ToppraPlanner, ToppraPlannerCfg)
         if planner_type == "toppra"
@@ -366,7 +400,10 @@ def test_facade_and_direct_plans_apply_robot_limits(planner_type: str) -> None:
         else:
             assert result.positions.shape[1] > 2
             assert bool((result.dt[:, 1:] <= options.sample_interval + 1e-6).all())
-        torch.testing.assert_close(result.positions[:, -1], states[-1].qpos)
+        assert result.positions.dtype == expected_dtype
+        torch.testing.assert_close(
+            result.positions[:, -1], states[-1].qpos.to(expected_dtype)
+        )
         assert bool(
             (
                 result.velocities.abs().amax(dim=(0, 1))
@@ -454,7 +491,8 @@ def test_curobo_cache_changes_with_limits_and_closes_stale_backend(change: str) 
     planner.robot = robot
     planner.cfg = CuroboPlannerCfg(robot_uid="robot", use_cuda_graph=False)
     key = planner._robot_yaml_cache_key("", "arm", None, planner.cfg.auto_gen)
-    cached = SimpleNamespace(motion_limits_key=key, planner=Mock())
+    cached = SimpleNamespace(motion_limits_key=key, gravity=None, planner=Mock())
+    planner.cfg.enable_timeopt = False
     backend_key = ("arm", 2, False, MoveType.EEF_MOVE)
     planner._backend_cache = {backend_key: cached}
     assert planner._get_backend("arm", 2) is cached

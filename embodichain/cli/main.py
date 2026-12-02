@@ -38,6 +38,21 @@ class Command:
 
 COMMANDS = (
     Command(
+        name="mcp",
+        target="embodichain.cli.mcp:main",
+        help="Serve the catalog or read-only DexSim Session state over stdio.",
+    ),
+    Command(
+        name="gensim",
+        target="embodichain.cli.gensim:main",
+        help="Prepare assets, generate scenes, plan tasks and run GenSim workflows.",
+    ),
+    Command(
+        name="expansion",
+        target="embodichain.cli.expansion:main",
+        help="Collect expert demonstrations in simulation and manage collection jobs.",
+    ),
+    Command(
         name="train-sl",
         target="embodichain.learning.sl.workflow:cli",
         help="Train a supervised policy or dynamics recipe from YAML or JSON.",
@@ -48,14 +63,24 @@ COMMANDS = (
         help="List and download EmbodiChain data assets.",
     ),
     Command(
-        name="simready",
-        target="embodichain.gen_sim.simready_pipeline.cli.start:main",
+        name="asset-engine",
+        target="embodichain.gen_sim.asset_engine.cli.start:main",
         help="Convert a raw asset directory into a SimReady asset.",
+    ),
+    Command(
+        name="task-engine",
+        target="embodichain.gen_sim.task_engine.cli:main",
+        help="Generate an image-grounded semantic task graph without simulation.",
     ),
     Command(
         name="scene-engine",
         target="embodichain.gen_sim.scene_engine.cli.start:main",
         help="Generate a scene export from an input image using gen_sim/.env.",
+    ),
+    Command(
+        name="search-scene-feasibility",
+        target="embodichain.lab.task_program.integrations.feasibility:cli",
+        help="Search task-conditioned scene layouts and robot installations.",
     ),
     Command(
         name="scene-randomization",
@@ -64,8 +89,8 @@ COMMANDS = (
     ),
     Command(
         name="preview-scene",
-        target="embodichain.gen_sim.scene_engine.cli.preview:main",
-        help="Preview a generated Scene Engine scene export.",
+        target="embodichain.lab.scripts.preview_scene:main",
+        help="Preview a standard USD scene without advancing physics by default.",
     ),
     Command(
         name="preview-asset",
@@ -85,7 +110,7 @@ COMMANDS = (
     Command(
         name="run-task",
         target="embodichain.lab.scripts.run_task:cli",
-        help="Run a task for data generation or preview.",
+        help="Run, preview, or replay a task and collect configured expansions.",
     ),
     Command(
         name="run-example",
@@ -93,9 +118,9 @@ COMMANDS = (
         help="List and run Python scripts from the examples directory.",
     ),
     Command(
-        name="run-atomic-action",
-        target="embodichain.cli.run_example:atomic_action_cli",
-        help="Alias for run-example sim/atomic_action.",
+        name="run-atomic-skill",
+        target="embodichain.cli.run_example:atomic_skill_cli",
+        help="Alias for run-example sim/atomic_skill.",
     ),
     Command(
         name="list-task",
@@ -118,6 +143,11 @@ COMMANDS = (
         help="Validate, split, and recover recorded expert datasets.",
     ),
     Command(
+        name="real2sim",
+        target="embodichain.data_pipeline.real2sim.cli:main",
+        help="Prepare and validate annotated real-to-simulation motion prototypes.",
+    ),
+    Command(
         name="preview_lerobot_data",
         target="embodichain.lab.scripts.preview_lerobot_data:cli",
         help="Print and validate a recorded LeRobot dataset episode.",
@@ -134,8 +164,18 @@ COMMANDS = (
     ),
     Command(
         name="annotate-grasp",
-        target="embodichain.toolkits.graspkit.scripts.annotate_grasp:cli",
+        target="embodichain.lab.scripts.annotate_grasp:cli",
         help="Interactively annotate a grasp region on a mesh.",
+    ),
+    Command(
+        name="affordance",
+        target="embodichain.cli.affordance:main",
+        help="Label grasps and prepare deployment grasp caches.",
+    ),
+    Command(
+        name="label-grasps",
+        target="embodichain.lab.scripts.label_grasps:cli",
+        help="Alias for affordance label-grasps.",
     ),
     Command(
         name="decompose-urdf",

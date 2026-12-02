@@ -16,17 +16,21 @@ opts out; Gym deployments accept the same top-level JSON/YAML field through
 the first window. These explicit calls take precedence over the startup default.
 Query through `sim.get_world().get_entity_gizmo()`. DexSim owns window
 detach/reopen and controller state; reopening never reapplies the default or
-overwrites an explicit native disable. Pure headless and Viser runs do not
-automatically create a native entity controller.
+overwrites an explicit native disable. Pure headless, Viser and Web information-page runs do not
+automatically create a native entity controller. The Web page has no scene
+editing input or application command handling. Native window and Viser
+interaction retain their own control paths.
 
 `SimulationManagerCfg.robot_ik_gizmo` defaults to `GizmoCfg()`. During normal
 updates the manager registers robot control parts with complete solver chain/TCP
-metadata in single-environment interactive runs. Pure headless, read-only Viser, and
+metadata in single-environment interactive runs. Pure headless, Web information-page, read-only Viser, and
 multi-environment runs do not register automatic controls. The first native I
 press creates DexSim's `IKGizmoController` by default;
 `GizmoCfg(ik_start_enabled=True)` opts into activation on the first update with
 an open window. The startup attempt is consumed once, including on failure;
 later key presses can retry. Viser constructs IK on its first drag.
+`create_robot_ik_gizmo_controller()` remains the explicit native-window factory.
+
 Registration never writes drive targets. `Gizmo` owns managed native input and
 target-node cleanup, detaches input on window close, and reattaches the same
 controller on reopen. Robot removal releases all its managed controls.
@@ -36,10 +40,11 @@ JSON/YAML accepts the same mapping/null. `enable_gizmo()` can override one part,
 and `disable_gizmo()` prevents automatic recreation (all parts when omitted).
 The explicit `create_robot_ik_gizmo_controller()` factory still returns
 caller-owned controllers; a weak registry prevents automatic duplicates.
-Both robot paths
-default to native Newton IK; `GizmoCfg(ik_solver="embodichain")` adapts the
-control part's existing solver, such as PinkSolver. Both support one environment
-and write only selected non-mimic joint drive targets through `Robot`.
+Both robot paths use DexSim's `RobotIK.from_newton_model()` and `InteractiveIK`
+by default. The adapter uses the reduced model's root FK to follow the live
+chain root. `GizmoCfg(ik_solver="embodichain")` adapts the control part's
+existing solver, such as PinkSolver. Both support one environment and write
+only selected non-mimic joint drive targets through `Robot`.
 
 `SimulationManagerCfg` owns window size, headless mode, rendering, GPU/CPU
 selection, arena count and spacing, physics timestep, physics and GPU-memory

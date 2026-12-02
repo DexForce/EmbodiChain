@@ -203,9 +203,9 @@ def test_missing_example_data_reports_installation_error(
 def test_existing_atomic_command_forwards_to_ordinary_example(monkeypatch) -> None:
     run = Mock()
     monkeypatch.setattr(launcher, "main", run)
-    cli.main(["run-atomic-action", "--skill", "place", "--variants", "2"])
+    cli.main(["run-atomic-skill", "--skill", "place", "--variants", "2"])
     run.assert_called_once_with(
-        ["sim/atomic_action", "--skill", "place", "--variants", "2"]
+        ["sim/atomic_skill", "--skill", "place", "--variants", "2"]
     )
 
 

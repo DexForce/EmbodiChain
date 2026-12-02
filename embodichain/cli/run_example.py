@@ -134,11 +134,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
 
-def atomic_action_cli(argv: Sequence[str] | None = None) -> None:
+def atomic_skill_cli(argv: Sequence[str] | None = None) -> None:
     """Forward the existing Atomic Skill command to its ordinary example path.
 
     Args:
-        argv: Arguments following the legacy command name.
+        argv: Arguments following the Atomic Skill command name.
     """
     arguments = list(sys.argv[1:] if argv is None else argv)
-    main(["sim/atomic_action", *arguments])
+    main(["sim/atomic_skill", *arguments])

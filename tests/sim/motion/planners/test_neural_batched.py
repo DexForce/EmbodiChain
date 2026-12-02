@@ -21,6 +21,7 @@ import torch
 def _set_identity_policy_frames(planner) -> None:
     planner._policy_frame_from_world = torch.eye(4)
     planner._runtime_tcp_from_policy_tcp = torch.eye(4)
+    planner._policy_tcp_to_runtime_origin = None
 
 
 class TestNeuralParseWaypoints:
@@ -60,6 +61,7 @@ class TestNeuralPlanBatched:
     def test_plan_returns_batched_success(self, monkeypatch):
         from embodichain.lab.sim.motion.planners.neural_planner import (
             NeuralPlanner,
+            NeuralPlannerCfg,
             NeuralPlanOptions,
             _waypoint_obs_dim,
         )
@@ -79,17 +81,16 @@ class TestNeuralPlanBatched:
             planner._num_waypoints, planner._use_relative_obs
         )
         _set_identity_policy_frames(planner)
-        planner.cfg = type(
-            "c",
-            (),
-            {
-                "action_scale": 0.0,
-                "dt": 0.01,
-                "control_part": "arm",
-                "num_arm_joints": 7,
-                "constraints": None,
-            },
-        )()
+        planner.cfg = NeuralPlannerCfg(
+            robot_uid="robot",
+            onnx_model_path="unused.onnx",
+            action_scale=0.0,
+            dt=0.01,
+            control_part="arm",
+            num_arm_joints=7,
+            constraints=None,
+        )
+        planner.cfg.validate()
 
         # Stub ONNX policy: qpos stays fixed but the huge eps marks each goal reached.
         planner._policy = lambda obs: torch.zeros(obs.shape[0], 7)
@@ -183,6 +184,13 @@ class TestNeuralEarlyConvergenceHold:
         class _Robot:
             num_instances = 3
             device = torch.device("cpu")
+            joint_names = [f"joint{i}" for i in range(7)]
+
+            def get_joint_ids(self, name):
+                return list(range(7))
+
+            def get_qvel_limits(self, *, joint_ids):
+                return torch.ones(self.num_instances, len(joint_ids))
 
             def get_qpos(self, name=None):
                 return torch.zeros(3, 7)

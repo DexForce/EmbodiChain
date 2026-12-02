@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -41,7 +42,7 @@ from embodichain.lab.task_program.integrations._configured_composition import (
 from embodichain.lab.gym.utils._component_composition import _resolve_gym_components
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-from embodichain.lab.sim.atomic_actions import (
+from embodichain.lab.sim.atomic_skills import (
     AntipodalAffordance,
     EntityState,
     HandOverOptions,
@@ -99,7 +100,7 @@ def _gym_config_path() -> Path:
     """Return the installed-source dual-UR5 Gym config path."""
     return (
         Path(__file__).parents[4]
-        / "extensions/embodichain_tasks/configs/tasks/manipulation/hand_over/"
+        / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/"
         "task.dual_ur5_dh_pgi_140_80.yaml"
     )
 
@@ -133,12 +134,15 @@ def test_hand_over_registers_plain_embodied_env_from_config() -> None:
     cfg = _configured_env_cfg()
     spec = REGISTERED_ENVS[_ENV_ID]
 
-    from embodichain_tasks.manipulation import __all__
+    from embodichain.extensions.tasks.manipulation import __all__
 
     assert __all__ == []
-    assert importlib.util.find_spec("embodichain_tasks.manipulation.hand_over") is None
+    assert (
+        importlib.util.find_spec("embodichain.extensions.tasks.manipulation.hand_over")
+        is None
+    )
     assert spec.cls is EmbodiedEnv
-    assert spec.max_episode_steps == 1200
+    assert spec.max_episode_steps == 3600
     assert spec.task_program_registration is not None
     assert spec.task_program_adapter_factory is not None
     assert spec.task_program_adapter_factory.registration is (
@@ -157,7 +161,7 @@ def test_hand_over_gym_config_selects_packaged_program_without_contact_sensor() 
         "program": "task_program/program.yaml",
         "integration": "task_program/integration.yaml",
         "execution_policy": (
-            "../../../components/execution_policies/motion_gen_verified.yaml"
+            "../../../components/execution_policies/sequential_ik_verified.yaml"
         ),
     }
     assert payload["environment"] == {"component": "env.yaml"}
@@ -191,6 +195,30 @@ def test_hand_over_gym_config_uses_declared_default_backend() -> None:
     assert cfg.sim_cfg.physics_config.enable_ccd is True
 
 
+def test_robotiq_handover_calibrates_both_ur5_endpoints() -> None:
+    """The two UR solvers and grasp generators must agree on the mounted TCP."""
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    path = _gym_config_path().with_name("task.dual_ur5_robotiq_arg2f_140.yaml")
+    robot = config_to_cfg(load_config(path), source_path=path).robot
+    prepare_robot_grippers(robot)
+    expected_tcp = torch.tensor(
+        [[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0.21], [0, 0, 0, 1]]
+    )
+    for side in ("left", "right"):
+        solver = robot.solver_cfg[f"{side}_arm"]
+        assert solver.ur_type == "ur5"
+        torch.testing.assert_close(torch.tensor(solver.tcp), expected_tcp)
+        hand = robot.gripper_bindings[f"{side}_eef"]["defaults"]
+        assert hand["model_id"] == "robotiq_arg2f_140"
+        torch.testing.assert_close(
+            torch.tensor(hand["root_from_contact_frame"]), expected_tcp
+        )
+        assert set(hand["joint_commands"]["open"].values()) == {0.0}
+        for joint, target in hand["joint_commands"]["grasp"].items():
+            assert target == (-0.5 if "knuckle" in joint else 0.5)
+
+
 def test_hand_over_gym_config_builds_dual_ur5_pgi_scene() -> None:
     """Config parsing preserves the tutorial robot, can, and support geometry."""
     cfg = _configured_env_cfg()
@@ -219,6 +247,9 @@ def test_hand_over_gym_config_builds_dual_ur5_pgi_scene() -> None:
     assert cfg.robot.solver_cfg["left_arm"].end_link_name == "left_ee_link"
     assert cfg.robot.solver_cfg["right_arm"].root_link_name == "right_base_link"
     assert cfg.robot.solver_cfg["right_arm"].end_link_name == "right_ee_link"
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    prepare_robot_grippers(cfg.robot)
     assert cfg.robot.solver_cfg["right_arm"].tcp[2][3] == pytest.approx(0.155)
     assert list(cfg.robot.init_qpos) == pytest.approx(
         [
@@ -425,23 +456,23 @@ def test_hand_over_profile_binds_unified_left_to_right_transfer() -> None:
     }
     preset = binding.presets[0]
     assert preset.preset_id == "safe"
-    assert preset.motion_policy.strategy == "motion_gen"
-    assert preset.motion_policy.sample_count == 140
+    assert preset.motion_policy.strategy == "ik_interp"
+    assert preset.motion_policy.sample_count == 220
     assert preset.tracking_policy.in_flight is not None
     assert preset.tracking_policy.in_flight.metrics[0].tolerance == pytest.approx(1.0)
     assert preset.tracking_policy.terminal.metrics[0].tolerance == pytest.approx(1.0)
-    assert preset.recovery_policy.max_action_retries == 0
+    assert preset.recovery_policy.max_skill_retries == 0
     assert preset.recovery_policy.goal_rotation_threshold == pytest.approx(0.5)
     assert preset.workflow_recovery_policy.max_recovery_attempts == 2
     assert preset.runner_cfg.minimum_cycle_time == pytest.approx(0.04)
     assert preset.runner_cfg.hold_during_effect_verification is False
     assert preset.runner_cfg.hold_on_completion is False
     assert preset.effect_monitors["hand_over"].params["consecutive_samples"] == 10
-    hand_over_options = preset.action_option_templates["hand_over"]
+    hand_over_options = preset.skill_option_templates["hand_over"]
     assert type(hand_over_options) is HandOverOptions
     assert hand_over_options.pre_grasp_distance == pytest.approx(0.08)
     assert hand_over_options.lift_height == pytest.approx(0.08)
-    assert hand_over_options.hand_interp_steps == 10
+    assert hand_over_options.hand_interp_steps == 40
     assert dict(binding.grounding_providers) == {
         "hand_over": ConfiguredHandOverPoseProvider.provider_id,
     }
@@ -491,6 +522,24 @@ def _initialize_child_sim_engine() -> None:
     dexsim.init_sim_engine(engine_cfg)
 
 
+def _recorded_can_grasps(cache, vertices, triangles, attrs, pose_adjustment):
+    """Supply the validated DH/can labels used by this episode's two arms."""
+    fixture = load_config(Path(__file__).parent / "fixtures/dh_can_grasps.yaml")
+    key, _, _, algorithm = cache._label_job(vertices, triangles, attrs, pose_adjustment)
+    assert key.split("-")[0] == fixture["source_cache"].split("-")[0]
+    torch.testing.assert_close(
+        torch.stack((vertices.amin(0), vertices.amax(0))),
+        vertices.new_tensor(fixture["mesh_bounds"]),
+        atol=1e-6,
+        rtol=0,
+    )
+    labels = {
+        name: torch.tensor(fixture[name], dtype=torch.float32)
+        for name in ("grasp_pose", "open_length")
+    }
+    return labels, key, algorithm
+
+
 def _run_real_sim_expert_episode() -> dict[str, object]:
     """Run one production hand-over episode and return JSON-safe metadata.
 
@@ -498,6 +547,7 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
     abort during interpreter teardown after a successful in-process episode.
     """
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
 
     _initialize_child_sim_engine()
     cfg = _configured_env_cfg()
@@ -526,7 +576,8 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
     try:
         env = REGISTERED_ENVS[_ENV_ID].make(cfg=cfg)
         env.reset(seed=0)
-        return execute_demo_episode(env).to_metadata()
+        with patch.object(ValidatedGraspCache, "_lookup", _recorded_can_grasps):
+            return execute_demo_episode(env).to_metadata()
     finally:
         if env is not None:
             env.close(exit_process=False)

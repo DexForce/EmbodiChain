@@ -33,6 +33,7 @@ from torch.utils.tensorboard import SummaryWriter
 
 from embodichain.learning.rl.checkpoint import (
     _atomic_write,
+    _gym_snapshot_fingerprint,
     _resolve_resume,
     _sync_errors,
     _validate_saved_files,
@@ -66,6 +67,7 @@ from embodichain.lab.gym.utils.registration import (
     execute_init_hooks,
 )
 from embodichain.lab.gym.utils.profiler import EnvProfilerCfg
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from embodichain.utils.module_utils import find_function_from_modules
 from embodichain.lab.gym.envs.managers.cfg import EventCfg
@@ -396,6 +398,7 @@ def train_from_config(
         raise ValueError("resume_scheduler restart requires resume.")
     if resume is None and run is not None:
         raise ValueError("run requires resume latest/best.")
+    config_path = str(resolve_config_path(config_path).absolute())
     cfg_data = load_config(config_path)
 
     trainer_cfg = cfg_data["trainer"]
@@ -594,7 +597,7 @@ def train_from_config(
         renderer=renderer,
         gpu_id=gpu_id,
         seed=effective_seed,
-        config_dir=Path(config_path).expanduser().resolve().parent,
+        config_dir=Path(config_path).resolve().parent,
         profiler=profiler,
         trainer_events=(*train_event_cfg.values(), *eval_event_cfg.values()),
     )
@@ -652,7 +655,7 @@ def train_from_config(
         env=env,
         algorithm=algo,
         buffer_size=buffer_size,
-        batch_size=algo_cfg["batch_size"],
+        batch_size=int(algo.cfg.batch_size),
         writer=writer,
         eval_freq=eval_freq if enable_eval else 0,  # Disable eval if not enabled
         save_freq=save_freq,
@@ -746,6 +749,54 @@ def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
     return result
 
 
+def _freeze_gym_config(gym_data: dict, source_path: str | Path) -> dict:
+    """Freeze reusable physical components before relocating a task config.
+
+    Relative component and local asset paths belong to the original deployment,
+    not the run's ``configs`` directory. Configured Task Programs retain their
+    selectors because embodiment selection also carries semantic skill metadata.
+    """
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    base_dir = resolve_config_path(source_path).absolute().parent
+    resolved = resolve_gym_components(gym_data, base_dir=base_dir).config
+    if "task_program" not in gym_data:
+        return resolved
+
+    from embodichain.lab.task_program.integrations._configured_composition import (
+        _resolve_task_program_components,
+    )
+
+    def owned_selector(value: str | dict) -> str | dict:
+        if isinstance(value, str):
+            return str(resolve_config_path(value, base_dir=base_dir).resolve())
+        selected = deepcopy(value)
+        for name in ("component", "default", "newton", "variants"):
+            if name in selected:
+                selected[name] = owned_selector(selected[name])
+        return selected
+
+    # Embodiment selectors also own semantic skill metadata. Retain them while
+    # fixing their owner, rather than flattening away that information.
+    frozen = deepcopy(gym_data)
+    for name in frozen.keys() & resolved.keys():
+        frozen[name] = resolved[name]
+    for name in ("environment", "embodiment", "scene", "evaluation", "objective"):
+        if name in frozen:
+            frozen[name] = owned_selector(frozen[name])
+    program, integration, policy = _resolve_task_program_components(
+        gym_data["task_program"], base_dir=base_dir
+    )
+    # Reuse the owner's decoder to bind inline integration resources as well as
+    # file-backed ones; both forms must reload from the saved config directory.
+    frozen["task_program"].update(
+        program=str(program) if isinstance(program, Path) else {"inline": program},
+        integration={"inline": integration},
+        execution_policy={"inline": policy},
+    )
+    return frozen
+
+
 def _configure_checkpoints(
     trainer,
     cfg_data: dict,
@@ -757,8 +808,31 @@ def _configure_checkpoints(
 ) -> None:
     trainer._checkpoint_context = deepcopy(_checkpoint_context(cfg_data, gym_data))
     trainer._checkpoint_config = deepcopy(cfg_data)
-    if getattr(trainer, "rank", 0) != 0:
-        return
+    trainer._checkpoint_gym_snapshot_hash = None
+    error = None
+    try:
+        if getattr(trainer, "rank", 0) == 0:
+            _configure_checkpoint_files(
+                trainer,
+                config_path,
+                run_base,
+                gym_config=gym_config,
+                gym_data=gym_data,
+            )
+    except Exception as exc:
+        error = exc
+    _sync_errors(error, getattr(trainer, "distributed", False))
+
+
+def _configure_checkpoint_files(
+    trainer,
+    config_path: str | Path,
+    run_base: str | Path,
+    *,
+    gym_config: str | Path | None,
+    gym_data: dict | None,
+) -> None:
+    """Prepare rank-zero snapshot files before the shared error barrier."""
     trainer._checkpoint_run = Path(run_base)
     config_dir = Path(run_base) / "configs"
     train_path = config_dir / f"train{Path(config_path).suffix.lower() or '.yaml'}"
@@ -769,7 +843,47 @@ def _configure_checkpoints(
     )
     snapshots = {train_path: trainer._checkpoint_config}
     if gym_path is not None:
-        snapshots[gym_path] = deepcopy(gym_data)
+        frozen_gym = _freeze_gym_config(gym_data, gym_config or config_path)
+        environment = getattr(trainer, "env", None)
+        environment = getattr(environment, "unwrapped", environment)
+        operation = getattr(getattr(environment, "cfg", None), "resource_export", None)
+        if operation is not None:
+            from embodichain.utils.string import string_to_callable
+
+            operation.validate()
+            export_gym_config = (
+                string_to_callable(operation.func)
+                if isinstance(operation.func, str)
+                else operation.func
+            )
+            config_dir.mkdir(parents=True, exist_ok=True)
+            frozen_gym = export_gym_config(
+                environment, frozen_gym, config_dir, **operation.params
+            )
+            if not isinstance(frozen_gym, dict):
+                raise TypeError("resource_export must return a Gym configuration dict.")
+        frozen_gym = deepcopy(frozen_gym)
+        effective_cfg = getattr(environment, "cfg", None)
+        if (
+            getattr(getattr(effective_cfg, "rl_task", None), "reward_composition", None)
+            is not None
+        ):
+            from embodichain.lab.gym.envs.managers.reward_composition import (
+                _snapshot_reward_composition,
+            )
+
+            root = frozen_gym.setdefault("rl_task", {})
+            if effective_cfg.rl_task.skill is not None:
+                root["skill"] = deepcopy(
+                    effective_cfg.observations.skill_objective_standalone.params[
+                        "objective"
+                    ]
+                )
+            root["reward_composition"] = _snapshot_reward_composition(
+                effective_cfg, root.get("reward_composition")
+            )
+        trainer._checkpoint_gym_snapshot_hash = _gym_snapshot_fingerprint(frozen_gym)
+        snapshots[gym_path] = frozen_gym
 
     def update_manifest(summary: dict) -> None:
         for path, data in snapshots.items():
@@ -830,7 +944,7 @@ def cli(argv: Sequence[str] | None = None) -> None:
 
     Task packages are discovered (and init hooks executed) before training so
     that task environments registered in separate packages (e.g.
-    ``embodichain_tasks``) are available to ``build_env``. This mirrors the
+    ``embodichain.extensions.tasks``) are available to ``build_env``. This mirrors the
     ``run_task`` CLI.
     """
     args = parse_args(argv)

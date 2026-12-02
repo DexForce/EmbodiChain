@@ -22,6 +22,7 @@ from collections.abc import Iterator
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import numpy as np
 import pytest
@@ -35,27 +36,22 @@ from embodichain.gen_sim.scene_engine.core.scene_object import (
     ObjectPhysics,
     SceneObject,
 )
-from embodichain.gen_sim.scene_engine.cli.preview import (
-    _add_articulations,
-    _setup_viser_joint_control,
-    preview_scene_export,
-)
+
 from embodichain.gen_sim.scene_engine.pipeline.utils.scene_exporter import SceneExporter
 from embodichain.gen_sim.scene_engine.pipeline.utils.scene_importer import (
     SceneExportImporter,
 )
 from embodichain.gen_sim.scene_engine.pipeline.utils.scene_usd import (
+    _add_articulations,
+    _add_objects,
     _apply_runtime_textures_to_usd,
     _copy_runtime_texture,
     _externalize_glb_textures,
     _validate_uid,
     build_scene_usdz,
-    load_scene_usd_into_sim,
-    load_usd_stage_into_sim,
 )
 from embodichain.gen_sim.scene_engine.pipeline.utils.usd_scene import (
     USD_SCENE_SCHEMA,
-    UsdSceneBinding,
     UsdSceneIndex,
 )
 from embodichain.lab.visualization import VisualizationCfg
@@ -154,7 +150,289 @@ def test_object_physics_rejects_invalid_values(
         )
 
 
-def test_scene_export_copies_meshes_and_converts_y_up_pose(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "appearance,expected",
+    [
+        ("red", "red"),
+        ("blue", "blue"),
+        ("mixed", None),
+        ("mesh_with_lines", None),
+        ("material", "red"),
+        ("material_masked_invisible", None),
+        ("material_masked_visible", "red"),
+        ("material_blended", None),
+        ("material_opaque_alpha", "red"),
+        ("material_mask_float_below_cutoff", None),
+        ("material_mask_float_at_cutoff", "red"),
+        ("material_mask_fully_opaque", "red"),
+        ("material_blend_float", None),
+        ("material_blend_fully_opaque", "red"),
+        ("material_opaque_float", "red"),
+        ("material_extension_mask", None),
+        ("material_extension_blend", None),
+        ("material_extension_opaque", None),
+        ("material_with_vertex_color", None),
+        ("textured", None),
+        ("textured_external", None),
+    ],
+)
+def test_scene_export_carries_measured_appearance(tmp_path, appearance, expected):
+    import hashlib
+    import trimesh
+    from PIL import Image
+
+    table_path = tmp_path / "table.glb"
+    table_path.write_bytes(b"glTF-table")
+    mesh = trimesh.creation.box()
+    if appearance.startswith("material") or appearance.startswith("textured"):
+        alpha, mode, cutoff = {
+            "material_masked_invisible": (250, "MASK", 0.99),
+            "material_masked_visible": (250, "MASK", 0.9),
+            "material_blended": (250, "BLEND", 0.5),
+            "material_opaque_alpha": (0, "OPAQUE", 0.5),
+        }.get(appearance, (255, "OPAQUE", 0.5))
+        material = trimesh.visual.material.PBRMaterial(
+            baseColorFactor=(
+                [255, 255, 255, alpha]
+                if appearance == "textured_external"
+                else [255, 0, 0, alpha]
+            ),
+            alphaMode=mode,
+            alphaCutoff=cutoff,
+            baseColorTexture=(
+                Image.new("RGB", (2, 2), "blue")
+                if appearance.startswith("textured")
+                else None
+            ),
+        )
+        mesh.visual = trimesh.visual.TextureVisuals(
+            uv=np.zeros((len(mesh.vertices), 2)), material=material
+        )
+        if appearance == "material_with_vertex_color":
+            # A red factor multiplied by blue COLOR_0 is black, not red.
+            mesh.visual.vertex_attributes["color"] = np.tile(
+                [0, 0, 255, 255], (len(mesh.vertices), 1)
+            ).astype(np.uint8)
+    else:
+        mesh.visual.vertex_colors = (
+            [0, 0, 255, 255] if appearance == "blue" else [255, 0, 0, 255]
+        )
+        if appearance == "mixed":
+            mesh.visual.vertex_colors[0] = [0, 0, 255, 255]
+    asset_path = tmp_path / "asset.glb"
+    if appearance == "mesh_with_lines":
+        mesh = trimesh.Scene(
+            [mesh, trimesh.load_path(np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]))]
+        )
+    mesh.export(asset_path)
+    if appearance in {
+        "material_mask_float_below_cutoff",
+        "material_mask_float_at_cutoff",
+        "material_mask_fully_opaque",
+        "material_blend_float",
+        "material_blend_fully_opaque",
+        "material_opaque_float",
+    }:
+        # Patch the authored GLB JSON, bypassing Trimesh's uint8 factor setter.
+        # Preserve the geometry/binary chunks to exercise the real exporter.
+        import struct
+
+        data = asset_path.read_bytes()
+        chunk_size = struct.unpack_from("<I", data, 12)[0]
+        document = json.loads(data[20 : 20 + chunk_size])
+        mode, alpha, cutoff = {
+            "material_mask_float_below_cutoff": ("MASK", 0.999, 1.0),
+            "material_mask_float_at_cutoff": ("MASK", 0.999, 0.999),
+            "material_mask_fully_opaque": ("MASK", 1.0, 1.0),
+            "material_blend_float": ("BLEND", 0.999, 0.5),
+            "material_blend_fully_opaque": ("BLEND", 1.0, 0.5),
+            "material_opaque_float": ("OPAQUE", 0.999, 0.5),
+        }[appearance]
+        material = document["materials"][0]
+        material.update(alphaMode=mode, alphaCutoff=cutoff)
+        material["pbrMetallicRoughness"]["baseColorFactor"][3] = alpha
+        header = json.dumps(document).encode("utf-8")
+        header += b" " * (-len(header) % 4)
+        binary = data[20 + chunk_size :]
+        asset_path.write_bytes(
+            struct.pack(
+                "<4sIIII",
+                b"glTF",
+                2,
+                20 + len(header) + len(binary),
+                len(header),
+                0x4E4F534A,
+            )
+            + header
+            + binary
+        )
+    if appearance == "textured_external":
+        import struct
+
+        data = asset_path.read_bytes()
+        size = struct.unpack_from("<I", data, 12)[0]
+        document = json.loads(data[20 : 20 + size])
+        document["images"][0] = {"uri": "blue.png"}
+        header = json.dumps(document).encode()
+        header += b" " * (-len(header) % 4)
+        binary = data[20 + size :]
+        asset_path.write_bytes(
+            struct.pack(
+                "<4sIIII",
+                b"glTF",
+                2,
+                20 + len(header) + len(binary),
+                len(header),
+                0x4E4F534A,
+            )
+            + header
+            + binary
+        )
+        Image.new("RGB", (2, 2), "blue").save(tmp_path / "blue.png")
+    if appearance.startswith("material_extension"):
+        import struct
+
+        data = asset_path.read_bytes()
+        size = struct.unpack_from("<I", data, 12)[0]
+        document = json.loads(data[20 : 20 + size])
+        mode, alpha = {
+            "material_extension_mask": ("MASK", 0.0),
+            "material_extension_blend": ("BLEND", 0.999),
+            "material_extension_opaque": ("OPAQUE", 1.0),
+        }[appearance]
+        document["materials"][0] = {
+            "alphaMode": mode,
+            "alphaCutoff": 0.5,
+            "extensions": {
+                "KHR_materials_pbrSpecularGlossiness": {
+                    "diffuseFactor": [1.0, 1.0, 1.0, alpha]
+                }
+            },
+        }
+        document["extensionsUsed"] = ["KHR_materials_pbrSpecularGlossiness"]
+        header = json.dumps(document).encode()
+        header += b" " * (-len(header) % 4)
+        binary = data[20 + size :]
+        asset_path.write_bytes(
+            struct.pack(
+                "<4sIIII",
+                b"glTF",
+                2,
+                20 + len(header) + len(binary),
+                len(header),
+                0x4E4F534A,
+            )
+            + header
+            + binary
+        )
+    table = _scene_object(
+        object_id="table",
+        kind="table",
+        glb_path=table_path,
+        physics=_physics("kinematic"),
+    )
+    asset = _scene_object(
+        object_id="asset",
+        kind="asset",
+        glb_path=asset_path,
+        physics=_physics("dynamic"),
+    )
+    asset.description = "red waterproof cube"
+    scene = Scene(objects=[table, asset])
+    path = SceneExporter(
+        scene=scene, scene_graph=_scene_graph(scene), output_root=tmp_path / "export"
+    ).export()
+    entry = json.loads(path.read_text())["rigid_object"][0]
+    if expected is None:
+        assert "properties" not in entry
+    else:
+        assert entry["properties"] == {"color": expected}
+        proof = entry["property_evidence"]["color"]
+        assert (
+            proof["sha256"]
+            == hashlib.sha256((path.parent / proof["source"]).read_bytes()).hexdigest()
+        )
+    if appearance == "textured_external":
+        deployed = path.parent / "mesh_assets/asset/asset.glb"
+        assert not deployed.with_name("blue.png").exists()
+        original = hashlib.sha256(deployed.read_bytes()).hexdigest()
+        Image.new("RGB", (2, 2), "blue").save(deployed.with_name("blue.png"))
+        assert (
+            trimesh.load_mesh(deployed, process=False).visual.material.baseColorTexture
+            is not None
+        )
+        assert SceneExporter._appearance_metadata(deployed) == {}
+        assert hashlib.sha256(deployed.read_bytes()).hexdigest() == original
+    assert "waterproof" not in entry.get("properties", {})
+
+
+def test_external_color_buffer_never_creates_glb_only_proof(tmp_path):
+    import hashlib
+    import struct
+    import trimesh
+
+    root = tmp_path / "export"
+    folder = root / "scene_export/mesh_assets/asset"
+    folder.mkdir(parents=True)
+    path = folder / "asset.glb"
+    mesh = trimesh.creation.box()
+    mesh.visual.vertex_colors = [255, 0, 0, 255]
+    data = mesh.export(file_type="glb")
+    size = struct.unpack_from("<I", data, 12)[0]
+    document = json.loads(data[20 : 20 + size])
+    binary = bytearray(data[28 + size :])
+    document["buffers"][0]["uri"] = "colors.bin"
+    header = json.dumps(document).encode()
+    header += b" " * (-len(header) % 4)
+    path.write_bytes(
+        struct.pack("<4sIIII", b"glTF", 2, 20 + len(header), len(header), 0x4E4F534A)
+        + header
+    )
+    buffer = folder / "colors.bin"
+    buffer.write_bytes(binary)
+    original_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    asset = _scene_object(
+        object_id="asset", kind="asset", glb_path=path, physics=_physics("dynamic")
+    )
+    table_path = tmp_path / "table.glb"
+    table_path.write_bytes(b"glTF-table")
+    table = _scene_object(
+        object_id="table",
+        kind="table",
+        glb_path=table_path,
+        physics=_physics("kinematic"),
+    )
+    scene = Scene(objects=[table, asset])
+    exporter = SceneExporter(
+        scene=scene, scene_graph=_scene_graph(scene), output_root=root
+    )
+    for color in ([255, 0, 0, 255], [0, 0, 255, 255]):
+        index = document["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"]
+        accessor = document["accessors"][index]
+        view = document["bufferViews"][accessor["bufferView"]]
+        start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        for row in range(accessor["count"]):
+            offset = start + row * view.get("byteStride", 4)
+            binary[offset : offset + 4] = bytes(color)
+        buffer.write_bytes(binary)
+        loaded = trimesh.load_scene(path, process=False)
+        assert (
+            next(iter(loaded.geometry.values())).visual.vertex_colors[0].tolist()
+            == color
+        )
+        exported = json.loads(exporter.export().read_text())["rigid_object"][0]
+        assert "properties" not in exported
+        assert "property_evidence" not in exported
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == original_hash
+
+
+@pytest.mark.parametrize(
+    ("table_state", "placement_support"),
+    [(None, None), ("normal", None), ("degraded", None), ("degraded", "floor")],
+)
+def test_scene_export_copies_meshes_and_converts_y_up_pose(
+    tmp_path: Path, table_state: str | None, placement_support: str | None
+) -> None:
     table_glb = tmp_path / "table.glb"
     asset_glb = tmp_path / "cup.glb"
     table_glb.write_bytes(b"glTF-table")
@@ -172,6 +450,8 @@ def test_scene_export_copies_meshes_and_converts_y_up_pose(tmp_path: Path) -> No
         physics=_physics("dynamic"),
     )
     asset.center_xy = [0.25, -0.5]
+    asset.placement_support = placement_support  # type: ignore[assignment]
+    table.table_state = table_state  # type: ignore[assignment]
 
     scene = Scene(objects=[table, asset])
     export_path = SceneExporter(
@@ -180,12 +460,24 @@ def test_scene_export_copies_meshes_and_converts_y_up_pose(tmp_path: Path) -> No
         output_root=tmp_path / "output",
     ).export()
     exported = json.loads(export_path.read_text(encoding="utf-8"))
+    assert exported["background"][0]["table_state"] == table_state
+    assert "placement_support" not in exported["background"][0]
+    assert "table_state" not in exported["rigid_object"][0]
+    assert table.to_dict()["table_state"] == table_state
 
     assert (
         export_path.parent / "mesh_assets/table/table.glb"
     ).read_bytes() == b"glTF-table"
     assert (export_path.parent / "mesh_assets/cup/cup.glb").read_bytes() == b"glTF-cup"
     entry = exported["rigid_object"][0]
+    snapshot = json.loads(
+        (export_path.parent / "scene.json").read_text(encoding="utf-8")
+    )["objects"][1]
+    for data in (entry, snapshot):
+        if placement_support is None:
+            assert "placement_support" not in data
+        else:
+            assert data["placement_support"] == placement_support
     assert entry["uid"] == "cup"
     assert entry["category"] == "asset"
     assert entry["name"] == "cup"
@@ -222,12 +514,13 @@ def test_scene_export_copies_meshes_and_converts_y_up_pose(tmp_path: Path) -> No
     assert imported_scene.assets[0].category == "asset"
     assert imported_scene.assets[0].name == "cup"
     assert imported_scene.assets[0].is_articulated is False
+    assert imported_scene.assets[0].placement_support == placement_support
+    assert imported_scene.table.table_state == table_state
     assert imported_graph.to_dict() == _scene_graph(scene).to_dict()
 
 
-def test_scene_export_uses_usdc_for_articulated_runtime_and_glb_for_editing(
-    tmp_path: Path,
-) -> None:
+@pytest.fixture
+def drawer_scene(tmp_path: Path) -> Scene:
     table_glb = tmp_path / "table.glb"
     drawer_glb = tmp_path / "drawer.glb"
     drawer_usdc = tmp_path / "drawer.usdc"
@@ -249,7 +542,53 @@ def test_scene_export_uses_usdc_for_articulated_runtime_and_glb_for_editing(
     drawer.is_articulated = True
     drawer.articulated_usdc_path = str(drawer_usdc)
     drawer.articulated_usdc_scale = [1.25, 2.5, 3.75]
-    scene = Scene(objects=[table, drawer])
+    return Scene(objects=[table, drawer])
+
+
+def _mock_drawer_fit(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    baked: bool,
+    fitted_bytes: bytes = b"USDC-fitted",
+) -> None:
+    from embodichain.gen_sim.scene_engine.pipeline.utils import scene_exporter
+
+    def fit_native_pose(
+        self, *, scene_object, proxy_position, support_z, runtime_usdc_path, **_
+    ):
+        assert scene_object.id == "drawer"
+        assert support_z == pytest.approx(0.73)
+        original_path = None
+        if baked:
+            original_path = runtime_usdc_path.with_name("drawer.source.usdc")
+            original_path.write_bytes(runtime_usdc_path.read_bytes())
+            runtime_usdc_path.write_bytes(fitted_bytes)
+        return (
+            [proxy_position[0] + 0.1, proxy_position[1], 0.781],
+            [0, 0, 25],
+            [1 if baked else 2] * 3,
+            original_path,
+            270 if baked else None,
+        )
+
+    monkeypatch.setattr(SceneExporter, "_fit_articulation_pose", fit_native_pose)
+    monkeypatch.setattr(
+        scene_exporter,
+        "measure_scene_object_z_up_world_aabb",
+        lambda **kwargs: [[0, 0, 0], [1, 1, 0.73]],
+    )
+
+
+@pytest.mark.parametrize("baked", [False, True])
+def test_scene_export_uses_usdc_for_articulated_runtime_and_glb_for_editing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    drawer_scene: Scene,
+    baked: bool,
+) -> None:
+    _mock_drawer_fit(monkeypatch, baked=baked)
+    scene = drawer_scene
+    drawer = scene.assets[0]
 
     export_path = SceneExporter(
         scene=scene,
@@ -260,24 +599,284 @@ def test_scene_export_uses_usdc_for_articulated_runtime_and_glb_for_editing(
 
     assert exported["rigid_object"] == []
     articulation = exported["articulation"][0]
+    assert "placement_support" not in articulation
     assert articulation["fpath"] == "articulated_assets/drawer/drawer.usdc"
     assert articulation["proxy_glb_fpath"] == "mesh_assets/drawer/drawer.glb"
-    assert articulation["body_scale"] == [1.25, 2.5, 3.75]
+    assert articulation["body_scale"] == [1.0 if baked else 2.0] * 3
     assert articulation["proxy_body_scale"] == [1.0, 2.0, 3.0]
-    assert (export_path.parent / articulation["fpath"]).read_bytes() == b"USDC-drawer"
+    assert articulation["init_pos"][2] == pytest.approx(0.781)
+    assert articulation["init_rot"] == [0.0, 0.0, 25.0]
+    assert np.asarray(articulation["init_local_pose"])[:3, 3] == pytest.approx(
+        articulation["init_pos"]
+    )
+    assert not np.allclose(articulation["proxy_init_rot"], articulation["init_rot"])
+    assert (export_path.parent / articulation["fpath"]).read_bytes() == (
+        b"USDC-fitted" if baked else b"USDC-drawer"
+    )
     assert (
         export_path.parent / articulation["proxy_glb_fpath"]
     ).read_bytes() == b"glTF-drawer"
 
     imported_scene = SceneExportImporter(output_root=tmp_path / "output").import_scene()
     imported_drawer = imported_scene.assets[0]
+    assert imported_drawer.placement_support is None
     assert imported_drawer.simready_glb_path == str(
         export_path.parent / "mesh_assets" / "drawer" / "drawer.glb"
     )
-    assert imported_drawer.articulated_usdc_path == str(
-        export_path.parent / "articulated_assets" / "drawer" / "drawer.usdc"
+    expected_source = "drawer.source.usdc" if baked else "drawer.usdc"
+    expected_source = (
+        export_path.parent / "articulated_assets" / "drawer" / expected_source
     )
-    assert imported_drawer.articulated_usdc_scale == [1.25, 2.5, 3.75]
+    assert imported_drawer.articulated_usdc_path == str(expected_source)
+    assert expected_source.read_bytes() == b"USDC-drawer"
+    assert imported_drawer.articulated_usdc_scale == [1.0 if baked else 2.0] * 3
+    assert imported_drawer.articulation_yaw_offset_degrees == (270 if baked else None)
+    assert np.allclose(imported_drawer.pos, drawer.pos)
+    assert np.allclose(imported_drawer.rot, drawer.rot)
+
+
+@pytest.mark.parametrize(
+    "collision_enabled", [None, False, True], ids=["visual", "disabled", "enabled"]
+)
+def test_scene_export_checks_effective_collision_of_non_mesh_primitives(
+    tmp_path: Path, drawer_scene: Scene, collision_enabled: bool | None
+) -> None:
+    from pxr import Usd, UsdGeom, UsdPhysics
+    import trimesh
+
+    table = drawer_scene.table
+    assert table is not None
+    (drawer,) = drawer_scene.assets
+    table.pos = [0.0, 0.0, 0.0]
+    table.scale = [1.0, 1.0, 1.0]
+    table.support_surface_z = 0.5
+    for item in (table, drawer):
+        trimesh.creation.box().export(item.simready_glb_path)
+    drawer.articulated_usdc_scale = [2.0, 3.0, 4.0]
+    source = Path(drawer.articulated_usdc_path)
+    stage = Usd.Stage.CreateInMemory()
+    root = UsdGeom.Xform.Define(stage, "/Drawer").GetPrim()
+    stage.SetDefaultPrim(root)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    UsdPhysics.ArticulationRootAPI.Apply(root)
+    for uid in ("base", "slide"):
+        body = UsdGeom.Xform.Define(stage, f"/Drawer/{uid}")
+        UsdPhysics.RigidBodyAPI.Apply(body.GetPrim())
+        collider = UsdGeom.Mesh.Define(stage, f"/Drawer/{uid}/collision")
+        collider.CreatePointsAttr([(0, 0, -0.25), (1, 0, 0), (0, 1, 0), (0, 0, 1)])
+        collider.CreateFaceVertexCountsAttr([3, 3, 3, 3])
+        collider.CreateFaceVertexIndicesAttr([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3])
+        UsdPhysics.CollisionAPI.Apply(collider.GetPrim())
+    handle_path = "/Drawer/slide/visual_handle"
+    handle = UsdGeom.Cube.Define(stage, handle_path)
+    handle.CreateSizeAttr(0.1)
+    if collision_enabled is not None:
+        UsdPhysics.CollisionAPI.Apply(handle.GetPrim()).CreateCollisionEnabledAttr(
+            collision_enabled
+        )
+    joint_path = "/Drawer/joint"
+    joint = UsdPhysics.PrismaticJoint.Define(stage, joint_path)
+    joint.CreateBody0Rel().SetTargets(["/Drawer/base"])
+    joint.CreateBody1Rel().SetTargets(["/Drawer/slide"])
+    joint.CreateUpperLimitAttr(0.2)
+    joint.CreateLowerLimitAttr(0.0)
+    stage.GetRootLayer().Export(str(source))
+
+    exporter = SceneExporter(
+        scene=drawer_scene, scene_graph=_scene_graph(drawer_scene), output_root=tmp_path
+    )
+    if collision_enabled:
+        with pytest.raises(ValueError, match="requires mesh geometry"):
+            exporter.export()
+        return
+
+    path = exporter.export()
+    (config,) = json.loads(path.read_text())["articulation"]
+    runtime = Usd.Stage.Open(str(path.parent / config["fpath"]))
+    exported_handle = UsdGeom.Cube.Get(runtime, handle_path)
+    assert exported_handle.GetSizeAttr().Get() == pytest.approx(0.1)
+    if collision_enabled is False:
+        assert (
+            UsdPhysics.CollisionAPI(exported_handle.GetPrim())
+            .GetCollisionEnabledAttr()
+            .Get()
+            is False
+        )
+    assert UsdPhysics.PrismaticJoint.Get(
+        runtime, joint_path
+    ).GetUpperLimitAttr().Get() == pytest.approx(0.2)
+    assert config["body_scale"] == [2.0, 3.0, 4.0]
+    # Half-metre table, one metre of scaled collision bottom, plus 1 mm clearance.
+    assert config["init_pos"][2] == pytest.approx(1.501)
+
+
+@pytest.mark.parametrize("failure_stage", ["fit", "usdz", "publish"])
+def test_failed_in_place_scene_export_preserves_previous_artifacts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    drawer_scene: Scene,
+    failure_stage: str,
+) -> None:
+    from pxr import Usd
+
+    from embodichain.gen_sim.scene_engine.pipeline.utils import scene_usd
+
+    def drawer_layer(name: str) -> Path:
+        path = tmp_path / f"{name}.usdc"
+        stage = Usd.Stage.CreateNew(str(path))
+        stage.DefinePrim(f"/{name}", "Xform")
+        stage.GetRootLayer().Save()
+        return path
+
+    source = drawer_layer("source_drawer")
+    fitted = drawer_layer("fitted_drawer")
+    drawer_scene.assets[0].articulated_usdc_path = str(source)
+    _mock_drawer_fit(monkeypatch, baked=True, fitted_bytes=fitted.read_bytes())
+    output_root = tmp_path / "output"
+    config_path = SceneExporter(
+        scene=drawer_scene,
+        scene_graph=_scene_graph(drawer_scene),
+        output_root=output_root,
+    ).export()
+    export_root = config_path.parent
+    drawer_root = export_root / "articulated_assets" / "drawer"
+    original_model = drawer_root / "drawer.source.usdc"
+    fitted_model = drawer_root / "drawer.usdc"
+    assert original_model.read_bytes() == source.read_bytes()
+    assert fitted_model.read_bytes() == fitted.read_bytes()
+    assert original_model.read_bytes() != fitted_model.read_bytes()
+
+    usd_path = output_root / "scene_usd" / "scene.usda"
+    usd_path.parent.mkdir()
+    usd_path.write_text('#usda 1.0\n\ndef Xform "drawer" {}\n', encoding="utf-8")
+    usdz_path = build_scene_usdz(scene_usd_path=usd_path)
+    package_path = output_root / "scene_package.zip"
+    with ZipFile(package_path, "w") as package:
+        package.write(usd_path, "asset.usda")
+    previous_artifacts = {
+        path: path.read_bytes()
+        for path in (
+            config_path,
+            export_root / "scene_graph.json",
+            export_root / "scene.json",
+            original_model,
+            fitted_model,
+            usd_path,
+            usdz_path,
+            package_path,
+        )
+    }
+
+    importer = SceneExportImporter(output_root=output_root)
+    scene, graph = importer.read_scene_and_graph()
+    assert Path(scene.assets[0].articulated_usdc_path) == original_model
+    before_scene = scene.to_dict()
+    scene.assets[0].pos = [4.0, 2.0, 3.0]
+
+    def fail_fit(self, **kwargs) -> None:
+        raise RuntimeError("injected fit failure")
+
+    def stage_usd(*, output_root: Path) -> Path:
+        nonlocal staged_usd_dir
+        staged_usd_dir = output_root / "scene_usd"
+        staged_usd_dir.mkdir()
+        scene_path = staged_usd_dir / "scene.usda"
+        scene_path.write_bytes(b"new USDA")
+        (output_root / "scene_package.zip").write_bytes(b"new ZIP")
+        return scene_path
+
+    def stage_usdz(*, scene_usd_path: Path) -> Path:
+        path = scene_usd_path.with_suffix(".usdz")
+        path.write_bytes(b"new USDZ")
+        if failure_stage == "usdz":
+            raise RuntimeError("injected usdz failure")
+        return path
+
+    rename = Path.rename
+    staged_usd_dir: Path | None = None
+
+    def fail_publish(path: Path, destination: Path) -> Path:
+        if path == staged_usd_dir and destination == usd_path.parent:
+            assert config_path.read_bytes() != previous_artifacts[config_path]
+            raise OSError("injected publish failure")
+        return rename(path, destination)
+
+    if failure_stage == "fit":
+        monkeypatch.setattr(SceneExporter, "_fit_articulation_pose", fail_fit)
+    else:
+        monkeypatch.setattr(scene_usd, "build_scene_usd", stage_usd)
+        monkeypatch.setattr(scene_usd, "build_scene_usdz", stage_usdz)
+        if failure_stage == "publish":
+            monkeypatch.setattr(Path, "rename", fail_publish)
+
+    error = OSError if failure_stage == "publish" else RuntimeError
+    with pytest.raises(error, match=f"injected {failure_stage} failure"):
+        SceneExporter(scene=scene, scene_graph=graph, output_root=output_root).export(
+            include_delivery=failure_stage != "fit"
+        )
+
+    for path, expected in previous_artifacts.items():
+        assert path.read_bytes() == expected, path
+    reloaded_scene, reloaded_graph = importer.read_scene_and_graph()
+    assert reloaded_scene.to_dict() == before_scene
+    assert reloaded_graph.to_dict() == graph.to_dict()
+    previous_drawer = Usd.Stage.Open(str(fitted_model))
+    assert previous_drawer.GetPrimAtPath("/fitted_drawer").IsValid()
+    previous_stage = Usd.Stage.Open(str(usdz_path))
+    assert previous_stage.GetPrimAtPath("/drawer").IsValid()
+    with ZipFile(package_path) as package:
+        assert package.read("asset.usda") == previous_artifacts[usd_path]
+
+
+@pytest.mark.parametrize("max_hulls", [1, 8])
+def test_preview_forwards_visacd_collision_policy(
+    tmp_path: Path, max_hulls: int
+) -> None:
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+    from embodichain.lab.sim.spawn.descriptors import rigid_desc_from_cfg
+
+    class FakeSimulationManager:
+        def __init__(self) -> None:
+            self.configs: list[RigidObjectCfg] = []
+
+        def add_rigid_object(self, cfg: RigidObjectCfg) -> None:
+            self.configs.append(cfg)
+
+    (tmp_path / "mesh.glb").write_bytes(b"glTF")
+    sim = FakeSimulationManager()
+    _add_objects(
+        sim=sim,  # type: ignore[arg-type]
+        entries=[
+            {
+                "uid": "mesh",
+                "placement_support": "floor",
+                "shape": {"shape_type": "Mesh", "fpath": "mesh.glb"},
+                "init_pos": [0.0, 0.0, 0.0],
+                "init_rot": [0.0, 0.0, 0.0],
+                "max_convex_hull_num": max_hulls,
+                "attrs": {
+                    "mass_props": {"mass": 0.25},
+                    "material_props": {"static_friction": 0.7, "dynamic_friction": 0.4},
+                },
+            }
+        ],
+        config_dir=tmp_path,
+        label="rigid_object",
+        force_static=True,
+    )
+
+    cfg = sim.configs[0]
+    assert cfg.body_type == "static"
+    assert cfg.attrs.mass_props.mass == pytest.approx(0.25)
+    assert cfg.attrs.material_props.static_friction == pytest.approx(0.7)
+    assert cfg.attrs.material_props.dynamic_friction == pytest.approx(0.4)
+    collision = cfg.shape.collision
+    assert collision.acd_method == ("visacd" if max_hulls > 1 else None)
+    descriptor, _ = rigid_desc_from_cfg(cfg)
+    if max_hulls > 1:
+        assert descriptor.collisions[0].decomp_algorithm == "visacd"
+        assert descriptor.collisions[0].decomp_max_hulls == max_hulls
 
 
 @pytest.fixture
@@ -315,6 +914,11 @@ def test_scene_export_read_preserves_source_files(
     """Read-only consumers may load an export without rewriting its snapshot."""
     scene_export = readable_scene_export / "scene_export"
     scene_json = scene_export / "scene.json"
+    config_path = scene_export / "scene_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    # Exports predating observed table completeness have no table_state field.
+    config["background"][0].pop("table_state", None)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
     if has_debug_snapshot:
         # Preserve even a non-canonical snapshot instead of regenerating it.
         scene_json.write_text('{"debug": "keep verbatim"}\n', encoding="utf-8")
@@ -331,6 +935,7 @@ def test_scene_export_read_preserves_source_files(
     ).read_scene_and_graph()
 
     assert [scene_object.id for scene_object in scene.objects] == ["table", "cup"]
+    assert scene.table.table_state is None
     assert np.allclose(scene.assets[0].pos, [1.0, 2.0, 3.0])
     assert graph.node_by_id()["cup"].parent_id == "table"
     assert {
@@ -338,6 +943,27 @@ def test_scene_export_read_preserves_source_files(
         for path in scene_export.rglob("*")
         if path.is_file()
     } == original_files
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("background", "table_state", "partial"),
+        ("rigid_object", "table_state", "normal"),
+        ("background", "placement_support", "floor"),
+        ("rigid_object", "placement_support", "table"),
+    ],
+)
+def test_scene_export_read_rejects_invalid_object_metadata(
+    readable_scene_export: Path, section: str, field: str, value: str
+) -> None:
+    config_path = readable_scene_export / "scene_export" / "scene_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config[section][0][field] = value
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=field):
+        SceneExportImporter(output_root=readable_scene_export).read_scene_and_graph()
 
 
 def test_scene_export_read_rejects_mismatched_graph(
@@ -396,163 +1022,6 @@ def test_scene_export_importer_rejects_explicit_directory_outside_output_root(
         )
 
 
-def test_scene_usd_manifest_restores_only_declared_scene_resources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    output_root = tmp_path / "output"
-    scene_usd_root = output_root / "scene_usd"
-    scene_usd_root.mkdir(parents=True)
-    (scene_usd_root / "scene.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    manifest_objects = [
-        {
-            "uid": "table",
-            "kind": "rigid",
-            "body_type": "kinematic",
-            "runtime_name": "table_0",
-            "source_asset": "mesh_assets/table/table.glb",
-        },
-        {
-            "uid": "drawer",
-            "kind": "articulation",
-            "runtime_name": "drawer",
-            "source_asset": "articulated_assets/drawer/drawer.usdc",
-            "proxy_asset": "mesh_assets/drawer/drawer.glb",
-            "fix_base": True,
-        },
-    ]
-    (scene_usd_root / "scene_usd_manifest.json").write_text(
-        json.dumps(
-            {
-                "format": "embodichain.scene-usd/v1",
-                "scene_usd": "scene_usd/scene.usda",
-                "source_scene_export": "scene_export/scene_config.json",
-                "objects": manifest_objects,
-            }
-        ),
-        encoding="utf-8",
-    )
-    scene_export_root = output_root / "scene_export"
-    scene_export_root.mkdir()
-    (scene_export_root / "scene_config.json").write_text(
-        json.dumps(
-            {
-                "format": "embodichain.scene-export/v1",
-                "background": [],
-                "rigid_object": [],
-                "articulation": [
-                    {
-                        "uid": "drawer",
-                        "fpath": "articulated_assets/drawer/drawer.usdc",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    drawer = object()
-    loaded: dict[str, object] = {}
-
-    def _load_legacy_scene_export(**kwargs: object) -> list[object]:
-        loaded.update(kwargs)
-        return [drawer]
-
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.pipeline.utils.scene_usd.load_scene_export_into_sim",
-        _load_legacy_scene_export,
-    )
-
-    sim = object()
-    articulations = load_scene_usd_into_sim(  # type: ignore[arg-type]
-        sim=sim,
-        output_root=output_root,
-    )
-
-    assert loaded == {
-        "sim": sim,
-        "output_root": output_root,
-        "force_static_rigids": True,
-    }
-    assert articulations == [drawer]
-
-
-def test_scene_usd_preview_loads_packaged_runtime_assets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    output_root = tmp_path / "output"
-    scene_usd_root = output_root / "scene_usd"
-    runtime_asset = scene_usd_root / "assets" / "table" / "model.gltf"
-    runtime_asset.parent.mkdir(parents=True)
-    runtime_asset.write_text("{}", encoding="utf-8")
-    articulation_asset = scene_usd_root / "assets" / "drawer" / "model.usdc"
-    articulation_asset.parent.mkdir(parents=True)
-    articulation_asset.write_bytes(b"USDC-drawer")
-    (scene_usd_root / "scene.usda").write_text("#usda 1.0\n", encoding="utf-8")
-    (scene_usd_root / "scene_usd_manifest.json").write_text(
-        json.dumps(
-            {
-                "format": "embodichain.scene-usd/v1",
-                "scene_usd": "scene_usd/scene.usda",
-                "source_scene_export": "scene_export/scene_config.json",
-                "objects": [
-                    {
-                        "uid": "table",
-                        "kind": "rigid",
-                        "body_type": "kinematic",
-                        "runtime_name": "table_0",
-                        "runtime_asset": "scene_usd/assets/table/model.gltf",
-                        "init_pos": [1.0, 2.0, 3.0],
-                        "init_rot": [10.0, 20.0, 30.0],
-                        "body_scale": [1.0, 2.0, 3.0],
-                        "max_convex_hull_num": 16,
-                    },
-                    {
-                        "uid": "drawer",
-                        "kind": "articulation",
-                        "runtime_name": "drawer",
-                        "runtime_asset": "scene_usd/assets/drawer/model.usdc",
-                        "init_pos": [4.0, 5.0, 6.0],
-                        "init_rot": [40.0, 50.0, 60.0],
-                        "body_scale": [1.5, 2.5, 3.5],
-                        "fix_base": True,
-                    },
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    class _SceneUsdSim:
-        def __init__(self) -> None:
-            self.rigid_cfg: object | None = None
-            self.articulation_cfg: object | None = None
-
-        def add_rigid_object(self, cfg: object) -> None:
-            self.rigid_cfg = cfg
-
-        def add_articulation(self, cfg: object) -> object:
-            self.articulation_cfg = cfg
-            return "drawer-resource"
-
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.pipeline.utils.scene_usd._add_lights",
-        lambda _: None,
-    )
-
-    sim = _SceneUsdSim()
-    assert load_scene_usd_into_sim(sim=sim, output_root=output_root) == [  # type: ignore[arg-type]
-        "drawer-resource"
-    ]
-    assert sim.rigid_cfg.uid == "table"  # type: ignore[union-attr]
-    assert sim.rigid_cfg.shape.fpath == str(runtime_asset)  # type: ignore[union-attr]
-    assert sim.rigid_cfg.shape.collision.approximation == "convex_decomposition"  # type: ignore[union-attr]
-    assert sim.rigid_cfg.shape.collision.max_hulls == 16  # type: ignore[union-attr]
-    assert sim.rigid_cfg.init_pos == (1.0, 2.0, 3.0)  # type: ignore[union-attr]
-    assert sim.articulation_cfg.uid == "drawer"  # type: ignore[union-attr]
-    assert sim.articulation_cfg.fpath == str(articulation_asset)  # type: ignore[union-attr]
-    assert sim.articulation_cfg.init_pos == (4.0, 5.0, 6.0)  # type: ignore[union-attr]
-
-
 def test_scene_usd_overwrites_existing_runtime_texture(tmp_path: Path) -> None:
     scene_usd_root = tmp_path / "scene_usd"
     texture_root = scene_usd_root / "textures"
@@ -606,66 +1075,6 @@ def test_usd_scene_index_reads_entity_metadata(tmp_path: Path) -> None:
     assert drawer.initial_qpos == (0.2, -0.4)
 
 
-def test_schema_v2_usd_preview_uses_direct_simulation_import(
-    tmp_path: Path,
-) -> None:
-    from pxr import Usd, UsdGeom
-
-    output_root = tmp_path / "output"
-    scene_usd_root = output_root / "scene_usd"
-    scene_usd_root.mkdir(parents=True)
-    scene_path = scene_usd_root / "scene.usda"
-    stage = Usd.Stage.CreateNew(str(scene_path))
-    world = UsdGeom.Xform.Define(stage, "/World").GetPrim()
-    world.SetCustomDataByKey("embodichain:scene_schema", USD_SCENE_SCHEMA)
-    entity = UsdGeom.Xform.Define(stage, "/World/Scene/Entities/drawer").GetPrim()
-    entity.SetCustomDataByKey("embodichain:uid", "drawer")
-    entity.SetCustomDataByKey("embodichain:kind", "articulation")
-    stage.GetRootLayer().Save()
-    (scene_usd_root / "scene_usd_manifest.json").write_text(
-        json.dumps(
-            {
-                "format": "embodichain.scene-usd/v1",
-                "scene_usd": "scene_usd/scene.usda",
-                "objects": [{"uid": "drawer", "kind": "articulation"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    drawer = object()
-
-    class _DirectUsdSim:
-        def __init__(self) -> None:
-            self.calls: list[dict[str, str]] = []
-
-        def add_usd(self, **kwargs: str) -> dict[str, object]:
-            self.calls.append(kwargs)
-            return {"/World/Scene/Entities/drawer": drawer}
-
-        def prepare(self) -> None:
-            return None
-
-        def get_articulation(self, _uid: str) -> None:
-            return None
-
-    sim = _DirectUsdSim()
-    assert load_scene_usd_into_sim(sim=sim, output_root=output_root) == [drawer]  # type: ignore[arg-type]
-    assert sim.calls == [{"name": "scene", "file_path": str(scene_path)}]
-
-    standalone_sim = _DirectUsdSim()
-    assert load_usd_stage_into_sim(  # type: ignore[arg-type]
-        sim=standalone_sim,
-        scene_usd_path=scene_path,
-    ) == [drawer]
-    assert standalone_sim.calls == [{"name": "scene", "file_path": str(scene_path)}]
-
-    binding_sim = _DirectUsdSim()
-    binding = UsdSceneBinding.load_into(binding_sim, scene_path)
-    assert binding.get("drawer").runtime is drawer
-    assert binding.scene_entity_cfg("drawer").uid == "drawer"
-
-
 def test_build_scene_usdz_creates_relocatable_single_file(tmp_path: Path) -> None:
     from pxr import Usd, UsdGeom
 
@@ -679,61 +1088,6 @@ def test_build_scene_usdz_creates_relocatable_single_file(tmp_path: Path) -> Non
     assert package_path == tmp_path / "scene.usdz"
     assert package_path.is_file()
     assert Usd.Stage.Open(str(package_path)) is not None
-
-
-def test_preview_prepares_before_viser_joint_control(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    output_root = tmp_path / "output"
-    scene_export_root = output_root / "scene_export"
-    scene_export_root.mkdir(parents=True)
-    (scene_export_root / "scene_config.json").write_text("{}", encoding="utf-8")
-    events: list[str] = []
-
-    class FakeSimulationManager:
-        def __init__(self, _cfg: object) -> None:
-            self.sim_config = SimpleNamespace(
-                visualization=SimpleNamespace(backend="viser")
-            )
-
-        def prepare(self) -> None:
-            events.append("prepare")
-
-        def update(self, *, step: int) -> None:
-            events.append(f"update:{step}")
-            raise KeyboardInterrupt
-
-        def destroy(self, *, exit_process: bool) -> None:
-            events.append("destroy")
-
-        @staticmethod
-        def flush_cleanup_queue() -> None:
-            events.append("flush")
-
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.cli.preview.SimulationManager",
-        FakeSimulationManager,
-    )
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.cli.preview.load_scene_export_into_sim",
-        lambda **_: events.append("load") or [],
-    )
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.cli.preview._setup_viser_joint_control",
-        lambda **_: events.append("controller") or None,
-    )
-    monkeypatch.setattr(
-        "embodichain.gen_sim.scene_engine.cli.preview.SimulationManager.flush_cleanup_queue",
-        lambda: events.append("flush"),
-    )
-
-    preview_scene_export(
-        output_root=output_root,
-        headless=True,
-        visualization=VisualizationCfg(backend="viser"),
-    )
-
-    assert events == ["load", "prepare", "controller", "update:1", "destroy", "flush"]
 
 
 def test_scene_usd_externalizes_every_pbr_gltf_image(tmp_path: Path) -> None:
@@ -915,7 +1269,17 @@ def test_scene_usd_binds_every_gltf_pbr_texture_channel(tmp_path: Path) -> None:
             assert original.getpixel((0, 1)) == BOTTOM_ROW_COLOR
 
 
-def test_preview_loads_exported_usdc_as_an_articulation(tmp_path: Path) -> None:
+def test_preview_and_gym_keep_exported_articulation_pose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scipy.spatial.transform import Rotation
+
+    from embodichain.gen_sim._run_binding import _physical_scene
+    from embodichain.gen_sim.scene_engine.pipeline.utils import scene_usd
+    from embodichain.lab.sim.cfg import ArticulationCfg
+
+    monkeypatch.setattr(scene_usd, "_read_revolute_qpos_limits", lambda path: {})
+
     class FakeSimulationManager:
         def __init__(self) -> None:
             self.articulation_cfgs: list[object] = []
@@ -927,69 +1291,40 @@ def test_preview_loads_exported_usdc_as_an_articulation(tmp_path: Path) -> None:
     usdc_path.parent.mkdir(parents=True)
     usdc_path.write_bytes(b"USDC-drawer")
     sim = FakeSimulationManager()
+    position = [1.0, 2.0, 3.0]
+    angles = [90.0, 0.0, 45.0]
+    pose = np.eye(4)
+    pose[:3, :3] = Rotation.from_euler("XYZ", angles, degrees=True).as_matrix()
+    pose[:3, 3] = position
+    entry = {
+        "uid": "drawer",
+        "fpath": "articulated_assets/drawer/drawer.usdc",
+        "init_pos": position,
+        "init_rot": angles,
+        "init_local_pose": pose.tolist(),
+        "body_scale": [1.25, 2.5, 3.75],
+        "fix_base": True,
+    }
 
     _add_articulations(
         sim=sim,  # type: ignore[arg-type]
-        entries=[
-            {
-                "uid": "drawer",
-                "fpath": "articulated_assets/drawer/drawer.usdc",
-                "init_pos": [1.0, 2.0, 3.0],
-                "init_rot": [10.0, 20.0, 30.0],
-                "body_scale": [1.25, 2.5, 3.75],
-                "fix_base": True,
-            }
-        ],
+        entries=[entry],
         config_dir=tmp_path,
     )
-
-    articulation_cfg = sim.articulation_cfgs[0]
-    assert articulation_cfg.uid == "drawer"  # type: ignore[attr-defined]
-    assert articulation_cfg.fpath == str(usdc_path)  # type: ignore[attr-defined]
-    assert articulation_cfg.body_scale == (1.25, 2.5, 3.75)  # type: ignore[attr-defined]
-
-
-def test_preview_registers_exported_articulation_joint_controls(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeRuntime:
-        def __init__(self) -> None:
-            self.provider: object | None = None
-
-        def set_joint_control_provider(self, provider: object) -> None:
-            self.provider = provider
-
-    class FakeSimulationManager:
-        def __init__(self) -> None:
-            self.visualization_runtime = FakeRuntime()
-
-    class FakeController:
-        def __init__(self, articulations: list[object], runtime: FakeRuntime) -> None:
-            self.articulations = articulations
-            self.runtime = runtime
-            self.has_controls = True
-            self.update_count = 0
-
-        def update(self) -> None:
-            self.update_count += 1
-
-    monkeypatch.setattr(
-        "embodichain.lab.scripts.preview_joint_control.ArticulationPreviewController",
-        FakeController,
+    deployment = _physical_scene(
+        tmp_path,
+        {"format": "embodichain.scene-export/v1", "articulation": [entry]},
+        tmp_path / "assets",
     )
-    articulation = object()
-    sim = FakeSimulationManager()
+    gym_cfg = ArticulationCfg.from_dict(deployment["articulation"][0])
 
-    controller = _setup_viser_joint_control(
-        sim=sim,  # type: ignore[arg-type]
-        articulations=[articulation],  # type: ignore[list-item]
-        enabled=True,
-    )
-
-    assert controller is sim.visualization_runtime.provider
-    assert controller is not None
-    assert controller.articulations == [articulation]  # type: ignore[attr-defined]
-    assert controller.update_count == 1  # type: ignore[attr-defined]
+    (preview_cfg,) = sim.articulation_cfgs
+    assert isinstance(preview_cfg, ArticulationCfg)
+    assert preview_cfg.uid == gym_cfg.uid == "drawer"
+    assert preview_cfg.fpath == gym_cfg.fpath == str(usdc_path)
+    assert preview_cfg.body_scale == tuple(gym_cfg.body_scale) == (1.25, 2.5, 3.75)
+    assert np.asarray(preview_cfg.init_local_pose) == pytest.approx(pose)
+    assert gym_cfg.init_local_pose == pytest.approx(pose)
 
 
 def test_scene_graph_importer_restores_node_pose_description() -> None:
@@ -1067,6 +1402,16 @@ def test_scene_export_overwrites_an_existing_scene_export(tmp_path: Path) -> Non
         output_root=output_root,
     ).export()
 
+    stale_delivery = [
+        output_root / "scene_package.zip",
+        output_root / "scene_usd" / "scene.usda",
+        output_root / "scene_usd" / "scene.usdz",
+        output_root / "scene_usd" / "scene_usd_manifest.json",
+    ]
+    for path in stale_delivery:
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"previous scene")
+
     # The imported table mesh already occupies its final export location.
     exported_table_glb = (
         output_root / "scene_export" / "mesh_assets" / "table" / "table.glb"
@@ -1091,6 +1436,7 @@ def test_scene_export_overwrites_an_existing_scene_export(tmp_path: Path) -> Non
     ).export()
 
     scene_export_root = output_root / "scene_export"
+    assert not any(path.exists() for path in stale_delivery)
     assert exported_table_glb.read_bytes() == b"glTF-table"
     assert (
         scene_export_root / "mesh_assets" / "banana" / "banana.glb"
@@ -1144,131 +1490,40 @@ def test_scene_export_rejects_backslash_in_object_id(tmp_path: Path) -> None:
         ).export()
 
 
-@pytest.mark.parametrize("headless", [True, False])
-def test_preview_initial_display_does_not_integrate_physics(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool
-) -> None:
-    from embodichain.gen_sim.scene_engine.cli import preview
+def test_preview_converted_limits_reach_resolved_descriptor(tmp_path, monkeypatch):
+    from dexsim.engine import JointType
+    from dexsim.spawn import ArticulationDesc, LinkDesc, JointDesc
+    from embodichain.gen_sim.scene_engine.pipeline.utils import scene_usd
+    from embodichain.lab.sim.spawn.descriptors import configure_articulation_desc
 
-    root = tmp_path / "export"
-    (root / "scene_export").mkdir(parents=True)
-    (root / "scene_export" / "scene_config.json").write_text("{}")
-    events: list[str] = []
-
-    class FakeSimulation:
-        def __init__(self, cfg: object) -> None:
-            self.sim_config = SimpleNamespace(
-                visualization=SimpleNamespace(backend="none")
-            )
-
-        def prepare(self) -> None:
-            events.append("prepare")
-
-        def sync_render_state(self) -> None:
-            events.append("publish")
-
-        def open_window(self) -> None:
-            assert events[-1] == "publish"
-            events.append("open")
-
-        def update(self, **kwargs: object) -> None:
-            assert "open" in events
-            events.append("explicit_preview_step")
-            raise KeyboardInterrupt
-
-        def destroy(self, **kwargs: object) -> None:
-            events.append("destroy")
-
-        @staticmethod
-        def flush_cleanup_queue() -> None:
-            events.append("flush")
-
-    monkeypatch.setattr(preview, "SimulationManager", FakeSimulation)
-    monkeypatch.setattr(preview, "load_scene_export_into_sim", lambda **_: [])
-    preview.preview_scene_export(output_root=root, headless=headless)
-
-    expected = ["prepare", "publish"]
-    if not headless:
-        expected += ["open", "explicit_preview_step"]
-    assert events == expected + ["destroy", "flush"]
-
-
-@pytest.mark.parametrize("backend", ["none", "viser"])
-def test_preview_pose_playback_renders_without_physics(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
-) -> None:
-    from embodichain.gen_sim.scene_engine.cli import preview
-
-    root = tmp_path / "export"
-    (root / "scene_export").mkdir(parents=True)
-    (root / "scene_export" / "scene_config.json").write_text("{}")
-    events: list[str] = []
-    callback_count = 0
-
-    class FakeSimulation:
-        def __init__(self, cfg: object) -> None:
-            self.sim_config = SimpleNamespace(
-                visualization=SimpleNamespace(backend=backend)
-            )
-
-        def prepare(self) -> None:
-            events.append("prepare")
-
-        def sync_render_state(self) -> None:
-            events.append("publish")
-
-        def open_window(self) -> None:
-            events.append("open")
-
-        @contextmanager
-        def render_frame(
-            self, *, force_visualization: bool, capture_camera_images: bool
-        ) -> Iterator[None]:
-            assert not capture_camera_images
-            events.append(f"render:{force_visualization}")
-            yield
-
-        def update(self, **kwargs: object) -> None:
-            pytest.fail("Pose playback must not integrate physics.")
-
-        def destroy(self, **kwargs: object) -> None:
-            events.append("destroy")
-
-        @staticmethod
-        def flush_cleanup_queue() -> None:
-            events.append("flush")
-
-    def on_frame(sim: object) -> bool:
-        nonlocal callback_count
-        assert isinstance(sim, FakeSimulation)
-        callback_count += 1
-        if callback_count == 3:
-            raise KeyboardInterrupt
-        events.append(f"callback:{callback_count}")
-        return callback_count == 2
-
-    monkeypatch.setattr(preview, "SimulationManager", FakeSimulation)
-    monkeypatch.setattr(
-        preview, "load_scene_export_into_sim", lambda **_: events.append("load") or []
-    )
-    monkeypatch.setattr(preview.time, "sleep", lambda _: None)
-    preview.preview_scene_export(
-        output_root=root,
-        headless=backend == "viser",
-        visualization=VisualizationCfg(backend=backend),
-        joint_control=False,
-        on_frame=on_frame,
-        advance_physics=False,
+    limits = {"hinge": [-0.25, 1.5]}
+    monkeypatch.setattr(scene_usd, "_read_revolute_qpos_limits", lambda path: limits)
+    descriptor = ArticulationDesc(
+        name="door",
+        links=[LinkDesc("base", "", np.eye(4)), LinkDesc("lid", "base", np.eye(4))],
+        joints=[JointDesc("hinge", "base", "lid", JointType.REVOLUTE)],
+        root_link_name="base",
     )
 
-    initial = ["load", "prepare"]
-    if backend == "none":
-        initial += ["publish", "open"]
-    assert events == initial + [
-        "callback:1",
-        "render:False",
-        "callback:2",
-        "render:True",
-        "destroy",
-        "flush",
-    ]
+    class Simulation:
+        def add_articulation(self, cfg):
+            assert cfg.asset_physics_mode == "overlay"
+            configure_articulation_desc(descriptor, cfg)
+            return descriptor
+
+    path = tmp_path / "door.usdc"
+    path.write_bytes(b"asset")
+    scene_usd._add_articulations(
+        sim=Simulation(),
+        entries=[
+            {
+                "uid": "door",
+                "fpath": "door.usdc",
+                "init_pos": [0, 0, 0],
+                "init_rot": [0, 0, 0],
+            }
+        ],
+        config_dir=tmp_path,
+    )
+    assert descriptor.joints[0].lower_limit == pytest.approx(-0.25)
+    assert descriptor.joints[0].upper_limit == pytest.approx(1.5)

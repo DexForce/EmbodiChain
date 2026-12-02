@@ -33,6 +33,7 @@ import embodichain.cli.main as cli
 from embodichain import __main__ as entrypoint
 
 EXPECTED_COMMANDS = {
+    "mcp",
     "analyze-workspace",
     "annotate-grasp",
     "benchmark",
@@ -40,6 +41,10 @@ EXPECTED_COMMANDS = {
     "dataset",
     "decompose-urdf",
     "eval-policy",
+    "expansion",
+    "gensim",
+    "affordance",
+    "label-grasps",
     "list-robot",
     "list-task",
     "show-task",
@@ -47,12 +52,15 @@ EXPECTED_COMMANDS = {
     "preview-robot",
     "preview-material",
     "preview_lerobot_data",
+    "real2sim",
     "run-task",
     "run-example",
-    "run-atomic-action",
+    "run-atomic-skill",
     "scene-engine",
     "scene-randomization",
-    "simready",
+    "search-scene-feasibility",
+    "asset-engine",
+    "task-engine",
     "train-rl",
     "train-sl",
     "preview-scene",
@@ -67,6 +75,18 @@ def test_all_public_commands_are_registered() -> None:
     assert entrypoint.Command is cli.Command
     assert entrypoint.build_parser is cli.build_parser
     assert entrypoint.main is cli.main
+
+
+def test_affordance_help_lists_labeling_and_cache_commands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as result:
+        cli.main(["affordance", "--help"])
+
+    assert result.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "label-grasps" in help_text
+    assert "precompute-grasp-cache" in help_text
 
 
 def test_workspace_cache_command_uses_dedicated_cli_adapter() -> None:
@@ -500,7 +520,7 @@ def test_config_environment_entries_infer_inline_robot_embodiments(
 
 def test_handwritten_demo_detection_uses_environment_hooks() -> None:
     """Only task classes overriding a demo hook are handwritten demos."""
-    from embodichain_tasks.manipulation.tableware.blocks_ranking_size import (
+    from embodichain.extensions.tasks.manipulation.tableware.blocks_ranking_size import (
         BlocksRankingSizeEnv,
     )
     from embodichain.lab.gym.envs import EmbodiedEnv
@@ -518,10 +538,11 @@ def test_subcommand_help_uses_complete_command_parser(
 ) -> None:
     """Subcommand help should show real arguments instead of an empty shell."""
     with pytest.raises(SystemExit) as exc_info:
-        cli.main(["simready", "--help"])
+        cli.main(["asset-engine", "--help"])
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
+    assert "embodichain asset-engine" in output
     assert "--input_dir" in output
     assert "--output_root" in output
     assert "--category" in output
@@ -536,7 +557,9 @@ def test_preview_scene_help_includes_output_and_viser_options(
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
-    assert "--output_root" in output
+    assert "--usd-file" in output
+    assert "--simulate" in output
+    assert "--output_root" not in output
     assert "--viser" in output
 
 
@@ -578,9 +601,9 @@ def test_benchmark_help_distinguishes_benchmark_domains(
     output = " ".join(capsys.readouterr().out.split())
     assert "motion-generation" in output
     assert "Motion Planning or Atomic Skills suites" in output
-    assert "atomic-action-profile" in output
+    assert "atomic-skill-profile" in output
     assert not re.search(r"\batomic-action\b(?!-profile)", output)
-    assert "Profile individual atomic actions" in output
+    assert "Profile individual atomic skills" in output
     assert "robotics-kinematic-solver" in output
     assert "rendering" in output
 
@@ -593,7 +616,7 @@ def test_benchmark_help_distinguishes_benchmark_domains(
             ["--suite", "motion_ur5_free_space_coverage"],
             "motion_ur5_free_space_coverage",
         ),
-        (["--suite", "atomic_franka_pgi_smoke"], "atomic_franka_pgi_smoke"),
+        (["--suite", "atomic_franka_robotiq_smoke"], "atomic_franka_robotiq_smoke"),
     ],
 )
 def test_motion_generation_dispatch_selects_suite(
@@ -602,7 +625,7 @@ def test_motion_generation_dispatch_selects_suite(
     expected_suite: str,
 ) -> None:
     """The domain command forwards either family and its canonical default."""
-    from embodichain_benchmarks.motion_generation import cli as run_benchmark
+    from embodichain.extensions.benchmarks.motion_generation import cli as run_benchmark
 
     received: dict[str, object] = {}
 
@@ -617,27 +640,27 @@ def test_motion_generation_dispatch_selects_suite(
     assert received["algorithms"] == ["toppra"]
 
 
-def test_atomic_action_profile_help_uses_complete_parser(
+def test_atomic_skill_profile_help_uses_complete_parser(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Profiling help exposes the selected action and workload profile."""
     with pytest.raises(SystemExit) as exc_info:
-        cli.main(["benchmark", "atomic-action-profile", "--help"])
+        cli.main(["benchmark", "atomic-skill-profile", "--help"])
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
-    assert "usage: embodichain benchmark atomic-action-profile" in output
+    assert "usage: embodichain benchmark atomic-skill-profile" in output
     assert "--action" in output
     assert "--profile" in output
 
 
 @pytest.mark.parametrize("fail", [False, True])
-def test_atomic_action_profile_forwards_arguments_and_restores_argv(
+def test_atomic_skill_profile_forwards_arguments_and_restores_argv(
     monkeypatch: pytest.MonkeyPatch,
     fail: bool,
 ) -> None:
     """Delegated parsing preserves arguments and restores argv on either exit."""
-    from scripts.benchmark.atomic_action import run_benchmark
+    from scripts.benchmark.atomic_skill import run_benchmark
 
     received: dict[str, object] = {}
     original_argv = ["caller", "--unrelated-option"]
@@ -660,19 +683,19 @@ def test_atomic_action_profile_forwards_arguments_and_restores_argv(
 
     if fail:
         with pytest.raises(SystemExit, match="profiling failed"):
-            cli.main(["benchmark", "atomic-action-profile", *forwarded])
+            cli.main(["benchmark", "atomic-skill-profile", *forwarded])
     else:
-        cli.main(["benchmark", "atomic-action-profile", *forwarded])
+        cli.main(["benchmark", "atomic-skill-profile", *forwarded])
 
     assert received == {
         "action": "move_joints",
         "profile": "full",
-        "argv": ["embodichain benchmark atomic-action-profile", *forwarded],
+        "argv": ["embodichain benchmark atomic-skill-profile", *forwarded],
     }
     assert sys.argv is original_argv
 
 
-def test_atomic_action_benchmark_name_is_rejected(
+def test_atomic_skill_benchmark_name_is_rejected(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The former command is removed rather than retained as an alias."""
@@ -696,8 +719,8 @@ def test_benchmark_dispatch_loads_extension_only_for_motion_generation(
     original_import = builtins.__import__
 
     def reject_extension(name, *args, **kwargs):
-        if name == "embodichain_benchmarks" or name.startswith(
-            "embodichain_benchmarks."
+        if name == "embodichain.extensions.benchmarks" or name.startswith(
+            "embodichain.extensions.benchmarks."
         ):
             raise AssertionError("An unrelated benchmark command loaded the extension")
         return original_import(name, *args, **kwargs)

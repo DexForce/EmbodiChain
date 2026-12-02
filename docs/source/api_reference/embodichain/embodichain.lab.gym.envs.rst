@@ -16,6 +16,11 @@ functor/``FunctorCfg`` pattern. Tasks are registered with
 :func:`~embodichain.lab.gym.utils.registration.register_env` and instantiated
 through :func:`~embodichain.lab.gym.utils.registration.make`.
 
+``EmbodiedEnvCfg.rl_task`` optionally enables measured RL outcomes on this same
+host. ``TerminationManager`` supplies cached success/failure/truncation results,
+and the environment records reset-target context for dynamic replay. Task Program
+adapters and acceptance keep their own contract; use separate deployments.
+
    .. rubric:: Submodules
 
    .. autosummary::
@@ -138,6 +143,11 @@ containing one or more semantic subtasks. Segment action iterables may be lazy,
 and the common executor records per-environment lengths, terminal status, and
 segment spans.
 
+``execute_demo_episode(on_segment_completed=...)`` optionally observes finalized
+segment results after recording and before the next segment, including failure
+and cancellation. Observers must not step or reset the environment; their errors
+propagate to the caller. The default ``None`` retains ordinary execution.
+
 Overall language belongs to the task: Task Programs declare a root
 ``instruction``, and handwritten/direct-control tasks use
 ``EmbodiedEnvCfg.task_instruction``. An explicit ``execute_demo_episode``
@@ -194,6 +204,14 @@ post-policies, so they apply the same row-local stability semantics.
 Wrappers
 --------
 
+.. currentmodule:: embodichain.lab.gym.envs.wrapper
+
+.. autosummary::
+
+   NoFailWrapper
+   ReplayWrapper
+   StepObservationWrapper
+
 .. currentmodule:: embodichain.lab.gym.envs
 
 .. autoclass:: NoFailWrapper
@@ -201,5 +219,11 @@ Wrappers
     :show-inheritance:
 
 .. autoclass:: ReplayWrapper
+    :members:
+    :show-inheritance:
+
+.. currentmodule:: embodichain.lab.gym.envs.wrapper.step_observation
+
+.. autoclass:: StepObservationWrapper
     :members:
     :show-inheritance:

@@ -32,7 +32,24 @@ SceneEditOperationType = Literal["add", "move", "delete"]
 
 @dataclass(frozen=True)
 class SceneEditOperation:
-    """One normalized edit operation produced from an LLM edit draft."""
+    """Describe one normalized add, move, or delete operation.
+
+    Attributes:
+        op: Operation kind. Add creates a new object, move repositions an
+            existing object, and delete removes an existing object.
+        object_id: Existing object ID for move/delete, or the generated ID for
+            an added object.
+        target_id: Optional existing scene object used as the spatial target.
+        relation: Spatial relation between the edited object and ``target_id``.
+        table_region: Optional named tabletop region. It is valid only when the
+            target is the table and the relation is ``"on"``.
+        category: Semantic category required for an added object.
+        name: Human-readable name required for an added object.
+        description: Generation prompt and semantic description required for
+            an added object.
+        pose_description: Optional free-form pose intent for an added or moved
+            object.
+    """
 
     op: SceneEditOperationType
     object_id: str | None = None
@@ -61,7 +78,22 @@ class SceneEditOperation:
 
 @dataclass
 class SceneEditPlan:
-    """Validated operations against one immutable pre-edit scene state."""
+    """Validate edit operations against one pre-edit scene state.
+
+    Construction validates every object reference and rejects conflicting
+    operations without mutating the supplied scene or scene graph.
+
+    Attributes:
+        scene: Scene state that exists before the edit is applied.
+        scene_graph: Pre-edit support and spatial-relation graph. Its node IDs
+            must match the scene object IDs.
+        operations: Normalized operations in application order.
+
+    Raises:
+        ValueError: If scene IDs are inconsistent, an operation has invalid
+            fields or references, an edit involves a floor-supported object,
+            edits conflict, or a deletion would orphan a support descendant.
+    """
 
     scene: Scene
     scene_graph: SceneGraph
@@ -101,6 +133,21 @@ class SceneEditPlan:
             raise ValueError("Scene edit plan graph nodes must match scene object ids.")
 
         existing_object_ids = set(scene_object_ids)
+        children_by_parent = {
+            parent_id: [child.object_id for child in children]
+            for parent_id, children in self.scene_graph._children_by_parent().items()
+        }
+        floor_roots = {
+            asset.id
+            for asset in self.scene.assets
+            if asset.placement_support == "floor"
+        }
+        floor_object_ids = floor_roots.union(
+            *(
+                self._descendant_ids(root_id, children_by_parent)
+                for root_id in floor_roots
+            )
+        )
         added_object_ids: set[str] = set()
         # Collect deletion intents first so move and add cannot target them regardless of order.
         deleted_object_ids = {
@@ -114,6 +161,14 @@ class SceneEditPlan:
         edited_object_ids: set[str] = set()
         # Validate each operation against the unchanged input scene and graph.
         for operation in self.operations:
+            involved_floor_ids = floor_object_ids.intersection(
+                (operation.object_id, operation.target_id)
+            )
+            if involved_floor_ids:
+                names = ", ".join(repr(uid) for uid in sorted(involved_floor_ids))
+                raise ValueError(
+                    f"Scene edit cannot operate on or reference floor-supported objects: {names}."
+                )
             self._validate_operation(
                 operation=operation,
                 existing_object_ids=existing_object_ids,
@@ -122,7 +177,7 @@ class SceneEditPlan:
                 added_object_ids=added_object_ids,
             )
         # A removed support object must not leave any child objects orphaned.
-        self._validate_deleted_subtrees(deleted_object_ids)
+        self._validate_deleted_subtrees(deleted_object_ids, children_by_parent)
 
     def _validate_operation(
         self,
@@ -252,13 +307,9 @@ class SceneEditPlan:
         if operation.target_id in deleted_object_ids:
             raise ValueError("Edit targets must not reference deleted objects.")
 
-    def _validate_deleted_subtrees(self, deleted_object_ids: set[str]) -> None:
-        # Index the support graph once before checking every deleted parent.
-        children_by_parent: dict[str, list[str]] = {}
-        for node in self.scene_graph.nodes:
-            if node.parent_id is not None:
-                children_by_parent.setdefault(node.parent_id, []).append(node.object_id)
-
+    def _validate_deleted_subtrees(
+        self, deleted_object_ids: set[str], children_by_parent: dict[str, list[str]]
+    ) -> None:
         for object_id in deleted_object_ids:
             descendants = self._descendant_ids(object_id, children_by_parent)
             if not descendants.issubset(deleted_object_ids):
@@ -276,6 +327,8 @@ class SceneEditPlan:
         pending = list(children_by_parent.get(object_id, []))
         while pending:
             child_id = pending.pop()
+            if child_id in descendants:
+                continue
             descendants.add(child_id)
             pending.extend(children_by_parent.get(child_id, []))
         return descendants
