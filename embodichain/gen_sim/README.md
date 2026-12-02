@@ -300,7 +300,16 @@ rounds this duration upward to the actual control grid. Explicit
 options are explicitly supplied, the longer hold applies. External nominal
 sources retain their authored timing. The gate measures opening before retract,
 terminal verification measures separation, and the original resting-position
-and stability validators remain unchanged.
+and stability validators remain unchanged. `binding.park_idle_arms: true`
+(off by default) inserts a `simulation.park` call for an arm that a placement or
+hand-over leaves free when another arm acts next, so the idle arm does not stay
+in the workspace; the embodiment must define a `park` posture for that arm. A
+plan that contains `simulation.park` gets the park lowerer without further
+configuration. `binding.collision_world: true` (off by default) declares the
+table and every scene object the plan does not use as static planner obstacles,
+so a collision-aware planner such as cuRobo avoids them. Objects that a call
+grasps or places against stay out of the planner world, because they move or
+are touched during that call.
 
 Further optional run fields: `task` reuses a published task-plan directory instead
 of planning, after verifying its artifacts and that it planned the same instruction
