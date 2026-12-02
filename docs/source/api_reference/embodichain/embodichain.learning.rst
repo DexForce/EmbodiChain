@@ -51,6 +51,9 @@ first unavailable label or segment change.
    CoverageReleaseLedger
    StreamingDaggerCfg
    StreamingDaggerTrainer
+   TaskProgramExpertCfg
+   TaskProgramExpert
+   TaskProgramExpertUnavailable
 
 .. automodule:: embodichain.learning.il.dagger
    :members:
@@ -86,6 +89,15 @@ explicit experiments and do not imply a measured learning improvement.
    :members:
 
 .. automodule:: embodichain.learning.il.streaming
+   :members:
+
+Task Program experts use explicit full-joint controller targets and actual-step
+receipts. Nominal mode accepts expert-only execution. Feedback mode requires
+measured effects and in-flight tracking; this admission check is not a physical
+success certificate or an arbitrary-state recovery guarantee. The native adapter
+binds one environment and must be collected through its manual-reset wrapper.
+
+.. automodule:: embodichain.learning.il.task_program
    :members:
 
 Reinforcement Learning

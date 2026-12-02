@@ -67,6 +67,9 @@ __all__ = [
     "CoverageReleaseLedger",
     "StreamingDaggerCfg",
     "StreamingDaggerTrainer",
+    "TaskProgramExpertCfg",
+    "TaskProgramExpert",
+    "TaskProgramExpertUnavailable",
 ]
 
 
@@ -83,6 +86,9 @@ def __getattr__(name: str) -> Any:
         "CoverageReleaseLedger": "experiments",
         "StreamingDaggerCfg": "streaming",
         "StreamingDaggerTrainer": "streaming",
+        "TaskProgramExpertCfg": "task_program",
+        "TaskProgramExpert": "task_program",
+        "TaskProgramExpertUnavailable": "task_program",
     }
     if name not in modules:
         raise AttributeError(name)
