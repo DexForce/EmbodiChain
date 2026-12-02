@@ -206,7 +206,7 @@ def test_learning_setup_failure_releases_acquired_resources(
     runtime = SimpleNamespace(
         env=object(), policy=object(), env_id="example", close=Mock()
     )
-    evaluation = SimpleNamespace(close=Mock())
+    evaluation = SimpleNamespace(sim=object(), close=Mock())
     build_eval = Mock(return_value=("example", evaluation))
     build_algorithm = Mock(
         return_value=SimpleNamespace(cfg=SimpleNamespace(batch_size=4))
@@ -237,6 +237,8 @@ def test_learning_setup_failure_releases_acquired_resources(
 
     runtime.close.assert_called_once_with()
     assert evaluation.close.call_count == (failure_stage != "evaluation")
+    if failure_stage != "evaluation":
+        evaluation.close.assert_called_once_with()
     assert writer.close.call_count == (failure_stage == "trainer")
     assert tracking.init.return_value.finish.call_count == (failure_stage == "trainer")
     if failure_stage == "trainer":

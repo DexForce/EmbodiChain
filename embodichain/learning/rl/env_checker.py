@@ -132,6 +132,14 @@ def _check_terminal_info(
             device=device,
             path="info.terminal_observation_mask",
         )
+        if ids is not None:
+            available = torch.zeros(count, dtype=torch.bool, device=device)
+            available[ids] = True
+            if bool((mask & ~available).any()):
+                raise ValueError(
+                    "info.terminal_observation_mask selects rows absent from "
+                    "info.terminal_env_ids."
+                )
     _check_observation(
         terminal, space, terminal_count, device, "info.terminal_observation"
     )
@@ -146,6 +154,7 @@ def check_learning_env(
     mappings or TensorDicts. Checks batch shapes, declared observation dtypes,
     devices, boolean termination flags and any supplied terminal observations.
     Terminal observations may be full batches or indexed by ``terminal_env_ids``.
+    For compact terminal observations, masked rows must be in ``terminal_env_ids``.
     Missing terminal data is allowed: this does not prove value-bootstrap support,
     autograd correctness, space bounds, or boundaries not encountered in the sample.
 

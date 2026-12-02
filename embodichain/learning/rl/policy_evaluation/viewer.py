@@ -37,6 +37,7 @@ from dexsim.kit.motion_policy import (
 from dexsim.kit.motion_policy.controls import KeyboardControls, print_controls
 from dexsim.kit.motion_policy.types import EnvironmentStep
 
+from embodichain.learning.rl._module_modes import _restore_module_modes
 from embodichain.learning.rl.evaluation import (
     _terminal_episode_outcome,
     convert_policy_action_for_env,
@@ -114,8 +115,7 @@ class EmbodiChainTaskPolicyAdapter:
     def close(self) -> None:
         """Restore each module's mode from before evaluation, once."""
         if self._previous_modes is not None:
-            for module, training in self._previous_modes:
-                module.training = training
+            _restore_module_modes(self._previous_modes)
             self._previous_modes = None
 
 

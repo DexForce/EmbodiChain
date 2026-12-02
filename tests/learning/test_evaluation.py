@@ -244,9 +244,14 @@ def test_trainer_metric_means_transfer_only_one_scalar_batch(
     assert transferred_shapes == [(5,), (1,)]
 
 
-@pytest.mark.parametrize("logging_enabled", [True, False])
+@pytest.mark.parametrize(
+    "logging_enabled,wandb_failure", [(True, False), (False, False), (True, True)]
+)
 def test_trainer_rollout_logging_reuses_means_for_both_sinks(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, logging_enabled: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    logging_enabled: bool,
+    wandb_failure: bool,
 ) -> None:
     """Each control step retains its tags/global step and shares scalar means."""
     trainer = Trainer(
@@ -262,7 +267,9 @@ def test_trainer_rollout_logging_reuses_means_for_both_sinks(
         use_wandb=logging_enabled,
     )
     trainer.global_step = 10
-    wandb_log = MagicMock()
+    wandb_log = MagicMock(
+        side_effect=OSError("tracking unavailable") if wandb_failure else None
+    )
     monkeypatch.setattr("embodichain.learning.rl.utils.trainer.wandb.log", wandb_log)
 
     def collect(*, num_steps, rollout, on_step_callback):
@@ -296,6 +303,74 @@ def test_trainer_rollout_logging_reuses_means_for_both_sinks(
         ]
     else:
         wandb_log.assert_not_called()
+    if wandb_failure:
+        # A failed sink must not prevent consuming the completed rollout or
+        # leave the next update blocked by an unconsumed buffer.
+        assert trainer.buffer.get(flatten=False)["reward"].shape == (2, 3)
+        trainer._collect_rollout()
+        assert trainer.global_step == 18
+
+
+@pytest.mark.parametrize("evaluation_fails", [False, True])
+def test_evaluation_restores_custom_train_hooks_before_checkpoint(evaluation_fails):
+    """Inference weight merging must be undone before a checkpoint is saved."""
+    from embodichain.learning.rl.policies import ActorCritic
+
+    class MergeableActor(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.tensor([[1.0]]), requires_grad=False)
+            self.delta = torch.nn.Parameter(torch.tensor([[2.0]]))
+            self.merged = False
+
+        def train(self, mode=True):
+            super().train(mode)
+            with torch.no_grad():
+                if mode and self.merged:
+                    self.weight.sub_(self.delta)
+                    self.merged = False
+                elif not mode and not self.merged:
+                    self.weight.add_(self.delta)
+                    self.merged = True
+            return self
+
+        def forward(self, observation):
+            weight = self.weight if self.merged else self.weight + self.delta
+            return observation @ weight
+
+    policy = ActorCritic(
+        1, 1, torch.device("cpu"), MergeableActor(), torch.nn.Linear(1, 1)
+    )
+    policy.frozen_normalizer = torch.nn.BatchNorm1d(1).eval()
+    # Shared modules must restore after all their parents, including a later
+    # frozen branch that would otherwise re-merge an already restored actor.
+    policy.frozen_branch = torch.nn.Sequential(policy.actor).eval()
+    policy.actor.train()
+
+    def on_step(info):
+        if evaluation_fails:
+            raise RuntimeError("evaluation interrupted")
+
+    with (
+        pytest.raises(RuntimeError, match="evaluation interrupted")
+        if evaluation_fails
+        else nullcontext()
+    ):
+        evaluate_episodes(
+            policy=policy,
+            env=_AsyncAutoResetEnv(),
+            num_episodes=1,
+            device="cpu",
+            on_step=on_step,
+        )
+
+    assert policy.training
+    assert not policy.frozen_normalizer.training
+    assert not policy.frozen_branch.training
+    assert policy.actor.training
+    restored = MergeableActor()
+    restored.load_state_dict(policy.actor.state_dict())
+    torch.testing.assert_close(restored(torch.ones(1, 1)), torch.tensor([[3.0]]))
 
 
 @pytest.mark.parametrize(

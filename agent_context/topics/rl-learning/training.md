@@ -24,7 +24,8 @@ the host process.
 Evaluation uses an independent environment and
 `evaluate_episodes()`. It counts completed asynchronous episodes, reports
 terminal metrics, temporarily switches the policy to evaluation mode, and
-restores each submodule's prior mode, including frozen normalization layers.
+restores each submodule's prior mode through its `train()` lifecycle, including
+frozen normalization layers and custom inference-weight transformations.
 The viewer adapter captures these modes at setup and restores them once on close.
 
 `Trainer(event_cfg=..., eval_event_cfg=...)` attaches each phase to its own
@@ -66,8 +67,10 @@ optimizer momentum and binds the configured curve to remaining updates.
 Zero-ending linear curves cannot resume beyond their horizon in restore mode.
 The loader checks semantic and structural compatibility before updating state,
 including effective APG rollout, gradient-accumulation and action settings.
-Native CLI training-event declarations also participate in this check; generated
-run output paths and evaluation-only event settings do not.
+Native CLI training-event declarations, including execution order, also
+participate in this check; generated run output paths and evaluation-only event
+settings do not. Eventful v2 checkpoints that lack these declarations cannot
+establish compatibility and are rejected rather than silently inferred.
 CLI and Python API checkpoints interoperate; absent shared CLI context produces
 a warning while available runtime metadata is checked.
 Variable-horizon APG transition budgets use the actual update count to check
@@ -176,7 +179,9 @@ The same declaration identifies observation fields consumed by post-update
 normalization. Disabled built-in normalizers skip preparation; custom updater
 overrides retain the complete flattened observation payload.
 Actor/critic observations, auxiliary labels and adaptive-KL parameters remain
-aligned. This contract does not make arbitrary auxiliary input mutation safe.
+aligned. PPO's public `compute_losses()` detaches reference likelihoods, returns,
+values and advantages; custom auxiliary overrides retain defensive target
+snapshots. This contract does not make arbitrary auxiliary input mutation safe.
 PPO and GRPO accumulate reporting metrics on device until the update ends.
 Adaptive learning-rate decisions and non-finite-gradient checks remain at their
 existing optimizer boundaries.
@@ -187,6 +192,7 @@ reject the optimizer step.
 `Trainer` snapshots per-step metric means and episode completions on device,
 then transfers them at the rollout boundary or on collection failure.
 Failure flushing preserves the collection exception and excludes unwritten slots.
+Sink errors after successful collection do not prevent consuming the rollout.
 TensorBoard/W&B still receive each step's tags and recorded global step; this is
 deferred reporting, not temporal averaging. Completed episodes retain step-then-row
 order and bounded history.

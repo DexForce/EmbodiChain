@@ -29,6 +29,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from types import TracebackType
 from dataclasses import dataclass
+from inspect import Parameter, signature
 from pathlib import Path
 from typing import Any
 
@@ -515,7 +516,17 @@ def _build_learning_policy(
 
 def _close_environment(env: Any) -> None:
     target = getattr(env, "unwrapped", env)
-    if getattr(target, "sim", None) is not None:
+    try:
+        close_parameters = signature(target.close).parameters
+    except (TypeError, ValueError):
+        close_parameters = {}
+    # A lightweight backend may also expose `sim`; only an explicit close API
+    # grants the native host's process-exit control.
+    exit_parameter = close_parameters.get("exit_process")
+    if exit_parameter is not None and exit_parameter.kind in (
+        Parameter.POSITIONAL_OR_KEYWORD,
+        Parameter.KEYWORD_ONLY,
+    ):
         target.close(exit_process=False)
     else:
         env.close()

@@ -330,6 +330,50 @@ def test_async_failed_video_retries_with_owned_episode_identity(
     assert sidecar["episode_context"]["episode"] == 0
 
 
+def test_async_finalize_preserves_other_committed_rows_after_retry_failure(
+    camera_env, tmp_path, monkeypatch
+):
+    from embodichain.lab.gym.envs.managers import record
+
+    env, _ = camera_env
+    written = []
+
+    def save(frames, directory, name, fps):
+        row = int(frames[0][0, 0, 0])
+        written.append(row)
+        if row == 0:
+            raise OSError("row zero write failed")
+        (Path(directory) / (name + ".mp4")).write_bytes(b"video")
+
+    monkeypatch.setattr(record, "images_to_video", save)
+    recorder = record_camera_data_async(
+        FunctorCfg(
+            func=record_camera_data_async,
+            params={"name": "camera", "save_path": str(tmp_path)},
+        ),
+        env,
+    )
+    try:
+        recorder(env, [0], name="camera")
+        recorder.save_and_clear([0])
+        with pytest.raises(OSError, match="row zero"):
+            next(iter(recorder._futures.values())).result(timeout=5)
+        recorder(env, [1], name="camera")
+        with pytest.raises(OSError, match="row zero"):
+            recorder.save_and_clear([1])
+    finally:
+        with pytest.raises(OSError, match="row zero"):
+            recorder.finalize()
+
+    assert written.count(1) == 1
+    assert recorder._receipts[(1, 0, "recording")] == 1
+    assert (1, 0, "recording") not in recorder._jobs
+    sidecar = json.loads(next((tmp_path / "env_001").glob("*.json")).read_text())
+    assert sidecar["env_id"] == 1
+    assert sidecar["episode_context"]["episode"] == 0
+    assert len(list((tmp_path / "env_001").glob("*.mp4"))) == 1
+
+
 @pytest.mark.parametrize("kind", [record_camera_data, record_camera_data_async])
 def test_flush_keeps_uncommitted_frames_and_allows_later_episodes(
     camera_env, kind, tmp_path, monkeypatch

@@ -284,6 +284,7 @@ class record_camera_data_async(record_camera_data):
         self._futures: dict[tuple[int, int, str], Future[None]] = {}
 
     def _flush_jobs(self, *, wait: bool = False) -> None:
+        pending: list[tuple[tuple[int, int, str], tuple, Future[None]]] = []
         for key, job in list(self._jobs.items()):
             future = self._futures.get(key)
             if future is None:
@@ -293,16 +294,25 @@ class record_camera_data_async(record_camera_data):
                     continue
             elif not wait and not future.done():
                 continue
+            pending.append((key, job, future))
+
+        # Submit every committed row before waiting. A failed row must not
+        # strand another job when finalize() closes the executor.
+        errors: list[BaseException] = []
+        for key, job, future in pending:
             try:
                 future.result()
-            except BaseException:
+            except BaseException as error:
                 # Report the failed write once; its owned job remains available
                 # for the next explicit retry under the original episode ID.
                 del self._futures[key]
-                raise
+                errors.append(error)
+                continue
             self._receipts[key] = len(job[0])
             del self._jobs[key]
             del self._futures[key]
+        if errors:
+            raise errors[0]
 
     def flush(self) -> None:
         """Wait for committed writes without closing capture or its executor.

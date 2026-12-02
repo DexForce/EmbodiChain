@@ -309,6 +309,68 @@ def test_add_events_to_empty_manager_keeps_owned_declarations() -> None:
     assert len(env.samples["target"]) == 1
 
 
+@pytest.mark.parametrize("added_mode", ["reset", "interval"])
+def test_reset_callback_additions_wait_for_next_reset(added_mode: str) -> None:
+    env = _StubEnv(10)
+    calls = []
+
+    class LateEvent(Functor):
+        def __call__(self, env, env_ids):
+            calls.append(f"{self.name}:call")
+
+        def reset(self, env_ids=None):
+            calls.append("late")
+
+    class InstallingEvent(LateEvent):
+        def reset(self, env_ids=None):
+            calls.append("install")
+            if len(calls) == 1:
+                manager.add_events({"late": EventCfg(func=LateEvent, mode=added_mode)})
+
+    manager = EventManager(
+        {"install": EventCfg(func=InstallingEvent, mode="reset")}, env
+    )
+    manager.reset([0])
+    assert calls == ["install"]
+    manager.apply("reset", [0])
+    assert calls == ["install", "install:call"]
+    manager.reset([0])
+    assert calls == ["install", "install:call", "install", "late"]
+    manager.apply("reset", [0])
+    assert calls == ["install", "install:call", "install", "late", "install:call"] + (
+        ["late:call"] if added_mode == "reset" else []
+    )
+
+
+@pytest.mark.parametrize("mode", ["reset", "interval"])
+def test_apply_callback_additions_start_on_later_dispatch(mode: str) -> None:
+    env = _StubEnv(10)
+    calls = []
+
+    def late(env, env_ids):
+        calls.append("late")
+
+    def install(env, env_ids):
+        calls.append("install")
+        if len(calls) == 1:
+            manager.add_events(
+                {"late": EventCfg(func=late, mode=mode, interval_step=2)}
+            )
+
+    manager = EventManager(
+        {"install": EventCfg(func=install, mode=mode, interval_step=1)}, env
+    )
+    manager.apply(mode)
+    assert calls == ["install"]
+    manager.apply(mode)
+    if mode == "interval":
+        assert calls == ["install", "install"]
+        manager.apply(mode)
+        assert calls == ["install", "install", "install", "late"]
+    else:
+        assert calls == ["install", "install", "late"]
+
+
 @pytest.mark.gpu
 def test_cuda_event_stream_replays_and_restores_device_rng() -> None:
     """The simulation-device generator is scoped and restored on CUDA."""

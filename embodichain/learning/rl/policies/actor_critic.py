@@ -249,9 +249,9 @@ class ActorCritic(Policy):
             getattr(self.auxiliary_loss, "__func__", None)
             is not ActorCritic.auxiliary_loss
         ):
-            return _TrainingInputSpec(
-                mutates_inputs=False, normalization_fields=normalization_fields
-            )
+            # Custom objectives may mutate targets after the main losses have
+            # saved them for backward, so retain defensive target snapshots.
+            return _TrainingInputSpec(normalization_fields=normalization_fields)
         fields = ("obs", "action")
         if self.uses_separate_critic_obs:
             fields += ("critic_obs",)

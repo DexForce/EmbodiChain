@@ -257,6 +257,11 @@ def _metadata(trainer: Any) -> dict[str, Any]:
 def _differences(saved: Any, current: Any, path: str = "metadata") -> list[str]:
     if isinstance(saved, Mapping) and isinstance(current, Mapping):
         differences = []
+        # EventManager executes declarations in insertion order. Keep the
+        # existing mapping format so earlier checkpoints retain that evidence;
+        # ordinary configuration mappings still compare independently of order.
+        if path == "metadata.context.train_events" and list(saved) != list(current):
+            differences.append(f"{path}.order")
         for key in sorted(saved.keys() | current.keys()):
             child = f"{path}.{key}"
             if key not in saved or key not in current:

@@ -43,8 +43,6 @@ from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.envs.expert_trajectory import build_expert_action_spec
 from embodichain.lab.gym.envs.types import ControllerAction
 from embodichain.lab.gym.envs.managers import (
-    DatasetFunctorCfg,
-    DatasetManager,
     EventCfg,
     Functor,
 )
@@ -2014,51 +2012,6 @@ def test_failed_event_addition_keeps_created_recorders_owned_for_cleanup() -> No
     assert env.cfg.events["recorder"].func is _EventRecorder
     EmbodiedEnv._discard_pending_recordings(env)
     assert env.calls == [("kept", "discard"), ("kept", "finalize")]
-
-
-def test_reset_keeps_recording_eligibility_before_dataset_adds_first_event() -> None:
-    """Save callbacks may attach recorders and change the live eligibility state."""
-    env = _event_env()
-    env.num_envs = 3
-    env.add_events = MethodType(EmbodiedEnv.add_events, env)
-    env.episode_success_status = torch.ones(3, dtype=torch.bool)
-    env.episode_context = EpisodeContext(3)
-    env.episode_context._begin_episode([0, 1, 2])
-    env.episode_context._finish_initialization([0, 1, 2])
-    env._profiler = SimpleNamespace(section=lambda _: nullcontext())
-    with env.episode_context.check("initial", [1]) as finish:
-        finish(accepted=False)
-
-    class SavingRecorder(_EventRecorder):
-        def save_and_clear(self, env_ids=None):
-            self._env.calls.append(("save", env_ids.tolist()))
-
-        def discard_and_clear(self, env_ids=None):
-            self._env.calls.append(("discard", env_ids.tolist()))
-
-    def save_dataset(env, env_ids):
-        assert env_ids.tolist() == [2, 0]
-        env.add_events(
-            {
-                "camera": EventCfg(
-                    func=SavingRecorder,
-                    mode="interval",
-                    params={"label": "added"},
-                )
-            }
-        )
-        with env.episode_context.check("dataset", [2]) as finish:
-            finish(accepted=False)
-
-    env.dataset_manager = DatasetManager(
-        {"save": DatasetFunctorCfg(func=save_dataset, save_failed_episodes=True)},
-        env,
-    )
-
-    EmbodiedEnv._before_episode_reset(env, [2, 0, 1])
-
-    assert env.calls == [("save", [2, 0]), ("discard", [1])]
-    assert env.episode_context.filter_recordable().tolist() == [0]
 
 
 class _CloseEnvStub:

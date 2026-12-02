@@ -26,6 +26,7 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.rl._module_modes import _restore_module_modes
 from embodichain.learning.rl.utils import (
     dict_to_tensordict,
     flatten_observation_groups,
@@ -295,8 +296,7 @@ def evaluate_episodes(
             current_return[done_indices] = 0.0
             current_length[done_indices] = 0
     finally:
-        for module, training in previous_modes:
-            module.training = training
+        _restore_module_modes(previous_modes)
 
     result = {
         "eval/avg_reward": float(np.mean(returns)),

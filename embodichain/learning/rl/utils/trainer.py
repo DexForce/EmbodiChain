@@ -343,7 +343,7 @@ class Trainer:
                     )
                 )
 
-        def flush_metrics(steps_per_frame: int) -> None:
+        def flush_metrics(steps_per_frame: int, *, ignore_errors: bool = False) -> None:
             for frame, log_dict in zip(
                 metric_steps, self._materialize_log_dicts(metric_snapshots)
             ):
@@ -353,7 +353,11 @@ class Trainer:
                         self.writer, log_dict, step, ignore_errors=True
                     )
                 if self.use_wandb and log_dict:
-                    wandb.log(log_dict, step=step)
+                    try:
+                        wandb.log(log_dict, step=step)
+                    except Exception:
+                        if not ignore_errors:
+                            raise
 
         rollout = self.buffer.start_rollout()
         try:
@@ -401,7 +405,9 @@ class Trainer:
             )
             self.global_step += int(delta_tensor.item())
         self._record_episode_stats(rollout)
-        flush_metrics((self.global_step - start_step) // self.buffer_size)
+        flush_metrics(
+            (self.global_step - start_step) // self.buffer_size, ignore_errors=True
+        )
 
     def _record_episode_stats(
         self, rollout: TensorDict, *, synchronize: bool = True

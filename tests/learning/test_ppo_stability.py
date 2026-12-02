@@ -229,6 +229,85 @@ def test_compute_losses_matches_objective_without_training_side_effects(
         torch.testing.assert_close(batch[key], original_batch[key], rtol=0, atol=0)
 
 
+def test_compute_losses_detaches_graph_connected_reference_targets() -> None:
+    policy = _policy()
+    with torch.no_grad():
+        policy.actor.weight.fill_(0.2)
+        policy.actor.bias.zero_()
+    reference = deepcopy(policy)
+    batch = TensorDict(
+        {
+            "obs": torch.tensor([[1.0, 2.0], [2.0, 1.0]]),
+            "critic_obs": torch.ones(2, 3),
+            "action": torch.ones(2, 1),
+            "advantage": torch.ones(2, requires_grad=True),
+        },
+        batch_size=[2],
+    )
+    previous = policy.evaluate_actions(batch)
+    batch["sample_log_prob"] = previous["sample_log_prob"]
+    # The clipped-value branch is active: current V is 0.4 above old V, and
+    # the target is 1.0 above current V. Old V and the return must remain fixed.
+    batch["value"] = previous["value"] - 0.4
+    batch["return"] = previous["value"] + 1.0
+    target_names = ("sample_log_prob", "return", "value", "advantage")
+    for name in target_names:
+        batch[name].retain_grad()
+    detached = batch.detach().clone()
+    actual = _algorithm(policy, use_clipped_value_loss=True, ent_coef=0.0)
+    expected = _algorithm(reference, use_clipped_value_loss=True, ent_coef=0.0)
+
+    actual_losses = actual.compute_losses(batch)
+    expected_losses = expected.compute_losses(detached)
+    for name in expected_losses:
+        torch.testing.assert_close(actual_losses[name], expected_losses[name])
+    actual_losses["total"].backward()
+    expected_losses["total"].backward()
+
+    assert policy.actor.weight.grad.abs().sum() > 0
+    for parameter, expected_parameter in zip(
+        policy.parameters(), reference.parameters()
+    ):
+        torch.testing.assert_close(parameter.grad, expected_parameter.grad)
+    assert all(batch[name].grad is None for name in target_names)
+
+
+@pytest.mark.parametrize("customization", ["single_element", "inplace_return"])
+def test_custom_auxiliary_preserves_scalar_update_and_reference_targets(
+    customization: str,
+) -> None:
+    policy = _policy()
+    custom = deepcopy(policy)
+    policy.auxiliary_loss = (
+        lambda batch, evaluated: evaluated["action_mean"].square().mean()
+    )
+
+    def auxiliary(batch, evaluated):
+        if customization == "inplace_return":
+            batch["return"].sub_(batch["return"].mean())
+        loss = evaluated["action_mean"].square().mean()
+        return loss.reshape(1) if customization == "single_element" else loss
+
+    custom.auxiliary_loss = auxiliary
+    env = _NormalizationEnv()
+    rollout = SyncCollector(env, policy, env.device).collect(
+        2, RolloutBuffer(2, 2, 2, 1, env.device, critic_obs_dim=3).start_rollout()
+    )
+    expected = _algorithm(policy, n_epochs=2, batch_size=4, auxiliary_coef=0.1)
+    actual = _algorithm(custom, n_epochs=2, batch_size=4, auxiliary_coef=0.1)
+
+    torch.random.default_generator.manual_seed(31)
+    expected_metrics = expected.update(rollout)
+    torch.random.default_generator.manual_seed(31)
+    actual_metrics = actual.update(rollout)
+
+    assert actual_metrics == pytest.approx(expected_metrics)
+    torch.testing.assert_close(custom.state_dict(), policy.state_dict(), rtol=0, atol=0)
+    torch.testing.assert_close(
+        actual.optimizer.state_dict(), expected.optimizer.state_dict(), rtol=0, atol=0
+    )
+
+
 @pytest.mark.parametrize(
     "mutated_field", ["sample_log_prob", "return", "value", "advantage"]
 )
@@ -1110,6 +1189,10 @@ def test_single_timeout_critic_inference_restores_mode_and_batchnorm(
     """One timeout uses fixed statistics and restores modes on failure."""
 
     class Critic(nn.Sequential):
+        def train(self, mode=True):
+            self.inference_enabled = not mode
+            return super().train(mode)
+
         def forward(self, value):
             if not self.training and fail_terminal:
                 raise OSError("terminal critic failed")
@@ -1158,6 +1241,7 @@ def test_single_timeout_critic_inference_restores_mode_and_batchnorm(
         # Only ordinary full-batch action/final-value calls update statistics.
         assert critic[0].num_batches_tracked == 2
     assert all(module.training for module in policy.modules())
+    assert not critic.inference_enabled
 
 
 @pytest.mark.parametrize("compact", [False, True])

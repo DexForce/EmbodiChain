@@ -124,6 +124,14 @@ def test_temporal_actor_matches_adaptive_pool_outputs_and_gradients(
     actor = _policy(contact_points=0, history_length=history_length).actor
     reference = deepcopy(actor)
     reference.encoder.pool = torch.nn.AdaptiveAvgPool1d(3)
+
+    def pooled_encoder(frames):
+        encoder = reference.encoder
+        transformed = encoder.frame_transform(frames.transpose(1, 2)[:, 1:])
+        temporal = encoder.temporal_convolution(transformed.transpose(1, 2))
+        return encoder.projection(encoder.pool(temporal).flatten(start_dim=1))
+
+    reference.encoder.forward = pooled_encoder
     observation = torch.randn(2, actor.input_dim, requires_grad=True)
     reference_observation = observation.detach().clone().requires_grad_(True)
 
@@ -615,6 +623,9 @@ def test_composed_checkpoint_continues_optimizer_state(tmp_path):
         )
 
     original = trainer(tmp_path / "original")
+    # Reproduce the pre-optimization H30 checkpoint's parameterless module.
+    # Tensor-only equality cannot detect a changed checkpoint module identity.
+    original.policy.actor.encoder.pool = torch.nn.AdaptiveAvgPool1d(3)
     original.train(6)
     fixed = original.collector.collect(3, original.buffer.start_rollout()).clone()
     path = original.save_checkpoint()

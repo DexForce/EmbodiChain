@@ -170,8 +170,13 @@ def _runtime(env: Environment, policy: Policy | None = None) -> PolicyRuntime:
 
 
 def test_viewer_adapter_uses_the_shared_deterministic_inference_chain():
+    class ModeTrackingNormalizer(torch.nn.BatchNorm1d):
+        def train(self, mode=True):
+            self.inference_enabled = not mode
+            return super().train(mode)
+
     policy = Policy()
-    policy.normalizer = torch.nn.BatchNorm1d(2)
+    policy.normalizer = ModeTrackingNormalizer(2)
     observation = {"policy": torch.tensor([[0.25, 0.75]])}
     expected = infer_policy_action(policy, observation, device="cpu", num_envs=1)
     adapter = EmbodiChainTaskPolicyAdapter(policy, torch.device("cpu"))
@@ -187,6 +192,7 @@ def test_viewer_adapter_uses_the_shared_deterministic_inference_chain():
     adapter.close()
     assert not policy.training
     assert policy.normalizer.training
+    assert not policy.normalizer.inference_enabled
     # Once restored, another close must not overwrite later caller changes.
     policy.train()
     policy.normalizer.eval()

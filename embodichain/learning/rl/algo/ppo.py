@@ -108,10 +108,11 @@ class PPO(BaseAlgorithm[TensorDict]):
             batch: Transition minibatch with the policy's evaluation inputs and
                 ``sample_log_prob``, ``return``, ``advantage`` and ``value`` from
                 the rollout. Scalar targets have shape ``[batch_size]``.
-                Advantages are detached and normalized here only when
-                ``normalize_advantage_per_mini_batch`` is enabled. Otherwise,
-                they are used as supplied; :meth:`update` normalizes them over
-                the complete rollout before forming minibatches.
+                Reference likelihoods, returns, values and advantages are
+                detached from their source graphs. Advantages are normalized
+                here only when ``normalize_advantage_per_mini_batch`` is
+                enabled. Otherwise, they are used as supplied; :meth:`update`
+                normalizes them over the complete rollout before minibatching.
 
         Returns:
             Differentiable scalar tensors named ``total``, ``actor``, ``value``,
@@ -213,21 +214,21 @@ class PPO(BaseAlgorithm[TensorDict]):
         self, batch: TensorDict, *, mutates_inputs: bool
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Prepare rollout targets before policy evaluation can mutate inputs."""
-        old_logprobs = batch["sample_log_prob"]
-        returns = batch["return"]
-        old_values = batch["value"]
+        old_logprobs = batch["sample_log_prob"].detach()
+        returns = batch["return"].detach()
+        old_values = batch["value"].detach()
         if mutates_inputs:
             old_logprobs = old_logprobs.clone()
             returns = returns.clone()
             old_values = old_values.clone()
-        advantages = batch["advantage"]
+        advantages = batch["advantage"].detach()
         if self.cfg.normalize_advantage_per_mini_batch:
             advantages = (advantages - advantages.mean()) / (
                 advantages.std(unbiased=advantages.numel() > 1) + 1e-8
             )
         elif mutates_inputs:
             advantages = advantages.clone()
-        return old_logprobs, returns, advantages.detach(), old_values
+        return old_logprobs, returns, advantages, old_values
 
     def _compute_losses(
         self,
@@ -251,6 +252,9 @@ class PPO(BaseAlgorithm[TensorDict]):
             if self.cfg.auxiliary_coef
             else actor.new_zeros(())
         )
+        if auxiliary.numel() != 1:
+            raise ValueError("auxiliary_loss must return a single-element tensor.")
+        auxiliary = auxiliary.reshape(())
         total = (
             actor
             + self.cfg.vf_coef * value

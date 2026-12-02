@@ -257,6 +257,9 @@ an every-step recording event; an explicit fps fixes the output cadence.
 Reset commits or discards frames via `save_and_clear` / `discard_and_clear`.
 No-argument `flush()` completes already committed writes without submitting live
 frames or closing capture; asynchronous failures keep owned jobs for retry.
+Every committed job is submitted before waiting, so one failed write does not
+strand other rows during finalization. Camera commits recheck eligibility after
+dataset callbacks and discard frames from newly rejected rows.
 `EmbodiedEnv.flush_recordings()` additionally discards unfinished live frames,
 providing a reusable evaluation boundary. `finalize()` remains a close operation.
 Close discards uncommitted frames, so a host ending without reset must explicitly
@@ -268,6 +271,8 @@ preserving old instances, counters and random streams. Names (including disabled
 entries) cannot be reused. Only new startup events run immediately; late
 `prestartup` events are rejected. Successfully installed terms remain owned by
 the environment if a later constructor fails, so host cleanup can release them.
+Callback additions join subsequent dispatches. Reset hooks and the following
+reset-mode apply share the event membership captured before those hooks.
 
 ## Change sites and validation
 

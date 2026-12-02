@@ -181,13 +181,16 @@ class _TemporalEncoder(nn.Module):
                 raise ValueError("history_length is too short for the export encoder.")
             layers.extend((nn.Conv1d(channels, channels, kernel, stride), nn.ReLU()))
         self.temporal_convolution = nn.Sequential(*layers)
-        self.pool = nn.Identity() if length == 3 else nn.AdaptiveAvgPool1d(3)
+        # Keep the registered module identity compatible with saved checkpoints.
+        self.pool = nn.AdaptiveAvgPool1d(3)
         self.projection = nn.Linear(channels * 3, latent_dim)
 
     def forward(self, frames: torch.Tensor) -> torch.Tensor:
         transformed = self.frame_transform(frames.transpose(1, 2)[:, 1:])
         temporal = self.temporal_convolution(transformed.transpose(1, 2))
-        return self.projection(self.pool(temporal).flatten(start_dim=1))
+        if temporal.shape[-1] != 3:
+            temporal = self.pool(temporal)
+        return self.projection(temporal.flatten(start_dim=1))
 
 
 class TemporalActor(nn.Module):

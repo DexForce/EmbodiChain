@@ -145,6 +145,7 @@ class EventManager(ManagerBase):
         self._functor_invocation_counts: dict[tuple[str, str, str], int] = {}
         self._seed_revision = 0
         self._interval_functor_step_count: list[torch.Tensor] = []
+        self._reset_dispatch_count: int | None = None
 
         cfg_seed = getattr(getattr(env, "cfg", None), "seed", None)
         self._seed = (
@@ -218,11 +219,20 @@ class EventManager(ManagerBase):
     """
 
     def reset(self, env_ids: Union[Sequence[int], None] = None) -> dict[str, float]:
-        # call all functors that are classes
-        for mode, functor_cfgs in self._mode_functor_cfgs.items():
-            for functor_name, functor_cfg in zip(
-                self._mode_functor_names[mode], functor_cfgs
-            ):
+        # Callbacks may attach events. Freeze every mode before invoking any
+        # callback so new declarations join the next dispatch.
+        functor_counts = [
+            (mode, len(cfgs)) for mode, cfgs in self._mode_functor_cfgs.items()
+        ]
+        # EmbodiedEnv follows manager reset hooks with apply("reset"). Keep
+        # both phases on the same membership so a newly attached term cannot
+        # run before receiving its first reset hook.
+        self._reset_dispatch_count = len(self._mode_functor_cfgs.get("reset", ()))
+        interval_count = len(self._mode_functor_cfgs.get("interval", ()))
+        for mode, count in functor_counts:
+            for index in range(count):
+                functor_name = self._mode_functor_names[mode][index]
+                functor_cfg = self._mode_functor_cfgs[mode][index]
                 if isinstance(functor_cfg.func, Functor):
                     with self._functor_seed_scope(
                         phase="reset",
@@ -231,7 +241,8 @@ class EventManager(ManagerBase):
                     ):
                         functor_cfg.func.reset(env_ids=env_ids)
 
-        for index, cfg in enumerate(self._mode_functor_cfgs.get("interval", [])):
+        for index in range(interval_count):
+            cfg = self._mode_functor_cfgs["interval"][index]
             if not cfg.is_global:
                 ids = slice(None) if env_ids is None else env_ids
                 self._interval_functor_step_count[index][ids] = 0
@@ -299,11 +310,14 @@ class EventManager(ManagerBase):
                 " as the environment indices are computed based on the time left for each environment."
             )
 
-        # iterate over all the event functors
-        for index, (functor_name, functor_cfg) in enumerate(
-            zip(self._mode_functor_names[mode], self._mode_functor_cfgs[mode])
-        ):
-            functor_cfg: EventCfg
+        # An event attached by a callback starts with the next dispatch.
+        count = len(self._mode_functor_names[mode])
+        if mode == "reset" and self._reset_dispatch_count is not None:
+            count = self._reset_dispatch_count
+            self._reset_dispatch_count = None
+        for index in range(count):
+            functor_name = self._mode_functor_names[mode][index]
+            functor_cfg = self._mode_functor_cfgs[mode][index]
             if mode == "interval":
                 self._interval_functor_step_count[index] += 1
 
@@ -383,6 +397,9 @@ class EventManager(ManagerBase):
         Names and entry types are checked before constructing any functor.
         Declarations are copied. If a later constructor fails, earlier appended
         events remain owned by this manager for environment cleanup.
+        Events added by a callback do not join the reset or apply dispatch
+        already in progress. Reset hooks and their following reset-mode apply
+        share the same event membership.
         """
         if named_cfg is None:
             return

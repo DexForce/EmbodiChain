@@ -22,6 +22,7 @@ from contextlib import nullcontext
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.rl._module_modes import _restore_module_modes
 from embodichain.learning.rl.utils import (
     dict_to_tensordict,
     flatten_observation_groups,
@@ -232,8 +233,7 @@ class SyncCollector(BaseCollector):
             self.policy.eval()
             self.policy.get_value(terminal_td)
         finally:
-            for module, training in modes:
-                module.training = training
+            _restore_module_modes(modes)
         rollout["timeout_value"][env_ids, step_idx] = terminal_td["value"][env_ids].to(
             rollout["timeout_value"].dtype
         )

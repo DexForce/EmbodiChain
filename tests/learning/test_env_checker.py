@@ -263,6 +263,29 @@ def test_rejects_malformed_sample_and_closes_environment(
     assert env.closed
 
 
+@pytest.mark.parametrize(("ids", "valid"), [([0], False), ([1, 0], True)])
+def test_terminal_mask_requires_available_rows_but_can_exclude_them(ids, valid):
+    env = _Environment()
+    original_step = env.step
+
+    def step(action):
+        result = original_step(action)
+        # Row 1 is marked valid for bootstrap and must have an observation.
+        result[4]["terminal_env_ids"] = torch.tensor(ids)
+        result[4]["terminal_observation"] = env._observation(len(ids))
+        return result
+
+    env.step = step
+    if valid:
+        check_learning_env(lambda: env)
+    else:
+        with pytest.raises(
+            ValueError, match="terminal_observation_mask.*terminal_env_ids"
+        ):
+            check_learning_env(lambda: env)
+    assert env.closed
+
+
 def test_cleanup_failure_preserves_original_check_error():
     env = _Environment(failure="close")
     env.single_observation_space = spaces.Box(-1.0, 1.0, (3,), dtype=np.float32)

@@ -815,7 +815,10 @@ def test_resume_checks_training_events_but_allows_evaluation_output_changes(tmp_
     """Enabled training events change the task even outside the Gym declaration."""
     config = _config("ppo")
     config["trainer"]["events"] = {
-        "train": {"randomize": {"func": "randomize", "interval_step": 2}},
+        "train": {
+            "randomize": {"func": "randomize", "interval_step": 2},
+            "clamp": {"func": "clamp", "interval_step": 2},
+        },
         "eval": {"video": {"func": "record_camera_data", "params": {}}},
     }
     gym_config = {"id": "EmbodiedEnv-v1"}
@@ -830,7 +833,10 @@ def test_resume_checks_training_events_but_allows_evaluation_output_changes(tmp_
     restored.load_checkpoint(path)
     assert restored.global_step == source.global_step
 
-    for events in ({}, {"randomize": {"func": "randomize", "interval_step": 3}}):
+    changed_interval = deepcopy(config["trainer"]["events"]["train"])
+    changed_interval["randomize"]["interval_step"] = 3
+    reordered = dict(reversed(config["trainer"]["events"]["train"].items()))
+    for events in ({}, changed_interval, reordered):
         incompatible = _trainer(tmp_path / "incompatible")
         candidate["trainer"]["events"]["train"] = events
         incompatible._checkpoint_context = _checkpoint_context(candidate, gym_config)

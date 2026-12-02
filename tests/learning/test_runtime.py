@@ -309,6 +309,8 @@ def test_runtime_construction_failure_closes_environment(monkeypatch, kind, erro
     env = GymEnvironment()
     fail_policy = Mock(side_effect=error_type("policy construction failed"))
     if kind == "learning":
+        # Lightweight backends may expose a simulator while retaining close().
+        env.sim = object()
         monkeypatch.setattr(
             runtime, "_build_learning_environment", Mock(return_value=("example", env))
         )
@@ -331,6 +333,23 @@ def test_runtime_construction_failure_closes_environment(monkeypatch, kind, erro
 
     with pytest.raises(error_type, match="policy construction failed"):
         build()
+    assert env.closed == 1
+
+
+def test_learning_runtime_close_keeps_protocol_signature(monkeypatch):
+    runtime = importlib.import_module("embodichain.learning.rl.runtime")
+    env = GymEnvironment()
+    env.sim = object()
+    monkeypatch.setattr(
+        runtime, "_build_learning_environment", Mock(return_value=("example", env))
+    )
+    monkeypatch.setattr(runtime, "_build_learning_policy", Mock(return_value=object()))
+
+    built = runtime.build_learning_policy_runtime(
+        {"policy": {}}, device=torch.device("cpu"), num_envs=1
+    )
+    built.close()
+
     assert env.closed == 1
 
 

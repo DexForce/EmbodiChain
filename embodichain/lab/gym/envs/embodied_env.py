@@ -2279,7 +2279,6 @@ class EmbodiedEnv(BaseEnv):
         # (including asynchronous snapshots). The existing state buffer retains
         # the source episode's initial state even when training exports fragments.
         _traj_buffer = getattr(self, "_traj_buffer", None)
-        # Save callbacks may add recorders or change the live eligibility state.
         valid_recording_ids = self.episode_context.filter_recordable(env_ids_to_process)
         terminal_outcomes = {}
         if getattr(self, "_demo_episode_metadata", None):
@@ -2361,17 +2360,28 @@ class EmbodiedEnv(BaseEnv):
         if self.cfg.events and self.event_manager is not None:
             from embodichain.lab.gym.envs.managers.record import record_camera_data
 
+            camera_recording_ids = None
             with self._profiler.section("record_camera_save"):
                 for mode_cfgs in self.event_manager._mode_functor_cfgs.values():
                     for functor_cfg in mode_cfgs:
                         if isinstance(functor_cfg.func, record_camera_data):
-                            if save_data and valid_recording_ids.numel():
+                            # Dataset callbacks may attach cameras or reject more
+                            # rows. Refresh eligibility only when a camera saves.
+                            if save_data and camera_recording_ids is None:
+                                camera_recording_ids = (
+                                    self.episode_context.filter_recordable(
+                                        env_ids_to_process
+                                    )
+                                )
+                            if save_data and camera_recording_ids.numel():
                                 functor_cfg.func.save_and_clear(
-                                    env_ids=valid_recording_ids
+                                    env_ids=camera_recording_ids
                                 )
                             discard_ids = (
                                 env_ids_to_process[
-                                    ~torch.isin(env_ids_to_process, valid_recording_ids)
+                                    ~torch.isin(
+                                        env_ids_to_process, camera_recording_ids
+                                    )
                                 ]
                                 if save_data
                                 else env_ids_to_process
