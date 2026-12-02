@@ -104,6 +104,9 @@ worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:W
 "embodichain.atomic_skills" = "embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter"
 "embodichain.act" = "embodichain.lab.sim.dexsim_session.act:ACTAdapter"
 
+[project.entry-points."embodichain.motion_profiles"]
+"newton-anymal-c-velocity" = "embodichain.extensions.motion_profiles.anymal_c:build_profile"
+
 [project.entry-points."embodichain.tasks"]
 official_tasks = "embodichain.extensions.tasks"
 

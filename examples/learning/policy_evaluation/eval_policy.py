@@ -24,8 +24,6 @@ from pathlib import Path
 
 __all__ = ["example_arguments", "main"]
 
-EXAMPLE_ROOT = Path(__file__).resolve().parent
-REPOSITORY_ROOT = EXAMPLE_ROOT.parents[2]
 DEFAULT_CACHE = Path.home() / ".cache/embodichain/examples/anymal_c_velocity"
 
 
@@ -53,18 +51,13 @@ def example_arguments(argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Register the local Profile and run visual policy evaluation.
+    """Run visual policy evaluation of the installed ANYmal-C Profile.
 
     Args:
         argv: Evaluation options. Uses command-line arguments when omitted.
     """
-    if str(REPOSITORY_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPOSITORY_ROOT))
-
-    from anymal_c import register
     from embodichain.learning.rl.policy_evaluation.cli import cli
 
-    register()
     cli(example_arguments(sys.argv[1:] if argv is None else argv))
 
 

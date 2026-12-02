@@ -102,11 +102,8 @@ class RP1StepUpAdapter:
             )
         )
 
-    def reset(self, frame: EvaluationFrame) -> None:
-        """Start the reference from a validated, already populated carrying scene."""
-        from dexsim.engine.newton_physics.backend_registry import get_newton_backend
-
-        scene = frame.observation
+    def bind(self, scene) -> None:
+        """Require the populated carrying scene: payload, step and wrist welds."""
         if (
             scene is None
             or (scene.get_solver_diagnostics() or {}).get("solver_type") != "dexuni"
@@ -130,17 +127,10 @@ class RP1StepUpAdapter:
             pose[2, 3] + height / 2, 0.48, atol=0.002
         ):
             raise ValueError("Expected the 0.48 m step")
-        solver = get_newton_backend(scene.world).mujoco_solver
-        if solver is None:
-            raise ValueError("Missing MuJoCo partition")
-        model = solver.mj_model
         pairs = [
-            (
-                model.body(int(model.eq_obj1id[i])).name,
-                model.body(int(model.eq_obj2id[i])).name,
-            )
-            for i in range(model.neq)
-            if model.eq_active0[i] and model.eq_type[i] == mujoco.mjtEq.mjEQ_WELD
+            (weld["body1"], weld["body2"])
+            for weld in scene.get_weld_constraints()
+            if weld["enabled"]
         ]
         crate_name = crate.object_desc.name
         for wrist in self.actor.keypoint_names[2:4]:
@@ -150,6 +140,9 @@ class RP1StepUpAdapter:
                 for a, b in pairs
             ):
                 raise ValueError(f"Missing wrist-to-payload weld for {wrist}")
+
+    def reset(self, frame: EvaluationFrame) -> None:
+        """Start the reference from the carrying stance."""
         robot = frame.robot_state
         if (
             robot is None

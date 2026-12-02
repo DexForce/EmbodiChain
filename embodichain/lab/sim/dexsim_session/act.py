@@ -27,7 +27,7 @@ visual ACT example's observation and action contract inside a Runtime session:
   ``[lower, upper]`` of the configured gripper joints, as
   ``gripper.parallel@1`` does in continuous mode.
 
-The camera is created in the session Scene on first reset. Its configuration
+DexSim creates and renders the camera for the adapter. Its configuration
 mirrors an EmbodiChain camera sensor: ``width``, ``height``, ``intrinsics``
 ``[fx, fy, cx, cy]`` and ``extrinsics`` ``{eye, target, up}`` in world
 coordinates.
@@ -80,12 +80,18 @@ class ACTAdapter:
         self.device = str(config.get("device", "cpu"))
         self.camera_cfg = dict(config["camera"])
         self.gripper_cfg = dict(config.get("gripper", {}))
-        self.camera = None
         self.last: dict[str, float] = {}
 
     def setup(self, context: PolicyContext) -> None:
+        self.context = context
+        self.observe_cameras = {"camera": _camera_spec(self.camera_cfg)}
         self.model = load_act_policy(self.path, self.device)
         schema = self.model.metadata["schema"]
+        if not np.isclose(context.policy_dt, schema["action"]["step_dt"]):
+            raise ValueError(
+                f"ACT was trained at step_dt={schema['action']['step_dt']}, "
+                f"attached at policy_dt={context.policy_dt}"
+            )
         self.joint_names = context.robot.joint_names
         self.state_index = [
             self.joint_names.index(name) for name in schema["observation"]["names"]
@@ -111,19 +117,17 @@ class ACTAdapter:
                 np.asarray(self.gripper_cfg["upper"], np.float32), (len(joints),)
             )
 
+    def bind(self, scene: Any) -> None:
+        robot = scene.get_articulation(self.context.robot.path)
+        limits = np.asarray(robot.get_joint_position_limits(), np.float32)
+        self.arm_low = np.asarray([limits[j, 0] for _, j in self.arm], np.float32)
+        self.arm_high = np.asarray([limits[j, 1] for _, j in self.arm], np.float32)
+
     def reset(self, frame: EvaluationFrame) -> None:
-        if self.camera is None:
-            scene = frame.observation
-            self.camera = _add_camera(scene, self.camera_cfg)
-            robot = scene.get_articulation(frame.task_state["robot"])
-            limits = np.asarray(robot.get_joint_position_limits(), np.float32)
-            self.arm_low = np.asarray([limits[j, 0] for _, j in self.arm], np.float32)
-            self.arm_high = np.asarray([limits[j, 1] for _, j in self.arm], np.float32)
         self.model.reset()
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
-        self.camera.render()
-        pixels = np.asarray(self.camera.get_rgb_map())[..., :3]
+        pixels = np.asarray(frame.observation["camera"]["rgb"])[..., :3]
         rgb = torch.from_numpy(np.ascontiguousarray(pixels)).permute(2, 0, 1)
         rgb = rgb.unsqueeze(0).to(self.device)
         state = torch.as_tensor(
@@ -158,21 +162,20 @@ class ACTAdapter:
         self.model = None
 
 
-def _add_camera(scene: Any, cfg: dict[str, Any]):
-    """Create and aim a headless session camera like an EmbodiChain sensor."""
+def _camera_spec(cfg: dict[str, Any]):
+    """A headless camera aimed like an EmbodiChain sensor, as the CameraDesc
+    and world pose DexSim creates it from."""
     from dexsim.spawn import CameraDesc
 
     fx, fy, cx, cy = (float(value) for value in cfg["intrinsics"])
-    camera = scene.add_camera(
-        CameraDesc(
-            name=str(cfg.get("name", "act_camera")),
-            width=int(cfg["width"]),
-            height=int(cfg["height"]),
-            headless=True,
-            intrinsic=np.asarray(
-                [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]], np.float32
-            ),
-        )
+    desc = CameraDesc(
+        name=str(cfg.get("name", "act_camera")),
+        width=int(cfg["width"]),
+        height=int(cfg["height"]),
+        headless=True,
+        intrinsic=np.asarray(
+            [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]], np.float32
+        ),
     )
     # Same pose as an EmbodiChain Camera sensor's look_at: the view frame
     # from look_at_to_pose, converted to the OpenGL camera convention.
@@ -182,6 +185,4 @@ def _add_camera(scene: Any, cfg: dict[str, Any]):
     )[0]
     pose[:3, 1] = -pose[:3, 1]
     pose[:3, 2] = -pose[:3, 2]
-    camera.set_world_pose(pose.numpy())
-    camera.open_camera()
-    return camera
+    return desc, pose.numpy()

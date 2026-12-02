@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import warnings
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -55,7 +56,7 @@ def attach_motion_profile(
     configs: Mapping[str, str | Path] | None = None,
     device: str = "cpu",
     config: Mapping[str, Any] | None = None,
-    apply_drive_control: bool = True,
+    apply_drive_control: bool = False,
     gpu_id: int = 0,
 ) -> dict[str, Any]:
     """Build a registered Motion Profile and attach it to ``robot``.
@@ -69,7 +70,8 @@ def attach_motion_profile(
         configs: Optional named training configs for the provider.
         device: PyTorch inference device for the adapter.
         config: Adapter configuration overrides.
-        apply_drive_control: Apply the Spec's joint drive settings to the robot.
+        apply_drive_control: Apply the Spec's joint drive settings to the robot;
+            by default the host's drives are kept.
         gpu_id: GPU index for ONNX models opened by the adapter.
 
     Returns:
@@ -121,6 +123,13 @@ def run(
     """
     from dexsim.kit.motion_policy.session_control import control_hub
 
+    if provider is not None or provider_path is not None:
+        warnings.warn(
+            "provider and provider_path are deprecated; install the profile "
+            "as an embodichain.motion_profiles entry point",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     if provider_path is not None and provider_path not in sys.path:
         sys.path.insert(0, provider_path)
     if provider is not None and profile not in motion_profile_names():

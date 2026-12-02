@@ -16,16 +16,18 @@
 
 """Atomic Skills as a DexSim ControlHub controller for one session robot.
 
-:class:`AtomicSkillAdapter` follows DexSim's Policy Adapter protocol. On first
-reset it binds an EmbodiChain :class:`~embodichain.lab.sim.objects.Robot` to the
+:class:`AtomicSkillAdapter` follows DexSim's Policy Adapter protocol. At bind
+it binds an EmbodiChain :class:`~embodichain.lab.sim.objects.Robot` to the
 session's existing articulation (no spawn configuration is applied) and builds
 an :class:`~embodichain.lab.sim.atomic_skills.AtomicSkillEngine` for it.
 
 Each new ``command`` is planned once with ``AtomicSkillEngine.compile`` on the
 controller's control grid; the adapter then emits one trajectory sample per
 control period and holds the final pose. It stays attached between skills, so
-skills can be sent one after another. ``status()`` reports ``idle``,
-``running``, ``succeeded`` or ``failed`` with the planning error.
+skills can be sent one after another. ``busy()`` is true while a trajectory
+plays; ``report()`` gives ``state`` (``idle``, ``running``, ``done`` once the
+last target was sent, or ``failed`` with the planning error) and progress.
+Neither checks the physical outcome; read the object state for that.
 
 Command ``controls``::
 
@@ -52,11 +54,13 @@ cleared on reset; it is planned, not physically verified.
 
 Adapter configuration: ``robot_cfg`` (registry ID) with optional ``variant``,
 or ``robot_cfg_factory`` (``module:function`` returning a ``RobotCfg``) with
-``robot_cfg_kwargs``; ``planner`` (``trapezoidal``, ``toppra`` or ``curobo``);
+``robot_cfg_kwargs``, or neither: the scene robot's own URDF with
+``arm_joints`` (arm joint names), ``end_link`` (link the arm IK targets) and
+``gripper.joints``; ``planner`` (``trapezoidal``, ``toppra`` or ``curobo``);
 ``motion_part`` (default ``arm``); ``grasp_part`` (default ``eef``) with
 ``gripper: {open: [...], grasp: [...]}`` joint commands, required by
-``pick_up``/``place``; and ``device``. Every dynamic rigid body of the Scene
-at first reset is observable by ``object`` path.
+``pick_up``/``place``; and ``device``. Every dynamic rigid body and
+single-link articulation of the Scene at bind is observable by ``object`` path.
 """
 
 from __future__ import annotations
@@ -190,35 +194,36 @@ def bind_session_robot(
 
 
 class SessionRigidObject:
-    """A DexSim rigid body seen as an Atomic Skill scene entity."""
+    """A movable DexSim object seen as an Atomic Skill scene entity."""
 
-    def __init__(self, handle: Any, device: torch.device) -> None:
-        self.handle = handle
+    def __init__(self, uid: str, pose: Any, device: torch.device) -> None:
+        self.uid = uid
         self.device = device
-
-    @property
-    def uid(self) -> str:
-        return self.handle.path
+        self.pose = pose
 
     def get_local_pose(self, to_matrix: bool = False) -> torch.Tensor:
-        pose = torch.as_tensor(
-            np.asarray(self.handle.get_local_pose()), device=self.device
-        )
+        pose = torch.as_tensor(np.asarray(self.pose), device=self.device)
         return pose.to(torch.float32).reshape(1, 4, 4)
 
 
 def session_rigid_objects(
     scene: Any, device: str | torch.device = "cpu"
 ) -> dict[str, SessionRigidObject]:
-    """Every dynamic rigid body of ``scene``, keyed by its path."""
-    from dexsim.scene import SpawnedRigidBody
+    """Dynamic rigid bodies and single-link articulations of ``scene``, keyed
+    by path."""
+    from dexsim.scene import SpawnedArticulation, SpawnedRigidBody
 
     return {
-        handle.path: SessionRigidObject(handle, torch.device(device))
+        handle.path: SessionRigidObject(
+            handle.path, handle.get_world_pose(), torch.device(device)
+        )
         for handle in scene.handles.values()
-        if isinstance(handle, SpawnedRigidBody)
-        and handle.has_physical_shape()
-        and handle.get_actor_type().name == "DYNAMIC"
+        if (
+            isinstance(handle, SpawnedRigidBody)
+            and handle.has_physical_shape()
+            and handle.get_actor_type().name == "DYNAMIC"
+        )
+        or (isinstance(handle, SpawnedArticulation) and handle.get_dof() == 0)
     }
 
 
@@ -226,11 +231,13 @@ class AtomicSkillAdapter:
     """Move a robot arm with planned Atomic Skills: ``move_end_effector``,
     ``move_joints``, ``pick_up`` and ``place``, alone or as a sequence; each
     command is planned once (IK and trajectory) and played on the control grid,
-    and ``status()["state"]`` reports ``running``, ``succeeded`` or ``failed``.
+    and ``report()["state"]`` reports ``running``, ``done`` or ``failed``.
 
     Configuration, ``controls`` and status fields are described in the module
     documentation.
     """
+
+    observe_objects = True
 
     def __init__(self, request: AdapterRequest) -> None:
         config = dict(request.config)
@@ -238,6 +245,8 @@ class AtomicSkillAdapter:
         self.variant = config.get("variant")
         self.robot_cfg_factory = config.get("robot_cfg_factory")
         self.robot_cfg_kwargs = dict(config.get("robot_cfg_kwargs", {}))
+        self.arm_joints = config.get("arm_joints")
+        self.end_link = config.get("end_link")
         self.planner = str(config.get("planner", "trapezoidal"))
         self.motion_part = str(config.get("motion_part", "arm"))
         self.grasp_part = str(config.get("grasp_part", "eef"))
@@ -253,9 +262,10 @@ class AtomicSkillAdapter:
         self.context = context
         self.joint_names = context.robot.joint_names
 
+    def bind(self, scene: Any) -> None:
+        self._bind(scene, self.context.robot.path)
+
     def reset(self, frame: EvaluationFrame) -> None:
-        if self.engine is None:
-            self._bind(frame.observation, frame.task_state["robot"])
         # -1 makes a command sent before this episode start at the first infer.
         self.revision = -1
         self.trajectory: np.ndarray | None = None
@@ -267,6 +277,7 @@ class AtomicSkillAdapter:
         self.task = None  # symbolic TaskState projected by the last plan
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
+        self._observe(frame)
         revision = frame.task_state["controls_revision"]
         if revision != self.revision:
             self.revision = revision
@@ -279,13 +290,16 @@ class AtomicSkillAdapter:
             self.cursor += 1
             if self.cursor == len(self.trajectory):
                 self.trajectory = None
-                self.state = "succeeded"
+                self.state = "done"
         return PolicyOutput(JointCommand(self.joint_names, position=target))
 
     def metrics(self) -> dict[str, float]:
         return {}
 
-    def status(self) -> dict[str, Any]:
+    def busy(self) -> bool:
+        return self.state == "running"
+
+    def report(self) -> dict[str, Any]:
         return {
             "state": self.state,
             "skills": self.skills,
@@ -300,12 +314,15 @@ class AtomicSkillAdapter:
 
     # ------------------------------------------------------------------
     def _bind(self, scene: Any, path: str) -> None:
-        cfg = resolve_session_robot_cfg(
-            self.robot_cfg,
-            variant=self.variant,
-            factory=self.robot_cfg_factory,
-            factory_kwargs=self.robot_cfg_kwargs,
-        )
+        if self.robot_cfg is None and self.robot_cfg_factory is None:
+            cfg = self._scene_robot_cfg(path)
+        else:
+            cfg = resolve_session_robot_cfg(
+                self.robot_cfg,
+                variant=self.variant,
+                factory=self.robot_cfg_factory,
+                factory_kwargs=self.robot_cfg_kwargs,
+            )
         self.robot = bind_session_robot(scene, path, cfg, device=self.device)
         planner_cfg = _PLANNERS[self.planner](robot_uid=self.robot.uid)
         self.objects = session_rigid_objects(scene, self.device)
@@ -329,29 +346,59 @@ class AtomicSkillAdapter:
         names = list(self.robot.joint_names)
         self.order = [names.index(name) for name in self.joint_names]
 
+    def _scene_robot_cfg(self, path: str) -> RobotCfg:
+        """Configure the scene's own URDF from ``arm_joints``, ``end_link`` and
+        ``gripper.joints``, with a generic IK solver for the arm."""
+        from embodichain.lab.sim.cfg import RobotCfg
+        from embodichain.lab.sim.motion.solvers import PytorchSolverCfg
+
+        if not self.arm_joints or not self.end_link:
+            raise ValueError("Without robot_cfg, set arm_joints and end_link")
+        parts = {self.motion_part: list(self.arm_joints)}
+        if self.gripper is not None and "joints" in self.gripper:
+            parts[self.grasp_part] = list(self.gripper["joints"])
+        return RobotCfg(
+            uid=path.rsplit("/", 1)[-1],
+            control_parts=parts,
+            solver_cfg={self.motion_part: PytorchSolverCfg(end_link_name=self.end_link)},
+        )
+
+    def _observe(self, frame: EvaluationFrame) -> None:
+        """Refresh tracked object poses from the frame's ``objects``."""
+        for path, entry in frame.observation["objects"].items():
+            if path in self.objects:
+                self.objects[path].pose = entry["pose"]
+
     def _start(self, controls: Mapping[str, Any]) -> None:
         """Plan the commanded skills; a planning failure only sets ``failed``."""
-        requests = controls["skills"] if "skills" in controls else [controls]
-        self.skills = [str(request["skill"]) for request in requests]
+        self.skills = []
         self.trajectory = None
         self.cursor = 0
         self.length = 0
         try:
-            invocations = [self._invocation(request) for request in requests]
-            compiled = self.engine.compile(
-                invocations,
-                self.engine.initial_context(
-                    task=self.task, control_dt=self.context.policy_dt
-                ),
+            requests = controls["skills"] if "skills" in controls else [controls]
+            if not requests:
+                raise ValueError("no skills to plan")
+            self.skills = [str(request["skill"]) for request in requests]
+            # Each skill is planned from the state the previous one projects,
+            # so relative goals chain instead of all starting from now.
+            context = self.engine.initial_context(
+                task=self.task, control_dt=self.context.policy_dt
             )
-            if not bool(compiled.plan_success.all()):
-                raise RuntimeError(_failure(compiled))
-            self.task = compiled.projected_context.task
+            positions = []
+            for request in requests:
+                self.planning_qpos = context.robot.qpos
+                compiled = self.engine.compile([self._invocation(request)], context)
+                if not bool(compiled.plan_success.all()):
+                    raise RuntimeError(_failure(compiled))
+                positions.append(compiled.trajectory.positions[0].detach().cpu().numpy())
+                context = compiled.projected_context
+            self.task = context.task
         except Exception as exc:
             self.state = "failed"
             self.error = f"{type(exc).__name__}: {exc}"
             return
-        positions = compiled.trajectory.positions[0].detach().cpu().numpy()
+        positions = np.concatenate(positions)
         self.trajectory = positions[:, self.order].astype(np.float32)
         self.length = len(self.trajectory)
         self.state = "running"
@@ -412,23 +459,28 @@ class AtomicSkillAdapter:
         else:
             # Grasp at the object's centre with the current gripper orientation.
             object_pose = self.objects[path].get_local_pose(to_matrix=True)[0]
-            qpos = self.robot.get_qpos(name=self.motion_part)
-            eef = self.robot.compute_fk(qpos, name=self.motion_part, to_matrix=True)
+            eef = self._planning_pose()
             grasp = eef[0].clone().to(object_pose)
             grasp[:3, 3] = object_pose[:3, 3] + torch.as_tensor(
-                goal.get("offset", (0.0, 0.0, 0.0)), dtype=grasp.dtype
+                goal.get("offset", (0.0, 0.0, 0.0)),
+                dtype=grasp.dtype,
+                device=grasp.device,
             )
             object_to_eef = torch.linalg.inv(object_pose) @ grasp
         return GraspGoal(semantics), PickUpOptions(
             **options, fixed_object_to_eef=object_to_eef.to(self.device)
         )
 
+    def _planning_pose(self) -> torch.Tensor:
+        """End-effector pose where the skill being planned starts."""
+        ids = self.robot.get_joint_ids(name=self.motion_part)
+        qpos = self.planning_qpos[:, ids]
+        return self.robot.compute_fk(qpos, name=self.motion_part, to_matrix=True)
+
     def _pose_goal(self, goal: Mapping[str, Any]) -> torch.Tensor:
         """World-frame ``pose``/``poses``, or an ``offset`` of the current pose."""
         if "offset" in goal:
-            qpos = self.robot.get_qpos(name=self.motion_part)
-            pose = self.robot.compute_fk(qpos, name=self.motion_part, to_matrix=True)
-            pose = pose.clone()
+            pose = self._planning_pose().clone()
             pose[:, :3, 3] += torch.as_tensor(
                 goal["offset"], dtype=pose.dtype, device=pose.device
             )

@@ -125,7 +125,10 @@ def build_profile(request: MotionProfileRequest) -> MotionProfile:
                 "models": {"actor": {"path": str(request.checkpoint)}},
                 "adapter": {
                     "type": "python",
-                    "entrypoint": ("anymal_c.profile:AnymalCVelocityAdapter"),
+                    "entrypoint": (
+                        "embodichain.extensions.motion_profiles.anymal_c:"
+                        "AnymalCVelocityAdapter"
+                    ),
                     "config": {
                         "inference_device": str(request.device),
                         "joint_names": list(_JOINT_NAMES),

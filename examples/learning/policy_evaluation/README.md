@@ -19,10 +19,7 @@ target processing.
 policy_evaluation/
 ├── README.md
 ├── prepare_resources.py
-├── eval_policy.py              # Register the local Profile and run the example
-└── anymal_c/
-    ├── __init__.py             # Register newton-anymal-c-velocity
-    └── profile.py              # Policy Spec and AnymalCVelocityAdapter
+└── eval_policy.py              # Run the installed newton-anymal-c-velocity Profile
 ```
 
 Resource preparation creates this local cache:
@@ -81,8 +78,8 @@ python examples/learning/policy_evaluation/eval_policy.py \
 ```
 
 `eval_policy.py` reads the checkpoint and robot assets from the default cache,
-imports the adjacent `anymal_c/profile.py`, and registers the Profile in the
-current process. Run the script directly from the repository root. To use
+and runs the `newton-anymal-c-velocity` Profile that EmbodiChain installs
+(`embodichain/extensions/motion_profiles/anymal_c.py`). Run the script directly from the repository root. To use
 another cache directory:
 
 ```bash

@@ -14,17 +14,5 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Register the ANYmal-C velocity Motion Profile."""
-
-from __future__ import annotations
-
-from embodichain.learning.rl.policy_evaluation import register_motion_profile
-
-from .profile import PROFILE_ID, build_profile
-
-__all__ = ["register"]
-
-
-def register() -> None:
-    """Register the ANYmal-C velocity Profile for the example process."""
-    register_motion_profile(PROFILE_ID, build_profile)
+"""Motion Profiles shipped with EmbodiChain, registered as
+``embodichain.motion_profiles`` entry points."""
