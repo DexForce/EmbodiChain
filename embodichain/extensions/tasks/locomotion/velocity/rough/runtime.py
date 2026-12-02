@@ -274,8 +274,24 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._last_action_trace = self.action_manager.action_trace()
         return action
 
+    @property
+    def _sample_contacts_per_physics_step(self) -> bool:
+        """Return whether contact histories update after every physics step.
+
+        Implicit-drive tasks step Python decimation at ``physics_dt`` and match
+        reference contact sensors that update at ``physics_dt`` (5 ms). Explicit
+        PD / graph-motor tasks update once per ``step_dt`` control block (20 ms).
+        """
+        override = getattr(self.cfg, "sample_contacts_per_physics_step", None)
+        if override is not None:
+            return bool(override)
+        return (
+            not self.explicit_pd_effort_control
+            and getattr(self, "_graph_motor", None) is None
+        )
+
     def _advance_physics(self) -> None:
-        """Update actuator effort at 200 Hz and sample lazy contacts at 50 Hz."""
+        """Advance physics steps, actuator effort, and reference contact histories."""
         sensors = [
             sensor
             for sensor in self.sensors.values()
@@ -290,6 +306,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                 sensor.update_physics_step(dt)
 
         after_substep = sample_substep if sensors else None
+        per_step_contacts = self._sample_contacts_per_physics_step
         if getattr(self, "_graph_motor", None) is not None:
             for _ in range(self.cfg.sim_steps_per_control):
                 self.sim.update(
@@ -298,7 +315,10 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     after_substep=after_substep,
                     render_final_step=False,
                 )
-            self._sample_reference_contacts()
+                if per_step_contacts:
+                    self._sample_reference_contacts(self.physics_dt)
+            if not per_step_contacts:
+                self._sample_reference_contacts()
             return
         for step in range(self.cfg.sim_steps_per_control):
             if (
@@ -313,6 +333,8 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     after_substep=after_substep,
                     render_final_step=False,
                 )
+                if per_step_contacts:
+                    self._sample_reference_contacts(self.physics_dt)
                 continue
             state = self.robot.body_data.fetch_state()
             velocity = state["qvel"][:, self.policy_joint_ids]
@@ -338,10 +360,14 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self.sim.update(
                 self.physics_dt, 1, after_substep=after_substep, render_final_step=False
             )
-        self._sample_reference_contacts()
+            if per_step_contacts:
+                self._sample_reference_contacts(self.physics_dt)
+        if not per_step_contacts:
+            self._sample_reference_contacts()
 
-    def _sample_reference_contacts(self) -> None:
+    def _sample_reference_contacts(self, elapsed: float | None = None) -> None:
         """Reduce all counterpart normal impulses to tracked body net forces."""
+        elapsed_dt = self.step_dt if elapsed is None else elapsed
         if getattr(self, "_reference_defer_observations", False) and not (
             self._reference_sensor.requires_substep_update
         ):
@@ -373,7 +399,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._normal_history[:, 0].copy_(self._normal_force)
         update_contact_times(
             self._normal_force,
-            self.step_dt,
+            elapsed_dt,
             self._air_time,
             self._contact_time,
             self._last_air_time,

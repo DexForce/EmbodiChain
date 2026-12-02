@@ -324,7 +324,7 @@ def test_joint_acceleration_matches_reference_update_interval(
     env._previous_joint_velocity = torch.zeros(1, 2)
     env._previous_physics_joint_velocity = torch.zeros(1, 2)
     env._joint_acceleration = torch.zeros(1, 2)
-    env._sample_reference_contacts = lambda: None
+    env._sample_reference_contacts = Mock()
     monkeypatch.setattr(
         EmbodiChainVelocityEnv, "_update_sim_state", update_control_state
     )
@@ -332,6 +332,9 @@ def test_joint_acceleration_matches_reference_update_interval(
     sensor.begin_control_step.assert_called_once_with()
     assert sensor.update_physics_step.call_args_list == [call(0.005)] * 4
     assert sampled_steps == ([0, 1, 2, 3] if native_go2 else [3])
+    assert env._sample_reference_contacts.call_args_list == (
+        [call()] if native_go2 else [call(0.005)] * 4
+    )
     torch.testing.assert_close(env._applied_effort, -velocities[3])
     env._update_sim_state()
     expected = [[150.0, 50.0]] if native_go2 else [[200.0, 400.0]]
@@ -1302,3 +1305,232 @@ def test_reset_returns_recorder_receipts_after_terrain_update(monkeypatch, has_c
     parent.assert_called_once_with(rows, save_data=True)
     if has_course:
         assert env._reference_terrain_course.update.call_args.args[0].tolist() == [1]
+
+
+@pytest.mark.no_sim
+def test_substep_contact_sampling_tracks_5ms_pulses_and_0n_timer_threshold() -> None:
+    """Implicit-drive tasks sample 3-frame history and >0 N timers every 5 ms."""
+    config = load_config("g1_rough")
+    num_envs = 5
+    # Tracked bodies: [left_foot (0), right_foot (1), torso (2)]
+    num_bodies = 3
+    solver_dt = 0.0025
+    env = object.__new__(RoughVelocityEnv)
+    env._num_envs = num_envs
+    env._device = torch.device("cpu")
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    env.sim_cfg = SimpleNamespace(
+        physics_dt=0.005, physics_cfg=SimpleNamespace(num_substeps=2)
+    )
+    env.cfg = SimpleNamespace(sim_cfg=env.sim_cfg, sim_steps_per_control=4)
+    env.velocity_task_config = config
+    env.explicit_pd_effort_control = False
+    env._graph_motor = None
+    env.policy_joint_ids = torch.arange(config.action_dim)
+    env.sensors = {}
+    env._position_target = torch.zeros(num_envs, config.action_dim)
+    env._kp = torch.ones(config.action_dim)
+    env._kd = torch.ones(config.action_dim)
+    env._effort_limit = torch.full((config.action_dim,), 100.0)
+    env._velocity_limit = torch.full((config.action_dim,), 30.0)
+    env._applied_effort = torch.zeros(num_envs, config.action_dim)
+    env._previous_physics_joint_velocity = torch.zeros(num_envs, config.action_dim)
+    env.robot = SimpleNamespace(
+        body_data=SimpleNamespace(
+            fetch_state=lambda: {
+                "qpos": torch.zeros(num_envs, config.action_dim),
+                "qvel": torch.zeros(num_envs, config.action_dim),
+            }
+        )
+    )
+
+    actor_ids = torch.arange(1, num_bodies + 1, dtype=torch.long).repeat(num_envs, 1)
+    tracked_keys = (
+        torch.arange(num_envs, dtype=torch.long)[:, None] * (2**32) + actor_ids
+    ).flatten()
+    env._sorted_keys, env._sorted_rows = tracked_keys.sort()
+    env._normal_force = torch.zeros(num_envs, num_bodies, 3)
+    env._normal_history = torch.zeros(num_envs, 3, num_bodies, 3)
+    env._air_time = torch.full((num_envs, num_bodies), 0.010)
+    env._contact_time = torch.zeros(num_envs, num_bodies)
+    env._last_air_time = torch.zeros(num_envs, num_bodies)
+    env._last_contact_time = torch.zeros(num_envs, num_bodies)
+
+    # Per-5ms normal forces along +z (N), shape: (4 steps, num_envs, num_bodies)
+    # Env 0: 0.5 N foot pulse at 5 ms -> timer must treat >0 N as contact (5 ms), not 1 N.
+    # Env 1: 2.0 N torso pulse at 5 ms only -> exits 3-frame history by 20 ms (not terminated).
+    # Env 2: 2.0 N torso pulse at 10 ms only -> remains in 3-frame history at 20 ms (terminated).
+    # Env 3: left foot strikes at 10 ms (10 N), stays at 15 ms (10 N), lifts off at 20 ms (0 N).
+    # Env 4: zero contact force, timeout episode step.
+    forces_z = torch.zeros(4, num_envs, num_bodies)
+    forces_z[0, 0, 0] = 0.5
+    forces_z[0, 1, 2] = 2.0
+    forces_z[1, 2, 2] = 2.0
+    forces_z[1, 3, 0] = 10.0
+    forces_z[2, 3, 0] = 10.0
+
+    current_step = [-1]
+
+    def get_data():
+        step = current_step[0]
+        fz = forces_z[step]
+        user_ids = torch.zeros(num_envs, num_bodies, 2, dtype=torch.int32)
+        user_ids[:, :, 1] = actor_ids.to(torch.int32)
+        normal = torch.zeros(num_envs, num_bodies, 3)
+        normal[:, :, 2] = 1.0
+        return {
+            "user_ids": user_ids,
+            "is_valid": fz > 0.0,
+            "normal": normal,
+            "impulse": fz * solver_dt,
+        }
+
+    env._reference_sensor = SimpleNamespace(
+        requires_substep_update=False,
+        update=lambda: None,
+        get_data=get_data,
+    )
+
+    snapshots = []
+    orig_sample = env._sample_reference_contacts
+
+    def record_sample(elapsed=None):
+        orig_sample(elapsed)
+        snapshots.append(
+            {
+                "elapsed": elapsed,
+                "history": env._normal_history.clone(),
+                "air": env._air_time.clone(),
+                "contact": env._contact_time.clone(),
+                "last_air": env._last_air_time.clone(),
+                "last_contact": env._last_contact_time.clone(),
+            }
+        )
+
+    env._sample_reference_contacts = record_sample
+
+    def advance(dt, count, **kwargs):
+        assert dt == 0.005 and count == 1
+        current_step[0] += 1
+
+    env.sim = SimpleNamespace(device=torch.device("cpu"), update=advance)
+    env._advance_physics()
+
+    assert len(snapshots) == 4
+    assert [snap["elapsed"] for snap in snapshots] == [0.005] * 4
+
+    # 5 ms boundary: Env 0 (0.5 N) transitions from 10 ms air -> 5 ms contact, last_air = 15 ms.
+    torch.testing.assert_close(
+        snapshots[0]["contact"][0, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[0]["air"][0, 0], torch.tensor(0.0), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[0]["last_air"][0, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+    # 5 ms pulse on Env 1 torso is present at 5, 10, 15 ms and gone at 20 ms.
+    assert snapshots[0]["history"][1, 0, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[1]["history"][1, 1, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[2]["history"][1, 2, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[3]["history"][1, :, 2, 2].abs().max().item() == 0.0
+
+    # Env 3 foot strike (10 ms) -> sustained (15 ms) -> liftoff (20 ms).
+    # Initial air=10 ms: at 5 ms air=15 ms; at 10 ms contact=5 ms & last_air=20 ms;
+    # at 15 ms contact=10 ms; at 20 ms air=5 ms & last_contact=15 ms.
+    torch.testing.assert_close(
+        snapshots[0]["air"][3, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[1]["contact"][3, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[1]["last_air"][3, 0], torch.tensor(0.020), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[2]["contact"][3, 0], torch.tensor(0.010), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[3]["air"][3, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[3]["last_contact"][3, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+
+    # 20 ms boundary termination and timeout checks.
+    state = RoughVelocityState(
+        base_lin_vel_b=torch.zeros(num_envs, 3),
+        base_ang_vel_b=torch.zeros(num_envs, 3),
+        projected_gravity_b=torch.tensor([[0.0, 0.0, -1.0]]).repeat(num_envs, 1),
+        base_lin_vel_yaw=torch.zeros(num_envs, 3),
+        base_ang_vel_w=torch.zeros(num_envs, 3),
+        command=torch.tensor([[0.5, 0.0, 0.0]]).repeat(num_envs, 1),
+        joint_pos=torch.tensor(config.default_joint_position).repeat(num_envs, 1),
+        joint_vel=torch.zeros(num_envs, config.action_dim),
+        joint_acc=torch.zeros(num_envs, config.action_dim),
+        applied_torque=torch.zeros(num_envs, config.action_dim),
+        action=torch.zeros(num_envs, config.action_dim),
+        previous_action=torch.zeros(num_envs, config.action_dim),
+        foot_vel_w=torch.ones(num_envs, 2, 3),
+        foot_force_history=env._normal_history[:, :, :2],
+        current_air_time=env._air_time[:, :2],
+        current_contact_time=env._contact_time[:, :2],
+        last_air_time=env._last_air_time[:, :2],
+        illegal_force_history=env._normal_history[:, :, 2:],
+        height_scan=torch.zeros(num_envs, 187),
+        episode_step=torch.tensor([10, 10, 10, 10, config.max_episode_steps]),
+        root_height=torch.full((num_envs,), 0.78),
+    )
+    terminated, truncated = compute_termination(config, state)
+    assert terminated.tolist() == [False, False, True, False, False]
+    assert truncated.tolist() == [False, False, False, False, True]
+    rewards = compute_rewards(config, state, terminated)
+    # Env 3 had 10 N left-foot force at 10 & 15 ms -> still inside 3-frame history for feet_slide.
+    assert rewards.raw_terms["feet_slide"][3].item() == pytest.approx(2.0**0.5)
+    assert rewards.raw_terms["feet_slide"][0].item() == 0.0
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    ("explicit_pd", "graph_motor", "override", "expected_calls"),
+    [
+        (False, False, None, [call(0.005)] * 4),
+        (False, False, False, [call()]),
+        (True, False, None, [call()]),
+        (True, True, None, [call()]),
+        (True, True, True, [call(0.005)] * 4),
+    ],
+)
+def test_contact_sampling_schedule_and_override(
+    explicit_pd: bool,
+    graph_motor: bool,
+    override: bool | None,
+    expected_calls: list,
+) -> None:
+    """Implicit-drive tasks default to 5 ms; explicit PD/graph-motor default to 20 ms."""
+    env = object.__new__(RoughVelocityEnv)
+    env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+    env.cfg = SimpleNamespace(
+        sim_steps_per_control=4, sample_contacts_per_physics_step=override
+    )
+    env.explicit_pd_effort_control = explicit_pd
+    env._graph_motor = object() if graph_motor else None
+    env.sensors = {}
+    env.policy_joint_ids = torch.arange(2)
+    env._position_target = torch.zeros(1, 2)
+    env._kp = torch.ones(2)
+    env._kd = torch.ones(2)
+    env._effort_limit = torch.full((2,), 100.0)
+    env._velocity_limit = torch.full((2,), 30.0)
+    env._applied_effort = torch.zeros(1, 2)
+    env._previous_physics_joint_velocity = torch.zeros(1, 2)
+    env.robot = SimpleNamespace(
+        body_data=SimpleNamespace(
+            fetch_state=lambda: {"qpos": torch.zeros(1, 2), "qvel": torch.zeros(1, 2)}
+        ),
+        set_qf=lambda *a, **kw: None,
+    )
+    env.sim = SimpleNamespace(update=lambda *a, **kw: None)
+    env._sample_reference_contacts = Mock()
+    env._advance_physics()
+    assert env._sample_reference_contacts.call_args_list == expected_calls
