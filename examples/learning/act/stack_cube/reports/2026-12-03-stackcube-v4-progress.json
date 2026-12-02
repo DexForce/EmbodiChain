@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T03:08:37.944952+08:00",
+  "observed_at": "2026-12-03T04:19:18.708488+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "training",
@@ -178,13 +178,13 @@
       "stable_success_rate": null
     },
     "614203/B": {
-      "step": 900,
-      "done": false,
-      "exit": null,
-      "episodes": 30,
-      "RAM_GiB": 3.3,
-      "wait_seconds": 133.3916363650933,
-      "status": "training",
+      "step": 24000,
+      "done": true,
+      "exit": 0,
+      "episodes": 540,
+      "RAM_GiB": 59.34,
+      "wait_seconds": 2706.0812115082517,
+      "status": "trained_awaiting_evaluation",
       "stable_success_rate": null
     },
     "614203/F": {
@@ -214,21 +214,23 @@
       "stable_success_rate": null
     },
     "614204/D": {
-      "step": 9100,
+      "step": 17100,
       "done": false,
       "exit": null,
-      "episodes": 230,
-      "RAM_GiB": 25.27,
-      "wait_seconds": 3368.5348253371194,
+      "episodes": 420,
+      "RAM_GiB": 46.15,
+      "wait_seconds": 6383.85496091377,
       "status": "training",
       "stable_success_rate": null
     },
     "614204/B": {
-      "step": 0,
+      "step": 100,
       "done": false,
       "exit": null,
-      "episodes": 0,
-      "status": "queued",
+      "episodes": 10,
+      "RAM_GiB": 1.1,
+      "wait_seconds": 42.35070250183344,
+      "status": "training",
       "stable_success_rate": null
     },
     "614204/F": {
@@ -248,9 +250,9 @@
       "stable_success_rate": null
     }
   },
-  "completed_training_runs": 6,
+  "completed_training_runs": 7,
   "total_training_runs": 15,
-  "completed_effective_updates": 154000,
+  "completed_effective_updates": 185200,
   "total_effective_updates": 360000,
   "completed_formal_evaluation_batches": 0,
   "total_formal_evaluation_batches": 150,
@@ -515,6 +517,7 @@
     "bootstrap-614203": 2,
     "train-614203-B": 4,
     "train-614202-N": 2,
+    "train-614204-B": 4,
     "train-614202-B": 4,
     "train-614202-D": 2
   },
