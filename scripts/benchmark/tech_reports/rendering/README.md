@@ -111,3 +111,18 @@ run.
 ```bash
 "${r04[@]}" report --run-dir "$r04_smoke_dir"
 ```
+
+## 3D Gaussian Splatting
+
+The [3DGS benchmark](experiments/gaussian_splatting/README.md) compares DexShop3
+splatting, University of Opole splatting and HLOD, and Garden relighting. The
+[pinned assets](../assets/rendering/gaussian_splatting/ASSETS.md) are hosted on
+Hugging Face. The public splatting stages can run with `--no-relighting`.
+
+From the checkout root, inspect the full matrix or run a short check with the
+configured [renderer environments](experiments/gaussian_splatting/README.md#runtime-environments):
+
+```bash
+scripts/benchmark/tech_reports/rendering/experiments/gaussian_splatting/run_all.sh --dry-run
+scripts/benchmark/tech_reports/rendering/experiments/gaussian_splatting/run_all.sh --quick --preview-views
+```
