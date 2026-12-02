@@ -124,31 +124,42 @@ def _ingest_main(
     cli_ingest_single(args.input_dir, args.output_root, args.category)
 
 
+def _add_generation_output_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--output-root",
+        type=Path,
+        required=True,
+        help="New directory for the USD and run records.",
+    )
+    parser.add_argument(
+        "--package",
+        action="store_true",
+        help="Also write an AssetRevision ZIP for DexTrove ingestion.",
+    )
+
+
 def _generate_mesh_main(argv: Sequence[str], *, prog: str) -> None:
     parser = argparse.ArgumentParser(
         prog=prog,
-        description="Generate one GLB from an image and a binary object mask.",
+        description="Generate one USD mesh from an image and a binary object mask.",
     )
     parser.add_argument("--image", type=Path, required=True, help="Source image.")
     parser.add_argument(
         "--mask", type=Path, required=True, help="Binary mask aligned with the image."
     )
-    parser.add_argument(
-        "--output-root",
-        type=Path,
-        required=True,
-        help="New directory for the GLB and run records.",
-    )
+    _add_generation_output_options(parser)
     args = parser.parse_args(argv)
 
     from embodichain.gen_sim.asset_engine.pipeline._generation import generate_mesh
 
     try:
-        result = generate_mesh(args.image, args.mask, args.output_root)
+        result = generate_mesh(
+            args.image, args.mask, args.output_root, package=args.package
+        )
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{prog}: {error}\n")
 
-    _print_generation_result(result, artifact_label="Mesh")
+    _print_generation_result(result, artifact_label="USD mesh")
 
 
 def _generate_articulation_main(argv: Sequence[str], *, prog: str) -> None:
@@ -160,12 +171,7 @@ def _generate_articulation_main(argv: Sequence[str], *, prog: str) -> None:
         "--prompt", required=True, help="Describe the articulated asset."
     )
     parser.add_argument("--image", type=Path, help="Optional reference image.")
-    parser.add_argument(
-        "--output-root",
-        type=Path,
-        required=True,
-        help="New directory for the USDC and run records.",
-    )
+    _add_generation_output_options(parser)
     args = parser.parse_args(argv)
 
     from embodichain.gen_sim.asset_engine.pipeline._generation import (
@@ -174,12 +180,12 @@ def _generate_articulation_main(argv: Sequence[str], *, prog: str) -> None:
 
     try:
         result = generate_articulation(
-            args.prompt, args.output_root, image_path=args.image
+            args.prompt, args.output_root, image_path=args.image, package=args.package
         )
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{prog}: {error}\n")
 
-    _print_generation_result(result, artifact_label="Articulated asset")
+    _print_generation_result(result, artifact_label="Articulated USDC")
 
 
 def _print_generation_result(result: GenerationResult, *, artifact_label: str) -> None:
@@ -188,6 +194,8 @@ def _print_generation_result(result: GenerationResult, *, artifact_label: str) -
     print(f"Service calls written to {result.service_calls_path}")
     if result.evidence_path is not None:
         print(f"Request evidence written to {result.evidence_path}")
+    if result.package_path is not None:
+        print(f"AssetRevision package written to {result.package_path}")
 
 
 def main(

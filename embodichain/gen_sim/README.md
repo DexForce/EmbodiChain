@@ -122,17 +122,22 @@ The command uses the configured `geometry_reconstruction` capability. Set
 use the existing discovery and environment settings in the
 [GenSim service guide](services/README.md).
 
-Choose a new output directory. The command waits for the generated mesh,
-validates it, and prints the paths to `asset.glb`, `run_manifest.json`, and
-`service_calls.json`. The GLB retains the provider's geometry bytes. The
-manifest records the input paths and SHA-256 hashes, the selected service,
-the request ID when available, and the returned placement pose and scale. Both
-standalone commands record filenames containing non-UTF-8 bytes as percent-encoded
-`file:` URIs. Use Asset Engine ingest for subsequent SimReady processing.
+Choose a new output directory. The command waits for the provider's GLB,
+validates it, and calls DexSim's `convert_asset` to create a USD asset. It
+prints the paths to `usd/asset.usda`, `run_manifest.json`, and
+`service_calls.json`. Keep the `usd/` directory together when moving the
+asset so that its relative dependencies resolve.
+
+The USD preserves the GLB's Y-up coordinates and metre units. DexSim authors
+a static, approximate bounding-box collider. The manifest records the provider's
+placement pose and scale separately from the USD geometry, along with input
+paths and SHA-256 hashes, service selection, and the available `request_id`.
+Both standalone commands record filenames containing non-UTF-8 bytes as
+percent-encoded `file:` URIs.
 
 Invalid inputs and existing destinations fail before service contact. A
-generation failure exits nonzero and retains diagnostics in the new run
-directory. Only a successfully validated mesh is published as `asset.glb`.
+generation or conversion failure exits nonzero and retains diagnostics in the
+new run directory. The USD is published after successful validation and conversion.
 
 ### Generate one articulated asset
 
@@ -166,6 +171,15 @@ Use the request ID to identify the provider job when diagnosing a run.
 Invalid inputs and existing destinations fail before service contact. A service
 or validation failure exits nonzero and retains the run records and available
 request evidence. The final USDC is published only after successful validation.
+
+### Package a generated asset for DexTrove
+
+Add `--package` to either generation command to also publish
+`asset_package.zip` beside the run records. The manifest lists the ZIP in
+`outputs.package`. The DexSim packager supplies AssetRevision metadata in
+`asset.json`, the canonical `asset.usda` entry point, and its dependencies.
+Rigid mesh packages include the provider GLB at `source/original.glb`.
+Package reports record runtime readiness as unevaluated.
 
 ### Clean a tabletop reference frame
 

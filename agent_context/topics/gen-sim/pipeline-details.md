@@ -29,17 +29,18 @@
    consumes the USD file without GenSim manifests or private state restoration.
    Runtime staging assets are removed after export. These files represent a
    scene, not a complete `EmbodiedEnv` deployment.
-6. Standalone Asset Engine commands share `asset_engine/pipeline/_generation.py`.
-   `asset-engine generate-mesh` sends one image and binary mask to
-   `geometry_reconstruction`, publishes validated provider bytes as `asset.glb`,
-   and records pose and scale. `asset-engine generate-articulation` sends a
-   nonblank prompt and optional PNG or JPEG to `articulated_generation` and
-   publishes a validated, self-contained `asset.usdc`. Both validate inputs and
-   the fresh output directory before service contact. `run_manifest.json`
-   records input hashes, service selection, available `request_id` and terminal
-   outcome alongside run-scoped `service_calls.json`. A failed generation retains
-   its records and any available `asset.request.json` evidence without publishing
-   the asset.
+6. `asset_engine/pipeline/_generation.py` calls `geometry_reconstruction` for
+   `asset-engine generate-mesh` and `articulated_generation` for
+   `asset-engine generate-articulation`. After the configured service run,
+   `asset_engine/pipeline/_delivery.py` prepares the staged local outputs. It
+   uses DexSim `convert_asset` for rigid `usd/asset.usda` and its relative
+   dependencies. That USD keeps the GLB's Y-up metre frame and adds a static
+   approximate box collider. Articulation publishes validated, self-contained
+   `asset.usdc`. For either command, `--package` adds `asset_package.zip`
+   with canonical `asset.usda` and AssetRevision metadata. The run manifest
+   records input hashes, service selection, the available `request_id`, terminal
+   outcome, and output paths. For rigid assets it also records provider pose
+   and scale. Failure retains records and available `asset.request.json` evidence.
 7. `asset_engine/cli/start.py` sets `PYOPENGL_PLATFORM=egl` for asset ingest,
    builds `JsonStore` and `ParserManager`, then calls `ingest_one_asset()`.
    Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both

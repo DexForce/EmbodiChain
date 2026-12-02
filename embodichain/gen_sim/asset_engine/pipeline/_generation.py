@@ -36,6 +36,13 @@ from embodichain.gen_sim.services.runtime import (
     service_scope,
     validate_service_record_destination,
 )
+from ._delivery import (
+    MESH_ARTIFACT_NAME,
+    MESH_SOURCE_NAME,
+    PACKAGE_NAME,
+    discard_delivery,
+    stage_delivery,
+)
 
 __all__ = ["GenerationResult", "generate_articulation", "generate_mesh"]
 
@@ -51,6 +58,7 @@ class GenerationResult:
     manifest_path: Path
     service_calls_path: Path
     evidence_path: Path | None = None
+    package_path: Path | None = None
 
 
 def generate_mesh(
@@ -59,17 +67,19 @@ def generate_mesh(
     output_root: str | Path,
     *,
     services: GenSimServices | None = None,
+    package: bool = False,
 ) -> GenerationResult:
-    """Generate one GLB from a PNG or JPEG and an aligned binary mask.
+    """Generate one USD mesh from a PNG or JPEG and an aligned binary mask.
 
     Args:
         image_path: Source image containing the object.
         mask_path: Single-channel binary image with nonempty foreground.
         output_root: Fresh destination for the asset and run records.
         services: Optional caller-owned service run for injection.
+        package: Also deliver a DexTrove AssetRevision ZIP.
 
     Returns:
-        Paths to the validated GLB, run manifest, and call records.
+        Paths to the USD, run records, and optional AssetRevision package.
 
     Raises:
         ValueError: The input image or mask is invalid.
@@ -87,10 +97,11 @@ def generate_mesh(
     with _generation_run(
         output_root,
         operation="generate-mesh",
-        artifact_name="asset.glb",
+        artifact_name=MESH_ARTIFACT_NAME,
         role=_GEOMETRY_ROLE,
         inputs=inputs,
         services=services,
+        package=package,
     ) as (result, stage, run, manifest):
         image_snapshot = stage / f"source.{source_format}"
         mask_snapshot = stage / "mask.png"
@@ -103,7 +114,7 @@ def generate_mesh(
         (mesh,) = reconstruct(geometry, request).objects
         staged_asset = _stage_file(mesh.mesh_path, output, "mesh")
         _validate_glb(staged_asset)
-        staged_asset.replace(stage / result.artifact_path.name)
+        staged_asset.replace(stage / MESH_SOURCE_NAME)
         manifest["pose"] = {
             "position": mesh.position,
             "quaternion_xyzw": mesh.quaternion_xyzw,
@@ -123,6 +134,7 @@ def generate_articulation(
     *,
     image_path: str | Path | None = None,
     services: GenSimServices | None = None,
+    package: bool = False,
 ) -> GenerationResult:
     """Generate one validated articulated USDC from text and an optional image.
 
@@ -131,9 +143,10 @@ def generate_articulation(
         output_root: Fresh destination for the asset and run records.
         image_path: Optional PNG or JPEG reference image.
         services: Optional caller-owned service run for injection.
+        package: Also deliver a DexTrove AssetRevision ZIP.
 
     Returns:
-        Paths to the USDC, run records, and request evidence if available.
+        Paths to the USDC, run records, available evidence, and optional package.
 
     Raises:
         ValueError: The prompt or reference image is invalid.
@@ -161,6 +174,7 @@ def generate_articulation(
         role=_ARTICULATION_ROLE,
         inputs=inputs,
         services=services,
+        package=package,
     ) as (result, stage, run, _):
         reference = None
         if image_data is not None:
@@ -200,6 +214,7 @@ def _generation_run(
     inputs: dict[str, Any],
     services: GenSimServices | None,
     evidence_name: str | None = None,
+    package: bool = False,
 ) -> Iterator[tuple[GenerationResult, Path, GenSimServices, dict[str, Any]]]:
     root = Path(output_root).expanduser().absolute()
     validate_service_record_destination(root / "service_calls.json")
@@ -210,10 +225,13 @@ def _generation_run(
         root / "run_manifest.json",
         root / "service_calls.json",
         root / evidence_name if evidence_name else None,
+        root / PACKAGE_NAME if package else None,
     )
     outputs = {"artifact": None, "service_calls": result.service_calls_path.name}
     if evidence_name:
         outputs["request_evidence"] = None
+    if package:
+        outputs["package"] = None
     manifest: dict[str, Any] = {
         "schema_version": "asset_engine.generation/v1",
         "operation": operation,
@@ -223,6 +241,7 @@ def _generation_run(
         "request_id": None,
     }
     records: list[dict[str, Any]] = []
+    published: list[Path] = []
 
     try:
         with TemporaryDirectory(prefix=".generation-", dir=root) as directory:
@@ -244,17 +263,23 @@ def _generation_run(
                     failure.add_note(
                         f"Unable to retain request evidence: {evidence_error}"
                     )
+            members = stage_delivery(stage, artifact_name, package=package)
             validate_service_record_destination(result.service_calls_path)
-            (stage / artifact_name).replace(result.artifact_path)
+            for member in members:
+                published.append(member.replace(root / member.name))
         outputs["artifact"] = artifact_name
+        if package:
+            outputs["package"] = PACKAGE_NAME
         manifest["status"] = "succeeded"
         _write_run_records(result, manifest, records)
     except BaseException as error:
         outputs["artifact"] = None
+        if package:
+            outputs["package"] = None
         manifest["status"] = "failed"
         manifest["error"] = getattr(error, "code", type(error).__name__)
+        discard_delivery(published, error)
         try:
-            result.artifact_path.unlink(missing_ok=True)
             _write_run_records(result, manifest, records)
         except (OSError, ServiceError) as record_error:
             error.add_note(f"Unable to write generation records: {record_error}")

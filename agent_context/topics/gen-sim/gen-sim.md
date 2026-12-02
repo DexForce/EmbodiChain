@@ -26,7 +26,7 @@ Paths are relative to `embodichain/gen_sim/` unless qualified.
 | Whole-scene USD package | `scene_engine/pipeline/utils/scene_usd.py`: `build_scene_usd()`, direct preview loading; `usd_scene.py`: entity index |
 | DexSim AssetRevision delivery | `scene_engine/pipeline/utils/scene_package.py`: SDK packaging, semantic package validation and workspace recovery; [output contract](../../../embodichain/gen_sim/README.md#relocate-and-reopen-a-scene-engine-package) |
 | General asset ingest | `asset_engine/pipeline/ingest.py`: `ingest_one_asset()` |
-| Standalone asset generation | `asset_engine/cli/start.py` and `asset_engine/pipeline/_generation.py`: `asset-engine generate-mesh` and `asset-engine generate-articulation` |
+| Standalone asset generation | `asset_engine/cli/start.py` dispatches to `asset_engine/pipeline/_generation.py`; `asset_engine/pipeline/_delivery.py` prepares local USD and optional packages. [Usage](../../../embodichain/gen_sim/README.md#generate-one-rigid-mesh) |
 | Asset orientation and scaling orchestration | `asset_engine/utils/_simready_pipeline.py`; `simready_utils.py` and `full_blender.py` retain geometry/render/export adapters and entry points |
 | Articulated asset materialization for Scene Engine | `asset_engine/pipeline/articulation.py`; provider transport under `services/` |
 | Web app launch/configuration | `gensim ui` replaces its process with `gradio_ui/gradio_app.py`; `app_env.py` retains auth and allowed-root rules |

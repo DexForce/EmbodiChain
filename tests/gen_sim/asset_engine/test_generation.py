@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import struct
+from zipfile import ZipFile
 
 import pytest
 
@@ -117,26 +118,32 @@ def image_and_mask(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize(
-    ("mask_mode", "non_utf8_paths"),
+    ("mask_mode", "non_utf8_paths", "package"),
     [
-        ("L", False),
-        ("I;16", False),
+        ("L", False, False),
+        ("I;16", False, False),
         pytest.param(
             "L",
             True,
+            False,
             marks=pytest.mark.skipif(
                 os.name != "posix", reason="Requires byte-valued POSIX filenames"
             ),
         ),
+        ("L", False, True),
     ],
-    ids=["8-bit-binary-mask", "16-bit-binary-mask", "non-utf8-paths"],
+    ids=["8-bit-binary-mask", "16-bit-binary-mask", "non-utf8-paths", "asset-revision"],
 )
-def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
+def test_generate_mesh_publishes_usd_with_separate_provider_pose(
     tmp_path: Path,
     image_and_mask: tuple[Path, Path],
     mask_mode: str,
     non_utf8_paths: bool,
+    package: bool,
 ) -> None:
+    Usd = pytest.importorskip("pxr.Usd")
+    from pxr import UsdGeom
+
     trimesh = pytest.importorskip("trimesh")
     triangle = trimesh.Trimesh(
         vertices=[(0, 0, 0), (1, 0, 0), (0, 1, 0)], faces=[(0, 1, 2)], process=False
@@ -158,16 +165,35 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
     output = tmp_path / "run"
 
     with _services(geometry) as services:
-        result = generate_mesh(image, mask, output, services=services)
+        result = generate_mesh(image, mask, output, services=services, package=package)
 
     assert geometry.health_checks == 1
     assert geometry.requests == [
         ("asset", image.read_bytes(), "PNG", _SIZE, _PROVIDER_FOREGROUND)
     ]
-    assert result.artifact_path == output / "asset.glb"
-    assert result.artifact_path.read_bytes() == glb
-    assert list(output.rglob("*.glb")) == [result.artifact_path]
+    assert result.artifact_path == output / "usd" / "asset.usda"
+    published = Usd.Stage.Open(str(result.artifact_path))
+    assert str(published.GetDefaultPrim().GetPath()) == "/Asset"
+    assert UsdGeom.GetStageUpAxis(published) == UsdGeom.Tokens.y
+    assert UsdGeom.GetStageMetersPerUnit(published) == 1.0
+    mesh_prim = next(prim for prim in published.Traverse() if prim.IsA(UsdGeom.Mesh))
+    assert set(map(tuple, UsdGeom.Mesh(mesh_prim).GetPointsAttr().Get())) == {
+        (0, 0, 0),
+        (1, 0, 0),
+        (0, 1, 0),
+    }
+    assert not list(output.rglob("*.glb"))
     manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+    if package:
+        assert result.package_path == output / "asset_package.zip"
+        with ZipFile(result.package_path) as bundle:
+            assert "asset.json" in bundle.namelist()
+            assert bundle.read("source/original.glb") == glb
+        assert manifest["outputs"]["package"] == "asset_package.zip"
+    else:
+        assert result.package_path is None
+        assert not list(output.glob("*.zip"))
+        assert "package" not in manifest["outputs"]
     assert manifest["schema_version"] == "asset_engine.generation/v1"
     assert manifest["operation"] == "generate-mesh"
     assert manifest["status"] == "succeeded"
@@ -192,11 +218,11 @@ def test_generate_mesh_publishes_one_unchanged_glb_with_provider_pose(
         "source_pose_convention": "sam3d_row_conjugated",
         "source_pose_convention_source": "response_object",
     }
-    assert manifest["outputs"]["artifact"] == "asset.glb"
+    assert manifest["outputs"]["artifact"] == "usd/asset.usda"
     telemetry = json.loads(result.service_calls_path.read_text())
     assert manifest["services"] == telemetry["selections"]
     assert telemetry["calls"][0]["request_id"] == _REQUEST_ID
-    assert telemetry["calls"][0]["artifacts"] == ["asset.glb"]
+    assert telemetry["calls"][0]["artifacts"] == ["usd/asset.usda"]
 
 
 @pytest.mark.parametrize(
@@ -266,7 +292,7 @@ def test_existing_output_is_rejected_before_provider_health_check(
 ) -> None:
     output = tmp_path / "run"
     output.mkdir()
-    existing_asset = output / "asset.glb"
+    existing_asset = output / "asset.usda"
     existing_asset.write_bytes(b"existing asset")
     geometry = _Geometry()
 
@@ -295,7 +321,7 @@ def test_failed_generation_keeps_diagnostics_without_publishing_mesh(
     with _services(geometry) as services, pytest.raises(error):
         generate_mesh(*image_and_mask, output, services=services)
 
-    assert not list(output.rglob("*.glb"))
+    assert not (output / "usd").exists()
     manifest = json.loads((output / "run_manifest.json").read_text())
     assert manifest["status"] == "failed"
     assert manifest["outputs"]["artifact"] is None
@@ -304,6 +330,38 @@ def test_failed_generation_keeps_diagnostics_without_publishing_mesh(
     telemetry = json.loads((output / "service_calls.json").read_text())
     assert telemetry["calls"][0]["request_id"] == _REQUEST_ID
     assert telemetry["selections"][_ROLE]["adapter"] == "injected"
+
+
+def test_mesh_removes_published_outputs_when_success_manifest_cannot_be_written(
+    tmp_path: Path,
+    image_and_mask: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    trimesh = pytest.importorskip("trimesh")
+    geometry = _Geometry(trimesh.creation.box().export(file_type="glb"))
+    run = tmp_path / "run"
+    write_json = _generation._write_json
+
+    def fail_success_manifest(path: Path, data: dict[str, object]) -> None:
+        if path.name == "run_manifest.json" and data.get("status") == "succeeded":
+            raise OSError("Manifest write failed")
+        write_json(path, data)
+
+    monkeypatch.setattr(_generation, "_write_json", fail_success_manifest)
+    with (
+        _services(geometry) as services,
+        pytest.raises(OSError, match="Manifest write failed"),
+    ):
+        generate_mesh(*image_and_mask, run, services=services, package=True)
+
+    assert not (run / "usd").exists()
+    assert not (run / "asset_package.zip").exists()
+    manifest = json.loads((run / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["outputs"]["artifact"] is None
+    assert manifest["outputs"]["package"] is None
 
 
 def test_standalone_mesh_rejects_external_visual_resource(
@@ -326,7 +384,7 @@ def test_standalone_mesh_rejects_external_visual_resource(
         with pytest.raises(ServiceResponseError, match="contain all of its resources"):
             generate_mesh(*image_and_mask, output, services=services)
 
-    assert not (output / "asset.glb").exists()
+    assert not (output / "usd").exists()
 
 
 @pytest.mark.parametrize(
@@ -368,7 +426,7 @@ def test_standalone_mesh_rejects_invalid_binary_geometry(
         with pytest.raises(ServiceResponseError, match=message):
             generate_mesh(*image_and_mask, output, services=services)
 
-    assert not (output / "asset.glb").exists()
+    assert not (output / "usd").exists()
     manifest = json.loads((output / "run_manifest.json").read_text())
     assert manifest["status"] == "failed"
     assert manifest["outputs"]["artifact"] is None
@@ -451,13 +509,16 @@ def _write_hinged_asset(path: Path, *, reference_file: str | None = None) -> byt
 
 
 @pytest.mark.parametrize(
-    "with_image", [False, True], ids=["prompt", "prompt-and-image"]
+    ("with_image", "package"),
+    [(False, False), (True, True)],
+    ids=["prompt", "prompt-image-and-package"],
 )
 def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
     tmp_path: Path,
     image_and_mask: tuple[Path, Path],
     hinged_asset: bytes,
     with_image: bool,
+    package: bool,
 ) -> None:
     from pxr import Usd, UsdPhysics
 
@@ -467,7 +528,11 @@ def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
 
     with _articulation_services(client) as services:
         result = generate_articulation(
-            f" {_ARTICULATION_PROMPT} ", output, image_path=image, services=services
+            f" {_ARTICULATION_PROMPT} ",
+            output,
+            image_path=image,
+            services=services,
+            package=package,
         )
 
     assert client.requests == [
@@ -499,10 +564,47 @@ def test_articulation_publishes_valid_usdc_and_retains_request_evidence(
         "artifact": "asset.usdc",
         "service_calls": "service_calls.json",
         "request_evidence": "asset.request.json",
+        **({"package": "asset_package.zip"} if package else {}),
     }
+    if package:
+        assert result.package_path == output / "asset_package.zip"
+        with ZipFile(result.package_path) as bundle:
+            assert {"asset.usda", "asset.json"} <= set(bundle.namelist())
+    else:
+        assert result.package_path is None
+        assert not list(output.glob("*.zip"))
     assert json.loads(result.service_calls_path.read_text())["calls"][0][
         "artifacts"
     ] == ["asset.usdc"]
+
+
+def test_articulation_packaging_failure_keeps_records_without_final_asset(
+    tmp_path: Path, hinged_asset: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _delivery
+
+    def fail_packaging(source: Path, destination: Path) -> Path:
+        assert source.is_file()
+        destination.write_bytes(b"incomplete package")
+        raise RuntimeError("Package validation failed")
+
+    monkeypatch.setattr(_delivery, "export_asset_revision", fail_packaging)
+    output = tmp_path / "run"
+    with (
+        _articulation_services(_Articulation(hinged_asset)) as services,
+        pytest.raises(RuntimeError, match="Package validation failed"),
+    ):
+        generate_articulation(
+            _ARTICULATION_PROMPT, output, services=services, package=True
+        )
+
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["outputs"]["artifact"] is None
+    assert manifest["outputs"]["package"] is None
+    assert (output / "asset.request.json").is_file()
+    assert not (output / "asset.usdc").exists()
+    assert not (output / "asset_package.zip").exists()
 
 
 @pytest.mark.parametrize(

@@ -123,8 +123,12 @@ def test_asset_engine_help_lists_generation_commands(
     assert "asset-engine generate-articulation --help" in help_text
 
 
+@pytest.mark.parametrize("package", [False, True], ids=["usd", "usd-and-package"])
 def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    package: bool,
 ) -> None:
     from embodichain.gen_sim.asset_engine.pipeline import _generation
 
@@ -134,42 +138,48 @@ def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
         tmp_path / "run",
     )
     result = SimpleNamespace(
-        artifact_path=output / "asset.glb",
+        artifact_path=output / "usd" / "asset.usda",
         manifest_path=output / "run_manifest.json",
         service_calls_path=output / "service_calls.json",
         evidence_path=None,
+        package_path=output / "asset_package.zip" if package else None,
     )
     generate = Mock(return_value=result)
     monkeypatch.setattr(_generation, "generate_mesh", generate)
 
-    main(
-        [
-            "asset-engine",
-            "generate-mesh",
-            "--image",
-            str(image),
-            "--mask",
-            str(mask),
-            "--output-root",
-            str(output),
-        ]
-    )
+    command = [
+        "asset-engine",
+        "generate-mesh",
+        "--image",
+        str(image),
+        "--mask",
+        str(mask),
+        "--output-root",
+        str(output),
+    ]
+    if package:
+        command.append("--package")
+    main(command)
 
-    generate.assert_called_once_with(image, mask, output)
+    generate.assert_called_once_with(image, mask, output, package=package)
     stdout = capsys.readouterr().out
     assert str(result.artifact_path) in stdout
     assert str(result.manifest_path) in stdout
     assert str(result.service_calls_path) in stdout
+    assert ("asset_package.zip" in stdout) is package
 
 
 @pytest.mark.parametrize(
-    "use_image", [False, True], ids=["text-only", "reference-image"]
+    ("use_image", "package"),
+    [(False, False), (True, True)],
+    ids=["text-only", "reference-image-and-package"],
 )
 def test_asset_engine_routes_articulation_and_reports_run_paths(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture,
     use_image: bool,
+    package: bool,
 ) -> None:
     from embodichain.gen_sim.asset_engine.pipeline import _generation
 
@@ -182,6 +192,7 @@ def test_asset_engine_routes_articulation_and_reports_run_paths(
         manifest_path=output / "run_manifest.json",
         service_calls_path=output / "service_calls.json",
         evidence_path=evidence,
+        package_path=output / "asset_package.zip" if package else None,
     )
     generate = Mock(return_value=result)
     monkeypatch.setattr(_generation, "generate_articulation", generate)
@@ -195,14 +206,17 @@ def test_asset_engine_routes_articulation_and_reports_run_paths(
     ]
     if image is not None:
         command.extend(["--image", str(image)])
+    if package:
+        command.append("--package")
 
     main(command)
 
-    generate.assert_called_once_with(prompt, output, image_path=image)
+    generate.assert_called_once_with(prompt, output, image_path=image, package=package)
     stdout = capsys.readouterr().out
     assert str(result.artifact_path) in stdout
     assert str(result.manifest_path) in stdout
     assert str(result.service_calls_path) in stdout
+    assert ("asset_package.zip" in stdout) is package
     if evidence is not None:
         assert str(evidence) in stdout
     else:
