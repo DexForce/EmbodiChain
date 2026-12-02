@@ -60,32 +60,7 @@ class _Model:
         return self.action
 
 
-class _Camera:
-    def __init__(self, desc):
-        self.desc = desc
-        self.rendered = 0
-
-    def set_world_pose(self, pose):
-        self.pose = np.asarray(pose)
-
-    def open_camera(self):
-        self.opened = True
-
-    def render(self):
-        self.rendered += 1
-
-    def get_rgb_map(self):
-        return np.full((3, 4, 4), 7, dtype=np.uint8)
-
-
 class _Scene:
-    def __init__(self):
-        self.cameras = []
-
-    def add_camera(self, desc):
-        self.cameras.append(_Camera(desc))
-        return self.cameras[-1]
-
     def get_articulation(self, path):
         assert path == "franka"
         limits = np.asarray([[-1.0, 1.0], [-0.5, 0.5], [0.0, 0.04], [0.0, 0.04]])
@@ -106,21 +81,26 @@ def _adapter(monkeypatch, action, *, policy_dt=0.1):
         )
     )
     adapter.setup(
-        SimpleNamespace(robot=SimpleNamespace(joint_names=JOINTS), policy_dt=policy_dt)
+        SimpleNamespace(
+            robot=SimpleNamespace(joint_names=JOINTS, path="franka"),
+            policy_dt=policy_dt,
+        )
     )
-    scene = _Scene()
-    adapter.reset(SimpleNamespace(observation=scene, task_state={"robot": "franka"}))
-    return adapter, model, scene
+    adapter.bind(_Scene())
+    adapter.reset(SimpleNamespace())
+    return adapter, model
 
 
 def _frame(qpos):
+    rgb = np.full((3, 4, 4), 7, dtype=np.uint8)
     return SimpleNamespace(
-        robot_state=SimpleNamespace(qpos=np.asarray(qpos, np.float32))
+        robot_state=SimpleNamespace(qpos=np.asarray(qpos, np.float32)),
+        observation={"camera": {"rgb": rgb, "simulation_step": 0}},
     )
 
 
 def test_observation_and_action_follow_the_manifest(monkeypatch):
-    adapter, model, scene = _adapter(monkeypatch, [0.9, -3.0, 0.5])
+    adapter, model = _adapter(monkeypatch, [0.9, -3.0, 0.5])
     output = adapter.infer(_frame([0.1, 0.2, 0.03, 0.03]))
     rgb, state = model.calls[0]
     assert rgb.dtype == torch.uint8 and tuple(rgb.shape) == (1, 3, 3, 4)
@@ -129,16 +109,15 @@ def test_observation_and_action_follow_the_manifest(monkeypatch):
     assert command.joint_names == ("j2", "j1", "finger1")
     # Arm targets are clipped to joint limits; gripper 0.5 -> 75 % open.
     assert command.position.tolist() == pytest.approx([0.5, -1.0, 0.03])
-    assert scene.cameras[0].rendered == 1
     assert adapter.metrics()["image_mean"] == 7.0
     assert adapter.metrics()["action/gripper"] == 0.5
 
 
-def test_camera_matches_an_embodichain_sensor_look_at(monkeypatch):
-    _, model, scene = _adapter(monkeypatch, [0.0, 0.0, 0.0])
-    camera = scene.cameras[0]
-    assert camera.desc.width == 4 and camera.desc.height == 3
-    assert camera.desc.intrinsic[0, 0] == 200.0 and camera.desc.intrinsic[1, 2] == 1.5
+def test_declared_camera_matches_an_embodichain_sensor_look_at(monkeypatch):
+    adapter, model = _adapter(monkeypatch, [0.0, 0.0, 0.0])
+    ((desc, pose),) = adapter.observe_cameras.values()
+    assert desc.width == 4 and desc.height == 3
+    assert desc.intrinsic[0, 0] == 200.0 and desc.intrinsic[1, 2] == 1.5
     # Camera.look_at in embodichain.lab.sim.sensors.camera:
     expected = look_at_to_pose(
         torch.tensor([CAMERA["extrinsics"]["eye"]]),
@@ -147,8 +126,13 @@ def test_camera_matches_an_embodichain_sensor_look_at(monkeypatch):
     )[0]
     expected[:3, 1] = -expected[:3, 1]
     expected[:3, 2] = -expected[:3, 2]
-    np.testing.assert_allclose(camera.pose, expected.numpy(), atol=1e-6)
+    np.testing.assert_allclose(pose, expected.numpy(), atol=1e-6)
     assert model.resets == 1
+
+
+def test_a_period_other_than_the_trained_one_is_rejected(monkeypatch):
+    with pytest.raises(ValueError, match="step_dt=0.1"):
+        _adapter(monkeypatch, [0.0, 0.0, 0.0], policy_dt=0.05)
 
 
 _POLICY = os.environ.get("EMBODICHAIN_ACT_POLICY")

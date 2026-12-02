@@ -360,7 +360,9 @@ class AtomicSkillAdapter:
         return RobotCfg(
             uid=path.rsplit("/", 1)[-1],
             control_parts=parts,
-            solver_cfg={self.motion_part: PytorchSolverCfg(end_link_name=self.end_link)},
+            solver_cfg={
+                self.motion_part: PytorchSolverCfg(end_link_name=self.end_link)
+            },
         )
 
     def _observe(self, frame: EvaluationFrame) -> None:
@@ -391,7 +393,9 @@ class AtomicSkillAdapter:
                 compiled = self.engine.compile([self._invocation(request)], context)
                 if not bool(compiled.plan_success.all()):
                     raise RuntimeError(_failure(compiled))
-                positions.append(compiled.trajectory.positions[0].detach().cpu().numpy())
+                positions.append(
+                    compiled.trajectory.positions[0].detach().cpu().numpy()
+                )
                 context = compiled.projected_context
             self.task = context.task
         except Exception as exc:

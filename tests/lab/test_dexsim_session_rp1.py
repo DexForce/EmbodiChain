@@ -55,3 +55,43 @@ def test_final_command_is_emitted_once_then_terminates() -> None:
     assert adapter.infer(frame).termination_reason == "reference complete"
     assert adapter.metrics()["commands"] == 400
     adapter.actor.step.assert_called_once()
+
+
+def _carrying_scene(welds):
+    crate = SimpleNamespace(
+        object_desc=SimpleNamespace(name="crate", physics=SimpleNamespace(mass=1.5))
+    )
+    box = SimpleNamespace(
+        geometry_type=SimpleNamespace(value="cube"),
+        local_transform=np.eye(4),
+        size=(1.0, 1.0, 0.48),
+    )
+    pose = np.eye(4)
+    pose[2, 3] = 0.24
+    platform = SimpleNamespace(
+        object_desc=SimpleNamespace(collisions=[box]),
+        get_actor_type=lambda: SimpleNamespace(name="STATIC"),
+        get_world_pose=lambda: pose,
+    )
+    return SimpleNamespace(
+        get_solver_diagnostics=lambda: {"solver_type": "dexuni"},
+        get_object={"/crate": crate, "/platform": platform}.__getitem__,
+        get_weld_constraints=lambda: welds,
+    )
+
+
+def test_bind_requires_both_wrists_welded_to_the_payload() -> None:
+    adapter = RP1StepUpAdapter.__new__(RP1StepUpAdapter)
+    adapter.crate, adapter.platform = "/crate", "/platform"
+    adapter.reference = SimpleNamespace(payload_kg=1.5)
+    adapter.actor = SimpleNamespace(keypoint_names=("a", "b", "l_wrist", "r_wrist"))
+    weld = lambda wrist, on=True: {
+        "name": wrist,
+        "body1": f"robot/{wrist}",
+        "body2": "world/crate",
+        "enabled": on,
+    }
+    adapter.bind(_carrying_scene([weld("l_wrist"), weld("r_wrist")]))
+    for welds in ([weld("l_wrist")], [weld("l_wrist"), weld("r_wrist", on=False)]):
+        with pytest.raises(ValueError, match="r_wrist"):
+            adapter.bind(_carrying_scene(welds))

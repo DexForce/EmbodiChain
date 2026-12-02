@@ -35,8 +35,6 @@ from embodichain.learning.rl.policy_evaluation import (
 )
 from embodichain.lab.sim.dexsim_session import policies
 
-REPOSITORY = Path(__file__).resolve().parents[2]
-ANYMAL_EXAMPLE = REPOSITORY / "examples/learning/policy_evaluation"
 ANYMAL_CACHE = Path.home() / ".cache/embodichain/examples/anymal_c_velocity/upstream"
 ANYMAL_CHECKPOINT = ANYMAL_CACHE / "anybotics_anymal_c/rl_policies/mjw_anymal.pt"
 
@@ -106,19 +104,49 @@ def test_run_registers_the_provider_once(fake_profile, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "path", list(sys.path))
     context = SimpleNamespace()
     for _ in range(2):
-        policies.run(
-            context,
-            robot="robot_a",
-            profile="late-profile",
-            checkpoint=str(fake_profile.checkpoint),
-            provider="late_provider",
-            provider_path=str(provider_dir),
-        )
+        with pytest.warns(DeprecationWarning, match="entry point"):
+            policies.run(
+                context,
+                robot="robot_a",
+                profile="late-profile",
+                checkpoint=str(fake_profile.checkpoint),
+                provider="late_provider",
+                provider_path=str(provider_dir),
+            )
     assert "late-profile" in motion_profile_names()
     assert sys.modules["late_provider"].CALLS == [1]
     assert sys.path.count(str(provider_dir)) == 1
     assert hub.attach.call_count == 2
     sys.modules.pop("late_provider")
+
+
+def test_installed_profiles_are_found_by_name(fake_profile, monkeypatch):
+    from importlib.metadata import EntryPoint
+
+    entry = EntryPoint(
+        "installed-profile", f"{__name__}:_installed", "embodichain.motion_profiles"
+    )
+    monkeypatch.setattr(
+        "importlib.metadata.entry_points",
+        lambda group: [entry] if group == entry.group else [],
+    )
+    assert motion_profile_names() == ("installed-profile", "test-profile")
+    built = profiles.build_motion_profile("installed-profile", Mock())
+    assert built.policy_spec == {"id": "installed-profile"}
+
+
+def _installed(request):
+    return MotionProfile(
+        profile_id="installed-profile", policy_spec={"id": "installed-profile"}
+    )
+
+
+def test_attach_keeps_the_host_drives_by_default(fake_profile):
+    hub = Mock()
+    policies.attach_motion_profile(
+        hub, "robot_a", "test-profile", checkpoint=fake_profile.checkpoint
+    )
+    assert hub.attach.call_args.kwargs["apply_drive_control"] is False
 
 
 _SCENE = """
@@ -161,8 +189,10 @@ def test_anymal_profile_walks_in_a_session(monkeypatch):
     """
     from dexsim.runtime import Session
 
-    monkeypatch.syspath_prepend(str(ANYMAL_EXAMPLE))
-    from anymal_c.profile import PROFILE_ID, build_profile
+    from embodichain.extensions.motion_profiles.anymal_c import (
+        PROFILE_ID,
+        build_profile,
+    )
 
     from embodichain.learning.rl.policy_evaluation import MotionProfileRequest
 
@@ -175,7 +205,6 @@ def test_anymal_profile_walks_in_a_session(monkeypatch):
     ).policy_spec
     session = Session.create(backend="dexsim", headless=True)
     try:
-        session.evaluate(f"import sys; sys.path.insert(0, {str(ANYMAL_EXAMPLE)!r})")
         path = session.run(
             _SCENE,
             arguments={"profile_spec": json.loads(json.dumps(spec, default=str))},
@@ -186,7 +215,6 @@ def test_anymal_profile_walks_in_a_session(monkeypatch):
             profile=PROFILE_ID,
             checkpoint=str(ANYMAL_CHECKPOINT),
             resource_root=str(ANYMAL_CACHE),
-            provider="anymal_c",
         )
         assert info["policy_id"] == PROFILE_ID and info["sim_steps_per_control"] == 4
         start = session.evaluate(_ROOT_POSE.format(path=path))["result"]

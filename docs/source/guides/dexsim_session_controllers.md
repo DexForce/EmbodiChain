@@ -46,8 +46,6 @@ session.invoke(
     profile="newton-anymal-c-velocity",
     checkpoint="/path/to/mjw_anymal.pt",
     resource_root="/path/to/upstream",
-    provider="anymal_c",                 # module whose register() adds the profile
-    provider_path="examples/learning/policy_evaluation",
 )
 session.invoke(CONTROL, action="command", robot="policy_robot",
                controls={"command": [0.5, 0.0, 0.0]})
@@ -55,9 +53,13 @@ session.invoke(CONTROL, action="step", dt=0.005, steps=400)
 ```
 
 The profile's Spec supplies timing, models, joint drives and its initial command.
-`attach_motion_profile(hub, ...)` does the same for a `ControlHub` you own.
-The host resolves the Spec while it builds the scene and at attach time, so the
-profile module must be importable there. In the ANYmal-C example scene, the
+The host's own joint drives are kept unless the call passes
+`apply_drive_control=True`, which writes the Spec's drives; use it when the
+scene was not authored with the profile's drives. `attach_motion_profile(hub, ...)`
+does the same for a `ControlHub` you own. Installed profiles are found by name
+through the `embodichain.motion_profiles` entry points, so EmbodiChain must be
+installed in the host. The `provider` and `provider_path` arguments that imported
+a profile from a source directory are deprecated. In the ANYmal-C example scene, the
 session reproduces Motion Policy Evaluator's result exactly.
 
 ## Atomic Skills
@@ -71,7 +73,7 @@ session.invoke(
 )
 session.invoke(CONTROL, action="command", robot="ur5_a", controls={
     "skill": "move_end_effector", "goal": {"offset": [0.0, 0.1, 0.1]}})
-# Step until the command has succeeded or failed (at most 1000 steps).
+# Step until the command has been played or has failed (at most 1000 steps).
 result = session.invoke(CONTROL, action="step", dt=0.005, steps=1000,
                         until="controllers_idle")
 ```
@@ -80,13 +82,30 @@ Over MCP the same calls are `dexsim_attach_controller`,
 `dexsim_command_controller` and `dexsim_step_simulation` with
 `until="controllers_idle"`.
 
-On its first reset the adapter binds an EmbodiChain `Robot` to the existing
-articulation with `Articulation.bind_existing` (no spawn-time configuration is
-applied) and passes it to the planner through `MotionGenerator(robot=...)`.
-Each command is planned once with `AtomicSkillEngine.compile` on the control grid
-and played back sample by sample; the adapter then holds the pose and accepts the
-next command. `adapter_status` reports `idle`, `running`, `succeeded` or `failed`
-with the planning error; a failure never detaches the controller.
+At bind the adapter binds an EmbodiChain `Robot` to the existing articulation
+with `Articulation.bind_existing` (no spawn-time configuration is applied) and
+passes it to the planner through `MotionGenerator(robot=...)`. Each command is
+planned on the control grid, skill by skill from the state the previous skill
+projects, and played back sample by sample; the adapter then holds the pose and
+accepts the next command. `busy` is true while a trajectory plays;
+`adapter_report` gives `idle`, `running`, `done` (the last target was sent) or
+`failed` with the planning error, plus progress. Neither checks the physical
+outcome: read object poses or contacts for that. A failure never detaches the
+controller.
+
+A robot loaded from its own URDF needs no registry entry: leave out `robot_cfg`
+and name its parts instead.
+
+```python
+config={
+    "arm_joints": ["fr3_joint1", "fr3_joint2", "fr3_joint3", "fr3_joint4",
+                   "fr3_joint5", "fr3_joint6", "fr3_joint7"],
+    "end_link": "fr3_hand_tcp",          # link the arm IK targets
+    "gripper": {"joints": ["fr3_finger_joint1"], "open": [0.04], "grasp": [0.0]},
+}
+```
+
+The arm then uses a generic numerical IK solver on the scene's URDF.
 
 | Skill | Goal |
 |---|---|
@@ -118,8 +137,9 @@ session.invoke(CONTROL, action="command", robot="ur5", controls={
     "skill": "pick_up", "goal": {"object": "cube"}, "options": {"lift_height": 0.16}})
 ```
 
-Every dynamic rigid body in the session Scene at the first reset can be picked
-by its path; its pose is read from the Scene each time a skill is planned. The
+Every dynamic rigid body and single-link articulation in the session Scene at
+bind can be picked by its path; its pose comes from the read-only `objects`
+observation DexSim provides before each planning step. The
 default grasp is the object's centre with the gripper's current orientation, so
 bring the gripper above the object pointing down first (for example with
 `move_end_effector`). Grasp sampling from object meshes is not connected. Which
@@ -150,6 +170,9 @@ the manifest's order, joint-named actions are clipped to joint limits, and
 `gripper` maps [-1, 1] onto `[lower, upper]` like `gripper.parallel@1`. Its camera
 uses the same pose construction as an EmbodiChain `Camera` sensor, so the
 example values above reproduce `cam_high` of the visual PushCube task. The
-control period must equal the manifest's `action.step_dt`. The policy only sees
+adapter declares the camera and DexSim creates it at attach, renders it before
+each inference and removes it at detach; configurations keep the same `camera`
+block. Attaching at a control period other than the manifest's `action.step_dt`
+is rejected. The policy only sees
 what the session renders: author the session scene like the training scene.
 `metrics` reports the last frame's mean intensity and the raw action.

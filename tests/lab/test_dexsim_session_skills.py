@@ -26,7 +26,11 @@ import numpy as np
 import pytest
 import torch
 
-from embodichain.lab.sim.dexsim_session.skills import AtomicSkillAdapter
+from embodichain.lab.sim.dexsim_session.skills import (
+    AtomicSkillAdapter,
+    SessionRigidObject,
+    session_rigid_objects,
+)
 
 JOINTS = ("j0", "j1")
 
@@ -37,27 +41,37 @@ def _adapter(compile_result=None, compile_error=None):
         SimpleNamespace(config={"robot_cfg": "TestRobot", "motion_part": "arm"})
     )
     adapter.setup(
-        SimpleNamespace(robot=SimpleNamespace(joint_names=JOINTS), policy_dt=0.02)
+        SimpleNamespace(
+            robot=SimpleNamespace(joint_names=JOINTS, path="arm_a"), policy_dt=0.02
+        )
     )
     engine = Mock()
+    engine.initial_context.side_effect = lambda task, control_dt: _context(task)
     if compile_error is not None:
         engine.compile.side_effect = compile_error
     else:
         engine.compile.return_value = compile_result
     adapter.engine = engine
     adapter.robot = Mock()
+    adapter.robot.get_joint_ids.return_value = [0, 1]
     adapter.objects = {}
     adapter.order = [1, 0]
     adapter.reset(None)
     return adapter, engine
 
 
-def _frame(revision, controls, target=(0.0, 0.0)):
+def _frame(revision, controls, target=(0.0, 0.0), objects=None):
     return SimpleNamespace(
         task_state={"robot": "arm_a", "controls_revision": revision},
         controls=controls,
         robot_state=SimpleNamespace(target_qpos=np.asarray(target, np.float32)),
+        observation={"objects": objects or {}},
     )
+
+
+def _context(task=None, qpos=(0.0, 0.0)):
+    qpos = torch.as_tensor([qpos], dtype=torch.float32)
+    return SimpleNamespace(task=task, robot=SimpleNamespace(qpos=qpos))
 
 
 def _compiled(samples, success=True, task="projected"):
@@ -66,7 +80,7 @@ def _compiled(samples, success=True, task="projected"):
         plan_success=torch.tensor([success]),
         trajectory=SimpleNamespace(positions=positions),
         skill_plans=(),
-        projected_context=SimpleNamespace(task=task),
+        projected_context=_context(task, positions[0, -1].tolist()),
     )
 
 
@@ -92,6 +106,7 @@ def _grasp_adapter():
     eef[:3, :3] = torch.tensor([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
     eef[:3, 3] = torch.tensor([0.3, 0.2, 0.4])
     adapter.robot.compute_fk.return_value = eef.unsqueeze(0)
+    adapter.planning_qpos = torch.zeros(1, 2)
     return adapter, engine
 
 
@@ -100,16 +115,17 @@ def test_plans_once_then_plays_samples_and_holds():
     command = {"skill": "move_joints", "goal": {"target": [10.0, 2.0]}}
     idle = adapter.infer(_frame(0, {}, target=(0.5, 0.6)))
     assert idle.action.position.tolist() == pytest.approx([0.5, 0.6])
-    assert adapter.status()["state"] == "idle"
+    assert adapter.report()["state"] == "idle"
 
     first = adapter.infer(_frame(1, command))
-    assert adapter.status()["state"] == "running"
+    assert adapter.report()["state"] == "running" and adapter.busy()
     # EC order (j1, j0) is mapped back to the session order (j0, j1).
     assert first.action.position.tolist() == [10.0, 1.0]
     second = adapter.infer(_frame(1, command))
     assert second.action.position.tolist() == [20.0, 2.0]
-    status = adapter.status()
-    assert status["state"] == "succeeded" and status["progress"] == [2, 2]
+    status = adapter.report()
+    assert status["state"] == "done" and status["progress"] == [2, 2]
+    assert not adapter.busy()
     assert status["skills"] == ["move_joints"]
     held = adapter.infer(_frame(1, command, target=(20.0, 2.0)))
     assert held.action.position.tolist() == [20.0, 2.0]
@@ -124,12 +140,12 @@ def test_planning_failure_and_errors_leave_the_adapter_running():
     )
     assert out.action.position.tolist() == pytest.approx([0.3, 0.4])
     assert out.termination_reason is None
-    status = adapter.status()
+    status = adapter.report()
     assert status["state"] == "failed" and "planning failed" in status["error"]
 
     out = adapter.infer(_frame(2, {"skill": "pour", "goal": {}}))
-    assert adapter.status()["state"] == "failed"
-    assert "_pour" in adapter.status()["error"]
+    assert adapter.report()["state"] == "failed"
+    assert "_pour" in adapter.report()["error"]
     assert out.termination_reason is None
 
 
@@ -185,7 +201,7 @@ def test_skills_drive_one_ur5_while_another_stays_manual():
         control("command", robot="ur5_a", controls=controls)
         for _ in range(50):
             control("step", dt=0.005, steps=20)
-            status = control("status", robot="ur5_a")["adapter_status"]
+            status = control("status", robot="ur5_a")["adapter_report"]
             if status["state"] != "running":
                 return status
         return status
@@ -209,12 +225,12 @@ def test_skills_drive_one_ur5_while_another_stays_manual():
         status = run_skill(
             {"skill": "move_end_effector", "goal": {"offset": [0.0, 0.1, 0.1]}}
         )
-        assert status["state"] == "succeeded", status
+        assert status["state"] == "done", status
         assert evaluate(ee) - before == pytest.approx([0.0, 0.1, 0.1], abs=5e-3)
 
         target = [0.3, -1.0, 1.2, -1.7, -1.57, 0.2]
         status = run_skill({"skill": "move_joints", "goal": {"target": target}})
-        assert status["state"] == "succeeded", status
+        assert status["state"] == "done", status
         control("step", dt=0.005, steps=40)
         qpos = evaluate(
             "np.asarray(scene.get_articulation('ur5_a').get_current_qpos()).tolist()"
@@ -368,7 +384,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
         control("command", robot="ur5", controls=controls)
         for _ in range(80):
             control("step", dt=0.005, steps=20)
-            status = control("status", robot="ur5")["adapter_status"]
+            status = control("status", robot="ur5")["adapter_report"]
             if status["state"] != "running":
                 return status
         return status
@@ -399,7 +415,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
                 "options": {"lift_height": 0.16, "hand_interp_steps": 12},
             }
         )
-        assert status["state"] == "succeeded", status
+        assert status["state"] == "done", status
         lifted = np.asarray(session.evaluate(cube)["result"])
         assert lifted[2] - start[2] > 0.1  # carried, not left on the ground
         status = run_skill(
@@ -409,7 +425,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
                 "options": {"lift_height": 0.10, "hand_interp_steps": 12},
             }
         )
-        assert status["state"] == "succeeded", status
+        assert status["state"] == "done", status
         control("step", dt=0.005, steps=100)
         placed = np.asarray(session.evaluate(cube)["result"])
     finally:
@@ -439,3 +455,84 @@ def test_adapters_are_declared_for_dexsim_by_name():
     for name, value in entries.items():
         module, _, attr = value.partition(":")
         assert getattr(import_module(module), attr) is expected[name]
+
+
+def test_relative_goals_in_a_sequence_start_where_the_previous_skill_ends():
+    adapter, engine = _adapter()
+    engine.compile.side_effect = [_compiled([[1.0, 1.0]]), _compiled([[2.0, 2.0]])]
+    # FK of the planning state: its first joint becomes the x position.
+    adapter.robot.compute_fk.side_effect = lambda qpos, **_: _pose(
+        float(qpos[0, 0]), 0.0, 0.0
+    ).unsqueeze(0)
+    step = {"skill": "move_end_effector", "goal": {"offset": [0.1, 0.0, 0.0]}}
+    adapter.infer(_frame(1, {"skills": [step, step]}))
+    goals = [call.args[1] for call in engine.make_invocation.call_args_list]
+    assert [float(goal.xpos[0, 0, 3]) for goal in goals] == pytest.approx([0.1, 1.1])
+    first, second = (call.args[1] for call in engine.compile.call_args_list)
+    assert second.robot.qpos.tolist() == [[1.0, 1.0]]
+    assert adapter.trajectory.tolist() == [[1.0, 1.0], [2.0, 2.0]]
+
+
+@pytest.mark.parametrize(
+    "controls, error",
+    [({"skills": []}, "no skills"), ({"skills": [{}]}, "KeyError")],
+)
+def test_malformed_commands_fail_the_command_not_the_adapter(controls, error):
+    adapter, engine = _adapter(_compiled([[0.0, 0.0]]))
+    out = adapter.infer(_frame(1, controls, target=(0.3, 0.4)))
+    assert out.action.position.tolist() == pytest.approx([0.3, 0.4])
+    report = adapter.report()
+    assert report["state"] == "failed" and error in report["error"]
+    assert not adapter.busy() and engine.compile.call_count == 0
+
+
+def test_object_poses_refresh_from_the_frame_observation():
+    adapter, _ = _grasp_adapter()
+    moved = _pose(0.6, 0.1, 0.1).numpy()
+    adapter.objects = {
+        "cube": SessionRigidObject("cube", np.eye(4), torch.device("cpu"))
+    }
+    adapter.infer(_frame(0, {}, objects={"cube": {"pose": moved}, "other": {}}))
+    assert adapter.objects["cube"].get_local_pose()[0].tolist() == moved.tolist()
+
+
+def test_session_objects_include_single_link_articulations():
+    from dexsim.scene import SpawnedArticulation, SpawnedRigidBody
+
+    def handle(spec, path, **values):
+        item = Mock(spec=spec)
+        item.path = path
+        item.get_world_pose.return_value = _pose(*values.pop("xyz")).numpy()
+        for name, value in values.items():
+            getattr(item, name).return_value = value
+        return item
+
+    cube = handle(SpawnedRigidBody, "/cube", xyz=(1, 0, 0), has_physical_shape=True)
+    cube.get_actor_type.return_value.name = "DYNAMIC"
+    table = handle(SpawnedRigidBody, "/table", xyz=(0, 0, 0), has_physical_shape=True)
+    table.get_actor_type.return_value.name = "STATIC"
+    mug = handle(SpawnedArticulation, "/mug", xyz=(0, 1, 0), get_dof=0)
+    arm = handle(SpawnedArticulation, "/arm", xyz=(0, 0, 0), get_dof=6)
+    scene = SimpleNamespace(handles={h.path: h for h in (cube, table, mug, arm)})
+    objects = session_rigid_objects(scene)
+    assert set(objects) == {"/cube", "/mug"}
+    assert objects["/mug"].get_local_pose()[0, :3, 3].tolist() == [0.0, 1.0, 0.0]
+
+
+def test_a_scene_robot_needs_no_registry_configuration():
+    adapter = AtomicSkillAdapter(
+        SimpleNamespace(
+            config={
+                "arm_joints": ["j0", "j1"],
+                "end_link": "tool",
+                "gripper": {"joints": ["f0"], "open": [0.04], "grasp": [0.0]},
+            }
+        )
+    )
+    cfg = adapter._scene_robot_cfg("/World/fr3")
+    assert cfg.uid == "fr3"
+    assert cfg.control_parts == {"arm": ["j0", "j1"], "eef": ["f0"]}
+    assert cfg.solver_cfg["arm"].end_link_name == "tool"
+    missing = AtomicSkillAdapter(SimpleNamespace(config={}))
+    with pytest.raises(ValueError, match="arm_joints and end_link"):
+        missing._scene_robot_cfg("/World/fr3")
