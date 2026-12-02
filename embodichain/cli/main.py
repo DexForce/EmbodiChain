@@ -40,7 +40,7 @@ COMMANDS = (
     Command(
         name="mcp",
         target="embodichain.cli.mcp:main",
-        help="Serve the catalog or read-only DexSim Session state over stdio.",
+        help="Serve catalog, session state, control and authoring tools over stdio.",
     ),
     Command(
         name="gensim",

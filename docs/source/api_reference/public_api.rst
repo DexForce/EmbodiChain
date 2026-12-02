@@ -7460,3 +7460,69 @@ and scalar metadata, with explicit batch and row identity.
 
 .. autoclass:: ResolvedContactPhase
    :members:
+
+embodichain.lab.sim.dexsim_session.attachment
+---------------------------------------------
+
+A single-arena task view binds an existing DexSim Runtime Scene to configured
+robot and rigid-body UIDs. Create the view with
+``SimulationManager.attach(context, arena=..., robots=..., rigid_objects=..., paths=...)``
+on the host thread. Use its instance ID for planner lookup. Detach releases
+local resources while the native World remains available to its owner.
+
+.. autoclass:: embodichain.lab.sim.dexsim_session.attachment.AttachedSimulationManager
+   :members:
+
+embodichain.lab.sim.dexsim_session.control
+------------------------------------------
+
+.. autoclass:: embodichain.lab.sim.dexsim_session.control.WorldControl
+   :members:
+
+embodichain.lab.sim.dexsim_session.writer
+-----------------------------------------
+
+.. autofunction:: embodichain.lab.sim.dexsim_session.writer.writer_executors
+
+.. autoclass:: embodichain.lab.sim.dexsim_session.writer.WriterClient
+   :members:
+
+Dedicated MCP writer session
+----------------------------
+
+Use ``embodichain mcp --session ID --session-directory DIR --writer-key-file FILE``
+only after the World owner provisions a dedicated controller. The opt-in tools
+are ``embodichain_control_status``, ``embodichain_control_target_and_step``,
+``embodichain_control_receipt`` and ``embodichain_control_stop``. The client
+provides the host binding, receipt revision, stable command ID, control group,
+ordered positions and units, and control interval. A successful receipt records
+native target acceptance separately from measured attainment. Query the original
+command after a connection loss. Supply both ``--run-id`` and ``--turn`` to
+attribute native journal entries. DexSim MCP owns scene setup and low-level
+inspection.
+
+Packaged locomotion policy entry points
+---------------------------------------
+
+The installed Motion Profile supplies the shared adapter, profile identifier,
+and builder used by both controller and dedicated policy runs.
+
+.. currentmodule:: embodichain.extensions.motion_profiles.anymal_c
+
+.. autosummary::
+
+   AnymalCVelocityAdapter
+   PROFILE_ID
+   build_profile
+
+The dedicated policy package also exposes these compatible imports.
+
+.. currentmodule:: embodichain.extensions.models.policy.anymal_c.profile
+
+.. autosummary::
+
+   AnymalCVelocityAdapter
+   PROFILE_ID
+   build_profile
+
+.. autofunction:: embodichain.extensions.models.policy.rp1_carry.simulation.main

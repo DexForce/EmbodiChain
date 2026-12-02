@@ -38,7 +38,7 @@ that connection. The live manifest reads lifecycle status from the existing
 DexSim host. See the [MCP catalog example](../../../examples/mcp/README.md).
 
 Install the same EmbodiChain version in the DexSim host and the stdio server
-environment, with the `mcp` extra on the server. Use `embodichain mcp --session ID`
+environment. The default install includes the MCP SDK. Use `embodichain mcp --session ID`
 and optionally `--session-directory DIR` for a custom discovery directory.
 `embodichain_get_robot_state` takes a finalized scene articulation path,
 registered robot config ID, optional variant and configured control part.
@@ -71,6 +71,26 @@ usage. Motion Profiles stay SDK-attached (their adapter comes from the Spec). Gu
 The `embodichain.rp1_step_up` entry in the same group binds a loaded RP1
 step-up scene. The actor, reference MJCF and robot XML come from host resources.
 See `examples/learning/partymimic/README.md` for the command and physical checks.
+
+A dedicated single-writer host may also expose control status, target-and-step,
+receipt and stop through `--writer-key-file`. The regular session route stays
+read-only. Use the [external World ownership contract](../simulation-system/simulation-system.md)
+and the runnable `examples/sim/attached_world/` fixture for grant, clock,
+retry and DexPilot Run/turn semantics.
+
+`embodichain mcp --policy-catalog ... --policy-output ...` enables versioned
+robot, policy, scene and task preflight and an asynchronous run receipt.
+Preparation can precede World creation. The runner executes on the specified
+empty World's owner thread, and the host retains World ownership.
+The [policy-run example](../../../examples/learning/policy_runs/README.md)
+owns the RP1 and ANYmal-C catalogs, resources and DexPilot setup.
+
+A dedicated writer also exposes the optional `--motion-output` MCP mode.
+Kinematics and plan previews bind to the live Robot and Scene. Motion,
+skill and program jobs advance on the World owner through
+`lab/sim/dexsim_session/_motion_jobs.py`; stdio polling reads durable receipts.
+The qualified UR5 example in `examples/learning/policy_runs/MOTION.md` shows
+grasp evidence and handoff between independent Pick and Place submissions.
 
 ## Configuration resolution
 
@@ -199,3 +219,12 @@ contains no hand selection or assembly-task metadata. The canonical example is
 extension. Assembly grasp assumptions and exact-dynamics qualification gates
 belong to the physical task environment. Historical reference conversion is
 owned by [assembly asset preparation](../assembly-assets/assembly-assets.md), not a robot type.
+
+A standard manual DexSim Runtime can opt into the `embodichain`
+`dexsim.runtime_handoff` provider before authoring a scene. Use
+`--handoff-key-file` for the matching local operator grant. Scene assembly
+and native observations remain DexSim operations. The plugin binds exact
+roles to finalized objects, qualifies the measured solver and provides
+owner-thread robot, skill or policy execution. Release returns the same
+World to native scene authoring. Qualification starts at a prebuilt floor;
+see `examples/sim/dexuni_handoff/`.

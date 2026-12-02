@@ -30,6 +30,18 @@ committed topology revision. DexSim SceneBuilder/Scene owns descriptors, native
 materialization, arenas and backend handles. `add_*` returns declared facades;
 `prepare()` binds those same objects in place. UIDs are manager-scoped.
 
+For an external single-arena DexSim Runtime host, call `SimulationManager.attach`
+on the owner thread with resolved URDF robot and rigid-body configs, exact live
+paths by simulation UID, and optional logical entity bindings. The returned
+`AttachedSimulationManager` owns only local views and solvers. Its instance ID
+resolves the selected robot for planner lookup. Rebind on Scene replacement or
+a topology revision change. `detach()` and `destroy()` release the borrowed
+registration without entering native deferred cleanup. Retained data and batch
+operations check the same binding before each native call. URDF joint axes and
+fixed mounts must match the live description; the planner reads host World
+gravity through the manager gravity property. The external host owns
+finalization, all stepping and final teardown.
+
 Backend differences belong in physics hooks or object adapters; tasks do not
 perform native access. Spawn owns replication/isolation and source overlays.
 Contact sensors use the finalized Scene query boundary. Cameras/lights use the
@@ -193,3 +205,13 @@ teardown failures point to ownership/unwind order. Motion namespaces stay lazy.
 Select focused tests from the owning detail page. Lifecycle coverage starts in
 `tests/sim/test_sim_manager.py` and `tests/sim/spawn/test_scene.py`; source,
 configuration and adapter changes use their matching contract tests.
+
+For manual write access the host creates a WorldControl after binding and
+installs `writer_executors` as the sole command queue executor table. Disable
+GUI edits, other queues and background writers before admitting this dedicated
+session. Direct Python callers use WriterClient with the private host grant.
+A target command writes the selected control group, reads its target back,
+and advances exactly one configured interval. An accepted target and measured
+attainment are separate fields. The command ID, expected binding and receipt
+revision support reconciliation; a partial native failure fences the host.
+Ordinary DexSim sessions remain read-only through EmbodiChain.
