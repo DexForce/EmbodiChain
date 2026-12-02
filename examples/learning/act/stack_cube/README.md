@@ -53,3 +53,5 @@ learner-owned RAM history. Recycling requires 192 committed live draws per
 displaced trajectory. The collection snapshot and group receipts record policy
 identity, request IDs, action intervals and terminal outcomes. Independent
 evaluation runs the student alone for 300 controls and scores the final 20.
+
+Dated experimental evidence, archived per-scene data and current progress: [experiment log](reports/README.md).

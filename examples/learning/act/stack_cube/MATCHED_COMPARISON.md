@@ -36,6 +36,9 @@ cost, so it is not an equal-data-size ablation.
 - The objective averages errors per anchor and phase before applying G/T/S
   weights 0.5/0.375/0.125. This keeps H1 corrective anchors from being diluted by
   H20 nominal sequences. Missing phases renormalize the remaining weights.
+  Nominal phase tags use the qualified-grasp tracker and expert opening;
+  corrective tags use the expert's current grasp/lift/support classification.
+  These are supervision tags, and the common recipe is evaluated as a bundle.
 - Action normalization uses zero mean and standard deviations
   `[0.048, 0.048, 0.048, 0.24, 0.24, 0.24, 1]`. The evaluated translation and
   rotation request norms are bounded by 0.048 and 0.24, corresponding to 24 mm

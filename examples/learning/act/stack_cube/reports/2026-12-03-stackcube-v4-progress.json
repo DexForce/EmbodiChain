@@ -1,0 +1,518 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-12-03T01:07:34.369969+08:00",
+  "run_id": "stack-ods-dagger-v4-20261202-181553",
+  "status": {
+    "phase": "training",
+    "status": "running",
+    "unix": 1796224362.1058815
+  },
+  "source_commit": "9699aae42cc1ebd1d0a5fd3dbb7cdb1733ffda0f",
+  "frozen_source_receipt_sha256": "44081deb191f0c735680f57516984265c555b7b2fe6d2614f2da20e855e119bf",
+  "protocol": {
+    "name": "StackCube matched offline, batch DAgger and ODS comparison",
+    "base_commit": "bea2e621e8a8f65945738dda563a72dab65261b7",
+    "previous_study": "/workspace/exp_data/stack-ods-dagger-v3-20261202-110920",
+    "seeds": [
+      614202,
+      614203,
+      614204
+    ],
+    "arms": [
+      "N",
+      "D",
+      "B",
+      "F",
+      "FD"
+    ],
+    "updates": 24000,
+    "batch_size": 32,
+    "nominal_episodes": 300,
+    "corrective_episodes": 240,
+    "collection_cutoff_update": 22000,
+    "snapshot_every": 1000,
+    "beta_end_update": 6000,
+    "query_period": 1,
+    "model_horizon": 20,
+    "episode_controls": 300,
+    "producer_envs": 10,
+    "live_slots": 20,
+    "live_draw_floor": 192,
+    "live_draws": 8,
+    "history_draws": 24,
+    "replay_tensor_limit_GiB": 64,
+    "phase_weights": [
+      0.5,
+      0.375,
+      0.125
+    ],
+    "archive_codec": "zstandard-level1-lossless",
+    "action_mean": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "action_std": [
+      0.048,
+      0.048,
+      0.048,
+      0.24,
+      0.24,
+      0.24,
+      1
+    ],
+    "panda_urdf": "/workspace/exp_data/rlinf_pr8_stackcube_single_cache_611201/dependencies/611201/fast_rt/inputs/panda/panda.urdf",
+    "excluded_gpu_indices": [
+      6,
+      7
+    ],
+    "excluded_gpu_uuids": [
+      "GPU-d679761b-1b1d-84d6-8bfc-ef11345ee98d",
+      "GPU-744a1ade-54a0-a2df-7f96-d99b7bd3e52d"
+    ],
+    "gpu_concurrency": 2,
+    "gpu_lease_directory": "/workspace/exp_data/act-push-gen-expanded-FMKynR",
+    "runtime_python_path": "/workspace/ods-act-ddp-runtime/python",
+    "initialization": "fresh ACT, ImageNet ResNet18 V1 only; identical weights, normalizer and bootstrap corpus within each seed",
+    "inputs": "unchanged original dual RGB and RGB-derived descriptors, proprioception, absolute control step; no privileged geometry/phase",
+    "loss": "per-anchor per-phase L1; H20 nominal, H1 expert query on real student states",
+    "roles": {
+      "N": "nominal ODS",
+      "D": "streaming ODS plus dense DAgger",
+      "B": "roundwise disk-backed DAgger without OnlineDataEngine",
+      "F": "offline BC on exact N-used corpus",
+      "FD": "offline BC on exact D-used corpus; future-data reference"
+    },
+    "comparison": "fixed24k successful updates, same quotas/recipe for batch versus streaming DAgger; actual collection/supervision/resource costs measured separately",
+    "offline_reference_scope": "F/FD see the final source corpus from update1; this tests availability/replay and is not an interactive DAgger algorithm",
+    "confirmation": "new500; fresh process per50; sameGPU and exact initial RGB/state across all15 policies; final20 of300 native stable",
+    "split_seed": 614001,
+    "training_count": 30618,
+    "candidate_unseen_count": 30606,
+    "previously_used_ids_count": 562,
+    "created_utc": "2026-12-02T11:15:38.589161+00:00",
+    "manifests": {
+      "614202_corrective.json": "fa21ca0dfc0e51df05d545e113ccbceed89f41b66475f205898d06dd394ea746",
+      "614202_nominal.json": "f08f5f2b38df9ad016684a48f886eeca534c15ae2bfaac1c717be2a967f5cf95",
+      "614203_corrective.json": "0f42d5e3b9b3f96bc46a68d843f638f1ebc8765f2dcf71d2d0651d1dd5a5adc3",
+      "614203_nominal.json": "de87daf19eba3f05403452136fd185b036138bf7b71efa35f894463a90d194b7",
+      "614204_corrective.json": "5ae0f256a603833ae16932e0e345c5197f37115f8d0e5411b167d839c33a8b6a",
+      "614204_nominal.json": "95133ec33fedc19e7b9024be3109187809b17ba19e14523d8d134dac1df718ab",
+      "calibration.json": "a023a75087aad829dda239deb6649db70955898588b25438c04d6d2a9dced88b",
+      "confirmation.json": "9b90c014b291e9641cf21ba5d94cdacb8f3c6699e583ddfc3dd073e9061b9193",
+      "development.json": "dfe92599b4f2299a980be93be67827f9d01ab8e8de0b23f265bf5a214759a02d",
+      "previously_used_ids.json": "4c38f32d6e458730f2b481fed1bc6f84b8332c603b2f557aadce19b441da7bd5",
+      "train.json": "f0b96f6060424ecbb487089c55b05ad4dbefe673e6a63625bacda30a647fa915"
+    },
+    "zero_representation": "Floating training inputs/labels canonicalize numerically equal signed zeros to +0 before archive; buffer copies are bytewise; native physical traces remain raw."
+  },
+  "models": {
+    "614202/N": {
+      "step": 24000,
+      "done": true,
+      "exit": 0,
+      "episodes": 300,
+      "RAM_GiB": 32.96,
+      "wait_seconds": 206.83958118781447,
+      "status": "trained_awaiting_evaluation",
+      "stable_success_rate": null
+    },
+    "614202/D": {
+      "step": 11000,
+      "done": false,
+      "exit": null,
+      "episodes": 270,
+      "RAM_GiB": 29.67,
+      "wait_seconds": 1242.5888889050111,
+      "status": "training",
+      "stable_success_rate": null
+    },
+    "614202/B": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614202/F": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614202/FD": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614203/N": {
+      "step": 24000,
+      "done": true,
+      "exit": 0,
+      "episodes": 300,
+      "RAM_GiB": 32.96,
+      "wait_seconds": 2718.0252589574084,
+      "status": "trained_awaiting_evaluation",
+      "stable_success_rate": null
+    },
+    "614203/D": {
+      "step": 4200,
+      "done": false,
+      "exit": null,
+      "episodes": 110,
+      "RAM_GiB": 12.09,
+      "wait_seconds": 250.3425213554874,
+      "status": "training",
+      "stable_success_rate": null
+    },
+    "614203/B": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614203/F": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614203/FD": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614204/N": {
+      "step": 24000,
+      "done": true,
+      "exit": 0,
+      "episodes": 300,
+      "RAM_GiB": 32.96,
+      "wait_seconds": 166.84662393573672,
+      "status": "trained_awaiting_evaluation",
+      "stable_success_rate": null
+    },
+    "614204/D": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614204/B": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614204/F": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    },
+    "614204/FD": {
+      "step": 0,
+      "done": false,
+      "exit": null,
+      "episodes": 0,
+      "status": "queued",
+      "stable_success_rate": null
+    }
+  },
+  "completed_training_runs": 3,
+  "total_training_runs": 15,
+  "completed_effective_updates": 87200,
+  "total_effective_updates": 360000,
+  "completed_formal_evaluation_batches": 0,
+  "total_formal_evaluation_batches": 150,
+  "preflight_passed": true,
+  "expert_calibration_stable": 50,
+  "expert_calibration_scenes": 50,
+  "exact_initial_RGB_state_parity": true,
+  "first_full_training_audit": {
+    "passed": true,
+    "updates": 24000,
+    "anchors": 768000,
+    "actual_worker_exit": 0,
+    "initial_sha256": "f3c3cd16f68d8b629744c69dd97a1bbd159763a84758ad4a678981802df561c3",
+    "normalizer_sha256": "73a526153824c82e50055b0629880cf33f5baa86bbf08417daf70407d0d6437d",
+    "weights_sha256": "301f615db8558bf47c684b3901a9242a6e9d8b0371fa644edd92eb1aba5d7861",
+    "used_episodes": 300,
+    "valid_actions_GTS": [
+      3889653,
+      2589104,
+      8395455
+    ],
+    "live_draws": 192000,
+    "minimum_live_release_credit": 530,
+    "archive_bytes": 7269650024,
+    "archive_tensor_bytes": 35407710000,
+    "archive_write_seconds": 165.19074817188084,
+    "archives": [
+      {
+        "generation": 1,
+        "file_sha256": "e6853bf9c2bf54bad33f25e124742b0826f4ae3460f5e109ec3cf8e8aac80013",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 245316060,
+        "archive_seconds": 5.958601214922965
+      },
+      {
+        "generation": 2,
+        "file_sha256": "ed133a6674355ea547ba8921a6c02e32fefefab871ddeb7ca5ec849df7d136a2",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 240784142,
+        "archive_seconds": 5.332700447179377
+      },
+      {
+        "generation": 3,
+        "file_sha256": "c49df36db0c5a187748e823f6629d894a5a86a9a2bf2f34b5abd890374c9ffcc",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 243414501,
+        "archive_seconds": 5.364102605730295
+      },
+      {
+        "generation": 4,
+        "file_sha256": "54697e8160e8a87a6dbe118e8615ec7e0bbd33c61f2cfe39bb0543ebacb06e26",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 238168640,
+        "archive_seconds": 5.324420936405659
+      },
+      {
+        "generation": 5,
+        "file_sha256": "b60b936efd37bff6ce8cc8ec43adc53604427bb1124d0db2e3372a833adebfd3",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 241258320,
+        "archive_seconds": 5.8136054733768106
+      },
+      {
+        "generation": 6,
+        "file_sha256": "7422ca52d7e3ab6be58ebafa785ae4f8b578e3c194eedc17e3ff3362d5b421ba",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 245344514,
+        "archive_seconds": 5.629553742706776
+      },
+      {
+        "generation": 7,
+        "file_sha256": "910a8c6dcf6a56f76a5c10a69b476a1f6ee93c555055bef62c42f816bc524259",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 245981759,
+        "archive_seconds": 5.517908159643412
+      },
+      {
+        "generation": 8,
+        "file_sha256": "217c953350a4c1bdb057232f694d1a9efe5e04c4dc6d27c64e508d49e2310eb5",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 241283045,
+        "archive_seconds": 5.534303260035813
+      },
+      {
+        "generation": 9,
+        "file_sha256": "2c158023463f2d01825c65d6b6de7d2022f486ddc55fbfbfd2a658a7db8de992",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 244410955,
+        "archive_seconds": 5.472427038475871
+      },
+      {
+        "generation": 10,
+        "file_sha256": "88900f8d36f825cf8e96cd5d29f6814098b7d077f04afa304c7443ff05fbfb1c",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 240877867,
+        "archive_seconds": 5.588735262863338
+      },
+      {
+        "generation": 11,
+        "file_sha256": "2cf37f6fd113e58667a7ade53d71006b0d142ceab4d0e7848ed56d1c53f97ce9",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 239703025,
+        "archive_seconds": 5.5482771191746
+      },
+      {
+        "generation": 12,
+        "file_sha256": "382ecaee27995b981362cdf233e87c008c2d75b7b005f9c3989a26d64bfd54ac",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 242100315,
+        "archive_seconds": 5.53257040027529
+      },
+      {
+        "generation": 13,
+        "file_sha256": "42048fcd404cfe4572c4171ef8749545db7c8f9158275ab0ef3d387aabee7a40",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 243184128,
+        "archive_seconds": 5.572357792407274
+      },
+      {
+        "generation": 14,
+        "file_sha256": "6478d8b2c4eab90bc563ffbecf1728cff4a2004471f4bc3b73992f76c36b5802",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 244181217,
+        "archive_seconds": 5.476689864881337
+      },
+      {
+        "generation": 15,
+        "file_sha256": "73edef47fb1192a3373af0f99aee4e9a8bab5a0efb91e4a5a081cea054cf9eea",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 243977728,
+        "archive_seconds": 5.532997069880366
+      },
+      {
+        "generation": 16,
+        "file_sha256": "17e68131cce6756f82ac5e5845622aa27b29a7fbbefaf68df4b382856440efd8",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 243642049,
+        "archive_seconds": 5.705935196951032
+      },
+      {
+        "generation": 17,
+        "file_sha256": "7e8f7d14109ba423bae8590e03620fc56e3319c75919d8714324e64373eb2490",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 238939008,
+        "archive_seconds": 5.501321987248957
+      },
+      {
+        "generation": 18,
+        "file_sha256": "adb4ee7d6b5187d87dcce010efa8e178e28848800fda06b370ca5283e49d2bae",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 242482423,
+        "archive_seconds": 5.470568094402552
+      },
+      {
+        "generation": 19,
+        "file_sha256": "a7197bd9cff2edac6bc050f49e05e51cf66df26509ef2b8ece529195c731ac92",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 238939663,
+        "archive_seconds": 5.2900226674973965
+      },
+      {
+        "generation": 20,
+        "file_sha256": "c1501dc213ae20e393712c1c3a99d68b2b62495bd9e7cb0ae864794aa84ba6c2",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 244515975,
+        "archive_seconds": 5.369557223282754
+      },
+      {
+        "generation": 21,
+        "file_sha256": "137bb00e7d4cf04e81ce7e984dcd6cf0246eba0cde24842809db2826bb66a884",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 242339932,
+        "archive_seconds": 5.446797336451709
+      },
+      {
+        "generation": 22,
+        "file_sha256": "b4b586a84a93b62e646d9351ee74a5e841274da545f3b1eab447f838ea27ed68",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 245116952,
+        "archive_seconds": 5.416110705584288
+      },
+      {
+        "generation": 23,
+        "file_sha256": "4b66f6d6aa015dbd4cfe59430b5b1c5d56337dafc209768006cdd7a8638d0726",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 240588650,
+        "archive_seconds": 5.322214531712234
+      },
+      {
+        "generation": 24,
+        "file_sha256": "2fd2b4423098f9be85f819e04abd1c1d3f8fcbaed0fbfcb80b9fc5e0dc425f9e",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 243810933,
+        "archive_seconds": 5.418913720175624
+      },
+      {
+        "generation": 25,
+        "file_sha256": "cada50147d939d43966146bc2b76553d270f0267ca0a82195ce62c1e00052cea",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 244029752,
+        "archive_seconds": 5.4588729329407215
+      },
+      {
+        "generation": 26,
+        "file_sha256": "78a0ac193b05519b8e30a743bb2ea4c969e0146d63656fe8f6fda4be634b5c60",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 239843487,
+        "archive_seconds": 5.528305735439062
+      },
+      {
+        "generation": 27,
+        "file_sha256": "f055267c67699ca108afded01a264ce66340b21b17d8b1bfacd3cd4b727c3a47",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 242208923,
+        "archive_seconds": 5.616369196213782
+      },
+      {
+        "generation": 28,
+        "file_sha256": "d91095b5b09e007df006f8962a148891ba64137d56edcd7402b315c731de9625",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 240746272,
+        "archive_seconds": 5.429960093460977
+      },
+      {
+        "generation": 29,
+        "file_sha256": "432f97850808ab587efcff81ef0b734be039879f3fcf7fb95c21656d5e1929ee",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 240620451,
+        "archive_seconds": 5.532220805995166
+      },
+      {
+        "generation": 30,
+        "file_sha256": "97b559de56f8380d190204e72a875c2e022fb9f94afde5df700942e657382537",
+        "tensor_bytes": 1180257000,
+        "compressed_bytes": 241839338,
+        "archive_seconds": 5.484327556565404
+      }
+    ],
+    "collection": {
+      "new_rollout_attempts": 300,
+      "reused_rollout_attempts": 10,
+      "source_nominal_attempts": 310,
+      "source_corrective_attempts": 0,
+      "source_attempted_control_states": 93000,
+      "retained_label_frames": 90000,
+      "retained_label_frames_GTS": [
+        25640,
+        15221,
+        49139
+      ]
+    },
+    "all_300_source_episodes_used_by_22000": true
+  },
+  "gpu_job_bindings": {
+    "train-614203-N": 1,
+    "train-614203-D": 4,
+    "bootstrap-614204": 2,
+    "native-preflight": 2,
+    "train-614204-N": 2,
+    "bootstrap-614202": 2,
+    "bootstrap-614203": 2,
+    "train-614202-N": 2,
+    "train-614202-D": 2
+  },
+  "excluded_gpu_indices": [
+    6,
+    7
+  ],
+  "failures": [],
+  "interpretation": "Training progress only. Formal policy success rates remain unavailable until the frozen 500-scene evaluation; v3 results do not measure this matched v4 comparison."
+}
