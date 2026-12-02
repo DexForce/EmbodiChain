@@ -8,9 +8,8 @@ joint positions and velocities, with one environment per worker process.
 The inventory covers **108 runnable manipulation configurations / 112 physical
 backend rows** in configuration reference `60d987a3192e97415e6ecd03650dd00c2ee8f77f`.
 This includes the 105 catalog deployments plus three runnable development or
-acceptance configurations. The implementation is stacked on the earlier DAgger
-code base `7f06c5c4f`; code and configuration versions are deliberately recorded
-separately. This is a compatibility audit, not a claim that the older code base
+acceptance configurations. The trials used the earlier DAgger code base `7f06c5c4f`; code and
+configuration versions are deliberately recorded separately. This is a compatibility audit, not a claim that the older code base
 supports every newer deployment field.
 
 - 54 rows pass strict composition and program preflight.
@@ -110,7 +109,20 @@ The inventory exposes concrete remaining work:
 
 See [design, API usage and reproduction commands](../TASK_PROGRAM_EXPERT.md).
 
+## Publication base
+
+The PR targets #1327 (`codex/standard-dagger`) at `e1b584a9a`, including its
+shared L2 cache increment. The adapter was rebased before publication; all source
+hashes in the final feedback receipts still match the rebased files. Original
+trial commit IDs and configuration references remain unchanged in the receipts.
+The native trials were not rerun after this rebase; focused IL, bridge/environment
+integration and shared-cache checks validate the updated base separately.
+
 ## Code validation
+
+After rebasing onto the current #1327 head, the focused IL, bridge/environment,
+shared-cache, documentation-checker and context-tool selection passed **224 tests**.
+This is separate from the historical validation and native trials below.
 
 The final focused selection passed **219 tests** across IL, Task Program bridge
 and environment integration, API documentation checks and context tooling.

@@ -76,5 +76,14 @@
     "failed": 14,
     "timeout": 3,
     "step_limit": 2
+  },
+  "publication": {
+    "base_pr": 1327,
+    "base_branch": "codex/standard-dagger",
+    "base_commit": "e1b584a9a4f5e2db4064e0f4ee93f3154f7f400d",
+    "rebased_adapter_commit": "cdaf39b3a78ee81f4a25995854132f75842f5b98",
+    "recorded_feedback_source_hashes_match_rebased_files": true,
+    "note": "Original trial revisions are preserved above. Rebased onto the shared L2 cache increment before PR publication; native trials were not rerun after rebase. Focused integration tests cover the updated base.",
+    "focused_tests_passed": 224
   }
 }
