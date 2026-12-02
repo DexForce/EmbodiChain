@@ -15,8 +15,9 @@ the wrapper confirms only actual host steps before advancing the bridge and
 measuring validation. Nominal mode requires beta=1. Feedback mode admits only
 verified effects with in-flight tracking and rejects unqualified replay/parallel
 calls; it reuses authored recovery and does not infer arbitrary initial task
-state. Admission is not deployment physical qualification. See
-[expert qualification](../../../examples/learning/dagger/TASK_PROGRAM_EXPERT.md).
+state. Admission is not deployment physical qualification.
+`scripts/benchmark/task_program/expert_qualification.py` owns the static inventory
+and bounded native validation entry point.
 
 `dataset.py` owns full-history aggregation and frame-uniform sampling.
 Generic immutable storage and byte-limited read caches belong to
