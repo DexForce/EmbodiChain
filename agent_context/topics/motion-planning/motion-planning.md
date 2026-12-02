@@ -17,6 +17,7 @@ collection belong to their hosts.
 | Sampled Cartesian geometry → timing → robot IK | `embodichain/lab/sim/motion/planners/_cartesian_profiles.py` (internal adapter) |
 | Collision planning and scene conversion | `embodichain/lab/sim/motion/planners/curobo/` |
 | NMG policy rollout and export metadata | `embodichain/lab/sim/motion/planners/neural_planner.py` |
+| NMG ONNX loading and single-step observation gradients | `embodichain/extensions/models/policy/nmg.py` |
 | Installable evaluation suites and external planner adapters | `embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
@@ -146,3 +147,29 @@ and [design contract](../../../embodichain/extensions/benchmarks/motion_generati
 For stale obstacles inspect identity/capabilities; for duration or acceleration
 changes inspect normalization and the destination clock before tuning limits.
 Tests target production owners rather than importing tutorial implementations.
+
+For parallel-jaw grasp validation, `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
+owns the gripper, dynamic object and support in replicated physics arenas. Supply one
+object-from-TCP pose per arena to `validate()`. The validator closes the hand, lifts,
+optionally translates 3 cm out and back along world X and Y, and measures retention
+during a three-second hold. `drop_objects()` and `restore_placement()` support replay
+from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
+drives, contact settings, physics backend and resolved open/grasp commands. Rows
+with different commands use their own labels. At planning time, cached labels are
+filtered by the live approach direction and the calibrated closing axis before
+ranking and batch IK.
+
+For offline labels, `embodichain affordance label-grasps` samples settled placements and
+world-space approaches, then saves validated object-relative TCP poses under
+`grasp_pose`. Use `--save-evidence` for opening widths, placements and trial measurements.
+The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
+describes support-mode sampling, mixed-placement batches, checkpoints and the
+mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
+representative. Both deployment labeling commands discover the mounted hands
+and targets from the Task Program's sampled-grasp calls. Resolved hand
+commands and final TCP adjustments enter the physical cache key.
+`affordance label-grasps --gym-config` writes one object-relative pose file
+per key to `--output-dir`. `run-task --grasp-labels` finds the matching key in
+the supplied directories or files. `affordance precompute-grasp-cache` prepares full
+evidence in the default cache. Planning reports missing keys before starting
+a grasp trajectory.

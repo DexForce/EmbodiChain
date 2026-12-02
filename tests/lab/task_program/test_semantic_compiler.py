@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from types import MethodType
 from typing import ClassVar
 from unittest.mock import Mock
@@ -52,6 +53,7 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceGoal,
     PlaceOptions,
     PlanningContext,
+    RecoveryPolicy,
     RobotObservation,
     SceneEntityPose,
     SkillDescriptor,
@@ -118,6 +120,7 @@ from embodichain.lab.task_program.semantics.profiles import (
     RobotResource,
     RobotSkillProfile,
     SkillPolicyPreset,
+    WorkflowRecoveryPolicy,
 )
 from embodichain.lab.task_program.semantics.scene import (
     ContainerAffordance,
@@ -483,6 +486,7 @@ class _BadCreatingRelationMonitorFactory(CompositeEffectMonitorFactory):
 def _scene_registry(
     *,
     dynamic_collision: bool = False,
+    grasp_geometry: AntipodalAffordance | None = None,
 ) -> tuple[SceneRegistry, tuple[_PoseProvider, _PoseProvider]]:
     cube_provider = _PoseProvider(torch.eye(4).repeat(2, 1, 1))
     table_pose = torch.eye(4).repeat(2, 1, 1)
@@ -510,7 +514,7 @@ def _scene_registry(
                 ref=grasp,
                 parent=cube,
                 native_name="grasp",
-                affordance=AntipodalAffordance(),
+                affordance=grasp_geometry or AntipodalAffordance(),
                 affordance_capabilities=frozenset({GRASP_AFFORDANCE_CAPABILITY}),
                 affordance_revision="grasp-v1",
                 relative_pose=torch.eye(4),
@@ -1141,17 +1145,30 @@ def test_place_effect_spec_binds_source_and_verified_detach_baseline() -> None:
 
 
 @pytest.mark.parametrize(
-    "final_target",
-    [None, SemanticPose((0.0, -0.2, 0.6), (0.0, 0.0, 0.0, 1.0))],
+    "final_target, skill_retries, workflow_attempts, retry_source_loss",
+    [
+        (None, 0, 0, True),
+        (SemanticPose((0.0, -0.2, 0.6), (0.0, 0.0, 0.0, 1.0)), 0, 2, False),
+        (None, 1, 2, True),
+    ],
 )
 def test_handover_effect_spec_binds_source_and_destination_relations(
     final_target: SemanticPose | None,
+    skill_retries: int,
+    workflow_attempts: int,
+    retry_source_loss: bool,
 ) -> None:
     registry, _ = _scene_registry()
     provider = _DualCenterHandOverProvider()
     compiler, _ = _compiler(
         registry,
-        profile=_dual_profile(),
+        profile=_dual_profile(
+            preset=_preset(
+                "safe",
+                recovery_policy=RecoveryPolicy(max_skill_retries=skill_retries),
+                workflow_recovery_policy=WorkflowRecoveryPolicy(workflow_attempts),
+            )
+        ),
         handover_pose_providers=(provider,),
     )
     workflow = compiler.analyze(
@@ -1212,7 +1229,7 @@ def test_handover_effect_spec_binds_source_and_destination_relations(
     assert source_guard.baseline is HeldObjectGuardBaseline.PLANNED_EFFECT
     assert source_guard.task_state_key == "left"
     assert source_guard.invalidation_task_state_keys == ("left",)
-    assert source_guard.retry_action is True
+    assert source_guard.retry_action is retry_source_loss
     assert destination_guard.active_segments == ("handover_release", "place")
     assert destination_guard.baseline is HeldObjectGuardBaseline.PLANNED_EFFECT
     assert destination_guard.task_state_key == "right"
@@ -2175,6 +2192,7 @@ def test_pick_replan_resolves_downstream_target_from_latest_snapshot() -> None:
         approach_direction: torch.Tensor,
         context: PlanningContext,
         *,
+        hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
     ) -> AffordanceSample:
         del (
@@ -2184,6 +2202,7 @@ def test_pick_replan_resolves_downstream_target_from_latest_snapshot() -> None:
             manipulator,
             approach_direction,
             context,
+            hand_commands,
             sample_key,
         )
         target = options.downstream_object_target_poses[0]
@@ -2555,6 +2574,221 @@ def test_workflow_is_factory_owned_and_cannot_cross_compilers() -> None:
         "semantic_program_stale",
         "semantic_workflow_owner_mismatch",
     }
+
+
+def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_path):
+    from types import SimpleNamespace
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _prepare_program_grasps,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.lab.sim.atomic_skills.control import (
+        JointPositionCommand,
+        SkillControlOverrides,
+    )
+
+    registry, _ = _scene_registry(
+        grasp_geometry=AntipodalAffordance(
+            mesh_vertices=torch.eye(3),
+            mesh_triangles=torch.tensor([[0, 1, 2]]),
+            validation_attrs={"mass_props": {"mass": 0.05}},
+        )
+    )
+    second_object = SceneObjectRef("large_cube")
+    second_grasp = SceneAffordanceRef("large_cube_grasp")
+    registry = SceneRegistry(
+        (
+            *registry.registrations,
+            replace(
+                registry["cube"],
+                ref=second_object,
+                default_affordances={GRASP_AFFORDANCE_CAPABILITY: second_grasp},
+            ),
+            replace(
+                registry["cube_grasp"],
+                ref=second_grasp,
+                parent=second_object,
+                affordance=AntipodalAffordance(
+                    mesh_vertices=2 * torch.eye(3),
+                    mesh_triangles=torch.tensor([[0, 1, 2]]),
+                ),
+            ),
+        )
+    )
+    semantics = registry.object_semantics("cube", affordance="cube_grasp")
+    closed = torch.tensor([0.35])
+
+    class Override(_InspectLowerer):
+        def lower(self, call, *, context, bound, option_template):
+            return SemanticLowering(
+                goal=GraspGoal(semantics=semantics),
+                control_overrides=SkillControlOverrides(
+                    endpoints={
+                        "primary": {"grasp": {"grasp": JointPositionCommand(closed)}}
+                    }
+                ),
+            )
+
+    templates = _skill_option_templates(registered=True)
+    templates["vendor.inspect"] = PickUpOptions(grasp_variant="mirrored")
+    compiler, engine = _compiler(
+        registry,
+        registered=True,
+        registered_lowerers=(Override(),),
+        profile=_dual_profile(
+            preset=_preset("safe", registered=True, skill_option_templates=templates),
+        ),
+    )
+    left_cache, right_cache = Mock(spec=ValidatedGraspCache), Mock(
+        spec=ValidatedGraspCache
+    )
+    left_cache.precompute.return_value = tmp_path / "left.pt"
+    right_cache.precompute.return_value = tmp_path / "right.pt"
+    host_engine = Mock(wraps=engine)
+    host_engine.grasp_pose_generators = {
+        "left_hand": SimpleNamespace(validated_labels=left_cache),
+        "right_hand": SimpleNamespace(validated_labels=right_cache),
+    }
+    context = _context(registry, robot_dof=engine.robot.dof)
+    assembly = SimpleNamespace(
+        scene_registry=registry,
+        engine=host_engine,
+        compiler=compiler,
+        observation_provider=Mock(observe=Mock(return_value=context)),
+        runtime=SimpleNamespace(task_state=context.task),
+    )
+    custom = RegisteredSemanticCall(
+        call_id="vendor.inspect", resources={"primary": "left"}
+    )
+    calls = (
+        custom,
+        Pick(object=second_object, resources={"primary": "right"}),
+        custom,
+    )
+    program = Mock()
+    program.preflight_analyses.return_value = (
+        SimpleNamespace(calls=calls, analysis_id="test", source_path=("test",)),
+    )
+    assert list(_prepare_program_grasps(assembly, program, output_dir=tmp_path)) == [
+        ("left_hand", "cube", left_cache.precompute.return_value),
+        ("right_hand", "large_cube", right_cache.precompute.return_value),
+    ]
+    right_cache.precompute.assert_called_once()
+    torch.testing.assert_close(
+        right_cache.precompute.call_args.args[0], 2 * torch.eye(3)
+    )
+    prepared = left_cache.precompute.call_args
+    assert prepared.kwargs["output_dir"] == tmp_path
+    assert prepared.args[2] == semantics.affordance.validation_attrs
+    assert prepared.kwargs["pose_adjustment"] == {"mirrored": True}
+    first, second = prepared.kwargs["hand_commands"]
+    torch.testing.assert_close(first, torch.zeros_like(closed))
+    torch.testing.assert_close(second, closed)
+    live = compiler.ground(compiler.analyze(calls), 0, context).invocation
+    endpoint = engine.resolve(live).binding.endpoint("primary", "grasp")
+    torch.testing.assert_close(second, endpoint.command("grasp").positions)
+    del host_engine.grasp_pose_generators["right_hand"]
+    with pytest.raises(KeyError, match="right_hand"):
+        list(_prepare_program_grasps(assembly, program, output_dir=tmp_path))
+
+
+def test_deployment_with_fixed_pick_creates_empty_labels_directory(tmp_path) -> None:
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _prepare_program_grasps,
+    )
+
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["pick"] = PickUpOptions(fixed_object_to_eef=torch.eye(4))
+    compiler, engine = _compiler(
+        registry,
+        profile=_profile(preset=_preset("safe", skill_option_templates=templates)),
+    )
+    assembly = Mock(compiler=compiler, engine=engine)
+    assembly.observation_provider.observe.return_value = _context(registry)
+    program = Mock()
+    program.preflight_analyses.return_value = (
+        Mock(
+            calls=(Pick(object=SceneObjectRef("cube")),),
+            analysis_id="fixed",
+            source_path=("fixed",),
+        ),
+    )
+    output_dir = tmp_path / "labels"
+    assert list(_prepare_program_grasps(assembly, program, output_dir=output_dir)) == []
+    assert list(output_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("retained", "sampled_hands"),
+    [(True, ("left_hand",)), (False, ("left_hand", "right_hand"))],
+)
+def test_deployment_prepares_only_hands_that_sample_handover_grasps(
+    tmp_path: Path, retained: bool, sampled_hands: tuple[str, ...]
+) -> None:
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _prepare_program_grasps,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["pick"] = PickUpOptions(fixed_object_to_eef=torch.eye(4))
+    templates["hand_over"] = HandOverOptions(
+        release_at_target=not retained, grasp_retract_distance=0.02
+    )
+    profile = _dual_profile(preset=_preset("safe", skill_option_templates=templates))
+    receiver_open, receiver_closed = torch.tensor([0.2]), torch.tensor([0.6])
+    profile = replace(
+        profile,
+        command_profiles={
+            **profile.command_profiles,
+            "left_hand": ControlPartCommandProfile.joint_positions(
+                open=receiver_open, grasp=receiver_closed
+            ),
+        },
+    )
+    compiler, engine = _compiler(
+        registry,
+        profile=profile,
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    host = Mock(wraps=engine)
+    caches = {part: Mock(spec=ValidatedGraspCache) for part in sampled_hands}
+    for part, cache in caches.items():
+        cache.precompute.return_value = tmp_path / f"{part}.pt"
+    host.grasp_pose_generators = {
+        part: Mock(validated_labels=cache) for part, cache in caches.items()
+    }
+    assembly = Mock(engine=host, compiler=compiler)
+    assembly.observation_provider.observe.return_value = _context(
+        registry, robot_dof=engine.robot.dof
+    )
+    cube = SceneObjectRef("cube")
+    handover = HandOver(
+        object=cube, resources={"source": "right", "destination": "left"}
+    )
+    calls = (
+        (Pick(object=cube, resources={"primary": "right"}), handover)
+        if retained
+        else (handover,)
+    )
+    program = Mock()
+    program.preflight_analyses.return_value = (
+        Mock(calls=calls, analysis_id="handover", source_path=("handover",)),
+    )
+
+    prepared = set(_prepare_program_grasps(assembly, program, output_dir=tmp_path))
+
+    assert prepared == {
+        (part, "cube", tmp_path / f"{part}.pt") for part in sampled_hands
+    }
+    receiver = caches["left_hand"].precompute
+    receiver.assert_called_once()
+    assert receiver.call_args.kwargs["pose_adjustment"] == {"retract": 0.02}
+    opened, closed = receiver.call_args.kwargs["hand_commands"]
+    torch.testing.assert_close(opened, receiver_open)
+    torch.testing.assert_close(closed, receiver_closed)
 
 
 def test_occurrence_policy_is_relinked_before_grounding_and_revisions() -> None:

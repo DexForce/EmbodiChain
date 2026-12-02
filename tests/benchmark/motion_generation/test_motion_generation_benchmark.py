@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -1322,44 +1324,79 @@ def test_nmg_model_revision_is_derived_from_runtime_model_path():
     assert adapter.metadata.model_revision == "unified-k3"
 
 
-def test_nmg_over_capacity_case_is_explicitly_unsupported_without_truncation():
-    from embodichain.extensions.benchmarks.motion_generation.config import (
-        PlannerSpecCfg,
-    )
-    from embodichain.extensions.benchmarks.motion_generation.planners.base import (
-        PlannerContext,
-    )
-    from embodichain.extensions.benchmarks.motion_generation.planners.nmg_onnx import (
-        NmgOnnxAdapter,
-    )
-
-    adapter = NmgOnnxAdapter(
-        PlannerSpecCfg(
-            id="nmg",
-            adapter="nmg_onnx",
-            role="candidate",
-            config={"num_waypoints": 5},
+@pytest.mark.parametrize(
+    "device,providers,cuda_use_tf32,provider_options",
+    [
+        ("cpu", ["CPUExecutionProvider"], None, None),
+        (
+            "cuda:3",
+            ["CUDAExecutionProvider", "CPUExecutionProvider"],
+            False,
+            [{"device_id": "3", "use_tf32": "0"}, {}],
         ),
-        PlannerContext(
-            robot=Mock(),
-            control_part="arm",
-            device=torch.device("cpu"),
-            sample_interval=1,
+    ],
+    ids=["host_provider", "explicit_device_ordinal"],
+)
+def test_nmg_uses_onnx_dimensions_for_case_selection_and_retimed_construction(
+    tmp_path, monkeypatch, device, providers, cuda_use_tf32, provider_options
+):
+    from embodichain.extensions.benchmarks.motion_generation.planners import nmg_onnx
+
+    model = tmp_path / "policy.onnx"
+    model.touch()
+    session = Mock()
+    session.get_modelmeta.return_value = SimpleNamespace(
+        custom_metadata_map={
+            "nmg.num_controlled_joints": "6",
+            "nmg.num_waypoints": "12",
+        }
+    )
+    load_session = Mock(return_value=session)
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        SimpleNamespace(
+            SessionOptions=SimpleNamespace,
+            GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL=1),
+            InferenceSession=load_session,
         ),
     )
-    over_capacity = replace(
-        _case(),
-        num_waypoints=6,
-        target_waypoints=torch.eye(4).reshape(1, 1, 4, 4).repeat(1, 6, 1, 1),
-        reference_qpos=torch.zeros(1, 6, 7),
+    build_motion_generator = Mock()
+    monkeypatch.setattr(nmg_onnx, "MotionGenerator", build_motion_generator)
+    adapter = _nmg_adapter(
+        onnx_model_path=str(model),
+        onnx_providers=providers,
+        onnx_cuda_use_tf32=cuda_use_tf32,
+        retime=True,
     )
+    adapter.context = replace(adapter.context, device=torch.device(device))
+    adapter.context.robot.get_qvel_limits.return_value = torch.full((1, 6), 2.62)
 
-    supported, reason = adapter.supports_case(over_capacity)
+    def case_with_waypoints(count: int) -> BenchmarkCase:
+        return replace(
+            _case(),
+            num_waypoints=count,
+            start_qpos=torch.zeros(1, 6),
+            target_waypoints=torch.eye(4).reshape(1, 1, 4, 4).repeat(1, count, 1, 1),
+            reference_qpos=torch.zeros(1, count, 6),
+        )
 
+    assert adapter.supports_case(case_with_waypoints(12)) == (True, None)
+    supported, reason = adapter.supports_case(case_with_waypoints(13))
     assert supported is False
     assert reason is not None
-    assert "at most 5" in reason
+    assert "at most 12" in reason
     assert "not truncated or split" in reason
+
+    assert adapter.availability() == (True, None)
+    adapter.build()
+    load_session.assert_called_once()
+    assert load_session.call_args.kwargs["providers"] == providers
+    assert load_session.call_args.kwargs.get("provider_options") == provider_options
+    planner_cfg = build_motion_generator.call_args.args[0].planner_cfg
+    assert planner_cfg.num_arm_joints is None
+    assert planner_cfg.num_waypoints is None
+    assert planner_cfg.constraints["velocity"] == pytest.approx([2.62] * 6)
 
 
 @pytest.mark.parametrize(
@@ -1783,10 +1820,13 @@ def test_atomic_skill_antipodal_grasp_uses_standalone_generator(
     pools = []
     for row in range(batch_size):
         row_candidates = object_pose[row] @ torch.stack([candidate, alternative])
+        if row == 1:
+            row_candidates[1] = row_candidates[0].clone()
+            row_candidates[1, :3, :2] *= -1  # A separately validated wrist roll.
         # Row-specific offsets cannot be reconstructed by copying row zero.
         row_candidates[:, 1, 3] += row * 0.001
         pools.append((row_candidates, torch.tensor([0.25, 0.5])))
-    generator.get_valid_grasp_poses.return_value = pools
+    generator.validated_labels.ranked_world_poses.return_value = pools
     starts = torch.arange(batch_size).unsqueeze(1).expand(-1, 7) * 0.01
     calls = []
 
@@ -1805,7 +1845,7 @@ def test_atomic_skill_antipodal_grasp_uses_standalone_generator(
             ):
                 success[1] = False
                 solved[1] = torch.nan
-            # The final row needs the next candidate: both half-turns fail
+            # The final row needs the next candidate: its first grasp fails
             # only at the lift, after its first two waypoints have succeeded.
             if (
                 torch.linalg.vector_norm(
@@ -1865,17 +1905,17 @@ def test_atomic_skill_antipodal_grasp_uses_standalone_generator(
         gripper_data=None,
         root_from_tcp=tcp,
     )
-    call = generator.get_valid_grasp_poses.call_args.kwargs
+    call = generator.validated_labels.ranked_world_poses.call_args.kwargs
     assert torch.equal(call["mesh_vertices"], vertices)
     assert torch.equal(call["mesh_triangles"], triangles)
     if unreachable_row is not None:
         return
     expected = torch.stack([pool[0][0] for pool in pools])
     if batch_size > 1:
-        expected[1, :3, :2] *= -1
+        expected[1] = pools[1][0][1]
         expected[-1] = pools[-1][0][1]
     torch.testing.assert_close(result, expected)
-    assert len(calls) == (3 if batch_size == 1 else 9)
+    assert len(calls) == (3 if batch_size == 1 else 6)
     # Every candidate starts from the original per-row seed. Accepted and
     # rejected rows remain isolated while the still-eligible row progresses.
     for index, (_pose, seed) in enumerate(calls[-3:]):
@@ -1896,7 +1936,7 @@ def test_atomic_screen_selects_its_robot_environments(monkeypatch, env_ids):
     candidates = object_pose.clone()
     candidates[:, 1, 1] = candidates[:, 2, 2] = -1.0
     generator = Mock()
-    generator.get_valid_grasp_poses.return_value = [
+    generator.validated_labels.ranked_world_poses.return_value = [
         (candidate.unsqueeze(0), torch.tensor([0.25])) for candidate in candidates
     ]
     monkeypatch.setattr(
@@ -1909,7 +1949,9 @@ def test_atomic_screen_selects_its_robot_environments(monkeypatch, env_ids):
         "create_antipodal_semantics",
         lambda *args, **kwargs: SimpleNamespace(
             affordance=SimpleNamespace(
-                mesh_vertices=torch.zeros(3, 3), mesh_triangles=torch.zeros(1, 3)
+                validation_attrs=None,
+                mesh_vertices=torch.zeros(3, 3),
+                mesh_triangles=torch.zeros(1, 3),
             )
         ),
     )

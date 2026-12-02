@@ -1,5 +1,9 @@
 # Repeated Pick and Place
 
+The catalog groups this task under `manipulation/pick_place`. Select
+`ur5_rubiks_cube` for the Rubik’s cube asset. Its original
+`show-task rubiks_cube_pick_place` lookup and Gym configuration still resolve.
+
 The Task Program repeats cube transfers between two authored target poses. The
 configuration directory separates the physical environment, robot deployments,
 and expansion settings:
@@ -36,9 +40,44 @@ Inspect the available deployments:
 
 ```bash
 embodichain show-task embodichain.extensions.tasks:repeated_pick_place
-embodichain run-task \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
 ```
+
+## Validated Franka pickup
+
+Run the following from the repository root to save the Franka hand's grasp poses
+for this cube and use them in the native simulator window.
+
+```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+labels=outputs/grasp-labeling/franka_cube
+
+python -m embodichain affordance label-grasps \
+  --gym-config "$task" --output-dir "$labels"
+
+python -m embodichain.lab.scripts.run_task \
+  --gym_config "$task" --grasp-labels "$labels" \
+  --no-headless --renderer fast-rt --max_episodes 1 --filter-dataset-saving
+```
+
+The labeling command finds the Franka hand and its cube target from the
+program's PickUp calls. It writes one `<key>.pt` per distinct combination of
+mounted hand, scaled object geometry, physical settings, hand commands and
+final TCP. Repeated calls with the same key reuse one file.
+Each file contains a single `grasp_pose` tensor
+of shape `[N, 4, 4]` in object coordinates. Keep its filename when moving it.
+`--grasp-labels "$labels"` finds each required key in the output directory.
+It also accepts individual files and multiple paths, including the shell
+expansion `"$labels"/*.pt`. A missing key is reported during planning.
+
+For the default cache location, use
+`affordance precompute-grasp-cache --gym-config "$task"`
+and omit `--grasp-labels` when running the task. This uses the full evidence
+file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
+
+For each placement, PickUp checks support clearance, recomputes the antipodal
+cost over eligible labels, then breaks equal costs by alignment of the runtime
+TCP +Z with the requested approach. It checks the ordered candidates in groups
+of 50 and selects the first reachable pre-grasp, grasp and lift sequence.
 
 ## Configured trajectory expansion
 

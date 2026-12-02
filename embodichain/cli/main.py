@@ -40,7 +40,7 @@ COMMANDS = (
     Command(
         name="mcp",
         target="embodichain.cli.mcp:main",
-        help="Serve read-only robot state from an existing DexSim session over stdio.",
+        help="Serve the catalog or read-only DexSim Session state over stdio.",
     ),
     Command(
         name="gensim",
@@ -50,7 +50,7 @@ COMMANDS = (
     Command(
         name="expansion",
         target="embodichain.cli.expansion:main",
-        help="Preflight, collect, resume and inspect expert expansion jobs.",
+        help="Collect expert demonstrations in simulation and manage collection jobs.",
     ),
     Command(
         name="train-sl",
@@ -110,17 +110,12 @@ COMMANDS = (
     Command(
         name="run-task",
         target="embodichain.lab.scripts.run_task:cli",
-        help="Run a task for data generation or preview.",
+        help="Run, preview, or replay a task and collect configured expansions.",
     ),
     Command(
         name="run-example",
         target="embodichain.cli.run_example:main",
         help="List and run Python scripts from the examples directory.",
-    ),
-    Command(
-        name="run-atomic-action",
-        target="embodichain.cli.run_example:atomic_skill_cli",
-        help="Deprecated alias for run-atomic-skill.",
     ),
     Command(
         name="run-atomic-skill",
@@ -171,6 +166,16 @@ COMMANDS = (
         name="annotate-grasp",
         target="embodichain.lab.scripts.annotate_grasp:cli",
         help="Interactively annotate a grasp region on a mesh.",
+    ),
+    Command(
+        name="affordance",
+        target="embodichain.cli.affordance:main",
+        help="Label grasps and prepare deployment grasp caches.",
+    ),
+    Command(
+        name="label-grasps",
+        target="embodichain.lab.scripts.label_grasps:cli",
+        help="Alias for affordance label-grasps.",
     ),
     Command(
         name="decompose-urdf",

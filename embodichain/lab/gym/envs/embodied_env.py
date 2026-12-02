@@ -547,6 +547,95 @@ class EmbodiedEnv(BaseEnv):
         ("DatasetManager", "dataset_manager"),
     )
 
+    _proprio_step_task: type[EmbodiedEnv] | None = None
+
+    @classmethod
+    def declare_proprio_step_support(cls) -> None:
+        """Declare that this exact task class can run its step hooks on robot state.
+
+        The runtime separately checks configured managers and recording on each
+        request. Subclasses with additional hooks must qualify independently.
+        """
+        cls._proprio_step_task = cls
+
+    def _can_skip_step_sensors(self) -> bool:
+        """Check live consumers before omitting an otherwise optional camera frame."""
+        from .managers.actions import JointPositionAction, ParallelGripperAction
+        from .managers.events import set_visual_object_pose_from_env
+        from .managers.randomization.spatial import (
+            randomize_rigid_object_pose,
+            randomize_target_pose,
+        )
+
+        if type(self) is not self._proprio_step_task:
+            return False
+        if self.rollout_buffer is not None or self.cfg.record_trajectory:
+            return False
+        if (
+            any(
+                consumer is not None
+                for consumer in (
+                    self.dataset_manager,
+                    self.termination_manager,
+                    self.physical_objective,
+                    self._task_program_adapter,
+                    self._active_task_program_bridge,
+                    self._physical_replay,
+                )
+            )
+            or self._evaluation_recording
+        ):
+            return False
+        # Empty managers are part of the normal YAML deployment.
+        obs = self.observation_manager
+        if obs is not None and (
+            type(obs) is not ObservationManager
+            or obs.has_history
+            or obs.has_raw_channels
+            or any(obs.active_functors.values())
+        ):
+            return False
+        reward = self.reward_manager
+        if reward is not None and (
+            type(reward) is not RewardManager or any(reward.active_functors.values())
+        ):
+            return False
+        events = self.event_manager
+        if events is not None and (
+            type(events) is not EventManager
+            or any(mode != "reset" for mode in events.available_modes)
+            or any(
+                events.get_functor_cfg(name).func
+                not in (
+                    randomize_rigid_object_pose,
+                    randomize_target_pose,
+                    set_visual_object_pose_from_env,
+                )
+                for name in events.active_functors.get("reset", ())
+            )
+        ):
+            return False
+        actions = self.action_manager
+        if actions is not None and (
+            type(actions) is not ActionManager
+            or any(
+                type(actions.get_term(name))
+                not in (JointPositionAction, ParallelGripperAction)
+                for name in actions.active_functors
+            )
+        ):
+            return False
+        # A callback installed on this instance can override a qualified class hook.
+        if any(
+            callable(value) and callable(getattr(type(self), name, None))
+            for name, value in vars(self).items()
+        ):
+            return False
+        return bool(self.sensors) and all(
+            type(sensor) is Camera and sensor.cfg.sample_phase is None
+            for sensor in self.sensors.values()
+        )
+
     @classmethod
     def __init_subclass__(cls, **kwargs):
         """Automatically wrap subclass demo-action builders with shape checks.
@@ -712,6 +801,10 @@ class EmbodiedEnv(BaseEnv):
             cfg.objective,
             getattr(registration, "evaluation_conditions", {}),
         )
+        self._episode_measurement_plan = getattr(
+            registration, "episode_measurement", None
+        )
+        self._episode_measurements = None
         self._final_acceptance_rules = _deployment_final_rules(registration)
         self._final_program_completion: tuple[tuple[int, ...], torch.Tensor] | None = (
             None
@@ -2477,11 +2570,33 @@ class EmbodiedEnv(BaseEnv):
         action_manager = getattr(self, "action_manager", None)
         if action_manager is not None:
             action_manager.reset(env_ids=env_ids)
+        measurement_plan = getattr(self, "_episode_measurement_plan", None)
+        anchor = None
+        if measurement_plan is not None:
+            if self.num_envs != 1 or len(env_ids_to_process) != 1:
+                raise ValueError(
+                    "Episode cable measurements require a full single-arena reset."
+                )
+            if self._episode_measurements is not None:
+                self._episode_measurements.close()
+                self._episode_measurements = None
+            if measurement_plan.anchor_at_reset:
+                cable = self.sim.get_cable_object(measurement_plan.cable_uid)
+                if cable is None:
+                    raise ValueError("The measurement cable is missing during reset.")
+                anchor = cable.data.segment_state_w[0, 0, :3].cpu().numpy().copy()
         if self.cfg.events:
             self.event_manager.reset(env_ids=env_ids)
             if "reset" in self.event_manager.available_modes:
                 with self._profiler.section("event_reset"):
                     self.event_manager.apply(mode="reset", env_ids=env_ids)
+
+        if measurement_plan is not None:
+            from .task_program._episode_measurement import _EpisodeMeasurements
+
+            self._episode_measurements = _EpisodeMeasurements(
+                self, measurement_plan, anchor
+            )
 
         # reset observation manager for environments that need a reset
         # This clears any cached data in observation functors (e.g., physics attributes)
@@ -5044,6 +5159,14 @@ class EmbodiedEnv(BaseEnv):
             if self.dataset_manager:
                 try:
                     self.dataset_manager.finalize()
+                except Exception as error:
+                    errors.append(error)
+
+            measurements = getattr(self, "_episode_measurements", None)
+            if measurements is not None:
+                self._episode_measurements = None
+                try:
+                    measurements.close()
                 except Exception as error:
                     errors.append(error)
 

@@ -24,7 +24,7 @@ Paths are relative to `embodichain/gen_sim/` unless qualified.
 | Grouped layouts from an existing export | `scene_engine/cli/randomization.py`, `scene_engine/randomization/generation.py` |
 | Baseline cache, saved runs and pose playback | `scene_engine/randomization/baseline.py`, `persistence.py`, `loading.py` |
 | Whole-scene USD package | `scene_engine/pipeline/utils/scene_usd.py`: `build_scene_usd()`, direct preview loading; `usd_scene.py`: entity index |
-| DexSim AssetRevision delivery | `scene_engine/pipeline/utils/scene_package.py`: SDK-owned scheme-one packaging and dependency closure; [output contract](../../../embodichain/gen_sim/README.md) |
+| DexSim AssetRevision delivery | `scene_engine/pipeline/utils/scene_package.py`: SDK packaging, semantic package validation and workspace recovery; [output contract](../../../embodichain/gen_sim/README.md#relocate-and-reopen-a-scene-engine-package) |
 | General asset ingest | `asset_engine/pipeline/ingest.py`: `ingest_one_asset()` |
 | Asset orientation and scaling orchestration | `asset_engine/utils/_simready_pipeline.py`; `simready_utils.py` and `full_blender.py` retain geometry/render/export adapters and entry points |
 | Articulated asset generation | `asset_engine/pipeline/articulation.py`, `asset_engine/clients/articulated_generation.py` |
@@ -91,11 +91,16 @@ checks. The [service guide](../../../embodichain/gen_sim/services/README.md) own
 configuration, adapter and wire contracts. Dotenv syntax is shared; caller
 selection and process-environment precedence stay separate.
 
-Staged analysis persists versioned blueprints before generation. Materialization
-checks source/mask hashes, copies supplied scene/graph state and closes only
-owned clients. Move/delete-only edits need no generation client. Blueprint audit
-documents are not runnable deployments. Whole-scene rotation also rotates graph
-relations/table regions; directional vocabularies require quarter turns.
+One-shot TaskSpec generation uses the verified image snapshot for scene
+understanding and geometry generation. Its heading audit records the original
+image path and the digest of the verified bytes, not the temporary snapshot path.
+Staged analysis also uses a snapshot; it rechecks the original inputs before
+publishing a versioned blueprint.
+Materialization checks source/mask hashes, copies supplied
+scene/graph state and closes only owned clients. Move/delete-only edits need no
+generation client. Blueprint audit documents are not runnable deployments.
+Whole-scene rotation also rotates graph relations/table regions; directional
+vocabularies require quarter turns.
 [Task Engine](../task-engine/task-engine.md) owns unbound instruction planning.
 
 ## Durable scene boundary
@@ -116,14 +121,22 @@ relations/table regions; directional vocabularies require quarter turns.
   isolated material sidecars; GLB node transforms alone are insufficient.
 - Every generated scene contains a rigid table. Articulations retain runtime
   USDC plus edit-proxy GLB, with distinct native-root and proxy placement.
+  Articulations with mesh colliders and unsupported visual primitives keep
+  legacy height fitting rather than baking the proxy fit. Existing Z-up USD with
+  local sublayers or references also keeps that fit. Delivery flattens composed
+  USD into a private runtime copy after checking local dependencies, without
+  changing the editable layers.
 - Generation, editing and staged materialization produce `scene_usd/` with
   provenance-bearing `scene.usda`, relocatable `scene.usdz` and `scene_package.zip`.
   DexSim owns canonical `/Asset` packaging, AssetRevision `2.0-draft` validation,
   dependency digests and provenance. The private processed-USD exporter is isolated
   in `scene_package.py`. Packaging grants no capability or certification;
   unmeasured quality stays unknown. Delivery failures propagate and stale delivery
-  files are invalidated when editable exports are replaced. Build after scene
-  preparation, validate UIDs and keep package paths inside the output root.
+  files are invalidated when editable exports are replaced. Scene Engine owns
+  the static layout, semantic graph projection and package-local asset
+  references in `_scene_package_metadata.py`. Edit and rigid randomization can
+  restore an inventoried v1 workspace from a ZIP after checking semantic
+  agreement with the included config and graph.
 - Lab-owned `preview-scene --usd-file` loads standard USD through
   `SimulationManager.add_usd` without interpreting producer identity/joint tags.
   Manifest and native-asset preview adapters are removed.

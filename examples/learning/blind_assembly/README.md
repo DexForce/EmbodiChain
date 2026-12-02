@@ -25,7 +25,7 @@ with an isolated installed wheel. Both exceed the 95% development target, with
 per-episode reports matching aggregate statistics. `model.json` pins the unchanged
 model archive, original qualification and separate current-code replay evidence.
 
-[Trained Peg inference video (1280×720, 25 fps)](https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/preview.mp4)
+[Trained Peg inference video (1280×720, 25 fps)](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/preview.mp4)
 records the complete fixed seed sequence 30000–30002, with 3/3 successes.
 
 ## Training and evaluation
@@ -69,3 +69,15 @@ A checkpoint's bundled embodiment and feature convention must match training.
 Changing the hand, TCP, normalization or history layout requires separate
 validation; matching tensor dimensions alone is insufficient. Generated runs,
 reports, learning curves and videos belong outside the source tree.
+
+## DexUni geometry-informed references
+
+```bash
+embodichain run-example learning/blind_assembly/geometry_reference --task gear_meshing
+embodichain run-example learning/blind_assembly/geometry_reference --task nut_threading
+```
+
+These single-arena references read the simulated part and fixture poses and
+issue joint targets through the assembly action manager. They check native
+grasp and mating conditions against the terminal state. The default replay
+seeds are 106 for gear meshing and 213 for nut threading.

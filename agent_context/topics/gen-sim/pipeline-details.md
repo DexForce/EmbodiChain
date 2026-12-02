@@ -18,9 +18,10 @@
    blueprints before materialization. Articulated generation delegates to
    `asset_engine/pipeline/articulation.py`; the shared environment parser accepts
    legacy Scene Engine articulation keys through the Asset Engine loader.
-4. Editing imports `scene_export`, validates the scene and graph, asks the VLM for a typed
-   edit plan, generates assets only for additions, applies layout changes, then exports over
-   the same portable directory (`edit.py`).
+4. Editing imports `scene_export` or restores it from an editable
+   `scene_package.zip`. It validates the scene and graph, asks the VLM for a
+   typed edit plan, generates assets only for additions, applies layout changes,
+   then exports over the same portable directory (`edit.py`).
 5. The editable export is `scene_export/` with `scene.json`, `scene_config.json`,
    `scene_graph.json`, `mesh_assets/`, and `articulated_assets/`. Generation and
    editing also build standard `scene_usd/scene.usda`, relocatable `scene.usdz`
@@ -94,6 +95,11 @@ graph. Default SLSQP repair and opt-in CPU/CUDA rejection sampling have distinct
 proposal distributions. UID-addressed streams, logical ordinals and whole-attempt
 accounting preserve prefixes across batch sizes. GenSim owns group/member
 transforms, source/config snapshots and persisted canonical CPU-float64 poses.
+For authored Scene Engine tabletops, v4 converts the selected table-local
+height to arena Z and validates the safe rectangle already stored in arena XY.
+If the rectangle is rotated, v4 samples inside a conservative arena-aligned
+rectangle within it without reselecting the tabletop. Axis-aligned inputs keep
+the standard detector path; legacy baselines require an axis-aligned declaration.
 
 Versioned intra-group policies add explicit non-root XY/yaw targets and fixed
 roots; empty targets preserve the group path. Numeric postorder subtree proposals

@@ -256,9 +256,9 @@ def _deployment_from_path(
     )
 
 
-def _tableware_config_path(task_name: str) -> Path:
+def _tableware_config_path(task_name: str, *, variant: str = "cobotmagic") -> Path:
     """Return one config-defined tableware task's Gym config path."""
-    return _TABLEWARE_CONFIG_DIRECTORY / task_name / "task.cobotmagic.yaml"
+    return _TABLEWARE_CONFIG_DIRECTORY / task_name / f"task.{variant}.yaml"
 
 
 def _tableware_gym_config(task_name: str) -> dict[str, object]:
@@ -268,11 +268,12 @@ def _tableware_gym_config(task_name: str) -> dict[str, object]:
     return payload
 
 
-def _tableware_integration_payload(task_name: str) -> dict[str, object]:
+def _tableware_integration_payload(
+    task_name: str, *, variant: str = "cobotmagic"
+) -> dict[str, object]:
     """Return one tableware task's independently owned integration."""
-    path = _tableware_config_path(task_name)
-    config = _tableware_gym_config(task_name)
-    physical = _physical_components(path, config)
+    path = _tableware_config_path(task_name, variant=variant)
+    physical = _physical_components(path, load_config(path))
     _, task, policy = _resolve_task_program_components(
         physical.config["task_program"], base_dir=path.parent
     )
@@ -287,11 +288,12 @@ def _tableware_integration_payload(task_name: str) -> dict[str, object]:
     )
 
 
-def _tableware_deployment(task_name: str) -> ConfiguredTaskProgramDeployment:
+def _tableware_deployment(
+    task_name: str, *, variant: str = "cobotmagic"
+) -> ConfiguredTaskProgramDeployment:
     """Return one fully composed tableware deployment."""
-    path = _tableware_config_path(task_name)
-    config = _tableware_gym_config(task_name)
-    physical = _physical_components(path, config)
+    path = _tableware_config_path(task_name, variant=variant)
+    physical = _physical_components(path, load_config(path))
     assert physical.embodiment_skill_profile is not None
     return load_configured_task_program_deployment(
         task_program=physical.config["task_program"],
@@ -413,6 +415,262 @@ def test_all_examples_decode_through_one_composable_integration_schema(
     assert registration.robot_profile_binding.profile_id == expected_profile
     assert frozenset(registration.call_catalog.descriptors) == expected_calls
     assert integration.adapter_factory.registration is registration
+
+
+@pytest.fixture
+def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import json
+    import xml.etree.ElementTree as ET
+
+    from embodichain.lab.sim.affordance.grasp import cache as _validated_grasps
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+    from embodichain.lab.gym.utils.gym_utils import _robot_cfg_from_dict
+
+    physical = _physical_components(_config_path("hand_over"), _gym_config("hand_over"))
+    cfg = _robot_cfg_from_dict(physical.config["robot"])
+    prepare_robot_grippers(cfg)
+    urdf = ET.parse(cfg.fpath)
+    robot = SimpleNamespace(
+        cfg=cfg,
+        all_joint_names=[j.get("name") for j in urdf.findall("joint")],
+        link_names=[link.get("name") for link in urdf.findall("link")],
+    )
+    adapter_factory = _deployment_from_path(
+        _config_path("hand_over")
+    ).integration.adapter_factory.delegate
+    monkeypatch.setattr(
+        "embodichain.lab.task_program.integrations.simulation.environment.create_simulation_task_program_adapter",
+        lambda environment, *, grasp_pose_generators, **kwargs: grasp_pose_generators,
+    )
+    jobs = []
+
+    def run_label_worker(argv, *, check):
+        work = Path(argv[-1])
+        import trimesh
+
+        mesh = trimesh.load_mesh(work / "target.obj", process=False)
+        torch.testing.assert_close(torch.tensor(mesh.vertices).float(), vertices)
+        assert mesh.faces.tolist() == [[0, 1, 2]]
+        job = json.loads((work / "job.json").read_text())
+        jobs.append(job)
+        torch.save({"grasp_pose": torch.empty(0, 4, 4)}, work / "labels.pt")
+
+    monkeypatch.setattr(
+        _validated_grasps, "subprocess", SimpleNamespace(run=run_label_worker)
+    )
+    monkeypatch.setattr(_validated_grasps, "_LABEL_CACHE_DIR", tmp_path / "labels")
+
+    vertices = torch.eye(3) * 0.02
+
+    def cache_for(part):
+        generators = adapter_factory.create_adapter(SimpleNamespace(robot=robot))
+        return generators[part].validated_labels
+
+    def key(part, *, cache=None, adjustment=None):
+        cache = cache or cache_for(part)
+        faces = torch.tensor([[0, 1, 2]])
+        prepared = cache.precompute(vertices, faces, pose_adjustment=adjustment)
+        _, _, key = cache(
+            vertices,
+            faces,
+            None,
+            torch.eye(4)[None],
+            torch.tensor([[0.0, 0.0, -1.0]]),
+            pose_adjustment=adjustment,
+        )
+        assert prepared.stem == key
+        return key
+
+    return SimpleNamespace(robot=robot, jobs=jobs, key=key, cache_for=cache_for)
+
+
+def test_handover_physical_labels_use_mounted_drives_and_pad_contacts(
+    tmp_path: Path,
+    handover_label_jobs,
+) -> None:
+    import re
+    from embodichain.lab.sim.affordance.grasp.labeling import _resolve_hand
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import _stage
+
+    cfg = handover_label_jobs.robot.cfg
+    cache_for, key, jobs = (
+        handover_label_jobs.cache_for,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    baseline = key("left_eef")
+    assert key("right_eef") == baseline
+    assert len(jobs) == 1
+    from dataclasses import replace
+
+    refresh = replace(cache_for("left_eef"), force_refresh=True)
+    assert key("left_eef", cache=refresh) == key("left_eef", cache=refresh) == baseline
+    assert len(jobs) == 2
+    offset = torch.eye(4)
+    offset[0, 3] = 0.05
+    adjustment = {"grasp_frame_to_eef": offset.tolist()}
+    calibrated = key("left_eef", adjustment=adjustment)
+    assert calibrated != baseline
+    assert jobs[-1]["pose_adjustment"] == adjustment
+    assert key("left_eef", cache=refresh, adjustment=adjustment) == calibrated
+    assert key("left_eef", cache=refresh, adjustment=adjustment) == calibrated
+    assert len(jobs) == 4
+
+    hand, _ = _resolve_hand(jobs[0]["config"]["gripper"], Path(jobs[0]["urdf"]))
+    _stage(hand, tmp_path, "default")
+    leader, follower = "gripper_finger1_joint_1", "gripper_finger2_joint_1"
+    for field, expected in (
+        ("stiffness", (1000.0, 0.0, 30000.0)),
+        ("damping", (100.0, 0.0, 350.0)),
+        ("max_effort", (10000.0, 0.0, 2000.0)),
+    ):
+        rules = getattr(hand.joint_drive_props, field)
+        (stage_value,) = (
+            v for pattern, v in rules.items() if re.fullmatch(pattern, "stage_0")
+        )
+        assert (rules[leader], rules[follower], stage_value) == expected
+    for pad in hand.pad_links:
+        group = hand.link_attrs[pad]
+        assert group.link_names_expr == [pad]
+        assert group.attrs.material_props.static_friction == 2.0
+        assert group.attrs.material_props.dynamic_friction == 2.0
+        assert group.attrs.collision_props.condim == 4
+
+    cfg.joint_drive_props.max_effort["right_" + leader] = 30.0
+    assert key("left_eef") == baseline
+    lower_effort = key("right_eef")
+    assert lower_effort != baseline
+    cfg.link_attrs["gripper_fingers"].attrs.material_props.dynamic_friction = 0.5
+    assert key("right_eef") != lower_effort
+    assert key("left_eef") != baseline
+
+
+def test_exported_grasp_labels_use_planning_key_in_external_directory(
+    tmp_path: Path, handover_label_jobs
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import _external_grasp_label_files
+
+    cache = handover_label_jobs.cache_for("left_eef")
+    vertices = torch.eye(3) * 0.02
+    faces = torch.tensor([[0, 1, 2]])
+    output_dir = tmp_path / "external"
+    external = cache.precompute(vertices, faces, output_dir=output_dir)
+    jobs = handover_label_jobs.jobs
+    assert len(jobs) == 1 and jobs[0]["save_evidence"] is False
+    assert cache.precompute(vertices, faces, output_dir=output_dir) == external
+    assert len(jobs) == 1
+    other_hand = handover_label_jobs.cache_for("right_eef")
+    heavy_target = {"mass_props": {"mass": 0.5}}
+    other = other_hand.precompute(vertices, faces, heavy_target, output_dir=output_dir)
+    assert other != external
+    with _external_grasp_label_files(sorted(output_dir.glob("*.pt"))):
+        for hand, attrs, path in (
+            (cache, None, external),
+            (other_hand, heavy_target, other),
+        ):
+            _, _, key = hand(
+                vertices,
+                faces,
+                attrs,
+                torch.eye(4)[None],
+                torch.tensor([[0.0, 0.0, -1.0]]),
+            )
+            assert path.stem == key
+    internal = cache.precompute(vertices, faces)
+    assert len(jobs) == 3 and jobs[-1]["save_evidence"] is True
+    assert external == output_dir / internal.name
+    with pytest.raises(ValueError, match="external --output-dir"):
+        cache.precompute(vertices, faces, output_dir=internal.parent)
+
+
+def test_mounted_leader_override_moves_native_mimic_in_validation(
+    handover_label_jobs,
+) -> None:
+    cache = handover_label_jobs.cache_for("left_eef")
+    names = cache.hand["binding"]["control_joint_names"]
+    assert names == ["gripper_finger1_joint_1"]
+    opened = torch.tensor([cache.hand["joint_commands"]["open"][n] for n in names])
+    bound = cache.with_commands(torch.stack((opened, opened)))
+    assert bound.hand["joint_commands"]["grasp"] == cache.hand["joint_commands"]["open"]
+    assert handover_label_jobs.key("left_eef", cache=bound) != handover_label_jobs.key(
+        "left_eef", cache=cache
+    )
+    # Opening changes must update the surfaces used for live support filtering.
+    closed = torch.tensor([cache.hand["joint_commands"]["grasp"][n] for n in names])
+    narrower = cache.with_commands(torch.stack(((opened + closed) / 2, closed)))
+    assert (
+        narrower.geometry.provenance["points_sha256"]
+        != cache.geometry.provenance["points_sha256"]
+    )
+    assert (
+        narrower.geometry.provenance["joint_positions"]
+        == narrower.hand["joint_commands"]["open"]
+    )
+
+
+def test_validation_worker_compiles_newton_passive_damping(
+    handover_label_jobs,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import xml.etree.ElementTree as ET
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import _stage
+    from embodichain.lab.sim.affordance.grasp import labeling as label_grasps
+    from embodichain.lab.sim.cfg import JointDrivePropertiesCfg
+    from embodichain.lab.sim.spawn.descriptors import _compile_joint_properties
+
+    robot, key, jobs = (
+        handover_label_jobs.robot,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    cfg = robot.cfg
+    leader = "gripper_finger1_joint_1"
+    physx_key = key("left_eef")
+    robot.body_data = SimpleNamespace(is_newton_backend=True)
+    assert key("left_eef") != physx_key
+    cfg.joint_drive_props = JointDrivePropertiesCfg.from_dict(
+        cfg.joint_drive_props.to_dict()
+        | {"backend": "newton", "passive_damping": {"left_" + leader: 7.0}}
+    )
+    key("left_eef")
+    job = jobs[-1]
+    assert job["config"]["physics"] == "newton"
+
+    class Compiled(Exception):
+        pass
+
+    def compile_worker(
+        obj, hand, *, physics, gripper_urdf, close_qpos, open_qpos, **kwargs
+    ):
+        assert physics == "newton"
+        stage_dir = tmp_path / "newton"
+        stage_dir.mkdir()
+        _stage(hand, stage_dir, physics, close_qpos, open_qpos=open_qpos)
+        joints = [
+            SimpleNamespace(name=n.attrib["name"])
+            for n in ET.parse(hand.fpath).findall("joint")
+        ]
+        drives, *_ = _compile_joint_properties(
+            SimpleNamespace(joints=joints), hand, newton_solver_type="dexuni"
+        )
+        assert drives[leader][1].damping == 7.0
+        raise Compiled
+
+    monkeypatch.setattr(label_grasps, "GraspValidator", compile_worker)
+    mesh_path = tmp_path / "mesh.obj"
+    mesh_path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    with pytest.raises(Compiled):
+        label_grasps.label_grasps(
+            job["config"],
+            label_grasps.GraspSamplingCfg(),
+            mesh_path,
+            Path(job["urdf"]),
+            tmp_path / "result.pt",
+            tmp_path,
+            1,
+            False,
+        )
 
 
 def test_execution_policy_planner_config_reaches_configured_adapter() -> None:
@@ -771,9 +1029,16 @@ def test_tableware_programs_decode_and_preflight_without_task_environment_code(
     assert frozenset(registration.call_catalog.descriptors) == expected_calls
 
 
-def test_pour_water_integration_declares_live_transport_and_axis_aware_pour() -> None:
+@pytest.mark.parametrize(
+    ("variant", "grasp_z", "tilt_degrees"),
+    [("cobotmagic", 0.0321167707, -60), ("cobotmagic.fluid", -0.010, -105)],
+    ids=["rigid", "fluid"],
+)
+def test_pour_water_integration_declares_live_transport_and_axis_aware_pour(
+    variant: str, grasp_z: float, tilt_degrees: int
+) -> None:
     """Pouring policy owns its calibrated grasp, cup offset, axis, and tilt."""
-    integration_payload = _tableware_integration_payload("pour_water")
+    integration_payload = _tableware_integration_payload("pour_water", variant=variant)
     integration = _decode_configured_task_program_integration(integration_payload)
     registration = integration.registration
     grasp = registration.scene_binding.antipodal_grasps[0]
@@ -792,16 +1057,18 @@ def test_pour_water_integration_declares_live_transport_and_axis_aware_pour() ->
     assert options["pick"].fixed_object_to_eef == pytest.approx(
         torch.tensor(
             (
-                (-0.0530918874, 0.4963395894, 0.8665033579, 0.0358702540),
+                (-0.0530918874, 0.4963395894, 0.8665033579, 0.035870254),
                 (-0.0525476672, -0.8679134846, 0.4939277470, 0.0204655528),
-                (0.9972059727, -0.0193091929, 0.0721606836, 0.0321167707),
+                (0.9972059727, -0.0193091929, 0.0721606836, grasp_z),
                 (0.0, 0.0, 0.0, 1.0),
             )
         ),
     )
     assert type(options["simulation.move_held_object"]) is MoveHeldObjectOptions
     assert type(options["simulation.pour"]) is PourOptions
-    assert options["simulation.pour"].rotate_angle == pytest.approx(-torch.pi / 3)
+    assert options["simulation.pour"].rotate_angle == pytest.approx(
+        tilt_degrees * torch.pi / 180
+    )
     assert type(options["place"]) is PlaceOptions
     assert options["place"].hand_interp_steps == 44
     assert options["place"].release_settle_steps == 60
@@ -817,9 +1084,12 @@ def test_pour_water_integration_declares_live_transport_and_axis_aware_pour() ->
         assert generator["gripper"]["model_id"] == "cobotmagic_v100_gripper"
 
 
-def test_pour_water_mouth_alignment_and_measured_checkpoints() -> None:
+@pytest.mark.parametrize(
+    "variant", ["cobotmagic", "cobotmagic.fluid"], ids=["rigid", "fluid"]
+)
+def test_pour_water_mouth_alignment_and_measured_checkpoints(variant: str) -> None:
     """The tilted mouth clears the cup and a missed grasp stops before pouring."""
-    deployment = _tableware_deployment("pour_water")
+    deployment = _tableware_deployment("pour_water", variant=variant)
     program = load_task_program(
         deployment.program_path,
         integration=deployment.selection,
@@ -846,7 +1116,7 @@ def test_pour_water_mouth_alignment_and_measured_checkpoints() -> None:
     cup_check = next(check for check in returning.validators if check.object == "cup")
     assert cup_check.position_tolerance <= 0.002
 
-    integration = _tableware_integration_payload("pour_water")
+    integration = _tableware_integration_payload("pour_water", variant=variant)
     lowerer = integration["runtime_services"]["registered_semantic_lowerers"][0]
     decoded = _decode_registered_lowerer(lowerer, path="transport")
     relative = torch.tensor(decoded.relative_pose, dtype=torch.float64).reshape(4, 4)
@@ -867,13 +1137,17 @@ def test_pour_water_mouth_alignment_and_measured_checkpoints() -> None:
         + torch.linalg.cross(axis, mouth) * torch.sin(theta)
         + axis * torch.dot(axis, mouth) * (1 - torch.cos(theta))
     )
-    torch.testing.assert_close(
-        (relative[:3, 3] + rotated)[:2],
-        torch.zeros(2, dtype=torch.float64),
-        atol=1e-7,
-        rtol=0,
-    )
-    assert float(relative[2, 3] + rotated[2]) >= 0.21
+    mouth_target = relative[:3, 3] + rotated
+    if variant == "cobotmagic.fluid":
+        # Leave room for the stream to travel from the lip into the cup.
+        assert float(torch.dot(mouth_target[:2], rotated[:2])) < 0
+        assert 0.01 < float(mouth_target[:2].norm()) < 0.04
+        assert 0.045 < float(mouth_target[2]) < 0.095
+    else:
+        torch.testing.assert_close(
+            mouth_target[:2], torch.zeros(2, dtype=torch.float64), atol=1e-7, rtol=0
+        )
+        assert float(mouth_target[2]) >= 0.21
     assert predicate["displacement"] == pytest.approx(relative[:3, 3].tolist())
     condition = segments[1].validators[0].spec
     qualified_cup = torch.tensor([[0.75, 0.1, 0.921, 0.0, 0.0, 0.5**0.5, 0.5**0.5]])
@@ -1547,6 +1821,8 @@ def test_configured_handover_decodes_source_retreat_clearance() -> None:
             "kind": "hand_over",
             "retreat_distance": 0.12,
             "retreat_steps": 28,
+            "pickup_approach_tolerance_deg": 15,
+            "receive_approach_tolerance_deg": 30,
         },
         path="policy.skill_options.hand_over",
     )
@@ -1554,6 +1830,8 @@ def test_configured_handover_decodes_source_retreat_clearance() -> None:
     assert type(options) is HandOverOptions
     assert options.retreat_distance == pytest.approx(0.12)
     assert options.retreat_steps == 28
+    assert options.pickup_approach_tolerance_deg == 15
+    assert options.receive_approach_tolerance_deg == 30
 
 
 @pytest.mark.parametrize(
@@ -1758,7 +2036,6 @@ def test_grasp_generator_resolves_named_model_and_library_defaults() -> None:
     assert factory.approach_direction_samples is None
     assert factory.angle_weight is None
     assert factory.center_weight is None
-    assert factory.opening_weight is None
     assert factory.point_spacing == pytest.approx(0.012)
     assert factory.root_from_tcp is None
     assert factory.filter_ground_collision is None
@@ -1780,7 +2057,6 @@ def test_grasp_generator_factory_defers_to_toolkit_policy_defaults() -> None:
     assert generator.algorithm_cfg.approach_direction_samples == 4
     assert generator.algorithm_cfg.angle_weight == 0.5
     assert generator.algorithm_cfg.center_weight == 0.5
-    assert generator.algorithm_cfg.opening_weight == 0.0
     assert generator.collision_geometry.provenance["point_spacing_m"] == pytest.approx(
         0.012
     )
@@ -1822,7 +2098,6 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
             "center_mode": "centroid",
             "angle_weight": 2.0,
             "center_weight": 3.0,
-            "opening_weight": 5.0,
             "root_from_contact_frame": contact,
         },
         path="generator",
@@ -1833,7 +2108,6 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
     assert generator.algorithm_cfg.center_mode == "centroid"
     assert generator.algorithm_cfg.angle_weight == 2.0
     assert generator.algorithm_cfg.center_weight == 3.0
-    assert generator.algorithm_cfg.opening_weight == 5.0
 
     assert geometry_values["root_from_contact_frame"] == contact
 
@@ -1848,8 +2122,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"center_mode": "guessed"},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
-        {"opening_weight": float("nan")},
-        {"opening_weight": True},
+        {"opening_weight": 1.0},
         {"angle_weight": 0, "center_weight": 0},
         {"root_from_contact_frame": [[0.0] * 4 for _ in range(4)]},
     ],
@@ -1879,7 +2152,7 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
         config["task_program"], base_dir=path.parent
     )
     declaration.setdefault("runtime_services", {})["grasp_pose_generator_overrides"] = {
-        "left_eef": {"angle_weight": 0.25, "center_weight": 0.5, "opening_weight": 0.25}
+        "left_eef": {"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}
     }
     tuned = load_configured_task_program_deployment(
         task_program={**config["task_program"], "integration": {"inline": declaration}},
@@ -2089,11 +2362,8 @@ def test_marvin_embodiment_grasp_defaults_compose_with_bimanual_task(
         "embodichain.extensions.robots.tianji.marvin.cfg.get_data_path",
         lambda value: value,
     )
-    path = _config_path("hand_over")
-    config = _gym_config("hand_over")
-    config["embodiment"] = {
-        "component": "../../../components/embodiments/tianji_marvin.yaml"
-    }
+    path = _CONFIG_DIRECTORY / "hand_over" / "task.tianji_marvin.yaml"
+    config = load_config(path)
     physical = _physical_components(path, config)
     robot_values = dict(physical.config["robot"])
     assert robot_values.pop("class_type") == "TianjiMarvin"
@@ -2895,6 +3165,7 @@ def test_configured_motion_budgets_reject_invalid_values(
         ("open_drawer", "newton"),
         ("hand_over", "default"),
         ("pour_water", "default"),
+        ("pour_water", "newton"),
     ],
 )
 def test_segmented_examples_preserve_overall_and_segment_instructions(
@@ -2903,17 +3174,28 @@ def test_segmented_examples_preserve_overall_and_segment_instructions(
     registered_test_ids: list[str],
 ) -> None:
     """Production composition retains both language levels for every backend."""
+    from embodichain.lab.sim.cfg import DefaultPhysicsCfg, NewtonPhysicsCfg
+
+    variant = (
+        "cobotmagic.fluid"
+        if task_name == "pour_water" and backend == "newton"
+        else "cobotmagic"
+    )
     path = (
-        _tableware_config_path(task_name)
+        _tableware_config_path(task_name, variant=variant)
         if task_name in _TABLEWARE_TASKS
         else _config_path(task_name)
     )
     config = load_config(path)
-    if backend == "newton":
+    if backend in config["environment"]:
         config["environment"] = {"component": config["environment"][backend]}
     config["id"] = _TEST_ENV_ID
     registered_test_ids.append(_TEST_ENV_ID)
     cfg = config_to_cfg(config, source_path=path)
+    assert isinstance(
+        cfg.sim_cfg.physics_cfg,
+        NewtonPhysicsCfg if backend == "newton" else DefaultPhysicsCfg,
+    )
     assert cfg.task_program is not None
     overall = cfg.task_program.instruction
     assert "instruction" not in cfg.dataset.lerobot.params
@@ -4721,6 +5003,9 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
     options["hand_interp_steps"] = 10
     options["hold_steps"] = 4
     options["grasp_retract_distance"] = 0.0
+    options.pop("pickup_approach_tolerance_deg", None)
+    options.pop("receive_approach_tolerance_deg", None)
+    declaration["runtime_services"].pop("grasp_pose_generator_overrides", None)
     config["task_program"]["integration"] = {"inline": declaration}
     deployment = _load_configured_task_program_deployment(
         task_program=config["task_program"],
@@ -4854,6 +5139,61 @@ def test_final_acceptance_rejects_invalid_refs_before_registration(
     with pytest.raises(ValueError, match=message):
         config_to_cfg(config, source_path=path)
     assert config["id"] not in REGISTERED_ENVS
+
+
+@pytest.mark.parametrize("kind", ("press", "twist", "open_door"))
+def test_configured_control_factory_preserves_the_registered_identity(
+    kind: str,
+) -> None:
+    """Live lowerers expose the exact class-level identity required by the compiler."""
+    from embodichain.lab.sim.atomic_skills import OpenDoor, Press, Twist
+    from embodichain.lab.sim.affordance.interactions import (
+        OpenDoorAffordance,
+        PressAffordance,
+        TwistAffordance,
+    )
+
+    skill, affordance = {
+        "press": (Press, PressAffordance()),
+        "twist": (Twist, TwistAffordance(grasp_position=(0.0, 0.0, 0.0))),
+        "open_door": (
+            OpenDoor,
+            OpenDoorAffordance(
+                mesh_vertices=torch.tensor(
+                    [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0]]
+                ),
+                mesh_triangles=torch.tensor([[0, 1, 2]]),
+                rotation_axis=torch.tensor([0.0, 0.0, 1.0]),
+                axis_origin=(0.0, 0.0, 0.0),
+                joint_name="hinge",
+            ),
+        ),
+    }[kind]
+
+    factory = _decode_registered_lowerer(
+        {
+            "kind": kind,
+            "object_affordances": [{"object": "device", "affordance": "contact"}],
+        },
+        path="lowerer",
+    )
+    robot = object()
+    semantics = ObjectSemantics(
+        affordance=affordance,
+        geometry={},
+        label="device",
+        entity_id="device",
+    )
+    registry = SimpleNamespace(object_semantics=lambda *args, **kwargs: semantics)
+    lowerer = factory.create(
+        simulation=None,
+        robot=robot,
+        scene_registry=registry,
+        engine=SimpleNamespace(robot=robot),
+    )
+
+    assert type(lowerer).call_id == f"simulation.{kind}"
+    assert type(lowerer).target_descriptor == skill.descriptor()
 
 
 def test_cartesian_routes_lower_owned_batch_poses_and_reject_unknown_selectors() -> (

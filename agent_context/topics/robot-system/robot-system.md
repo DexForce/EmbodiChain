@@ -13,6 +13,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Explicit hand geometry capture and lazy paired grasp ownership | `embodichain/lab/sim/utility/grasp_geometry.py` |
 | Config decoding, construction hooks, backend alternatives | `embodichain/lab/sim/cfg/robot.py` → `RobotCfg`, `RobotPresetCfg` |
 | Available robot configs and variants | `embodichain/extensions/robots/_catalog.py`; `embodichain/extensions/robots/__init__.py` owns lazy exports |
+| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md#arm-variants) |
 | YAM dual-arm defaults and source-aligned FK/IK | `embodichain/extensions/robots/i2rt/yam/cfg.py` → [model and asset usage](../../../docs/source/resources/robot/i2rt/yam.md) |
 | JSON-backed locomotion assets, standing poses, drives and reference frames | `embodichain/extensions/robots/locomotion_profiles.py` reads each vendor/model's `profile.json`; model packages own `cfg.py` and `assets.py` |
 | RoboParty RPO, RP1 variants and standalone RP Hand | `embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
@@ -26,7 +27,15 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Composed robot frames and joint-name mapping | `embodichain/lab/sim/robots/dual_arm.py` |
 | Shared articulation state and drive properties | `embodichain/lab/sim/objects/articulation.py`, `embodichain/lab/sim/cfg/articulation.py` |
 
-## Reading a robot in an existing DexSim World
+## MCP discovery and live robot state
+
+`embodichain mcp --catalog` serves the installed robot presets and packaged
+task deployments without starting a World. It uses the same discovery sources
+as the CLI. Add `--session ID` to expose the selected World's manifest and
+robot state on the same stdio connection. Catalog result schemas carry
+`schema_version`; capability listings reflect the protocol registrations for
+that connection. The live manifest reads lifecycle status from the existing
+DexSim host. See the [MCP catalog example](../../../examples/mcp/README.md).
 
 Install the same EmbodiChain version in the DexSim host and the stdio server
 environment, with the `mcp` extra on the server. Use `embodichain mcp --session ID`
