@@ -7828,25 +7828,22 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         ),
     )
 
-    plan = _plan_action(
-        action,
-        SkillInvocation(
-            skill_id="hand_over",
-            goal=HandOverGoal(
-                semantics,
-                target_pose=SceneEntityPose("handover_target"),
-            ),
-            binding=_dual_binding(action, "source", "destination"),
-            motion_policy=MotionPolicy(
-                sample_count=60, strategy="motion_gen" if packed else "ik_interp"
-            ),
-            skill_options=HandOverOptions(
-                release_at_target=False,
-                receive_pick_object_part="center",
-            ),
+    invocation = SkillInvocation(
+        skill_id="hand_over",
+        goal=HandOverGoal(semantics, target_pose=SceneEntityPose("handover_target")),
+        binding=_dual_binding(action, "source", "destination"),
+        motion_policy=MotionPolicy(
+            sample_count=60, strategy="motion_gen" if packed else "ik_interp"
         ),
-        context,
+        skill_options=HandOverOptions(
+            release_at_target=False,
+            receive_pick_object_part="center",
+            pickup_approach_tolerance_deg=5,
+            receive_approach_tolerance_deg=20,
+        ),
     )
+    request = action.resolve_request(invocation)
+    plan = action.plan(request, context)
 
     assert plan.plan_success.tolist() == [True, True]
     if packed:
@@ -7861,6 +7858,11 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     grasp_call = action._resolve_grasp.call_args
     expected = torch.tensor([-math.sin(math.pi / 3), 0.0, -0.5]).expand(NUM_ENVS, -1)
     torch.testing.assert_close(grasp_call.args[2], expected)
+    preview = action._preview_grasp_approaches(request, context, from_held=True)
+    assert set(preview) == {"right_hand"}
+    direction, tolerance = preview["right_hand"]
+    torch.testing.assert_close(direction, expected)
+    assert tolerance == 20
     assert grasp_call.kwargs["obj_longest_axis"] is None
     torch.testing.assert_close(
         grasp_call.kwargs["center_axis"],

@@ -170,6 +170,9 @@ and targets from the Task Program's sampled-grasp calls. Resolved hand
 commands and final TCP adjustments enter the physical cache key.
 `affordance label-grasps --gym-config` writes one object-relative pose file
 per key to `--output-dir`. `run-task --grasp-labels` finds the matching key in
-the supplied directories or files. `affordance precompute-grasp-cache` prepares full
+the supplied directories or files. `affordance visualize-grasps` uses the
+same deployment and keyed labels to replay one batch per gripper and target
+in an 8 × 8 video. It filters by the calls' approach directions in the actual
+replay placement before selecting the batch. `affordance precompute-grasp-cache` prepares full
 evidence in the default cache. Planning reports missing keys before starting
 a grasp trajectory.

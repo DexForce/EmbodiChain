@@ -94,7 +94,11 @@ def test_label_file_formats_and_completed_resume(
         assert full["trials"]["success"].tolist() == [True]
 
 
-def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
+def test_object_frame_nms_keeps_width_and_verification_placement(
+    tmp_path: Path,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.visualization import _video_rows
+
     placements = torch.eye(4).repeat(2, 1, 1)
     placements[1, :3, 3] = torch.tensor([0.4, -0.2, 0.1])
     placements[1, :2, :2] = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
@@ -138,6 +142,11 @@ def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
     torch.testing.assert_close(result["grasp_pose"], local[:1])
     torch.testing.assert_close(result["open_length"], torch.tensor([0.03]))
     assert result["object_pose_index"].tolist() == [1]
+    evidence = tmp_path / "validated.pt"
+    torch.save(result, evidence)
+    replay_tcp, replay_placement = _video_rows(evidence)
+    torch.testing.assert_close(replay_tcp, local[:1])
+    torch.testing.assert_close(replay_placement, placements[1:])
     torch.testing.assert_close(result["approach_direction_world"], directions[1:])
     assert result["physics"] == "default"
     assert result["representative_trial_index"].tolist() == [1]
@@ -399,6 +408,38 @@ def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None
         "center",
     )
     assert order.tolist() == [[1]]  # Candidate 0 closes parallel to the live approach.
+
+
+@pytest.mark.parametrize(
+    ("contact_angle", "tcp_tolerance_deg", "selected"),
+    [
+        (None, None, [1]),
+        (None, 25.0, [0, 2]),
+        (None, 0.0, [0]),
+        (math.radians(30), 25.0, []),
+    ],
+)
+def test_grasp_video_checks_contact_and_tcp_axes_in_each_replayed_placement(
+    contact_angle: float | None, tcp_tolerance_deg: float | None, selected: list[int]
+) -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _VideoFilter
+    from embodichain.lab.sim.atomic_skills._grasp_selection import _GraspApproach
+
+    # All labels have identical local TCPs. The calibrated contact frame is a
+    # quarter turn from the TCP. The original tests used three object orientations.
+    local_tcp = torch.eye(4).repeat(3, 1, 1)
+    placement = local_tcp.clone()
+    quarter_turn = torch.tensor([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+    placement[1, :3, :3] = quarter_turn
+    angle = math.radians(20)
+    c, s = math.cos(angle), math.sin(angle)
+    placement[2, :3, :3] = torch.tensor([[1, 0, 0], [0, c, -s], [0, s, c]])
+    calibration = torch.eye(4)
+    calibration[:3, :3] = quarter_turn
+    query = _GraspApproach(torch.tensor([[0.0, 0.0, 1.0]]), tcp_tolerance_deg)
+    video_filter = _VideoFilter(calibration, math.radians(30), contact_angle, [query])
+
+    assert video_filter.select(local_tcp, placement, 64).tolist() == selected
 
 
 def test_validated_grasps_partition_contact_centers_per_arm_in_the_live_frame() -> None:

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,8 @@ import torch
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     SAMPLED_GRASP_SKILLS,
-    prepare_grasp_request,
+    _GraspLabelInput,
+    _grasp_label_inputs,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +70,14 @@ def prepare_deployment_grasps(
     output_dir: Path | None = None,
 ) -> Iterator[tuple[str, str, Path]]:
     """Prepare the deployment's sampled grasps and report their hands, targets and paths."""
+    with _deployment_program(gym_config_path, physics) as (assembly, program):
+        yield from _prepare_program_grasps(assembly, program, output_dir=output_dir)
+
+
+@contextmanager
+def _deployment_program(
+    gym_config_path: str, physics: str | None, *, renderer: str = "no-render"
+) -> Iterator[tuple[TaskProgramRuntimeAssembly, CompiledTaskProgram]]:
     import gymnasium
     from embodichain.lab.gym.envs.managers.record import (
         record_camera_data,
@@ -89,7 +99,7 @@ def prepare_deployment_grasps(
     launcher.set_defaults(
         headless=True,
         num_envs=1,
-        renderer="no-render",
+        renderer=renderer,
         filter_dataset_saving=True,
         disable_sensor=True,
         physics=physics,
@@ -114,7 +124,7 @@ def prepare_deployment_grasps(
         adapter = env.unwrapped.task_program_adapter
         program = adapter.compile(cfg.task_program)
         assembly = adapter.assemble_runtime(program.integration)
-        yield from _prepare_program_grasps(assembly, program, output_dir=output_dir)
+        yield assembly, program
     finally:
         env.unwrapped.close(exit_process=False)
         SimulationManager.flush_cleanup_queue()
@@ -126,10 +136,26 @@ def _prepare_program_grasps(
     *,
     output_dir: Path | None = None,
 ) -> Iterator[tuple[str, str, Path]]:
+    reported = set()
+    for source in _program_grasp_inputs(assembly, program):
+        for path in source.prepare(output_dir):
+            item = source.hand, source.target, path
+            if item not in reported:
+                reported.add(item)
+                yield item
+    if not reported and output_dir is not None:
+        output_dir.expanduser().mkdir(parents=True, exist_ok=True)
+
+
+def _program_grasp_inputs(
+    assembly: TaskProgramRuntimeAssembly,
+    program: CompiledTaskProgram,
+    *,
+    for_visualization: bool = False,
+) -> Iterator[_GraspLabelInput]:
     engine = assembly.engine
     context = assembly.observation_provider.observe(assembly.runtime.task_state)
     eligible = torch.ones_like(context.env_ids, dtype=torch.bool)
-    reported = set()
     for analysis in program.preflight_analyses():
         workflow = assembly.compiler.analyze(
             analysis.calls, workflow_id=analysis.analysis_id, path=analysis.source_path
@@ -145,19 +171,15 @@ def _prepare_program_grasps(
                 invocation_id=f"{workflow.workflow_id}:{index}",
             )
             request = engine.resolve(invocation)
-            paths = prepare_grasp_request(
+            yield from _grasp_label_inputs(
                 request,
                 engine.grasp_pose_generators,
                 context,
-                output_dir=output_dir,
                 require_all_hands=True,
                 handover_from_held=call.handover_from_held,
+                preview_skill=(
+                    engine.skill_implementations[request.skill_id]
+                    if for_visualization
+                    else None
+                ),
             )
-            for hand, hand_paths in paths.items():
-                for path in hand_paths:
-                    item = hand, request.goal.semantics.entity_id, path
-                    if item not in reported:
-                        reported.add(item)
-                        yield item
-    if not reported and output_dir is not None:
-        output_dir.expanduser().mkdir(parents=True, exist_ok=True)

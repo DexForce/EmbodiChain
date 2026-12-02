@@ -583,6 +583,112 @@ def test_exported_grasp_labels_use_planning_key_in_external_directory(
         cache.precompute(vertices, faces, output_dir=internal.parent)
 
 
+def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    handover_label_jobs,
+) -> None:
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from embodichain.lab.gym.envs.task_program import _grasp_preparation as deployment
+    from embodichain.lab.sim.affordance.grasp import _video, visualization
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        _GraspApproach,
+        _GraspLabelInput,
+    )
+
+    sources, files, expected = [], [], {}
+    videos = tmp_path / "videos"
+    up = _GraspApproach(torch.tensor([[0.0, 0.0, 1.0]]), None)
+    down = _GraspApproach(-up.directions, None)
+    for part, target, mass, count in (
+        ("left_eef", "light_cube", 0.05, 134),
+        ("left_eef", "wide_cube", 0.12, 0),
+        ("right_eef", "side_cube", 0.2, 2),
+        ("right_eef", "heavy_cube", 0.5, 3),
+    ):
+        cache = handover_label_jobs.cache_for(part)
+        affordance = AntipodalAffordance(
+            mesh_vertices=torch.eye(3) * 0.02,
+            mesh_triangles=torch.tensor([[0, 1, 2]]),
+            validation_attrs={"mass_props": {"mass": mass}},
+        )
+        names = cache.hand["binding"]["control_joint_names"]
+        commands = torch.tensor(
+            [
+                [cache.hand["joint_commands"][cmd][n] for n in names]
+                for cmd in ("open", "grasp")
+            ]
+        )
+        source = _GraspLabelInput(
+            part, target, cache, affordance, commands[None], None, up
+        )
+        sources.append(source)
+        (path,) = source.prepare(tmp_path / "external")
+        files.append(path)
+        contact = torch.eye(4).repeat(count, 1, 1)
+        retained = slice(None)
+        if target == "light_cube":
+            # First 70 miss both cones. The two invocations accept opposite
+            # approaches from the remaining 64 grasps.
+            contact[:70, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+            contact[71::2, 1, 1] = contact[71::2, 2, 2] = -1
+            retained = slice(70, None)
+        elif target == "side_cube":
+            contact[:, 1, 1] = contact[:, 2, 2] = -1
+            retained = slice(0)
+        calibration = torch.tensor(cache.geometry.provenance["grasp_from_tcp"])
+        poses = contact @ calibration.to(contact)
+        poses[:, 0, 3] = mass + torch.arange(count) / 1000
+        torch.save({"grasp_pose": poses}, path)
+        expected[mass] = poses[retained]
+
+    monkeypatch.setattr(
+        deployment,
+        "_deployment_program",
+        lambda *args, **kwargs: nullcontext((None, None)),
+    )
+    # Repeated calls share a single video even when their approach cones differ.
+    monkeypatch.setattr(
+        deployment,
+        "_program_grasp_inputs",
+        lambda *_, **__: [*sources, replace(sources[0], approach=down), sources[0]],
+    )
+    recorded = []
+
+    def record(
+        config, mesh_path, urdf, poses, video, *, placements=None, approach_filter
+    ):
+        mass = config["rigid"]["attrs"]["mass_props"]["mass"]
+        ids = approach_filter.select(poses, torch.eye(4), 64)
+        torch.testing.assert_close(poses[ids], expected[mass])
+        if not len(ids):
+            return 0
+        recorded.append(mass)
+        video.write_bytes(b"encoded")
+        return len(ids)
+
+    monkeypatch.setattr(_video, "record_grasp_video", record)
+    # Explicit file order is independent of the order of the deployment's calls.
+    results = list(
+        visualization.visualize_grasp_labels("task.yaml", files[::-1], videos)
+    )
+    assert [(hand, target) for hand, target, _ in results] == [
+        ("left_eef", "light_cube"),
+        ("right_eef", "heavy_cube"),
+    ]
+    assert recorded == [0.05, 0.5]
+    notices = capsys.readouterr().out
+    assert "wide_cube" in notices and "side_cube" in notices
+    assert len({path for _, _, path in results}) == 2
+    assert all(path.read_bytes() == b"encoded" for _, _, path in results)
+
+    with pytest.raises(FileNotFoundError, match=files[-1].stem):
+        list(visualization.visualize_grasp_labels("task.yaml", files[:-1], videos))
+    assert len(handover_label_jobs.jobs) == len(sources)
+
+
 def test_mounted_leader_override_moves_native_mimic_in_validation(
     handover_label_jobs,
 ) -> None:

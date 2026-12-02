@@ -246,7 +246,7 @@ topics:
     NativeQueryScope, NativeClosingQuery, ClosingContactPolicy, ConvexMeshQuery, native hand queries,
     collision world, compute trajectory, trajectory resampling, trajectory warping, retime_to_control_grid,
     JointTrajectoryPlaybackCfg, play_joint_trajectory, quaternion, xyzw, wxyz,
-    GraspValidator, label-grasps, 抓取动力学校验, 抓取姿态标注,
+    GraspValidator, label-grasps, visualize-grasps, 抓取动力学校验, 抓取姿态标注,
     CoordinatedGraspSampler, PairedGraspProvider, sample_urdf_collision_surfaces, 双手抓取采样]
   paths: [topics/motion-planning/motion-planning.md]
   source_of_truth:

@@ -170,12 +170,17 @@ COMMANDS = (
     Command(
         name="affordance",
         target="embodichain.cli.affordance:main",
-        help="Label grasps and prepare deployment grasp caches.",
+        help="Label grasps, prepare deployment caches and visualize cached poses.",
     ),
     Command(
         name="label-grasps",
         target="embodichain.lab.scripts.label_grasps:cli",
         help="Alias for affordance label-grasps.",
+    ),
+    Command(
+        name="visualize-grasps",
+        target="embodichain.cli.affordance:_visualize",
+        help="Alias for affordance visualize-grasps.",
     ),
     Command(
         name="decompose-urdf",

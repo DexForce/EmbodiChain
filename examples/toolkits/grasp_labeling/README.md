@@ -207,6 +207,53 @@ The [Franka example](../../../embodichain/extensions/tasks/configs/tasks/manipul
 shows both commands. A standalone `--config` export with a freely chosen
 filename has no deployment key.
 
+### Record a grid of cached grasps
+
+From the repository root, use the same deployment and label directory for
+labeling, recording and task execution. If the labels already exist, run the
+visualization command directly.
+
+```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+labels=outputs/grasp-labeling/franka_cube
+python -m embodichain label-grasps --gym-config "$task" --output-dir "$labels"
+python -m embodichain visualize-grasps --gym-config "$task" --grasp-labels "$labels"
+```
+
+For each gripper, target and cache key, the recorder keeps the first 64 cached
+poses that match a requested task approach, in file order. It compares the
+gripper axes to the world-space direction using the object's placement in the
+video. Pose-only files use the object's settled placement. Full evidence files
+supply the original placement of each grasp.
+
+The preview first checks that the calibrated closing axis is within the
+generator's angular tolerance of perpendicular to the requested approach.
+It then applies any configured contact-frame +Z and TCP +Z angle limits. When
+neither sets a signed approach cone, the preview uses the mounted generator's
+`approach_deviation_angle` as its contact +Z cone. For the Franka example this
+selects approaches within 30° of world down. Multiple calls sharing a cache
+can contribute directions to the same video. Unused tiles stay black, and the
+command reports pairs with no matching poses.
+
+The example delegates to `visualize_grasp_labels` in
+`embodichain.lab.sim.affordance.grasp.visualization`. It resolves the mounted
+hand, target mesh and physical settings through the same deployment code as
+`label-grasps`, then reads the keyed cache used by `run-task`. For each pair it
+runs one `GraspValidator.validate` batch. Each arena has its own
+128 × 128 RGB camera. Every 40 ms of simulation time, the recorder tiles the
+64 views in row-major order and streams a 1024 × 1024 frame to FFmpeg.
+
+Videos go to `outputs/grasp-labeling/videos/`. Repeated runs add a number to
+the filename. Use `--output-dir` to choose another directory and `ffplay`
+to play any printed MP4. Recording requires
+DexSim FastRT offscreen rendering with DLSS and FFmpeg with libx264.
+The example below selects the Franka deployment and label directory shown
+above. It also accepts the visualization CLI arguments for other deployments.
+
+```bash
+python examples/toolkits/grasp_labeling/record_video.py
+```
+
 ## Precompute the atomic-skill planning cache
 
 To use the default cache, precompute the deployment's grasp labels from the

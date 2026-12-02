@@ -44,6 +44,26 @@ def _trace(length=421):
     return row
 
 
+def test_grasp_video_tiles_follow_arena_order_and_blank_padding() -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _tile_frame
+
+    # Each camera carries its own ID, local row, local column, and opaque alpha.
+    colors = torch.empty(64, 128, 128, 4, dtype=torch.uint8)
+    colors[..., 0] = torch.arange(1, 65)[:, None, None]
+    colors[..., 1] = torch.arange(128)[None, :, None]
+    colors[..., 2] = torch.arange(128)
+    colors[..., 3] = 255
+    active = 10  # One full tile row and two tiles on the following row.
+    frame = _tile_frame(colors, active)
+    assert frame.shape == (1024, 1024, 3)
+    for index in range(active):
+        row, column = divmod(index, 8)
+        tile = frame[row * 128 : (row + 1) * 128, column * 128 : (column + 1) * 128]
+        torch.testing.assert_close(tile, colors[index, ..., :3])
+    assert not frame[128:256, 256:].any()
+    assert not frame[256:].any()
+
+
 def test_disturbance_precedes_hold_and_loss_is_final():
     row = _trace()
     row[65:, 3:12] = np.diag([-1, -1, 1]).reshape(9)
@@ -226,8 +246,8 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
 ) -> None:
     validator = trial_validator
     commands = []
-    validator.sim.update.side_effect = lambda step: commands.append(
-        validator.hand.set_qpos.call_args.args[0][0]
+    validator.sim.update.side_effect = lambda step, after_substep: after_substep(
+        grasp_validation.DT
     )
 
     validator.enable_disturbance = enabled
@@ -235,7 +255,12 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     # the world X and Y translation directions requested by the protocol.
     pose = np.eye(4)
     pose[:2, :2] = [[0, -1], [1, 0]]
-    (trial,) = validator.validate(pose[None])
+    (trial,) = validator.validate(
+        pose[None],
+        after_substep=lambda _dt: commands.append(
+            validator.hand.set_qpos.call_args.args[0][0]
+        ),
+    )
     # Each row is the three local stage positions followed by the finger command.
     assert commands[80 - 1].tolist() == pytest.approx([0, 0, 0.08, 0.6])
     np.testing.assert_allclose(
