@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T04:19:18.708488+08:00",
+  "observed_at": "2026-12-03T05:15:42.445430+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "training",
@@ -214,22 +214,22 @@
       "stable_success_rate": null
     },
     "614204/D": {
-      "step": 17100,
-      "done": false,
-      "exit": null,
-      "episodes": 420,
-      "RAM_GiB": 46.15,
-      "wait_seconds": 6383.85496091377,
-      "status": "training",
+      "step": 24000,
+      "done": true,
+      "exit": 0,
+      "episodes": 540,
+      "RAM_GiB": 59.34,
+      "wait_seconds": 8385.991606778465,
+      "status": "trained_awaiting_evaluation",
       "stable_success_rate": null
     },
     "614204/B": {
-      "step": 100,
+      "step": 17600,
       "done": false,
       "exit": null,
-      "episodes": 10,
-      "RAM_GiB": 1.1,
-      "wait_seconds": 42.35070250183344,
+      "episodes": 440,
+      "RAM_GiB": 48.35,
+      "wait_seconds": 2203.284987054765,
       "status": "training",
       "stable_success_rate": null
     },
@@ -250,9 +250,9 @@
       "stable_success_rate": null
     }
   },
-  "completed_training_runs": 7,
+  "completed_training_runs": 8,
   "total_training_runs": 15,
-  "completed_effective_updates": 185200,
+  "completed_effective_updates": 209600,
   "total_effective_updates": 360000,
   "completed_formal_evaluation_batches": 0,
   "total_formal_evaluation_batches": 150,
@@ -507,6 +507,7 @@
     "all_300_source_episodes_used_by_22000": true
   },
   "gpu_job_bindings": {
+    "train-614202-F": 5,
     "train-614203-N": 1,
     "train-614204-D": 1,
     "train-614203-D": 4,
@@ -1603,6 +1604,60 @@
         ]
       },
       "all_300_source_episodes_used_by_22000": true
+    }
+  },
+  "protocol_integrity_midrun": {
+    "passed": true,
+    "observed_unix": 1796242853.1538103,
+    "scope": "mid-run independent protocol, manifest and candidate integrity check; no GPU context",
+    "protocol_sha256": "f5dc9ed53b3dd8f2fa97729708abecb28b370d112cf0e87d42d882429a2dba23",
+    "all_frozen_manifest_sha256_match": true,
+    "manifest_hashes": {
+      "614202_corrective.json": "fa21ca0dfc0e51df05d545e113ccbceed89f41b66475f205898d06dd394ea746",
+      "614202_nominal.json": "f08f5f2b38df9ad016684a48f886eeca534c15ae2bfaac1c717be2a967f5cf95",
+      "614203_corrective.json": "0f42d5e3b9b3f96bc46a68d843f638f1ebc8765f2dcf71d2d0651d1dd5a5adc3",
+      "614203_nominal.json": "de87daf19eba3f05403452136fd185b036138bf7b71efa35f894463a90d194b7",
+      "614204_corrective.json": "5ae0f256a603833ae16932e0e345c5197f37115f8d0e5411b167d839c33a8b6a",
+      "614204_nominal.json": "95133ec33fedc19e7b9024be3109187809b17ba19e14523d8d134dac1df718ab",
+      "calibration.json": "a023a75087aad829dda239deb6649db70955898588b25438c04d6d2a9dced88b",
+      "confirmation.json": "9b90c014b291e9641cf21ba5d94cdacb8f3c6699e583ddfc3dd073e9061b9193",
+      "development.json": "dfe92599b4f2299a980be93be67827f9d01ab8e8de0b23f265bf5a214759a02d",
+      "previously_used_ids.json": "4c38f32d6e458730f2b481fed1bc6f84b8332c603b2f557aadce19b441da7bd5",
+      "train.json": "f0b96f6060424ecbb487089c55b05ad4dbefe673e6a63625bacda30a647fa915"
+    },
+    "disjoint_panel_sizes": {
+      "train": 30618,
+      "calibration": 50,
+      "development": 100,
+      "confirmation": 500
+    },
+    "new_confirmation_excludes_previously_attempted_ids": true,
+    "train_plus_new_confirmation_equals_previous_training_pool": true,
+    "per_seed_candidate_counts": {
+      "614202": {
+        "nominal": 1000,
+        "corrective": 1000
+      },
+      "614203": {
+        "nominal": 1000,
+        "corrective": 1000
+      },
+      "614204": {
+        "nominal": 1000,
+        "corrective": 1000
+      }
+    },
+    "panda_urdf_sha256": "bab737f22329c7e0d74084caeeae0771c1416fe5636ae82a95226c7d01d876de",
+    "python": "3.12.14 (main, Sep  2 2026, 23:27:36) [GCC 15.3.0]",
+    "package_versions_observed_now": {
+      "torch": "2.11.0+cu128",
+      "torchvision": "0.26.0+cu128",
+      "lerobot": "0.6.1",
+      "tensordict": "0.15.3",
+      "numpy": "2.2.6",
+      "scipy": "1.18.1",
+      "zstandard": "0.25.0",
+      "dexsim-engine": "0.6.0"
     }
   }
 }
