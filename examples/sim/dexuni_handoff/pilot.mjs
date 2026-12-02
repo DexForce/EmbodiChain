@@ -52,7 +52,9 @@ const binding = {
   physics_dt: 0.01,
   steps_per_control: 4,
 };
+const evidence = "Use numerical state readbacks only. The final inventory must contain exactly floor, arm_a and arm_b. Do not create cameras or lights, render images, write files or add any other assets.";
 const task =
+  evidence + " " +
   "Use the mounted DexSim and EmbodiChain MCP tools only. You are attached to a manual DexUni World with an existing floor. List objects. Import UR5.urdf twice through dexsim_import_urdf: name arm_a at [0,0,0], arm_b at [2,0,0], both fixed_base=true. Rebuild with dexsim_rebuild_scene. Inspect solver and native joint state of both robots. Use embodichain_inspect_handoff; then call embodichain_bind_world with the returned generation and topology_revision and this exact binding: " +
   JSON.stringify(binding) +
   ". Call embodichain_control_status and use its session_id, revision and topology_revision in embodichain_control_target_and_step. Supply command_id='one', robot_uid='UR5', control_part='arm', target=[0.08,-0.06,0.04,-0.03,0.02,-0.01], units=['rad','rad','rad','rad','rad','rad'], control_interval_s=0.04. Read both robots with the native tools. Do not release until the next turn.";
@@ -96,6 +98,7 @@ configure(2);
 const second = Run.open(settings, runId);
 try {
   await second.send(
+    evidence + " " +
     "Use only the mounted MCP tools. Resubmit the same EmbodiChain target_and_step with the identical arguments " +
       JSON.stringify(first.params.arguments.arguments) +
       ". Query control_receipt for one, then control_stop. Inspect the current handoff generation, release via embodichain_release_world, and use the native DexSim tools to read both robots. Report actual clock and measured B joint1.",
