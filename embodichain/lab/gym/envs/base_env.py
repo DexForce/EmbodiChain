@@ -22,7 +22,7 @@ import inspect
 from contextlib import nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import Mapping
 from numbers import Real
 
@@ -131,6 +131,19 @@ class EnvCfg:
     ``episode_context.snapshot()`` calls remain available.
     """
 
+    record_episode_outcomes: bool | None = field(
+        default=None,
+        metadata={"omit_none_from_provenance": True},
+    )
+    """Emit structured episode-outcome reports on step and reset boundaries.
+
+    ``None`` (default) enables structured reports while preserving historical
+    ``config_hash`` provenance for configurations that omit this field. Set
+    explicitly to ``False`` for pure batched RL training that only consumes
+    tensor terminal observations and does not enable dataset, trajectory,
+    camera, rollout-buffer, or task-program recording.
+    """
+
     profiler: EnvProfilerCfg | None = None
     """Optional profiler for reset/step wall-time breakdown. ``None`` keeps
     the profiler disabled unless one is configured directly on ``sim_cfg``.
@@ -226,6 +239,7 @@ class BaseEnv(gym.Env):
         else:
             logger.log_info(f"No seed is set for the environment.")
 
+        self._cfg_record_episode_outcomes(self.cfg)
         self._configure_timing()
 
         try:
@@ -1153,6 +1167,16 @@ class BaseEnv(gym.Env):
     ) -> dict[int, dict[str, Any]] | None:
         """Consume old recording buffers before the selected physical rows change."""
 
+    @staticmethod
+    def _cfg_record_episode_outcomes(cfg: Any) -> bool:
+        """Resolve whether structured episode-outcome sealing is enabled."""
+        value = getattr(cfg, "record_episode_outcomes", None)
+        if value is None:
+            return True
+        if type(value) is not bool:
+            raise TypeError("cfg.record_episode_outcomes must be a bool or None.")
+        return value
+
     def _seal_step_outcomes(
         self,
         env_ids: torch.Tensor,
@@ -1346,8 +1370,12 @@ class BaseEnv(gym.Env):
                 if len(reset_env_ids) > 0:
                     if isinstance(info, TensorDict):
                         info = info.to_dict()
-                    step_outcomes = self._seal_step_outcomes(
-                        reset_env_ids, terminateds, truncateds, info
+                    step_outcomes = (
+                        self._seal_step_outcomes(
+                            reset_env_ids, terminateds, truncateds, info
+                        )
+                        if self._cfg_record_episode_outcomes(getattr(self, "cfg", None))
+                        else None
                     )
                     sealed_rows = getattr(self, "_last_sealed_step_rows", None)
                     host_reset_ids = None

@@ -1097,6 +1097,7 @@ class EmbodiedEnv(BaseEnv):
             self.episode_success_status: torch.Tensor = torch.zeros(
                 self.num_envs, dtype=torch.bool, device=self.device
             )
+            self._validate_record_episode_outcomes_policy()
             self._closed = False
             self._close_error: BaseException | None = None
             self._close_lock = threading.RLock()
@@ -2272,6 +2273,33 @@ class EmbodiedEnv(BaseEnv):
             return build_outcome(clone_payloads=False)
         return _clone_outcome_value(outcome)
 
+    def _validate_record_episode_outcomes_policy(self) -> None:
+        """Reject disabling structured outcomes when recording consumers are active."""
+        if BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+            return
+        has_camera_recorder = False
+        event_manager = getattr(self, "event_manager", None)
+        if getattr(self.cfg, "events", None) and event_manager is not None:
+            from embodichain.lab.gym.envs.managers.record import record_camera_data
+
+            has_camera_recorder = any(
+                isinstance(functor_cfg.func, record_camera_data)
+                for mode_cfgs in event_manager._mode_functor_cfgs.values()
+                for functor_cfg in mode_cfgs
+            )
+        if (
+            getattr(self, "dataset_manager", None) is not None
+            or bool(getattr(self.cfg, "record_trajectory", False))
+            or getattr(self, "_traj_buffer", None) is not None
+            or getattr(self, "rollout_buffer", None) is not None
+            or getattr(self, "_task_program_adapter", None) is not None
+            or has_camera_recorder
+        ):
+            raise ValueError(
+                "cfg.record_episode_outcomes=False cannot be combined with "
+                "dataset, trajectory, camera, rollout-buffer, or task-program recording."
+            )
+
     def _seal_step_outcomes(
         self,
         env_ids: torch.Tensor,
@@ -2280,7 +2308,8 @@ class EmbodiedEnv(BaseEnv):
         info: dict[str, Any],
     ) -> dict[int, dict[str, Any]] | None:
         if (
-            "success" not in info
+            not BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None))
+            or "success" not in info
             or not getattr(self, "_demo_episode_metadata", None)
             or (
                 getattr(self, "_final_acceptance_rules", ())
@@ -2403,7 +2432,10 @@ class EmbodiedEnv(BaseEnv):
 
         step_outcomes = kwargs.get("_step_outcomes")
         terminal_outcomes = {}
-        if getattr(self, "_demo_episode_metadata", None):
+        record_outcomes = BaseEnv._cfg_record_episode_outcomes(
+            getattr(self, "cfg", None)
+        )
+        if record_outcomes and getattr(self, "_demo_episode_metadata", None):
             episode_ids = self.episode_context.episode_ids
             rows_helper = getattr(self.episode_context, "_rows", None)
             row_ids = (
@@ -2601,11 +2633,17 @@ class EmbodiedEnv(BaseEnv):
             self._demo_metadata_initialized = True
         if episode_metadata is not None:
             if not getattr(self, "_demo_metadata_initialized", True):
-                # Unrecorded RL episodes still seal terminal reports. Discard
-                # only the reset rows so the next episode cannot reuse them,
-                # without materializing recording provenance or UUIDs.
-                for env_id in metadata_ids:
-                    episode_metadata[env_id] = {}
+                # Unrecorded RL episodes still seal terminal reports unless
+                # explicitly disabled. Discard only non-empty reset rows so
+                # the next episode cannot reuse them without allocating empty
+                # dictionaries when outcome sealing is disabled.
+                if BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+                    for env_id in metadata_ids:
+                        episode_metadata[env_id] = {}
+                else:
+                    for env_id in metadata_ids:
+                        if episode_metadata[env_id]:
+                            episode_metadata[env_id] = {}
             elif isinstance(episode_metadata, _EpisodeMetadataRows):
                 if metadata_ids:
                     episode_metadata.reset_rows(
