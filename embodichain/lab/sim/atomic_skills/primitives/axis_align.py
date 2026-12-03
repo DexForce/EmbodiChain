@@ -35,7 +35,7 @@ from embodichain.utils.math import (
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
     offset_pose,
-    plan_grasp_motion,
+    plan_grasp_trajectory,
     reachable_path,
     select_ranked_grasp,
 )
@@ -317,10 +317,15 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             options.hand_interp_steps,
         )
         interpolation_dt = context.require_control_dt()
+        hand_close = interpolate_hand_qpos(
+            hand_open_qpos,
+            hand_grasp_qpos,
+            n_waypoints=options.hand_interp_steps,
+        )
 
-        def plan_motion(
+        def plan_trajectory(
             grasp: torch.Tensor,
-        ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
             # Each gripper state needs one continuous two-target arm plan.
             pre_grasp = translate_pose_world(
                 grasp, -approach_direction * options.pre_grasp_distance
@@ -341,43 +346,31 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 n_lift + n_align,
                 interpolation_dt,
             )
-            return pre_ok & post_ok, {"approach": pre_arm, "manipulate": post_arm}
+            lengths = {
+                "approach": pre_arm.shape[1],
+                "close": hand_close.shape[1],
+                "manipulate": post_arm.shape[1],
+            }
+            full = (
+                context.last_qpos[:, None].expand(-1, sum(lengths.values()), -1).clone()
+            )
+            approach_end = lengths["approach"]
+            close_end = approach_end + lengths["close"]
+            full[:, :approach_end, arm_joint_ids] = pre_arm
+            full[:, :approach_end, hand_joint_ids] = interpolate_hand_qpos(
+                context.last_qpos[:, hand_joint_ids],
+                hand_open_qpos,
+                n_waypoints=approach_end,
+            )
+            full[:, approach_end:close_end, arm_joint_ids] = pre_arm[:, -1:]
+            full[:, approach_end:close_end, hand_joint_ids] = hand_close
+            full[:, close_end:, arm_joint_ids] = post_arm
+            full[:, close_end:, hand_joint_ids] = hand_grasp_qpos[:, None]
+            return pre_ok & post_ok, full, lengths
 
-        grasp_sample, success, phases = plan_grasp_motion(
-            grasp_sample, plan_motion, active=context.planning_mask
+        grasp_sample, success, full, segment_lengths = plan_grasp_trajectory(
+            grasp_sample, plan_trajectory, active=context.planning_mask
         )
-        pre_close_arm, post_close_arm = phases["approach"], phases["manipulate"]
-        hand_close = interpolate_hand_qpos(
-            hand_open_qpos,
-            hand_grasp_qpos,
-            n_waypoints=options.hand_interp_steps,
-        )
-        segment_lengths = {
-            "approach": pre_close_arm.shape[1],
-            "close": hand_close.shape[1],
-            "manipulate": post_close_arm.shape[1],
-        }
-        full = torch.empty(
-            (self.num_envs, sum(segment_lengths.values()), self.robot_dof),
-            dtype=context.robot.qpos.dtype,
-            device=self.device,
-        )
-        full[:] = context.last_qpos.unsqueeze(1)
-        offset = pre_close_arm.shape[1]
-        approach_hand = interpolate_hand_qpos(
-            context.last_qpos[:, hand_joint_ids],
-            hand_open_qpos,
-            n_waypoints=offset,
-        )
-        full[:, :offset, arm_joint_ids] = pre_close_arm
-        full[:, :offset, hand_joint_ids] = approach_hand
-        stop = offset + hand_close.shape[1]
-        full[:, offset:stop, arm_joint_ids] = pre_close_arm[:, -1].unsqueeze(1)
-        full[:, offset:stop, hand_joint_ids] = hand_close
-        offset = stop
-        stop = offset + post_close_arm.shape[1]
-        full[:, offset:stop, arm_joint_ids] = post_close_arm
-        full[:, offset:stop, hand_joint_ids] = hand_grasp_qpos.unsqueeze(1)
 
         held_object = HeldObjectState(
             semantics=target.semantics,

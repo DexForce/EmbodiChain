@@ -4087,14 +4087,21 @@ def test_axis_align_retries_a_validated_side_after_alignment_planning_fails() ->
         dt: float,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         reachable = torch.ones(NUM_ENVS, dtype=torch.bool)
+        side = targets[:, -1, 0, 0]
         if targets[1, -1, 0, 3] > 0.1:
-            reachable[1] = targets[1, -1, 0, 0] < 0
-        trajectory = targets[:, -1, 0, 0, None, None].expand(-1, count, ARM_DOF)
+            reachable[1] = side[1] < 0
+            trajectory = side[:, None, None].expand(-1, count, ARM_DOF)
+        else:
+            # The timed approach to the half-turn needs two extra control ticks.
+            ticks = 5 if side[1] < 0 else 3
+            trajectory = (side[:, None] * torch.linspace(0, 1, ticks))[:, :, None]
+            trajectory = trajectory.expand(-1, -1, ARM_DOF)
         return reachable, trajectory
 
     action._plan_pose_phase = plan_phase
     obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
     context = _context(scene=_target_scene(obj, timestamp=0, version=0))
+    context.robot.qpos[:, ARM_DOF:] = 1  # Both hands start closed and open on approach.
     semantics = ObjectSemantics(
         affordance=AxisAlignAffordance(internal_axis=torch.tensor([0.0, 0.0, 1.0])),
         geometry={},
@@ -4124,8 +4131,19 @@ def test_axis_align_retries_a_validated_side_after_alignment_planning_fails() ->
     )
     assert held is not None
     torch.testing.assert_close(held.object_to_eef, poses)
+    positions = _joint_trajectory(plan).positions
+    torch.testing.assert_close(positions[:, -1, 0], poses[:, 0, 0])
+    approach = plan.segments[0]
+    commands = positions[:, approach.start : approach.stop]
+    # Row zero finishes opening on its original third tick and holds. The
+    # restored row follows its own five-tick arm and hand commands.
+    arm = torch.tensor([[0, 0.5, 1, 1, 1], [0, -0.25, -0.5, -0.75, -1]])
+    hand = torch.tensor([[1, 0.5, 0, 0, 0], [1, 0.75, 0.5, 0.25, 0]])
     torch.testing.assert_close(
-        _joint_trajectory(plan).positions[:, -1, 0], poses[:, 0, 0]
+        commands[:, :, :ARM_DOF], arm[:, :, None].expand(-1, -1, ARM_DOF)
+    )
+    torch.testing.assert_close(
+        commands[:, :, ARM_DOF:], hand[:, :, None].expand(-1, -1, HAND_DOF)
     )
 
 
