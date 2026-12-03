@@ -1518,10 +1518,15 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "middle_empty_ratio",
                     "grasp_seed",
                     "release_clearance",
+                    "partition_order",
                 }
             ),
         )
         kwargs: dict[str, object] = {}
+        if "partition_order" in config:
+            kwargs["partition_order"] = _identifier(
+                config["partition_order"], path=f"{path}.partition_order"
+            )
         if "release_clearance" in config:
             kwargs["release_clearance"] = _real(
                 config["release_clearance"],

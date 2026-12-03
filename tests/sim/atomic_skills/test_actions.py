@@ -10220,10 +10220,23 @@ def test_coordinated_pick_implicit_initial_pose_uses_scene_snapshot() -> None:
     assert torch.allclose(right_held.object_to_eef, pose_inv(object_pose))
 
 
-@pytest.mark.parametrize("service", ["geometric", "physical", "paired"])
+@pytest.mark.parametrize(
+    ("service", "partition"),
+    [
+        ("geometric", "preferred"),
+        ("physical", "preferred"),
+        ("paired", "preferred"),
+        ("physical", "outermost"),
+    ],
+)
 def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
-    service: str,
+    monkeypatch: pytest.MonkeyPatch, service: str, partition: str
 ) -> None:
+    monkeypatch.setattr(
+        CoordinatedPickment,
+        "_candidate_middle_empty_ratios",
+        staticmethod(lambda *args, **kwargs: (0.3, 0.7, 0.5)),
+    )
     generator = _dual_motion_generator()
     original_batch_ik = generator.robot.compute_batch_ik.side_effect
 
@@ -10250,6 +10263,7 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
                 hold_steps=2,
                 object_motion_keyframes=3,
                 release_clearance=0.005 if service != "geometric" else None,
+                partition_order=partition,
             ),
         ),
     )
@@ -10325,7 +10339,8 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
     assert plan.plan_success.tolist() == [True, True]
     if service != "geometric":
         assert [side for side, _ in calls] == [False, True]
-        assert calls[0][1] == calls[1][1] > 0
+        # The first partition tried: the fitted one, or the widest middle gap.
+        assert calls[0][1] == calls[1][1] == (0.7 if partition == "outermost" else 0.3)
         _GRASP_GENERATORS[id(action)].get_dual_arm_valid_grasp_poses.assert_not_called()
     # Both arms screen candidates and then project every lift/move sample back
     # onto the shared-object closed-chain constraint.

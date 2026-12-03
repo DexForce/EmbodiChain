@@ -181,6 +181,14 @@ class CoordinatedPickmentOptions(SkillOptions):
     grasp_seed: int = 17_393
     """Deterministic seed isolated around coordinated grasp sampling."""
 
+    partition_order: str = "preferred"
+    """Order in which middle-empty partitions are tried.
+
+    ``"preferred"`` starts from the ratio fitted to the object's elongation.
+    ``"outermost"`` tries the widest middle gap first, so each hand takes the
+    outermost part that still has a reachable grasp, such as a handle.
+    """
+
     release_clearance: float | None = None
     """Optional gap [m] each pad of the fully open hand must leave the object.
 
@@ -192,6 +200,8 @@ class CoordinatedPickmentOptions(SkillOptions):
     """Installation-calibrated left/right TCP transforms in the rigid object's frame."""
 
     def __post_init__(self) -> None:
+        if self.partition_order not in {"preferred", "outermost"}:
+            raise ValueError("partition_order must be 'preferred' or 'outermost'.")
         if self.release_clearance is not None and not (
             isinstance(self.release_clearance, (int, float))
             and not isinstance(self.release_clearance, bool)
@@ -667,6 +677,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             left_to_right_arm_direction,
             base_ratio=options.middle_empty_ratio,
         )
+        if options.partition_order == "outermost":
+            partition_ratios = tuple(sorted(partition_ratios, reverse=True))
         approach_directions = self._candidate_approach_directions(
             semantics.affordance,
             object_poses,
