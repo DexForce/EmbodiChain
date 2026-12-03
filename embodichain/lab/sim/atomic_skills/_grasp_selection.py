@@ -19,8 +19,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import torch
 
@@ -239,6 +240,7 @@ def _preferred_label_sides(
     reference_pose: Callable[[], torch.Tensor] | None,
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None,
     travel: torch.Tensor | None,
+    side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None,
 ) -> torch.Tensor:
     """Compare certified sides within each group, independently of other groups."""
     sides = torch.zeros_like(ids[..., 0])
@@ -249,14 +251,16 @@ def _preferred_label_sides(
     if travel is not None:
         prefix = travel.shape[1]
         mirrored[:, :prefix] |= both[:, :prefix] & (travel[..., 1] < travel[..., 0])
-        # Later groups follow geometric order and use only the wrist angle.
+        # Reuse the shortlist's travel values for side selection.
         both = both[:, prefix:]
         poses = poses[:, prefix:]
-        angular_sides = mirrored[:, prefix:]
+        remaining = mirrored[:, prefix:]
         tie_break_cost = None
     else:
-        angular_sides = mirrored
-    if reference_pose is not None and both.any():
+        remaining = mirrored
+    compare = both
+    evaluate = side_motion_cost
+    if evaluate is None and reference_pose is not None and both.any():
         # abs(q . q_ref) gives the same angle for either quaternion sign, and
         # remains well conditioned when both rotations are near a half-turn.
         from embodichain.utils.math import quat_from_matrix
@@ -267,16 +271,165 @@ def _preferred_label_sides(
         angles = 2 * torch.acos(cosine)
         difference = angles[..., 0] - angles[..., 1]
         tolerance_rad = 1.0e-5
-        angular_sides |= both & (difference > tolerance_rad)
+        remaining |= both & (difference > tolerance_rad)
         if tie_break_cost is not None:
-            ties = both & (difference.abs() <= tolerance_rad)
-            columns = ties.any(0)
-            if columns.any():
-                cost = _label_motion_cost(poses[:, columns], tie_break_cost)
-                angular_sides[:, columns] |= ties[:, columns] & (
-                    cost[..., 1] < cost[..., 0]
-                )
+            compare = both & (difference.abs() <= tolerance_rad)
+            evaluate = tie_break_cost
+    if evaluate is not None:
+        columns = compare.any(0)
+        if columns.any():
+            cost = _label_motion_cost(poses[:, columns], evaluate)
+            remaining[:, columns] |= compare[:, columns] & (cost[..., 1] < cost[..., 0])
     return mirrored.long()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _PairedGraspSample(AffordanceSample):
+    """The other physically validated, waypoint-reachable TCP in the selected group."""
+
+    alternate_ids: torch.Tensor
+    alternate_poses: torch.Tensor
+
+
+def validated_alternate_rows(sample: AffordanceSample) -> torch.Tensor:
+    """Return rows whose selected group still has another tested, reachable side."""
+    if isinstance(sample, _PairedGraspSample):
+        return sample.success & (sample.alternate_ids >= 0)
+    return torch.zeros_like(sample.success)
+
+
+def alternate_grasp_sample(
+    sample: AffordanceSample, rows: torch.Tensor
+) -> AffordanceSample | None:
+    """Substitute the other exact label on requested rows that can retry."""
+    if not isinstance(sample, _PairedGraspSample):
+        return None
+    changed = rows & validated_alternate_rows(sample)
+    if not changed.any():
+        return None
+    poses = torch.where(changed[:, None, None], sample.alternate_poses, sample.poses)
+    metadata = dict(sample.metadata)
+    ids = sample.alternate_ids.new_tensor(metadata["candidate_ids"])
+    sides = sample.alternate_ids.new_tensor(metadata["candidate_sides"])
+    metadata.update(
+        candidate_ids=torch.where(changed, sample.alternate_ids, ids).tolist(),
+        candidate_sides=torch.where(changed, 1 - sides, sides).tolist(),
+        selected_poses=poses.detach().cpu().tolist(),
+    )
+    if matched := metadata.get("matched_preferred_local_pose"):
+        metadata["matched_preferred_local_pose"] = [
+            match and not flipped
+            for match, flipped in zip(matched, changed.tolist(), strict=True)
+        ]
+    return AffordanceSample(sample.success, poses, metadata)
+
+
+def merge_grasp_motion(
+    primary: dict[str, torch.Tensor],
+    retried: dict[str, torch.Tensor],
+    restored: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    """Keep each row's successful trajectory and synchronize matching phase boundaries."""
+    from .primitives._helpers import pad_trajectory_to_length
+
+    if tuple(primary) != tuple(retried):
+        raise ValueError("Grasp alternatives must have the same motion phases.")
+    merged = {}
+    for name, first in primary.items():
+        second = retried[name]
+        if (first.shape[1] == 0) != (second.shape[1] == 0):
+            raise ValueError(
+                f"Cannot merge an empty and a nonempty grasp phase {name!r}."
+            )
+        length = max(first.shape[1], second.shape[1])
+        if length:
+            first = pad_trajectory_to_length(first, length)
+            second = pad_trajectory_to_length(second, length)
+        merged[name] = torch.where(restored[:, None, None], second, first)
+    return merged
+
+
+_Motion = TypeVar("_Motion")
+
+
+def _retry_grasp_motion(
+    sample: AffordanceSample,
+    plan_motion: Callable[[torch.Tensor], tuple[torch.Tensor, _Motion]],
+    merge: Callable[[_Motion, _Motion, torch.Tensor], _Motion],
+    active: torch.Tensor | None,
+) -> tuple[AffordanceSample, torch.Tensor, _Motion]:
+    """Retry the failed rows on the certified sibling using the complete native planner."""
+    success, phases = plan_motion(sample.poses)
+    success = success.reshape_as(sample.success) & sample.success
+    if not isinstance(sample, _PairedGraspSample):
+        return sample, success, phases
+    failed = ~success & validated_alternate_rows(sample)
+    if active is not None:
+        failed &= active
+    alternative = alternate_grasp_sample(sample, failed)
+    if alternative is None:
+        return sample, success, phases
+    retry_success, retry_phases = plan_motion(alternative.poses)
+    restored = failed & retry_success.reshape_as(failed)
+    adopted = alternate_grasp_sample(sample, restored)
+    if adopted is None:
+        return sample, success, phases
+    return (
+        adopted,
+        success | restored,
+        merge(phases, retry_phases, restored),
+    )
+
+
+def plan_grasp_motion(
+    sample: AffordanceSample,
+    plan_motion: Callable[[torch.Tensor], tuple[torch.Tensor, dict[str, torch.Tensor]]],
+    *,
+    active: torch.Tensor | None = None,
+) -> tuple[AffordanceSample, torch.Tensor, dict[str, torch.Tensor]]:
+    """Retain successful rows and align their native phases when retrying a sibling."""
+    return _retry_grasp_motion(sample, plan_motion, merge_grasp_motion, active)
+
+
+def merge_grasp_trajectories(
+    primary: tuple[torch.Tensor, dict[str, int]],
+    retried: tuple[torch.Tensor, dict[str, int]],
+    restored: torch.Tensor,
+) -> tuple[torch.Tensor, dict[str, int]]:
+    """Merge assembled trajectories at their declared phase boundaries."""
+
+    def split(full: torch.Tensor, lengths: dict[str, int]) -> dict[str, torch.Tensor]:
+        return dict(
+            zip(lengths, full.split(tuple(lengths.values()), dim=1), strict=True)
+        )
+
+    motions = merge_grasp_motion(split(*primary), split(*retried), restored)
+    return (
+        torch.cat(tuple(motions.values()), dim=1),
+        {name: values.shape[1] for name, values in motions.items()},
+    )
+
+
+def plan_grasp_trajectory(
+    sample: AffordanceSample,
+    plan_trajectory: Callable[
+        [torch.Tensor], tuple[torch.Tensor, torch.Tensor, dict[str, int]]
+    ],
+    *,
+    active: torch.Tensor | None = None,
+) -> tuple[AffordanceSample, torch.Tensor, torch.Tensor, dict[str, int]]:
+    """Plan an assembled joint trajectory; merge phases only on a successful retry."""
+
+    def plan(
+        poses: torch.Tensor,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, dict[str, int]]]:
+        success, full, lengths = plan_trajectory(poses)
+        return success, (full, lengths)
+
+    sample, success, (full, lengths) = _retry_grasp_motion(
+        sample, plan, merge_grasp_trajectories, active
+    )
+    return sample, success, full, lengths
 
 
 def select_ranked_grasp(
@@ -292,6 +445,7 @@ def select_ranked_grasp(
     motion_candidates: int = 32,
     reference_pose: Callable[[], torch.Tensor] | None = None,
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> AffordanceSample:
     """Select a grasp group and a reachable, physically tested TCP within it.
 
@@ -300,14 +454,16 @@ def select_ranked_grasp(
     missing side. Each group counts as one affordance branch. ``reference_pose``
     supplies the current world TCP for the rotation comparison when both sides
     are reachable. Within an angular tie, optional ``tie_break_cost`` compares
-    joint travel. A remaining tie preserves the original side.
+    joint travel. An explicit ``side_motion_cost`` chooses between reachable
+    sides directly by travel while preserving the group's cache rank. A
+    remaining tie preserves the original side.
 
     ``motion_cost`` overrides the angular preference and ranks the first
     ``motion_candidates`` reachable groups against one another by joint travel.
     Further groups retained for sampling or collision fallback follow in cache
     order. Collision rejection tries the other reachable label in the same
-    group before eliminating it. Groups beyond the motion shortlist use the
-    wrist angle alone for their choice of side.
+    group before eliminating it. Groups beyond the motion shortlist use
+    ``side_motion_cost`` when supplied and the wrist angle otherwise.
     """
     local, order, cache_key = labels
     paired = order.ndim == 3
@@ -337,7 +493,9 @@ def select_ranked_grasp(
     if motion_cost is not None and eligible.any():
         travel = _label_motion_cost(poses[:, :compared], motion_cost)
 
-    sides = _preferred_label_sides(ids, poses, reference_pose, tie_break_cost, travel)
+    sides = _preferred_label_sides(
+        ids, poses, reference_pose, tie_break_cost, travel, side_motion_cost
+    )
     rows = torch.arange(len(object_pose), device=order.device)
     groups = torch.arange(capacity, device=order.device)
     # Keep the group representatives stable while other environments retry.
@@ -433,6 +591,17 @@ def select_ranked_grasp(
         sample.metadata["candidate_sides"] = chosen_side.masked_fill(
             ~sample.success, -1
         ).tolist()
+    if poses.size(2) == 2 and check_selection is None:
+        # A host command checker already used its exact full trajectory when
+        # present. Never expose an unchecked sibling past that boundary.
+        other = 1 - chosen_side
+        return _PairedGraspSample(
+            sample.success,
+            sample.poses,
+            sample.metadata,
+            ids[rows, selected, other].masked_fill(~sample.success, -1),
+            poses[rows, selected, other],
+        )
     return sample
 
 

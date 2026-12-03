@@ -5461,6 +5461,7 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
         {
             "kind": "pick_up",
             "prefer_least_joint_motion": True,
+            "prefer_least_joint_motion_within_pair": True,
             "least_motion_candidates": 8,
             "grasp_variant": "original",
             "joint_motion_weights": [2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
@@ -5468,32 +5469,48 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
         path="options",
     )
     handover = _decode_skill_options(
-        {"kind": "hand_over", "receive_prefer_least_joint_motion": True},
+        {
+            "kind": "hand_over",
+            "receive_prefer_least_joint_motion": True,
+            "receive_prefer_least_joint_motion_within_pair": True,
+        },
         path="options",
     )
     assert pick.prefer_least_joint_motion is True
+    assert pick.prefer_least_joint_motion_within_pair is True
     assert pick.least_motion_candidates == 8
     assert pick.grasp_variant == "original"
     assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
     assert handover.receive_prefer_least_joint_motion is True
+    assert handover.receive_prefer_least_joint_motion_within_pair is True
     inactive_pick = _canonical_value(PickUpOptions())["fields"]
     for name in (
         "prefer_least_joint_motion",
+        "prefer_least_joint_motion_within_pair",
         "least_motion_candidates",
         "joint_motion_weights",
     ):
         assert name not in inactive_pick
-    assert (
-        "receive_prefer_least_joint_motion"
-        not in _canonical_value(HandOverOptions())["fields"]
-    )
+    inactive_handover = _canonical_value(HandOverOptions())["fields"]
+    for name in (
+        "receive_prefer_least_joint_motion",
+        "receive_prefer_least_joint_motion_within_pair",
+    ):
+        assert name not in inactive_handover
+        assert _canonical_value(handover)["fields"][name] is True
     assert _canonical_value(pick)["fields"]["prefer_least_joint_motion"] is True
+    assert (
+        _canonical_value(pick)["fields"]["prefer_least_joint_motion_within_pair"]
+        is True
+    )
     for declaration in (
         {"kind": "pick_up", "prefer_least_joint_motion": 1},
+        {"kind": "pick_up", "prefer_least_joint_motion_within_pair": "yes"},
         {"kind": "pick_up", "least_motion_candidates": 0},
         {"kind": "pick_up", "joint_motion_weights": [-1.0]},
         {"kind": "axis_align", "prefer_least_joint_motion": True},
         {"kind": "hand_over", "receive_prefer_least_joint_motion": "yes"},
+        {"kind": "hand_over", "receive_prefer_least_joint_motion_within_pair": 1},
     ):
         with pytest.raises((ValueError, TypeError)):
             _decode_skill_options(declaration, path="options")

@@ -38,6 +38,7 @@ from tempfile import NamedTemporaryFile
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 import torch
 
@@ -399,35 +400,81 @@ def _validate_groups(v, placements, groups):
     return dict(missing=missing, real_trials=real, arena_slots=slots)
 
 
+def _paired_nms_sources(poses, passed, ordered, sampling):
+    """Map each tested group onto one representative, including swapped TCP axes."""
+    # The trial table is CPU resident. Bound the broad phase to spatial neighbors
+    # of a single representative instead of allocating an all-pairs pose matrix.
+    positions = poses[::2, :3, 3].numpy().astype(np.float64)
+    source = np.full(len(positions), -1, dtype=np.int64)
+    swapped = np.zeros(len(source), dtype=bool)
+    sides = passed.numpy()
+    complete = sides.all(axis=1)
+    candidates = ordered.numpy()
+    candidates = candidates[sides.any(axis=1)[candidates]]
+    if not len(candidates):
+        return torch.from_numpy(source), torch.from_numpy(swapped)
+
+    tree = cKDTree(positions)
+    quats = Rotation.from_matrix(poses[:, :3, :3].numpy()).as_quat().reshape(-1, 2, 4)
+    cos_half_angle = math.cos(math.radians(sampling.nms_angle_deg) / 2)
+    radius = sampling.nms_distance_m
+    # Within each pass class, lower-cost candidates win and ties retain trial order.
+    for ref in np.concatenate(
+        (candidates[complete[candidates]], candidates[~complete[candidates]])
+    ):
+        if source[ref] != -1:
+            continue
+        source[ref] = ref
+        neighbors = np.asarray(
+            tree.query_ball_point(positions[ref], radius), dtype=np.intp
+        )
+        neighbors = neighbors[source[neighbors] == -1]
+        offsets = positions[neighbors] - positions[ref]
+        neighbors = neighbors[np.einsum("ij,ij->i", offsets, offsets) < radius**2]
+        if not len(neighbors):
+            continue
+        # Compare each original rotation to both calibrated rotations of the reference.
+        # A mapping is valid only if it covers every independently successful side.
+        dots = np.abs(quats[neighbors, 0] @ quats[ref].T)
+        direct = (dots[:, 0] > cos_half_angle) & (~sides[neighbors] | sides[ref]).all(
+            axis=1
+        )
+        reverse = (dots[:, 1] > cos_half_angle) & (
+            ~sides[neighbors] | sides[ref, ::-1]
+        ).all(axis=1)
+        source[neighbors[direct | reverse]] = ref
+        swapped[neighbors] = reverse & (~direct | (dots[:, 1] > dots[:, 0]))
+    return torch.from_numpy(source), torch.from_numpy(swapped)
+
+
 def _label_representatives(trials, sampling, paired):
-    """Suppress nearby grasps while keeping the outcomes of each tested pair together."""
-    variants = 2 if paired else 1
-    passed = trials["success"].reshape(-1, variants)
-    costs = trials["costs"][::variants]
-    ordered = costs.argsort(stable=True)
-    # Only suppress a group with a representative which passed the same sides.
-    masks = passed.long() @ (2 ** torch.arange(variants))
-    source = torch.full_like(masks, -1)
-    for mask in range(1, 2**variants):
-        groups = ordered[masks[ordered] == mask]
+    """Keep the exact TCP, width and trial identity of each retained label."""
+    passed = trials["success"]
+    label_ids = torch.full_like(trials["candidate_index"], -1)
+    if not paired:
+        valid = torch.where(passed)[0]
+        ordered = valid[trials["costs"][valid].argsort(stable=True)]
         keep, inverse = pose_nms_indices(
-            trials["poses"][variants * groups],
+            trials["poses"][ordered],
             dist_th=sampling.nms_distance_m,
             angle_th=math.radians(sampling.nms_angle_deg),
             preserve_order=True,
             return_inverse=True,
         )
-        source[groups] = groups[keep][inverse]
+        label_ids[ordered] = inverse
+        return ordered[keep], label_ids, None
+
+    passed = passed.reshape(-1, 2)
+    ordered = trials["costs"][::2].argsort(stable=True)
+    source, swapped = _paired_nms_sources(trials["poses"], passed, ordered, sampling)
     retained = ordered[source[ordered] == ordered]
-    rows = variants * retained[:, None] + torch.arange(variants)
+    rows = 2 * retained[:, None] + torch.arange(2)
     representatives = rows[passed[retained]]
-    label_ids = torch.full_like(trials["candidate_index"], -1)
     label_ids[representatives] = torch.arange(len(representatives))
     pairs = label_ids[rows]
     successful, side = torch.where(passed)
-    label_ids[variants * successful + side] = label_ids[
-        variants * source[successful] + side
-    ]
+    mapped_side = side ^ swapped[successful].long()
+    label_ids[2 * successful + side] = label_ids[2 * source[successful] + mapped_side]
     return representatives, label_ids, pairs
 
 

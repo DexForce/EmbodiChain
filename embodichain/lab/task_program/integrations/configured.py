@@ -1104,6 +1104,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "release_at_target",
                 "arm_selection",
                 "receive_prefer_least_joint_motion",
+                "receive_prefer_least_joint_motion_within_pair",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1122,6 +1123,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "pre_grasp_distance",
                 "initial_lift_height",
                 "prefer_least_joint_motion",
+                "prefer_least_joint_motion_within_pair",
                 "least_motion_candidates",
                 "grasp_variant",
                 "joint_motion_weights",
@@ -1196,6 +1198,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "initial_lift_height",
                             "cartesian_lift",
                             "prefer_least_joint_motion",
+                            "prefer_least_joint_motion_within_pair",
                             "grasp_variant",
                             "least_motion_candidates",
                             "joint_motion_weights",
@@ -1216,11 +1219,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             kwargs["cartesian_lift"] = _boolean(
                 config["cartesian_lift"], path=f"{path}.cartesian_lift"
             )
-        if "prefer_least_joint_motion" in config:
-            kwargs["prefer_least_joint_motion"] = _boolean(
-                config["prefer_least_joint_motion"],
-                path=f"{path}.prefer_least_joint_motion",
-            )
+        for name in (
+            "prefer_least_joint_motion",
+            "prefer_least_joint_motion_within_pair",
+        ):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         if "least_motion_candidates" in config:
             kwargs["least_motion_candidates"] = _integer(
                 config["least_motion_candidates"],
@@ -1821,6 +1825,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "release_at_target",
                     "arm_selection",
                     "receive_prefer_least_joint_motion",
+                    "receive_prefer_least_joint_motion_within_pair",
                 }
             ),
         )
@@ -1870,11 +1875,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config["arm_selection"],
                 path=f"{path}.arm_selection",
             )
-        if "receive_prefer_least_joint_motion" in config:
-            kwargs["receive_prefer_least_joint_motion"] = _boolean(
-                config["receive_prefer_least_joint_motion"],
-                path=f"{path}.receive_prefer_least_joint_motion",
-            )
+        for name in (
+            "receive_prefer_least_joint_motion",
+            "receive_prefer_least_joint_motion_within_pair",
+        ):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         return HandOverOptions(**kwargs)
     raise ValueError(
         f"Unsupported {path}.kind {kind!r}; supported kinds are "

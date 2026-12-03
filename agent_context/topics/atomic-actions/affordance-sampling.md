@@ -56,17 +56,19 @@ hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
 validation and included in the cache key. A generator declaring
 `tcp_symmetry: z_roll_180` validates both orientations around the final
-calibrated TCP's local Z axis. The cache records the two tested label IDs
-as one grasp, with a missing side marked -1. Each skill checks its own path
-for both eligible sides and uses its arm's starting TCP to choose within the
-pair. PickUp can use joint travel to break an angular tie or explicitly
-rank a bounded set of reachable grasps by travel. A requested single side
-uses its original validation key. Legacy pose-only labels supply singletons.
-Branch selection and preferred-pose
-matching operate on the ranked labels that pass waypoint IK. A preview host with
-physical collision geometry can screen the commanded PickUp approach before
-accepting a label. Rejected labels stay out of that row’s selection pool;
-the rollout still checks measured collision and task events.
+calibrated TCP's local Z axis. Pose NMS treats reversed pairs as the same
+grasp and prefers a complete pair over a nearby compatible singleton. The
+retained label IDs identify exact tested TCPs, with a missing side marked -1.
+Legacy pose-only labels supply singletons.
+
+Branch selection and preferred-pose matching operate on groups that pass
+waypoint IK. The default picks a reachable side by rotation from the arm's
+starting TCP. PickUp and HandOver's receiving arm can select the side by
+joint travel while preserving group quality order, or explicitly rerank a
+bounded shortlist by travel. A full trajectory failure can retry the other
+validated side for that row. An existing hold keeps its attachment, and
+successful rows keep their trajectories. A preview host can additionally
+check the commanded PickUp approach against scene collision geometry.
 
 ## Current host boundary
 

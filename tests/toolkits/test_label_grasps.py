@@ -210,6 +210,49 @@ def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
     assert empty["grasp_pose"].shape == (0, 4, 4) and empty["open_length"].shape == (0,)
 
 
+def test_paired_nms_prefers_complete_sources_and_maps_successful_sides() -> None:
+    def rotated(angle: float) -> torch.Tensor:
+        # The calibrated local Z axis is horizontal in the object frame.
+        pose = torch.eye(4, dtype=torch.float64)
+        pose[:3, :3] = torch.tensor([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        roll = torch.eye(4, dtype=pose.dtype)
+        roll[:2, :2] = torch.tensor([[c, -s], [s, c]], dtype=pose.dtype)
+        return pose @ roll
+
+    # A cheap singleton and a reversed complete group both overlap group 2.
+    # Group 3 is just outside its 5 degree radius. At the second location,
+    # complementary singletons have different translations and cannot form
+    # a new validated pair; group 6 supplies a reversed duplicate of group 4.
+    originals = torch.stack([rotated(yaw) for yaw in (180, 176, 0, 5.2, 0, 180, 180)])
+    originals[:, 0, 3] = torch.tensor([0.001, 0.001, 0, 0, 0.02, 0.021, 0.021])
+    half_turn = torch.diag(originals.new_tensor([-1, -1, 1, 1]))
+    poses = torch.stack((originals, originals @ half_turn), dim=1).flatten(0, 1)
+    passed = torch.tensor(
+        [[1, 0], [1, 1], [1, 1], [1, 1], [1, 0], [1, 0], [0, 1]], dtype=torch.bool
+    )
+    trials = dict(
+        poses=poses,
+        success=passed.flatten(),
+        candidate_index=torch.arange(len(poses)),
+        costs=torch.tensor([0.0, 3.0, 2.0, 4.0, 0.5, 0.6, 0.7]).repeat_interleave(2),
+    )
+    kept, labels_by_trial, pairs = labels._label_representatives(
+        trials, labels.GraspSamplingCfg(), paired=True
+    )
+    assert kept.tolist() == [8, 10, 4, 5, 6, 7]
+    assert pairs.tolist() == [[0, -1], [1, -1], [2, 3], [4, 5]]
+    assert labels_by_trial.reshape(-1, 2).tolist() == [
+        [3, -1],
+        [3, 2],
+        [2, 3],
+        [4, 5],
+        [0, -1],
+        [1, -1],
+        [-1, 0],
+    ]
+
+
 def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None:
     calls, restores = [], []
     passed = dict(
@@ -399,6 +442,7 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
 ) -> None:
     from embodichain.lab.sim.affordance.grasp.cache import (
         ValidatedGraspCache,
+        _cache_key,
         _external_grasp_label_files,
     )
     from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
@@ -464,6 +508,21 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
     torch.testing.assert_close(pools, torch.cat((poses, poses[2:])))
     assert order.tolist() == [[[-1, 1], [2, -1]], [[3, -1], [-1, -1]]]
     assert key == f"{paired_key}+{legacy_key}"
+
+    # Direct callers on the base revision included explicit False (and all
+    # remaining TCP calibration fields) verbatim in their filename.
+    adjustment = {"retract": 0.015, "mirrored": False}
+    canonical, urdf, signature, _ = second._label_job(*mesh, None, adjustment)
+    old_key = _cache_key(urdf, *mesh, signature | {"pose_adjustment": adjustment})
+    assert old_key != canonical
+    torch.save(
+        dict(grasp_pose=poses[2:], open_length=torch.ones(1)),
+        tmp_path / f"{old_key}.pt",
+    )
+    with _external_grasp_label_files([tmp_path]):
+        loaded, key, _ = second._lookup(*mesh, None, adjustment)
+        assert key == old_key
+        torch.testing.assert_close(loaded["grasp_pose"], poses[2:])
 
     torch.save(dict(grasp_pose=poses), tmp_path / f"{paired_key}.pt")
     with (

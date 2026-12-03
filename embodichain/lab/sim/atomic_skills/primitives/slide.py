@@ -28,6 +28,7 @@ import torch
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
     offset_pose,
+    plan_grasp_trajectory,
     reachable_path,
     sample_link_grasp,
 )
@@ -313,7 +314,6 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         grasp_target = grasp.require_target(JointPositionTarget)
         control_part = motion_target.control_part
         arm_joint_ids = list(motion_target.joint_ids)
-        hand_joint_ids = list(grasp_target.joint_ids)
         start_arm_qpos = arm_qpos_from_state(context, arm_joint_ids)
         hand_open_qpos, hand_grasp_qpos = grasp_commands(
             grasp,
@@ -391,7 +391,6 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             ),
         )
         grasp_success = grasp_sample.success
-        grasp_xpos = grasp_sample.poses.to(device=self.device, dtype=torch.float32)
         grasp_success = normalize_success_mask(
             grasp_success,
             num_envs=self.num_envs,
@@ -417,6 +416,81 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                 context,
                 message="Failed to resolve an articulated-part grasp pose.",
             )
+
+        def motion(
+            poses: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            return self._plan_grasp_trajectory(
+                request,
+                context,
+                poses,
+                translation_axis_world,
+                direction,
+                displacement,
+                start_arm_qpos,
+                (hand_open_qpos, hand_grasp_qpos),
+            )
+
+        active = joint_valid & ~reached
+        if context.planning_mask is not None:
+            active &= context.planning_mask
+        grasp_sample, success, full, segment_lengths = plan_grasp_trajectory(
+            grasp_sample, motion, active=active
+        )
+        if target.joint_target is not None:
+            full[reached] = context.robot.qpos[reached, None]
+            success = (success & joint_valid) | reached
+
+        return self.build_plan(
+            request,
+            context,
+            success=success,
+            trajectory=TimedTrajectory.from_uniform_step(
+                full,
+                env_ids=context.env_ids,
+                step_dt=interpolation_dt,
+            ),
+            expected_effects=StateDelta(),
+            diagnostics=PlannerDiagnostics(
+                backend=self.planning_services.planner_name,
+                metadata={
+                    **(diagnostics.metadata if diagnostics is not None else {}),
+                    "affordance_sample": {"grasp": grasp_sample.metadata},
+                },
+            ),
+            segment_lengths=segment_lengths,
+            # Once reach completes, contact or the commanded slide may move the
+            # articulated target. That self-induced motion must not recover.
+            scene_dependency_end_segment=(
+                "reach" if self._scene_dependencies(request) else None
+            ),
+        )
+
+    def _plan_grasp_trajectory(
+        self,
+        request: ResolvedSkillRequest[SlideGoal, SlideOptions],
+        context: PlanningContext,
+        grasp_xpos: torch.Tensor,
+        translation_axis_world: torch.Tensor,
+        direction: str,
+        displacement: torch.Tensor | None,
+        start_arm_qpos: torch.Tensor,
+        hand_commands: tuple[torch.Tensor, torch.Tensor],
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+        """Plan the complete approach, slide, release, and optional return for one TCP."""
+        options = request.skill_options
+        motion_target = request.binding.endpoint("primary", "motion").require_target(
+            JointPositionTarget
+        )
+        hand_target = request.binding.endpoint("primary", "grasp").require_target(
+            JointPositionTarget
+        )
+        control_part = motion_target.control_part
+        arm_joint_ids = list(motion_target.joint_ids)
+        hand_joint_ids = list(hand_target.joint_ids)
+        hand_open_qpos, hand_grasp_qpos = hand_commands
+        interpolation_dt = context.require_control_dt()
+        grasp_xpos = grasp_xpos.to(device=self.device, dtype=torch.float32)
         approach_axis = (
             grasp_xpos[:, :3, 2]
             if options.approach_along_grasp_axis
@@ -486,7 +560,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             interpolation_dt=interpolation_dt,
             cartesian_linear=True,
         )
-        success = grasp_success & approach_success & reach_success & translate_success
+        success = approach_success & reach_success & translate_success
 
         release_arm: torch.Tensor | None = None
         released_xpos = translated_xpos
@@ -613,34 +687,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             full[:, offset:, arm_joint_ids] = return_arm
             full[:, offset:, hand_joint_ids] = hand_open_qpos.unsqueeze(1)
 
-        if target.joint_target is not None:
-            full[reached] = context.robot.qpos[reached, None]
-            success = (success & joint_valid) | reached
-
-        return self.build_plan(
-            request,
-            context,
-            success=success,
-            trajectory=TimedTrajectory.from_uniform_step(
-                full,
-                env_ids=context.env_ids,
-                step_dt=interpolation_dt,
-            ),
-            expected_effects=StateDelta(),
-            diagnostics=PlannerDiagnostics(
-                backend=self.planning_services.planner_name,
-                metadata={
-                    **(diagnostics.metadata if diagnostics is not None else {}),
-                    "affordance_sample": {"grasp": grasp_sample.metadata},
-                },
-            ),
-            segment_lengths=segment_lengths,
-            # Once reach completes, contact or the commanded slide may move the
-            # articulated target. That self-induced motion must not recover.
-            scene_dependency_end_segment=(
-                "reach" if self._scene_dependencies(request) else None
-            ),
-        )
+        return success, full, segment_lengths
 
     @staticmethod
     def _joint_displacement(

@@ -865,6 +865,7 @@ class ValidatedGraspCache:
         adjustment = dict(pose_adjustment or {})
         if self.tcp_symmetry == "z_roll_180" and "mirrored" not in adjustment:
             signature["tcp_symmetry"] = self.tcp_symmetry
+            signature["group_nms"] = "modulo_half_turn"
         if adjustment.get("mirrored") is False:
             del adjustment["mirrored"]
         if adjustment:
@@ -899,10 +900,15 @@ class ValidatedGraspCache:
         try:
             labels = load(key)
         except _MissingLabelKey as missing:
-            if "tcp_symmetry" not in signature:
+            legacy = signature.copy()
+            if "tcp_symmetry" in legacy:
+                del legacy["tcp_symmetry"], legacy["group_nms"]
+            elif (pose_adjustment or {}).get("mirrored") is False:
+                # Direct callers historically hashed an explicit False, while
+                # PickUp's original-side labels omitted this no-op adjustment.
+                legacy["pose_adjustment"] = pose_adjustment
+            else:
                 raise
-            legacy = dict(signature)
-            del legacy["tcp_symmetry"]
             legacy_key = _cache_key(urdf, vertices, triangles, legacy)
             try:
                 labels = load(legacy_key)

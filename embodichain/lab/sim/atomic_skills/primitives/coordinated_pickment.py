@@ -31,9 +31,13 @@ from embodichain.utils import logger
 from embodichain.utils.math import matrix_from_quat, pose_inv, quat_from_matrix
 
 from embodichain.lab.sim.affordance.sampling import (
+    AffordanceSample,
     AffordanceSamplingContext,
+    _pose_sampling_metadata,
 )
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    alternate_grasp_sample,
+    validated_alternate_rows,
     grasp_commands,
     select_ranked_grasp,
     reachable_path,
@@ -59,6 +63,7 @@ from embodichain.lab.sim.atomic_skills.invocation import (
     ResolvedSkillRequest,
 )
 from embodichain.lab.sim.atomic_skills.plans import (
+    PlannerDiagnostics,
     SkillPlan,
     TimedTrajectory,
     normalize_success_mask,
@@ -543,84 +548,6 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             "object_initial_pose",
         )
 
-    def _resolve_target(
-        self,
-        target: CoordinatedPickGoal,
-        context: PlanningContext,
-        options: CoordinatedPickmentOptions,
-        resources: _CoordinatedPickResources,
-        left_start_qpos: torch.Tensor,
-        right_start_qpos: torch.Tensor,
-    ) -> tuple[
-        torch.Tensor,
-        torch.Tensor,
-        torch.Tensor,
-        torch.Tensor,
-        torch.Tensor,
-        torch.Tensor,
-        tuple[HeldObjectState, HeldObjectState],
-        torch.Tensor,
-    ]:
-        object_initial_pose = self._resolve_object_initial_pose(target, context)
-        object_target_pose = self._resolve_pose(
-            resolve_pose_goal(
-                target.object_target_pose,
-                context,
-                name="object_target_pose",
-            ),
-            "object_target_pose",
-        )
-        left_grasp_xpos, right_grasp_xpos, grasp_success = (
-            self._resolve_dual_arm_grasp_poses(
-                target.semantics,
-                object_initial_pose,
-                object_target_pose,
-                options,
-                resources.left_hand.target_id,
-                resources.right_hand.target_id,
-                left_start_qpos,
-                right_start_qpos,
-                resources.left_arm.control_part,
-                resources.right_arm.control_part,
-                context.env_ids,
-                left_commands=(
-                    resources.left_hand_open_qpos,
-                    resources.left_hand_close_qpos,
-                ),
-                right_commands=(
-                    resources.right_hand_open_qpos,
-                    resources.right_hand_close_qpos,
-                ),
-                sampling=context.affordance_sampling,
-            )
-        )
-        left_object_to_eef = torch.bmm(pose_inv(object_initial_pose), left_grasp_xpos)
-        right_object_to_eef = torch.bmm(pose_inv(object_initial_pose), right_grasp_xpos)
-        left_target_xpos = torch.bmm(object_target_pose, left_object_to_eef)
-        right_target_xpos = torch.bmm(object_target_pose, right_object_to_eef)
-        held_states = (
-            HeldObjectState(
-                semantics=target.semantics,
-                object_to_eef=left_object_to_eef,
-                grasp_xpos=left_grasp_xpos,
-            ),
-            HeldObjectState(
-                semantics=target.semantics,
-                object_to_eef=right_object_to_eef,
-                grasp_xpos=right_grasp_xpos,
-            ),
-        )
-        return (
-            object_initial_pose,
-            object_target_pose,
-            left_grasp_xpos,
-            right_grasp_xpos,
-            left_target_xpos,
-            right_target_xpos,
-            held_states,
-            grasp_success,
-        )
-
     def _resolve_dual_arm_grasp_poses(
         self,
         semantics: ObjectSemantics,
@@ -638,7 +565,12 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         left_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
         right_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
         sampling: AffordanceSamplingContext | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        list[tuple[torch.Tensor, dict[str, AffordanceSample]]],
+    ]:
         """Sample left/right grasp poses from the target antipodal affordance.
 
         Args:
@@ -656,7 +588,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             right_control_part: Bound right-arm control-part name.
 
         Returns:
-            ``(left_grasp_xpos, right_grasp_xpos, success_mask)``. The grasp poses
+            The selected left and right TCPs, their joint success mask, and the
+            physical samples for the rows accepted in each search partition. Poses
             have shape ``(num_envs, 4, 4)`` and the success mask has shape
             ``(num_envs,)``. Environments without a valid left or right grasp hold
             the identity pose and are marked ``False``.
@@ -673,6 +606,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 pair[:, 0],
                 pair[:, 1],
                 torch.ones(len(object_poses), dtype=torch.bool, device=self.device),
+                [],
             )
 
         approach_direction = options.approach_direction.to(
@@ -749,6 +683,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             if sampling_device.type == "cuda"
             else []
         )
+        selections = []
         selected_candidate: tuple[int, int] | None = None
         for approach_index, candidate_approach in enumerate(approach_directions):
             for partition_index, partition_ratio in enumerate(partition_ratios):
@@ -778,6 +713,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                         )
 
                 arm_results = []
+                samples = {}
                 for role, labels, seed, control_part in zip(
                     ("left", "right"),
                     providers,
@@ -795,6 +731,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                                 start_qpos=seed,
                                 control_part=control_part,
                                 options=options,
+                                env_ids=env_ids,
                                 log_failure=False,
                             )
                         )
@@ -837,6 +774,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                             to_matrix=True,
                         ),
                     )
+                    samples[role] = sample
                     arm_results.append((sample.poses, sample.success))
                 (candidate_left, left_success), (candidate_right, right_success) = (
                     arm_results
@@ -852,6 +790,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     candidate_right,
                     right_grasp_xpos,
                 )
+                if samples and selected.any():
+                    selections.append((selected, samples))
                 success_mask |= selected
                 if bool(selected.any().item()) and selected_candidate is None:
                     selected_candidate = (approach_index, partition_index)
@@ -873,7 +813,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 f"{approach_directions[approach_index].detach().cpu().tolist()} "
                 f"and middle-empty ratio {partition_ratios[partition_index]}."
             )
-        return left_grasp_xpos, right_grasp_xpos, success_mask
+        return left_grasp_xpos, right_grasp_xpos, success_mask, selections
 
     @staticmethod
     def _candidate_middle_empty_ratios(
@@ -1031,6 +971,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         start_qpos: torch.Tensor,
         control_part: str,
         options: CoordinatedPickmentOptions,
+        env_ids: torch.Tensor,
         log_failure: bool = True,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Select the lowest-cost candidate with a reachable transport route."""
@@ -1038,6 +979,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             qpos=start_qpos,
             name=control_part,
             to_matrix=True,
+            env_ids=env_ids,
         )
         live_eef_pose = torch.as_tensor(
             live_eef_pose,
@@ -1066,6 +1008,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 pose=stage_poses,
                 name=control_part,
                 joint_seed=seed,
+                env_ids=env_ids,
             )
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError(
@@ -1388,6 +1331,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         target_poses: torch.Tensor,
         n_waypoints: int,
         active_mask: torch.Tensor,
+        *,
+        env_ids: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         n_state = target_poses.shape[1]
         keyframe_qpos = torch.zeros(
@@ -1402,6 +1347,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 pose=target_poses[:, target_idx],
                 name=control_part,
                 joint_seed=qpos_seed,
+                env_ids=env_ids,
             )
             ik_success = normalize_success_mask(
                 ik_success,
@@ -1439,6 +1385,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         resources: _CoordinatedPickResources,
         options: CoordinatedPickmentOptions,
         *,
+        env_ids: torch.Tensor,
         velocity_limit: float | None,
         step_dt: float,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -1466,11 +1413,13 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 pose=left_xpos,
                 name=resources.left_arm.control_part,
                 joint_seed=left_qpos_seed,
+                env_ids=env_ids,
             )
             right_success, right_qpos = self.robot.compute_ik(
                 pose=right_xpos,
                 name=resources.right_arm.control_part,
                 joint_seed=right_qpos_seed,
+                env_ids=env_ids,
             )
             left_success = normalize_success_mask(
                 left_success,
@@ -1537,12 +1486,14 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             name=resources.left_arm.control_part,
             joint_seed=left_start_qpos if left_continuous else left_seed,
             continuous=left_continuous,
+            env_ids=env_ids,
         )
         right_valid, right_projected = self.robot.compute_batch_ik(
             pose=right_targets,
             name=resources.right_arm.control_part,
             joint_seed=right_start_qpos if right_continuous else right_seed,
             continuous=right_continuous,
+            env_ids=env_ids,
         )
         left_valid = torch.as_tensor(left_valid, device=self.device).to(torch.bool)
         right_valid = torch.as_tensor(right_valid, device=self.device).to(torch.bool)
@@ -1630,28 +1581,42 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             raise ValueError(
                 "Coordinated dual-arm planning is not supported by the cuRobo backend."
             )
-        state = context
         left_start_qpos, right_start_qpos = self._resolve_dual_arm_start(
-            state, resources
+            context, resources
         )
-        (
-            object_initial_pose,
-            object_target_pose,
-            left_grasp_xpos,
-            right_grasp_xpos,
-            left_target_xpos,
-            right_target_xpos,
-            held_states,
-            grasp_success,
-        ) = self._resolve_target(
-            target,
-            context,
-            options,
-            resources,
-            left_start_qpos,
-            right_start_qpos,
+        object_initial_pose = self._resolve_object_initial_pose(target, context)
+        object_target_pose = self._resolve_pose(
+            resolve_pose_goal(
+                target.object_target_pose,
+                context,
+                name="object_target_pose",
+            ),
+            "object_target_pose",
         )
-        left_held_state, right_held_state = held_states
+        left_grasp_xpos, right_grasp_xpos, grasp_success, selections = (
+            self._resolve_dual_arm_grasp_poses(
+                target.semantics,
+                object_initial_pose,
+                object_target_pose,
+                options,
+                resources.left_hand.target_id,
+                resources.right_hand.target_id,
+                left_start_qpos,
+                right_start_qpos,
+                resources.left_arm.control_part,
+                resources.right_arm.control_part,
+                context.env_ids,
+                left_commands=(
+                    resources.left_hand_open_qpos,
+                    resources.left_hand_close_qpos,
+                ),
+                right_commands=(
+                    resources.right_hand_open_qpos,
+                    resources.right_hand_close_qpos,
+                ),
+                sampling=context.affordance_sampling,
+            )
+        )
         if not grasp_success.any():
             logger.log_warning("CoordinatedPickment failed to resolve dual-arm grasps.")
             return self.failed_plan(
@@ -1662,6 +1627,182 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         segments = self._compute_segment_lengths(
             request.motion_policy.sample_count, options
         )
+
+        def plan_pair(
+            left: torch.Tensor, right: torch.Tensor, active: torch.Tensor
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            return self._plan_grasp_trajectory(
+                request,
+                context,
+                resources,
+                segments,
+                left_start_qpos,
+                right_start_qpos,
+                object_initial_pose,
+                object_target_pose,
+                left,
+                right,
+                active,
+            )
+
+        success_mask, full = plan_pair(left_grasp_xpos, right_grasp_xpos, grasp_success)
+        grasp_metadata = {}
+
+        def record(
+            samples: dict[str, AffordanceSample], accepted: torch.Tensor
+        ) -> None:
+            rows = accepted.nonzero().flatten().tolist()
+            for role, sample in samples.items():
+                info = grasp_metadata.setdefault(
+                    role,
+                    {
+                        "key": sample.metadata["key"],
+                        "sampling": sample.metadata["sampling"],
+                        "validated_cache": sample.metadata["validated_cache"],
+                    },
+                )
+                for field, default in (
+                    ("candidate_ids", -1),
+                    ("candidate_ranks", -1),
+                    ("candidate_sides", -1),
+                    ("unique_candidate_counts", 0),
+                    ("valid_candidate_counts", 0),
+                    ("matched_preferred_local_pose", False),
+                    ("reused", False),
+                ):
+                    if field in sample.metadata:
+                        values = info.setdefault(field, [default] * self.num_envs)
+                        for row in rows:
+                            values[row] = sample.metadata[field][row]
+
+        for selected, samples in selections:
+            record(samples, selected & success_mask)
+            retryable = (
+                selected
+                if context.planning_mask is None
+                else selected & context.planning_mask
+            )
+            # A failed synchronized path can require either or both wrists to turn.
+            # Only alternatives from this row's originally selected label group qualify.
+            for flip_roles in (("left",), ("right",), ("left", "right")):
+                pending = retryable & ~success_mask
+                if not pending.any():
+                    break
+                if any(role not in samples for role in flip_roles):
+                    continue
+                for role in flip_roles:
+                    pending &= validated_alternate_rows(samples[role])
+                if not pending.any():
+                    continue
+                trial = dict(samples)
+                for role in flip_roles:
+                    alternate = alternate_grasp_sample(samples[role], pending)
+                    assert (
+                        alternate is not None
+                    )  # pending contains eligible rows for every role.
+                    trial[role] = alternate
+                left = trial["left"].poses if "left" in trial else left_grasp_xpos
+                right = trial["right"].poses if "right" in trial else right_grasp_xpos
+                restored, retry_trajectory = plan_pair(left, right, pending)
+                full[restored] = retry_trajectory[restored]
+                left_grasp_xpos[restored] = left[restored]
+                right_grasp_xpos[restored] = right[restored]
+                success_mask |= restored
+                record(trial, restored)
+
+        for role, poses in (("left", left_grasp_xpos), ("right", right_grasp_xpos)):
+            if role in grasp_metadata:
+                info = grasp_metadata[role]
+                info.update(
+                    _pose_sampling_metadata(
+                        poses, success_mask, context.env_ids, object_initial_pose
+                    )
+                )
+
+        world_to_object = pose_inv(object_initial_pose)
+        left_object_to_eef = world_to_object @ left_grasp_xpos
+        right_object_to_eef = world_to_object @ right_grasp_xpos
+        left_target_xpos = object_target_pose @ left_object_to_eef
+        right_target_xpos = object_target_pose @ right_object_to_eef
+        left_held_object = HeldObjectState(
+            semantics=target.semantics,
+            object_to_eef=left_object_to_eef,
+            grasp_xpos=left_target_xpos,
+        )
+        right_held_object = HeldObjectState(
+            semantics=target.semantics,
+            object_to_eef=right_object_to_eef,
+            grasp_xpos=right_target_xpos,
+        )
+        return self.build_plan(
+            request,
+            context,
+            success=success_mask,
+            trajectory=TimedTrajectory.from_uniform_step(
+                full,
+                env_ids=context.env_ids,
+                step_dt=context.require_control_dt(),
+            ),
+            expected_effects=StateDelta(
+                held_object_updates={
+                    resources.left_task_state_key: (
+                        None if options.release else left_held_object
+                    ),
+                    resources.right_task_state_key: (
+                        None if options.release else right_held_object
+                    ),
+                },
+            ),
+            segment_lengths=segments,
+            diagnostics=(
+                PlannerDiagnostics(
+                    backend=self.planning_services.planner_name,
+                    metadata={"affordance_sample": grasp_metadata},
+                )
+                if grasp_metadata
+                else None
+            ),
+            # The approach has three evenly spaced keyframes: current,
+            # pre-grasp, and grasp.  Contact may move the coordinated object
+            # during the pre-grasp-to-grasp leg, so stop treating that
+            # expected self-motion as an external scene revision once both
+            # grippers reach the pre-grasp keyframe.  Independent late-bound
+            # destination dependencies remain monitored for transport.
+            scene_dependency_monitor_until=(
+                {}
+                if (
+                    target.object_initial_pose is not None
+                    or target.semantics.entity_id is None
+                )
+                else {
+                    target.semantics.entity_id: max(
+                        1,
+                        math.ceil(segments["approach"] / 2),
+                    )
+                }
+            ),
+        )
+
+    def _plan_grasp_trajectory(
+        self,
+        request: ResolvedSkillRequest[CoordinatedPickGoal, CoordinatedPickmentOptions],
+        context: PlanningContext,
+        resources: _CoordinatedPickResources,
+        segments: dict[str, int],
+        left_start_qpos: torch.Tensor,
+        right_start_qpos: torch.Tensor,
+        object_initial_pose: torch.Tensor,
+        object_target_pose: torch.Tensor,
+        left_grasp_xpos: torch.Tensor,
+        right_grasp_xpos: torch.Tensor,
+        active: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Plan the exact synchronized command, including dense IK and retreat."""
+        options = request.skill_options
+        state = context
+        world_to_object = pose_inv(object_initial_pose)
+        left_object_to_eef = world_to_object @ left_grasp_xpos
+        right_object_to_eef = world_to_object @ right_grasp_xpos
         left_pre_grasp_xpos = self._compute_pre_grasp_xpos(left_grasp_xpos, options)
         right_pre_grasp_xpos = self._compute_pre_grasp_xpos(right_grasp_xpos, options)
         left_approach_targets = torch.stack(
@@ -1670,13 +1811,14 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         right_approach_targets = torch.stack(
             [right_pre_grasp_xpos, right_grasp_xpos], dim=1
         )
-        success_mask = grasp_success.clone()
+        success_mask = active.clone()
         success_mask, left_approach_traj = self._plan_masked_arm_trajectory(
             resources.left_arm.control_part,
             left_start_qpos,
             left_approach_targets,
             segments["approach"],
             success_mask,
+            env_ids=context.env_ids,
         )
         success_mask, right_approach_traj = self._plan_masked_arm_trajectory(
             resources.right_arm.control_part,
@@ -1684,6 +1826,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             right_approach_targets,
             segments["approach"],
             success_mask,
+            env_ids=context.env_ids,
         )
 
         left_grasp_qpos = left_approach_traj[:, -1]
@@ -1737,11 +1880,12 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 left_grasp_qpos,
                 right_grasp_qpos,
                 lift_object_traj,
-                left_held_state.object_to_eef,
-                right_held_state.object_to_eef,
+                left_object_to_eef,
+                right_object_to_eef,
                 success_mask,
                 resources,
                 options,
+                env_ids=context.env_ids,
                 velocity_limit=request.motion_policy.velocity_limit,
                 step_dt=context.require_control_dt(),
             )
@@ -1769,11 +1913,12 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 left_lift_qpos,
                 right_lift_qpos,
                 move_object_traj,
-                left_held_state.object_to_eef,
-                right_held_state.object_to_eef,
+                left_object_to_eef,
+                right_object_to_eef,
                 success_mask,
                 resources,
                 options,
+                env_ids=context.env_ids,
                 velocity_limit=request.motion_policy.velocity_limit,
                 step_dt=context.require_control_dt(),
             )
@@ -1837,6 +1982,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 dtype=torch.float32,
                 device=self.device,
             )
+            left_target_xpos = object_target_pose @ left_object_to_eef
+            right_target_xpos = object_target_pose @ right_object_to_eef
             left_retreat_xpos = translate_pose_world(left_target_xpos, retreat_delta)
             right_retreat_xpos = translate_pose_world(right_target_xpos, retreat_delta)
             success_mask, left_retreat_traj = self._plan_masked_arm_trajectory(
@@ -1845,6 +1992,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 left_retreat_xpos.unsqueeze(1),
                 segments["retreat"],
                 success_mask,
+                env_ids=context.env_ids,
             )
             success_mask, right_retreat_traj = self._plan_masked_arm_trajectory(
                 resources.right_arm.control_part,
@@ -1852,6 +2000,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 right_retreat_xpos.unsqueeze(1),
                 segments["retreat"],
                 success_mask,
+                env_ids=context.env_ids,
             )
             retreat_trajectory = self._assemble_segment(
                 state,
@@ -1874,64 +2023,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             ],
             dim=1,
         )
-        left_held_object = HeldObjectState(
-            semantics=left_held_state.semantics,
-            object_to_eef=left_held_state.object_to_eef,
-            grasp_xpos=left_target_xpos,
-        )
-        right_held_object = HeldObjectState(
-            semantics=right_held_state.semantics,
-            object_to_eef=right_held_state.object_to_eef,
-            grasp_xpos=right_target_xpos,
-        )
-        return self.build_plan(
-            request,
-            context,
-            success=success_mask,
-            trajectory=TimedTrajectory.from_uniform_step(
-                full,
-                env_ids=context.env_ids,
-                step_dt=context.require_control_dt(),
-            ),
-            expected_effects=StateDelta(
-                held_object_updates={
-                    resources.left_task_state_key: (
-                        None if options.release else left_held_object
-                    ),
-                    resources.right_task_state_key: (
-                        None if options.release else right_held_object
-                    ),
-                },
-            ),
-            segment_lengths={
-                "approach": approach_trajectory.shape[1],
-                "close": close_trajectory.shape[1],
-                "lift": lift_trajectory.shape[1],
-                "move": move_trajectory.shape[1],
-                "hold": hold_trajectory.shape[1],
-                "release": release_trajectory.shape[1],
-                "retreat": retreat_trajectory.shape[1],
-            },
-            # The approach has three evenly spaced keyframes: current,
-            # pre-grasp, and grasp.  Contact may move the coordinated object
-            # during the pre-grasp-to-grasp leg, so stop treating that
-            # expected self-motion as an external scene revision once both
-            # grippers reach the pre-grasp keyframe.  Independent late-bound
-            # destination dependencies remain monitored for transport.
-            scene_dependency_monitor_until=(
-                {}
-                if (
-                    target.object_initial_pose is not None
-                    or target.semantics.entity_id is None
-                )
-                else {
-                    target.semantics.entity_id: max(
-                        1,
-                        math.ceil(approach_trajectory.shape[1] / 2),
-                    )
-                }
-            ),
-        )
+        return success_mask, full
 
 
 __all__ = [
