@@ -4559,6 +4559,68 @@ def test_pick_least_motion_takes_the_fixed_grasp_half_turn_twin(
     assert torch.allclose(selected, mirrored if twin_feasible else grasp_xpos)
 
 
+def test_pick_least_motion_keeps_unscored_reachable_grasps() -> None:
+    """Grasps beyond the compared shortlist stay reachable, after it, in cost order."""
+    costs = torch.tensor([[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]])
+    valid = torch.tensor([[True, True, True], [True, False, True]])
+    # Grasp 1 travels least, but only the first reachable grasp is compared.
+    travel = torch.tensor([[2.0, 0.5, 0.1], [2.0, 0.5, 0.1]])
+    ranked = PickUp._least_motion_costs(costs, valid, travel, limit=1)
+
+    assert torch.isfinite(ranked[valid]).all()
+    assert ranked[0].argsort().tolist() == [0, 1, 2]
+    assert ranked[1, 1] == costs[1, 1]  # unreachable keeps its cost
+    assert ranked[1, 0] < ranked[1, 2]
+    # With every grasp compared, travel decides.
+    assert PickUp._least_motion_costs(costs, valid, travel, limit=3)[
+        0
+    ].argsort().tolist() == [2, 1, 0]
+
+
+@pytest.mark.parametrize("lift", (0.0, 0.1))
+def test_pick_least_motion_travel_starts_after_the_initial_lift(lift: float) -> None:
+    """With an initial lift, joint travel is measured from the clearance waypoint."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    generator.robot.compute_fk.side_effect = None
+    generator.robot.compute_fk.return_value = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    seeds: list[torch.Tensor] = []
+
+    def ik(
+        poses: torch.Tensor,
+        joint_seed: torch.Tensor,
+        manipulator: JointPositionTarget,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        del manipulator
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        if poses.shape[1:3] == (1, 1) and torch.allclose(
+            poses[..., 2, 3], torch.tensor(lift)
+        ):
+            qpos[..., 0] = 1.0  # the clearance waypoint
+        else:
+            seeds.append(joint_seed)
+            qpos[:, 0, :, 0] = 0.1  # candidate 0
+            qpos[:, 1, :, 0] = 0.9  # candidate 1
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = Mock(side_effect=ik)
+    grasps = torch.eye(4).repeat(NUM_ENVS, 2, 1, 1)
+    grasps[..., 2, 3] = 0.5
+    travel = action._joint_motion_cost(
+        grasps,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(prefer_least_joint_motion=True, initial_lift_height=lift),
+        torch.tensor((0.0, 0.0, -1.0)),
+    )
+
+    if lift:
+        assert torch.allclose(seeds[0][:, 0], torch.ones(NUM_ENVS))
+        assert torch.allclose(travel, torch.tensor([[1.9, 1.1]] * NUM_ENVS))
+    else:
+        assert torch.allclose(travel, torch.tensor([[0.1, 0.9]] * NUM_ENVS))
+
+
 def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:
     """With approach_along_grasp_axis the twin comparison pre-grasps along TCP +Z."""
     generator = _motion_generator()
