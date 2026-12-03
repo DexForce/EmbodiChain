@@ -25,6 +25,8 @@ from typing import ClassVar
 
 import torch
 
+from embodichain.utils import logger
+
 from embodichain.compute.trajectory import retime_to_control_grid
 from embodichain.compute.trajectory.limits import joint_velocity_validity
 from embodichain.lab.sim.motion.ik import (
@@ -618,7 +620,28 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
                         else None
                     ),
                 )
+                if not validity.all():
+                    invalid = (~validity).nonzero()
+                    first = int(invalid[0, 1])
+                    bounds = torch.tensor(lengths).cumsum(0).tolist()
+                    phase = ("close", "approach", "contact", "press", "retract")[
+                        sum(first >= bound for bound in bounds)
+                    ]
+                    validation_messages = (
+                        "Press trajectory collides from sample "
+                        f"{first} of {full.shape[1]}, in its {phase} phase.",
+                    )
                 success = success & validity.all(dim=1)
+        if not success.all():
+            logger.log_warning(
+                "Press planning failed: "
+                f"contact sample={contact_sample.success.tolist()}, "
+                f"approach IK={approach_success.tolist()}, "
+                f"contact IK={contact_success.tolist()}, "
+                f"press IK={press_success.tolist()}, "
+                f"retract IK={retract_success.tolist()}"
+                + (f"; {validation_messages[0]}" if validation_messages else "")
+            )
         return self.build_plan(
             request,
             context,
