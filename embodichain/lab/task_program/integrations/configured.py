@@ -1160,7 +1160,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "preshape_fraction",
                 "approach_along_grasp_axis",
                 "approach_waypoint_spacing",
-                "releasable_grasp",
+                "release_clearance",
                 "cartesian_lift",
                 "release_retreat_distance",
                 "push_approach_offset",
@@ -1208,7 +1208,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                         (
                             "approach_along_grasp_axis",
                             "approach_waypoint_spacing",
-                            "releasable_grasp",
+                            "release_clearance",
                             "approach_tilts",
                             "initial_lift_height",
                             "cartesian_lift",
@@ -1272,9 +1272,11 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config["approach_along_grasp_axis"],
                 path=f"{path}.approach_along_grasp_axis",
             )
-        if "releasable_grasp" in config:
-            kwargs["releasable_grasp"] = _boolean(
-                config["releasable_grasp"], path=f"{path}.releasable_grasp"
+        if "release_clearance" in config:
+            kwargs["release_clearance"] = _real(
+                config["release_clearance"],
+                path=f"{path}.release_clearance",
+                minimum=0.0,
             )
         if "approach_waypoint_spacing" in config:
             kwargs["approach_waypoint_spacing"] = _real(
@@ -1514,14 +1516,16 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "left_to_right_arm_direction",
                     "middle_empty_ratio",
                     "grasp_seed",
-                    "releasable_grasp",
+                    "release_clearance",
                 }
             ),
         )
         kwargs: dict[str, object] = {}
-        if "releasable_grasp" in config:
-            kwargs["releasable_grasp"] = _boolean(
-                config["releasable_grasp"], path=f"{path}.releasable_grasp"
+        if "release_clearance" in config:
+            kwargs["release_clearance"] = _real(
+                config["release_clearance"],
+                path=f"{path}.release_clearance",
+                minimum=0.0,
             )
         for field_name in (
             "object_motion_keyframes",

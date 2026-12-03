@@ -5077,14 +5077,15 @@ def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
     invocation = replace(
         _invocation(action, GraspGoal(semantics=semantics)),
         skill_options=PickUpOptions(
-            approach_along_grasp_axis=along_axis, releasable_grasp=along_axis
+            approach_along_grasp_axis=along_axis,
+            release_clearance=0.005 if along_axis else None,
         ),
     )
     _plan_action(action, invocation, _context(scene=scene))
     assert requests
     assert all(
         request.get("prefer_validated_rest", False) is along_axis
-        and request.get("release_clearance", False) is along_axis
+        and request.get("release_clearance") == (0.005 if along_axis else None)
         for request in requests
     )
 
@@ -10189,7 +10190,7 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
                 hand_interp_steps=4,
                 hold_steps=2,
                 object_motion_keyframes=3,
-                releasable_grasp=physical,
+                release_clearance=0.005 if physical else None,
             ),
         ),
     )
@@ -10235,9 +10236,9 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
             axis,
             positive,
             middle_gap,
-            release_clearance=False,
+            release_clearance=None,
         ):
-            assert release_clearance
+            assert release_clearance == 0.005
             calls.append((positive, middle_gap))
             return candidates, order, "tray"
 

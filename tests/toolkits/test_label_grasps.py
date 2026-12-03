@@ -701,9 +701,7 @@ def test_release_clearance_skips_labels_the_open_hand_cannot_let_go_of() -> None
     cache = object.__new__(ValidatedGraspCache)
     fields = dict(
         hand={"max_opening_width": 0.088},
-        collision_cfg=ParallelJawGraspCollisionCfg(
-            filter_ground_collision=False, collision_threshold=0.005
-        ),
+        collision_cfg=ParallelJawGraspCollisionCfg(filter_ground_collision=False),
         geometry=SimpleNamespace(
             provenance={"grasp_from_tcp": torch.eye(4).tolist()},
             points=torch.zeros(1, 3),
@@ -715,7 +713,7 @@ def test_release_clearance_skips_labels_the_open_hand_cannot_let_go_of() -> None
         object.__setattr__(cache, name, value)
     labels = {
         "grasp_pose": torch.eye(4).repeat(3, 1, 1),
-        # The open hand keeps 5 mm from the object on each side: 78 mm at most.
+        # 5 mm from each pad of an 88 mm opening: 78 mm at most.
         "open_length": torch.tensor([0.05, 0.078, 0.085]),
     }
     object.__setattr__(
@@ -731,7 +729,7 @@ def test_release_clearance_skips_labels_the_open_hand_cannot_let_go_of() -> None
         torch.tensor([0.0, 0.0, 1.0]),
     )
     _, everything, _ = cache._rank(*args)
-    _, releasable, _ = cache._rank(*args, release_clearance=True)
+    _, releasable, _ = cache._rank(*args, release_clearance=0.005)
     assert sorted(everything[0].tolist()) == [0, 1, 2]
     assert sorted(i for i in releasable[0].tolist() if i >= 0) == [0, 1]
 

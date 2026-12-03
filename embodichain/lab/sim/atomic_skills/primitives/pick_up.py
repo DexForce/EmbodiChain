@@ -272,12 +272,11 @@ class PickUpOptions(SkillOptions):
     still selects which labels are ranked.
     """
 
-    releasable_grasp: bool = False
-    """Use only validated labels the fully open hand can let go of.
+    release_clearance: float | None = None
+    """Optional gap [m] each pad of the fully open hand must leave the object.
 
-    A label whose contact width leaves the open pads less than the grasp
-    generator's collision clearance on each side stays wedged when the hand
-    opens, as when a held object is handed over.
+    Validated labels whose contact width leaves less are skipped: opening the
+    hand would not let go of the object, as when it is handed over.
     """
 
     approach_waypoint_spacing: float | None = None
@@ -439,8 +438,13 @@ class PickUpOptions(SkillOptions):
             raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
-        if type(self.releasable_grasp) is not bool:
-            raise TypeError("releasable_grasp must be boolean.")
+        if self.release_clearance is not None and not (
+            isinstance(self.release_clearance, (int, float))
+            and not isinstance(self.release_clearance, bool)
+            and math.isfinite(self.release_clearance)
+            and self.release_clearance >= 0.0
+        ):
+            raise ValueError("release_clearance must be finite and non-negative.")
         if self.approach_waypoint_spacing is not None and not (
             isinstance(self.approach_waypoint_spacing, (int, float))
             and not isinstance(self.approach_waypoint_spacing, bool)
@@ -1687,7 +1691,11 @@ class PickUp(
                     if options.approach_along_grasp_axis
                     else {}
                 ),
-                **({"release_clearance": True} if options.releasable_grasp else {}),
+                **(
+                    {"release_clearance": options.release_clearance}
+                    if options.release_clearance is not None
+                    else {}
+                ),
             )
             return self._select_validated_grasp(
                 local,

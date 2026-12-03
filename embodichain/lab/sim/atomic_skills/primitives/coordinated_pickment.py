@@ -181,20 +181,24 @@ class CoordinatedPickmentOptions(SkillOptions):
     grasp_seed: int = 17_393
     """Deterministic seed isolated around coordinated grasp sampling."""
 
-    releasable_grasp: bool = False
-    """Use only validated labels the fully open hand can let go of.
+    release_clearance: float | None = None
+    """Optional gap [m] each pad of the fully open hand must leave the object.
 
-    A label whose contact width leaves the open pads less than the grasp
-    generator's collision clearance on each side is wedged rather than
-    closed on.
+    Validated labels whose contact width leaves less are wedged rather than
+    closed on, and are skipped.
     """
 
     paired_object_to_eef: torch.Tensor | None = None
     """Installation-calibrated left/right TCP transforms in the rigid object's frame."""
 
     def __post_init__(self) -> None:
-        if type(self.releasable_grasp) is not bool:
-            raise TypeError("releasable_grasp must be boolean.")
+        if self.release_clearance is not None and not (
+            isinstance(self.release_clearance, (int, float))
+            and not isinstance(self.release_clearance, bool)
+            and math.isfinite(self.release_clearance)
+            and self.release_clearance >= 0.0
+        ):
+            raise ValueError("release_clearance must be finite and non-negative.")
         if self.paired_object_to_eef is not None:
             from .pick_up import _validate_single_se3
 
@@ -757,8 +761,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                         positive=role == "right",
                         middle_gap=partition_ratio,
                         **(
-                            {"release_clearance": True}
-                            if options.releasable_grasp
+                            {"release_clearance": options.release_clearance}
+                            if options.release_clearance is not None
                             else {}
                         ),
                     )
