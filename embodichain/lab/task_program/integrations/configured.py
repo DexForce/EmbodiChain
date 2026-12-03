@@ -1162,6 +1162,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "approach_along_grasp_axis",
                 "approach_waypoint_spacing",
                 "release_clearance",
+                "partition_order",
                 "cartesian_lift",
                 "release_retreat_distance",
                 "push_approach_offset",

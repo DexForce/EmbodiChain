@@ -113,6 +113,33 @@ def test_configured_controls_have_unique_declarations_and_fresh_typed_lowerers(
         first.lower(call, context=context, bound=bound, option_template=options)
 
 
+def test_pick_options_decode_the_grasp_selection_extensions():
+    pick = _decode_skill_options(
+        dict(
+            kind="pick_up",
+            approach_waypoint_spacing=0.01,
+            release_clearance=0.005,
+        ),
+        path="options",
+    )
+    assert pick.approach_waypoint_spacing == 0.01
+    assert pick.release_clearance == 0.005
+    hold = _decode_skill_options(
+        dict(
+            kind="coordinated_pickment",
+            release_clearance=0.005,
+            partition_order="outermost",
+        ),
+        path="options",
+    )
+    assert hold.release_clearance == 0.005
+    assert hold.partition_order == "outermost"
+    handover = _decode_skill_options(
+        dict(kind="hand_over", screen_downstream_targets=True), path="options"
+    )
+    assert handover.screen_downstream_targets is True
+
+
 @pytest.mark.parametrize("kind", ["press", "twist", "open_door"])
 def test_control_bindings_reject_unknown_fields_and_duplicate_objects(kind):
     with pytest.raises(ValueError):
