@@ -6,15 +6,6 @@ normalization, loss, temporal ensemble, optimizer updates and native checkpoints
 The example invokes `lerobot.scripts.lerobot_train` directly. The shared
 EmbodiChain SL trainer remains available for the dynamics model workflows.
 
-For live training, the grouped ODS example supports one GPU and two local DDP
-ranks. It uses 56×56 RGB, nine measured joint positions and elapsed control
-progress. It budgets 10 producer environments and 20 shared CPU slots, with a
-floor of 192 committed draws per trajectory before recycling.
-[Run the grouped example](GROUP_PUBLICATION.md#reproduce) or inspect the
-[RGB and joint-state pilot](GROUP_PUBLICATION.md#validation).
-
-The offline workflow below collects a dataset before training.
-
 ## Environment and control contract
 
 Use Python 3.12 with `lerobot[training]==0.6.1`, DexSim 0.5.1rc1 and the native
@@ -174,6 +165,3 @@ reset and content checks without starting a simulator. GPU collection and
 learning acceptance require actual rendered rollouts.
 
 See the [LeRobot integration guide](../../../docs/source/guides/lerobot.md) for dependency profiles and the [framework comparison](../../../docs/source/guides/training_frameworks.md) for native training and RLinf alternatives.
-
-The [two-cube DAgger example](stack_cube/README.md) adds dual-view ACT
-training with online nominal demonstrations and expert takeover fragments.

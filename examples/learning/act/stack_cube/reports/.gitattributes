@@ -1,4 +1,0 @@
-# Machine-generated experiment evidence remains available in raw file views.
-*.json linguist-generated=true
-*.csv linguist-generated=true
-assets/*.svg linguist-generated=true
