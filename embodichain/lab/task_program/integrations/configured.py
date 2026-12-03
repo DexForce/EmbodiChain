@@ -1150,6 +1150,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "max_approach_retract_z",
                 "cartesian_waypoint_count",
                 "cartesian_approach",
+                "approach_waypoint_spacing",
                 "screen_downstream_approach",
                 "preserve_current_object_orientation",
                 "direction",
@@ -1414,6 +1415,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "cartesian_waypoint_count",
                     "cartesian_approach",
                     "preserve_current_object_orientation",
+                    "approach_waypoint_spacing",
                 }
             ),
         )
@@ -1421,6 +1423,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         if "cartesian_approach" in config:
             kwargs["cartesian_approach"] = _boolean(
                 config["cartesian_approach"], path=f"{path}.cartesian_approach"
+            )
+        if "approach_waypoint_spacing" in config:
+            kwargs["approach_waypoint_spacing"] = _real(
+                config["approach_waypoint_spacing"],
+                path=f"{path}.approach_waypoint_spacing",
+                minimum=0.0,
             )
         if "hand_interp_steps" in config:
             kwargs["hand_interp_steps"] = _integer(

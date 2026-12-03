@@ -11855,6 +11855,24 @@ def test_failed_pick_approach_does_not_plan_a_cartesian_lift() -> None:
     generator.generate.assert_called_once()
 
 
+def test_place_descent_passes_through_evenly_spaced_poses() -> None:
+    approach = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    approach[:, 2, 3] = 0.1
+    release = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    release[:, :3, :3] = torch.diag(torch.tensor([1.0, -1.0, -1.0]))
+    poses = Place._descent_waypoints(
+        approach, release, PlaceOptions(approach_waypoint_spacing=0.03)
+    )
+    # Four 2.5 cm steps from 10 cm down; every pose keeps the release rotation.
+    assert [round(float(pose[0, 0, 2, 3]), 4) for pose in poses] == [
+        0.075,
+        0.05,
+        0.025,
+    ]
+    assert all(torch.equal(pose[:, 0, :3, :3], release[:, :3, :3]) for pose in poses)
+    assert Place._descent_waypoints(approach, release, PlaceOptions()) == []
+
+
 def test_place_cartesian_approach_preserves_goal_and_closing_pressure() -> None:
     generator = _motion_generator()
     generator.generate = Mock(wraps=generator.generate)

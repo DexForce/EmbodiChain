@@ -339,6 +339,7 @@ def _canonical_value(value: object) -> object:
             (CoordinatedPickmentOptions, "partition_order", "preferred"),
             (OpenDoorOptions, "grasp_variant", "original"),
             (HandOverOptions, "screen_downstream_targets", False),
+            (PlaceOptions, "approach_waypoint_spacing", None),
             (HandOverOptions, "downstream_object_target_poses", ()),
         )
         for option_type, name, inactive in inactive_additions:

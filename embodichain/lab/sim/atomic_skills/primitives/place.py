@@ -177,6 +177,14 @@ class PlaceOptions(SkillOptions):
     preserve_current_object_orientation: bool = False
     """Keep the held object's observed world orientation at the place target."""
 
+    approach_waypoint_spacing: float | None = field(default=None, kw_only=True)
+    """Optional largest distance between poses from approach to release [m].
+
+    The descent then passes through poses spaced along it, so a free-space
+    planner between them keeps the held object near the straight descent.
+    ``None`` plans approach to release directly.
+    """
+
     @property
     def approach_clearance(self) -> float:
         """World-z distance (m) of the approach pose above the release pose.
@@ -219,6 +227,13 @@ class PlaceOptions(SkillOptions):
             raise ValueError("approach_lift_height must be finite and nonnegative.")
         if self.cartesian_waypoint_count < 1:
             raise ValueError("cartesian_waypoint_count must be at least 1.")
+        if self.approach_waypoint_spacing is not None and not (
+            isinstance(self.approach_waypoint_spacing, (int, float))
+            and not isinstance(self.approach_waypoint_spacing, bool)
+            and math.isfinite(self.approach_waypoint_spacing)
+            and self.approach_waypoint_spacing > 0.0
+        ):
+            raise ValueError("approach_waypoint_spacing must be finite and positive.")
         if type(self.preserve_current_object_orientation) is not bool:
             raise TypeError("preserve_current_object_orientation must be a bool.")
 
@@ -384,7 +399,14 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
                 else {}
             ),
         )
-        down_xpos = torch.cat([approach_xpos.unsqueeze(1), place_xpos], dim=1)
+        down_xpos = torch.cat(
+            [
+                approach_xpos.unsqueeze(1),
+                *self._descent_waypoints(approach_xpos, place_xpos[:, 0], options),
+                place_xpos,
+            ],
+            dim=1,
+        )
         if not options.cartesian_approach:
             down_xpos = self._translation_keyframes(start_xpos, down_xpos, options)
 
@@ -898,6 +920,32 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             )
         lifted_xpos[:, 2, 3] = lifted_z
         return lifted_xpos
+
+    @staticmethod
+    def _descent_waypoints(
+        approach_xpos: torch.Tensor,
+        release_xpos: torch.Tensor,
+        options: PlaceOptions,
+    ) -> list[torch.Tensor]:
+        """Return poses between the approach and the release, approach first."""
+        spacing = options.approach_waypoint_spacing
+        if spacing is None or options.cartesian_approach:
+            return []
+        distance = float(
+            torch.linalg.vector_norm(
+                release_xpos[:, :3, 3] - approach_xpos[:, :3, 3], dim=-1
+            ).amax()
+        )
+        intervals = math.ceil(distance / spacing)
+        poses = []
+        for index in range(1, intervals):
+            pose = release_xpos.clone()
+            fraction = index / intervals
+            pose[:, :3, 3] = (1.0 - fraction) * approach_xpos[
+                :, :3, 3
+            ] + fraction * release_xpos[:, :3, 3]
+            poses.append(pose[:, None])
+        return poses
 
     def _translation_keyframes(
         self,

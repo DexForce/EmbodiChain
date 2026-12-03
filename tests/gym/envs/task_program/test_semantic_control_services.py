@@ -138,6 +138,10 @@ def test_pick_options_decode_the_grasp_selection_extensions():
         dict(kind="hand_over", screen_downstream_targets=True), path="options"
     )
     assert handover.screen_downstream_targets is True
+    place = _decode_skill_options(
+        dict(kind="place", approach_waypoint_spacing=0.01), path="options"
+    )
+    assert place.approach_waypoint_spacing == 0.01
 
 
 @pytest.mark.parametrize("kind", ["press", "twist", "open_door"])
