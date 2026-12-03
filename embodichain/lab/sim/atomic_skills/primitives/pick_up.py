@@ -1434,25 +1434,33 @@ class PickUp(
         their joint ``travel`` (geometric order breaks ties; a non-finite travel goes
         last among them). Every other reachable candidate stays available after them,
         in geometric cost order, as on the validated-label path, so other sampling
-        branches can still take it. Unreachable candidates keep their cost.
+        branches can still take it. Reachable candidates get their final position in
+        this order as cost, so the order does not depend on the travel's scale.
+        Unreachable candidates keep their cost.
         """
-        ranked = costs.masked_fill(~valid, torch.inf).argsort(dim=1, stable=True)
-        rank = torch.empty_like(ranked)
-        rank.scatter_(
-            1,
-            ranked,
-            torch.arange(costs.shape[1], device=costs.device).expand_as(ranked),
+        geometric = costs.masked_fill(~valid, torch.inf).argsort(dim=1, stable=True)
+        position = torch.arange(costs.shape[1], device=costs.device).expand_as(
+            geometric
         )
-        rank = rank.to(costs.dtype)
-        shortlist = valid & (rank < limit)
-        travel = travel.to(costs.dtype).nan_to_num(
-            nan=1.0e6, posinf=1.0e6, neginf=1.0e6
+        reachable = valid.gather(1, geometric)
+        travel = travel.to(costs.dtype).gather(1, geometric)
+        listed = reachable & (position < limit)
+        measured = listed & torch.isfinite(travel)
+        # Lexicographic order: group (measured shortlist, rest of the shortlist,
+        # other reachable, unreachable), then travel, then geometric position.
+        group = torch.where(
+            measured,
+            0,
+            torch.where(listed, 1, torch.where(reachable, 2, 3)),
         )
-        return torch.where(
-            shortlist,
-            travel + 1.0e-6 * rank,
-            torch.where(valid, 1.0e7 + rank, costs),
+        by_travel = torch.where(measured, travel, torch.zeros_like(travel)).argsort(
+            dim=1, stable=True
         )
+        order = geometric.gather(1, by_travel)
+        order = order.gather(1, group.gather(1, by_travel).argsort(dim=1, stable=True))
+        rank = torch.empty_like(order)
+        rank.scatter_(1, order, position)
+        return torch.where(valid, rank.to(costs.dtype), costs)
 
     def _motion_origin(
         self,

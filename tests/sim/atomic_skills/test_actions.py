@@ -4870,6 +4870,19 @@ def test_pick_least_motion_keeps_unscored_reachable_grasps() -> None:
     assert PickUp._least_motion_costs(costs, valid, travel, limit=3)[
         0
     ].argsort().tolist() == [2, 1, 0]
+    # The order does not depend on the travel's scale (large joint weights).
+    assert PickUp._least_motion_costs(costs, valid, travel * 1.0e8, limit=1)[
+        0
+    ].argsort().tolist() == [0, 1, 2]
+    # A compared grasp whose travel is not finite goes last among the compared.
+    unmeasured = torch.tensor([[torch.inf, 0.5, 0.1], [torch.nan, 0.5, 0.1]])
+    assert PickUp._least_motion_costs(costs, valid, unmeasured, limit=3)[
+        0
+    ].argsort().tolist() == [2, 1, 0]
+    assert torch.equal(
+        PickUp._least_motion_costs(costs, valid, unmeasured, limit=3)[1],
+        torch.tensor([1.0, 0.2, 0.0]),
+    )
 
 
 @pytest.mark.parametrize("lift", (0.0, 0.1))
