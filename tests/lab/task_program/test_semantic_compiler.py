@@ -1421,6 +1421,33 @@ def test_registered_call_without_monitor_has_no_effect_contract() -> None:
     assert factory.calls == 0
 
 
+@pytest.mark.parametrize("preserving", [False, True])
+def test_pick_lookahead_passes_another_arms_effectless_call(preserving: bool) -> None:
+    """Parking the idle arm between pick and place keeps the place in view."""
+    registry, _ = _scene_registry()
+    lowerer = _StatePreservingInspectLowerer() if preserving else _InspectLowerer()
+    compiler, _ = _compiler(
+        registry,
+        registered=True,
+        registered_lowerers=(lowerer,),
+        profile=_dual_profile(preset=_preset("safe", registered=True)),
+    )
+    drop = SemanticPose((0.3, 0.0, 0.2), (1.0, 0.0, 0.0, 0.0))
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube"), resources={"primary": "left"}),
+            RegisteredSemanticCall(
+                call_id="vendor.inspect", resources={"primary": "right"}
+            ),
+            Place(
+                object=SceneObjectRef("cube"), at=drop, resources={"primary": "left"}
+            ),
+        )
+    )
+    targets = workflow.calls[0].downstream_object_targets
+    assert len(targets) == (1 if preserving else 0)
+
+
 def test_registered_state_preserving_call_keeps_held_dependency() -> None:
     """An explicitly effectless extension does not erase verified held flow."""
     registry, _ = _scene_registry()

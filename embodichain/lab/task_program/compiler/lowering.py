@@ -2045,6 +2045,11 @@ class SemanticCallCompiler:
             if type(call) in (RegisteredSemanticCall, MoveHeldObjectCall):
                 lowerer = self._registered_lowerers[call.call_id]
                 if bound.binding.resource_ids.get("primary") != holder:
+                    # Another arm's call that declares no effect on symbolic
+                    # state, such as parking an idle arm, leaves the held
+                    # object's next targets in place.
+                    if lowerer.preserves_symbolic_state:
+                        continue
                     break
                 registered_targets = lowerer.pick_lookahead_targets(
                     call,
