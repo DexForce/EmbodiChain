@@ -17,10 +17,6 @@ ownership. The reusable operational guides are:
 - [Dataset/source architecture](../../docs/architecture/dataset-loading-design.md):
   the public `BatchSource`/`SequenceDataset` contract and numeric LeRobot loading.
 
-The [simple BC demo](../../examples/ods/simple_bc_demo/README.md) binds these
-capabilities to one local task and learner. Its parameters and experimental
-results remain example evidence rather than generic ODS defaults.
-
 ## Expert dataset tools
 
 EmbodiChain selects LeRobot 0.4.4 on Python 3.11 and LeRobot 0.6.1
