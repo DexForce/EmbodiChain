@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -202,22 +202,21 @@ def _grasp_label_manifest(paths: Sequence[Path]) -> dict[str, dict[str, str]]:
     return manifest
 
 
-@contextmanager
-def _external_grasp_label_files(
-    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
-) -> Iterator[None]:
-    """Resolve requested physical keys from the files and directories for one run."""
-    files, directories = _external_sources(paths) if manifest is None else ({}, set())
+def _internal_label_path(key: str) -> Path:
+    path = _LABEL_CACHE_DIR / f"{key}.pt"
+    if not path.is_file():
+        raise _MissingLabelKey(
+            f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
+            "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
+        )
+    return path
 
-    @cache
-    def load(key: str) -> dict[str, torch.Tensor]:
-        if manifest is not None:
-            if key not in manifest:
-                raise _MissingLabelKey(
-                    f"No --grasp-labels file was pinned for {key}.pt"
-                )
-            entry = manifest[key]
-            return _read_external_labels(Path(entry["path"]), entry["sha256"])
+
+def _external_label_resolver(paths: Sequence[Path]) -> Callable[[str], Path]:
+    """Resolve a physical cache key from the same files and directories as run-task."""
+    files, directories = _external_sources(paths)
+
+    def resolve(key: str) -> Path:
         matches = {
             candidate.resolve()
             for directory in directories
@@ -235,7 +234,29 @@ def _external_grasp_label_files(
                 f"--grasp-labels found different files for {key}: "
                 f"{', '.join(map(str, sorted(matches)))}"
             )
-        return _read_external_labels(matches.pop())
+        return matches.pop()
+
+    return resolve
+
+
+@contextmanager
+def _external_grasp_label_files(
+    paths: Sequence[Path] = (), *, manifest: dict[str, dict[str, str]] | None = None
+) -> Iterator[None]:
+    """Resolve requested physical keys from the files and directories for one run."""
+    resolve = _external_label_resolver(paths) if manifest is None else None
+
+    @cache
+    def load(key: str) -> dict[str, torch.Tensor]:
+        if manifest is not None:
+            if key not in manifest:
+                raise _MissingLabelKey(
+                    f"No --grasp-labels file was pinned for {key}.pt"
+                )
+            entry = manifest[key]
+            return _read_external_labels(Path(entry["path"]), entry["sha256"])
+        assert resolve is not None
+        return _read_external_labels(resolve(key))
 
     token = _EXTERNAL_LABELS.set(load)
     try:
@@ -286,6 +307,38 @@ def _cache_key(
         ).encode()
     )
     return f"{hand}-{mesh.hexdigest()}"
+
+
+_LabelResult = TypeVar("_LabelResult")
+
+
+def _resolve_label_key(
+    key: str,
+    resolve: Callable[[str], _LabelResult],
+    urdf: Path,
+    vertices: torch.Tensor,
+    triangles: torch.Tensor,
+    signature: dict,
+    pose_adjustment: dict | None,
+) -> tuple[str, _LabelResult]:
+    """Resolve labels or their path, using a compatible key only after a genuine miss."""
+    try:
+        return key, resolve(key)
+    except _MissingLabelKey as missing:
+        legacy = signature.copy()
+        if "tcp_symmetry" in legacy:
+            del legacy["tcp_symmetry"], legacy["group_nms"]
+        elif (pose_adjustment or {}).get("mirrored") is False:
+            # Direct callers historically hashed an explicit False, while
+            # PickUp's original-side labels omitted this no-op adjustment.
+            legacy["pose_adjustment"] = pose_adjustment
+        else:
+            raise
+        legacy_key = _cache_key(urdf, vertices, triangles, legacy)
+        try:
+            return legacy_key, resolve(legacy_key)
+        except _MissingLabelKey:
+            raise missing from None
 
 
 def _rank_labels(
@@ -655,6 +708,8 @@ class ValidatedGraspCache:
         triangles: torch.Tensor,
         signature: dict,
         output_dir: Path | None,
+        *,
+        prepared_mesh: Path | None = None,
     ) -> Path:
         """Run one isolated validator under the per-key preparation lock."""
         directory = (
@@ -676,32 +731,19 @@ class ValidatedGraspCache:
                     print(f"Validating antipodal grasps for {path.name}", flush=True)
                     with TemporaryDirectory(dir=directory) as temp:
                         work = Path(temp)
-                        import trimesh
-
-                        # Text OBJ preserves float32 coordinates in the native mesh importer.
-                        trimesh.Trimesh(
-                            vertices=vertices.detach().cpu().numpy(),
-                            faces=triangles.detach().cpu().numpy(),
-                            process=False,
-                        ).export(work / "target.obj", digits=17)
-                        native_urdf = urdf
-                        if self.hand.get("extract_subtree") or self.hand.get(
-                            "mesh_paths"
-                        ):
-                            from embodichain.data.urdf import materialize_urdf_subtree
-
-                            native_urdf = materialize_urdf_subtree(
-                                urdf,
-                                self.hand["root_link"],
-                                mesh_paths={
-                                    k: get_data_path(v)
-                                    for k, v in self.hand.get("mesh_paths", {}).items()
-                                },
+                        if prepared_mesh is None:
+                            native_urdf = self._write_validation_assets(
+                                work, urdf, vertices, triangles
                             )
+                            mesh = work / "target.obj"
+                        else:
+                            mesh = prepared_mesh
+                            native_urdf = urdf
                         (work / "job.json").write_text(
                             json.dumps(
                                 signature
                                 | {
+                                    "mesh": str(mesh),
                                     "urdf": str(native_urdf),
                                     "save_evidence": output_dir is None,
                                 }
@@ -726,6 +768,32 @@ class ValidatedGraspCache:
             if "variant_pairs" in fields:
                 _validated_variant_pairs(data["variant_pairs"], poses, path)
         return path
+
+    def _write_validation_assets(
+        self, work: Path, urdf: Path, vertices: torch.Tensor, triangles: torch.Tensor
+    ) -> Path:
+        """Export the scaled target to target.obj and return the standalone hand URDF."""
+        import trimesh
+
+        # Text OBJ preserves float32 coordinates in the native mesh importer.
+        trimesh.Trimesh(
+            vertices=vertices.detach().cpu().numpy(),
+            faces=triangles.detach().cpu().numpy(),
+            process=False,
+        ).export(work / "target.obj", digits=17)
+        native_urdf = urdf
+        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+            from embodichain.data.urdf import materialize_urdf_subtree
+
+            native_urdf = materialize_urdf_subtree(
+                urdf,
+                self.hand["root_link"],
+                mesh_paths={
+                    k: get_data_path(v)
+                    for k, v in self.hand.get("mesh_paths", {}).items()
+                },
+            )
+        return native_urdf
 
     def precompute(
         self,
@@ -889,43 +957,30 @@ class ValidatedGraspCache:
         def load(candidate_key: str) -> dict:
             if external is not None:
                 return external(candidate_key)
-            path = _LABEL_CACHE_DIR / f"{candidate_key}.pt"
-            if not path.is_file():
-                raise _MissingLabelKey(
-                    f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
-                    "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
-                )
-            return torch.load(path, weights_only=True, map_location="cpu", mmap=True)
+            return torch.load(
+                _internal_label_path(candidate_key),
+                weights_only=True,
+                map_location="cpu",
+                mmap=True,
+            )
 
-        try:
-            labels = load(key)
-        except _MissingLabelKey as missing:
-            legacy = signature.copy()
-            if "tcp_symmetry" in legacy:
-                del legacy["tcp_symmetry"], legacy["group_nms"]
-            elif (pose_adjustment or {}).get("mirrored") is False:
-                # Direct callers historically hashed an explicit False, while
-                # PickUp's original-side labels omitted this no-op adjustment.
-                legacy["pose_adjustment"] = pose_adjustment
-            else:
-                raise
-            legacy_key = _cache_key(urdf, vertices, triangles, legacy)
-            try:
-                labels = load(legacy_key)
-            except _MissingLabelKey:
-                raise missing from None
-            key = legacy_key
-        else:
-            if "tcp_symmetry" in signature and "variant_pairs" not in labels:
-                raise ValueError(
-                    f"{key}.pt: paired grasp labels must contain variant_pairs."
-                )
+        resolved_key, labels = _resolve_label_key(
+            key, load, urdf, vertices, triangles, signature, pose_adjustment
+        )
+        if (
+            resolved_key == key
+            and "tcp_symmetry" in signature
+            and "variant_pairs" not in labels
+        ):
+            raise ValueError(
+                f"{key}.pt: paired grasp labels must contain variant_pairs."
+            )
         if self.qualify is not None and "open_length" not in labels:
             raise ValueError(
-                f"{key}.pt: this grasp qualifier requires open_length. "
+                f"{resolved_key}.pt: this grasp qualifier requires open_length. "
                 "Supply a label file containing opening widths."
             )
-        return labels, key, algorithm
+        return labels, resolved_key, algorithm
 
     def _rank(
         self,
@@ -1027,7 +1082,7 @@ def _generate(work: Path) -> None:
     label_grasps(
         job["config"],
         GraspSamplingCfg(**job["sampling"]),
-        work / "target.obj",
+        Path(job["mesh"]),
         Path(job["urdf"]),
         work / "labels.pt",
         work,

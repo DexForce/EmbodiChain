@@ -461,23 +461,9 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         first_root_pose = self._root_link_pose(resources.first.arm, context.env_ids)
         second_root_pose = self._root_link_pose(resources.second.arm, context.env_ids)
-        if options.arm_selection == "bound":
-            # Semantic bindings are authoritative: ``source`` acquires and
-            # ``destination`` receives.  Do not silently invert an explicit
-            # request merely because the object starts nearer the other arm.
-            first_is_handover = torch.ones(
-                self.num_envs,
-                dtype=torch.bool,
-                device=self.device,
-            )
-        else:
-            first_distance = torch.linalg.vector_norm(
-                object_pose[:, :3, 3] - first_root_pose[:, :3, 3], dim=1
-            )
-            second_distance = torch.linalg.vector_norm(
-                object_pose[:, :3, 3] - second_root_pose[:, :3, 3], dim=1
-            )
-            first_is_handover = first_distance <= second_distance
+        first_is_handover = self._source_rows(
+            options, object_pose, first_root_pose, second_root_pose
+        )
 
         # This unified action starts before pickup. Rows where either bound arm
         # already holds an object are therefore ineligible and remain at the
@@ -1331,39 +1317,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             env_ids=context.env_ids,
         )
 
-        vertical_mode = (
-            torch.abs(obj_longest_axis[:, 2]) >= self._VERTICAL_MODE_MIN_ABS_Z
-        )
-        vertical_down = torch.tensor(
-            [0.0, 0.0, -1.0],
-            dtype=torch.float32,
-            device=self.device,
-        ).expand(self.num_envs, -1)
-
-        # A dropped object can be almost directly underneath the source TCP.
-        # Inside the pre-grasp clearance, use the farther arm root to keep the
-        # approach on the source side instead of following the small XY offset.
-        tcp_position = handover_start_eef[:, :3, 3]
-        root_position = handover_root_pose[:, :3, 3]
-        object_position = object_pose[:, :3, 3]
-        tcp_distance = torch.linalg.vector_norm(
-            tcp_position[:, :2] - object_position[:, :2], dim=1
-        )
-        root_distance = torch.linalg.vector_norm(
-            root_position[:, :2] - object_position[:, :2], dim=1
-        )
-        use_root = (tcp_distance < options.pre_grasp_distance) & (
-            root_distance > tcp_distance
-        )
-        approach_origin = torch.where(use_root[:, None], root_position, tcp_position)
-        handover_diagonal, handover_diagonal_valid = (
-            self._downward_diagonal_approach_direction(approach_origin, object_position)
-        )
-        handover_direction = torch.where(
-            vertical_mode[:, None], handover_diagonal, vertical_down
-        )
-        handover_direction_valid = ~vertical_mode | handover_diagonal_valid
-
         # SVD axes have arbitrary sign. Selecting the sign whose projected end
         # points toward the pickup TCP makes the physical choice sign-invariant;
         # the receiving arm always takes the opposite projected end.
@@ -1381,6 +1334,18 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             lifted_object_pose,
             handover_root_pose,
             receive_root_pose,
+        )
+        (handover_direction, handover_direction_valid), (
+            receive_direction,
+            receive_direction_valid,
+        ) = self._grasp_approaches(
+            options,
+            obj_longest_axis,
+            object_pose,
+            middle_object_pose,
+            handover_root_pose,
+            handover_start_eef,
+            receive_start_eef,
         )
         handover_sample = (
             selected_grasps[0]
@@ -1435,19 +1400,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         handover_lift_eef[:, :3, :3] = handover_grasp[:, :3, :3]
         handover_middle_eef[:, :3, :3] = handover_grasp[:, :3, :3]
 
-        # Apply the same mode to receiving. The object rotation is unchanged by
-        # lift and middle transfer, so its world-space longest axis is unchanged.
-        receive_diagonal, receive_diagonal_valid = (
-            self._downward_diagonal_approach_direction(
-                receive_start_eef[:, :3, 3], middle_object_pose[:, :3, 3]
-            )
-        )
-        # Keep the receiver wrist outside the source hand's vertical envelope,
-        # including for horizontal objects such as a bar or a lying can.
-        receive_direction = torch.where(
-            receive_diagonal_valid[:, None], receive_diagonal, vertical_down
-        )
-        receive_direction_valid = ~vertical_mode | receive_diagonal_valid
         receive_targets = ()
         if options.release_at_target:
             placed = final_object_pose.clone()
@@ -2479,6 +2431,152 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             costs=candidates.costs,
             valid=candidates.valid & middle,
         )
+
+    @staticmethod
+    def _source_rows(
+        options: HandOverOptions,
+        object_pose: torch.Tensor,
+        first_root_pose: torch.Tensor,
+        second_root_pose: torch.Tensor,
+    ) -> torch.Tensor:
+        if options.arm_selection == "bound":
+            # Semantic bindings are authoritative: ``source`` acquires and
+            # ``destination`` receives.  Do not silently invert an explicit
+            # request merely because the object starts nearer the other arm.
+            return torch.ones(
+                len(object_pose),
+                dtype=torch.bool,
+                device=object_pose.device,
+            )
+        first_distance = torch.linalg.vector_norm(
+            object_pose[:, :3, 3] - first_root_pose[:, :3, 3], dim=1
+        )
+        second_distance = torch.linalg.vector_norm(
+            object_pose[:, :3, 3] - second_root_pose[:, :3, 3], dim=1
+        )
+        return first_distance <= second_distance
+
+    def _grasp_approaches(
+        self,
+        options: HandOverOptions,
+        obj_longest_axis: torch.Tensor,
+        object_pose: torch.Tensor,
+        middle_object_pose: torch.Tensor,
+        handover_root_pose: torch.Tensor,
+        handover_start_eef: torch.Tensor,
+        receive_start_eef: torch.Tensor,
+    ) -> tuple[tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]]:
+        """Resolve pickup and receiver approach vectors and their validity masks."""
+        vertical_mode = (
+            torch.abs(obj_longest_axis[:, 2]) >= self._VERTICAL_MODE_MIN_ABS_Z
+        )
+        vertical_down = torch.tensor(
+            [0.0, 0.0, -1.0],
+            dtype=torch.float32,
+            device=self.device,
+        ).expand(self.num_envs, -1)
+
+        # A dropped object can be almost directly underneath the source TCP.
+        # Inside the pre-grasp clearance, use the farther arm root to keep the
+        # approach on the source side instead of following the small XY offset.
+        tcp_position = handover_start_eef[:, :3, 3]
+        root_position = handover_root_pose[:, :3, 3]
+        object_position = object_pose[:, :3, 3]
+        tcp_distance = torch.linalg.vector_norm(
+            tcp_position[:, :2] - object_position[:, :2], dim=1
+        )
+        root_distance = torch.linalg.vector_norm(
+            root_position[:, :2] - object_position[:, :2], dim=1
+        )
+        use_root = (tcp_distance < options.pre_grasp_distance) & (
+            root_distance > tcp_distance
+        )
+        approach_origin = torch.where(use_root[:, None], root_position, tcp_position)
+        handover_diagonal, handover_diagonal_valid = (
+            self._downward_diagonal_approach_direction(approach_origin, object_position)
+        )
+        handover_direction = torch.where(
+            vertical_mode[:, None], handover_diagonal, vertical_down
+        )
+        handover_direction_valid = ~vertical_mode | handover_diagonal_valid
+
+        # Apply the same mode to receiving. The object rotation is unchanged by
+        # lift and middle transfer, so its world-space longest axis is unchanged.
+        receive_diagonal, receive_diagonal_valid = (
+            self._downward_diagonal_approach_direction(
+                receive_start_eef[:, :3, 3], middle_object_pose[:, :3, 3]
+            )
+        )
+        # Keep the receiver wrist outside the source hand's vertical envelope,
+        # including for horizontal objects such as a bar or a lying can.
+        receive_direction = torch.where(
+            receive_diagonal_valid[:, None], receive_diagonal, vertical_down
+        )
+        receive_direction_valid = ~vertical_mode | receive_diagonal_valid
+        return (handover_direction, handover_direction_valid), (
+            receive_direction,
+            receive_direction_valid,
+        )
+
+    def _preview_grasp_approaches(
+        self,
+        request: ResolvedSkillRequest[HandOverGoal, HandOverOptions],
+        context: PlanningContext,
+        *,
+        from_held: bool,
+    ) -> dict[str, tuple[torch.Tensor, float | None]]:
+        """Resolve each hand's approach in a single deployment discovery arena."""
+        options = request.skill_options
+        resources = self._resolve_resources(request)
+        source, receiver = resources.first, resources.second
+        source_root = self._root_link_pose(source.arm, context.env_ids)
+        receiver_root = self._root_link_pose(receiver.arm, context.env_ids)
+        if from_held:
+            direction, valid = self._downward_diagonal_approach_direction(
+                receiver_root[:, :3, 3], source_root[:, :3, 3]
+            )
+            return {
+                receiver.hand.target_id: (
+                    direction[valid],
+                    options.receive_approach_tolerance_deg,
+                )
+            }
+
+        pose = _resolve_object_pose(
+            request.goal.semantics, context, name="handover_object_pose"
+        )
+        if not self._source_rows(options, pose, source_root, receiver_root).item():
+            source, receiver = receiver, source
+            source_root, receiver_root = receiver_root, source_root
+        axis = request.goal.semantics.affordance.get_object_longest_axis(
+            pose, max_points=self._SURFACE_POINT_COUNT
+        )
+        lifted = pose.clone()
+        lifted[:, 2, 3] += options.lift_height
+        middle = self._middle_object_pose(lifted, source_root, receiver_root)
+        start = context.last_qpos.to(device=self.device, dtype=torch.float32)
+        tcp = [
+            self.robot.compute_fk(
+                qpos=start[:, list(arm.joint_ids)],
+                name=arm.control_part,
+                to_matrix=True,
+                env_ids=context.env_ids,
+            )
+            for arm in (source.arm, receiver.arm)
+        ]
+        (pickup, pickup_valid), (receive, receive_valid) = self._grasp_approaches(
+            options, axis, pose, middle, source_root, *tcp
+        )
+        return {
+            source.hand.target_id: (
+                pickup[pickup_valid],
+                options.pickup_approach_tolerance_deg,
+            ),
+            receiver.hand.target_id: (
+                receive[receive_valid],
+                options.receive_approach_tolerance_deg,
+            ),
+        }
 
     @staticmethod
     def _downward_diagonal_approach_direction(

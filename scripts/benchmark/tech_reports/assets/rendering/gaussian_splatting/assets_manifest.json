@@ -1,0 +1,546 @@
+{
+  "schema": "dexsim.3dgs_assets/v1",
+  "inventory_date": "2026-12-02",
+  "description": "Benchmark input requirements and optional local inventory. Sizes and SHA-256 hashes pin the exact tested bytes.",
+  "hub": {
+    "report_id": "3dgs-benchmark",
+    "benchmark_id": "gaussian_splatting",
+    "bundles": [
+      {
+        "repo_id": "DexForceAI/embodichain_reports",
+        "bundle_id": "3dgs-benchmark-splatting",
+        "private": false,
+        "revision": "545e8593add596e195dfa7151daf99268d9a6cf2",
+        "asset_ids": [
+          "opole-license",
+          "opole-bhatt-sh0-dynamic",
+          "opole-sh0",
+          "dexshop3"
+        ]
+      },
+      {
+        "repo_id": "DexForceAI/embodichain_3dgs_garden",
+        "bundle_id": "3dgs-benchmark-garden",
+        "private": true,
+        "revision": "e50b4fc75a0bde6c2c7c318fcc7578be4b4b8b44",
+        "asset_ids": [
+          "garden-relighting",
+          "garden-mesh-proxy"
+        ]
+      }
+    ]
+  },
+  "license_policy": "Per-asset local license records and verified primary-source terms are retained. DexShop and hall are authored by DEXFORCE and licensed MIT by their author; DexShop-derived artifacts inherit those terms. The rest of this collection is not CC0 and must not be relabelled under the source-code license.",
+  "assets": [
+    {
+      "id": "botanical-garden",
+      "group": "botanical-garden",
+      "path": "Botanical Garden/BotanicalGarden_America_v2.ply",
+      "kind": "raw_capture",
+      "size_bytes": 1839433768,
+      "sha256": "76dd98ae1bb0a4723e4e59183356303156b7aba788ba09566968d5e9b18a5015",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_on_official_source_page",
+        "file": null,
+        "author": "Simon Bethke (https://superspl.at/user/simonbethke)",
+        "source_url": "https://superspl.at/scene/e2b36b69",
+        "note": "Official source page and author profile verified; no local license.txt exists. The DexSim resource inventory records this same PLY SHA256 and source attribution. This is CC BY 4.0, not CC0.",
+        "title": "Botanical Garden - America v2 (VR Ready)",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Credit Simon Bethke, link to the source and CC BY 4.0, and identify modifications. Commercial use is allowed under those terms.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page displays CC BY 4.0; linked author profile identifies Simon Bethke."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "latinerhave-license",
+      "group": "latinerhave",
+      "path": "LatinerHave_3DGS_epoch_30/license.txt",
+      "kind": "license_record",
+      "size_bytes": 316,
+      "sha256": "b7a44b9260f9bf80126bbf3d84ebb0d723d6d39adaaabac5f01e038356720214",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "LatinerHave_3DGS_epoch_30/license.txt",
+        "author": "KlokFreelance (https://superspl.at/user/klokfreelance)",
+        "title": "LatinerHave_3DGS_epoch_30",
+        "source_url": "https://superspl.at/scene/8661facf",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "latinerhave",
+      "group": "latinerhave",
+      "path": "LatinerHave_3DGS_epoch_30/scene.ply",
+      "kind": "raw_capture",
+      "size_bytes": 282730083,
+      "sha256": "04b541abb985602938472b1c166ea3df7c43644508246fee12b854d3c15def50",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "LatinerHave_3DGS_epoch_30/license.txt",
+        "author": "KlokFreelance (https://superspl.at/user/klokfreelance)",
+        "title": "LatinerHave_3DGS_epoch_30",
+        "source_url": "https://superspl.at/scene/8661facf",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "bicycle-license",
+      "group": "bicycle",
+      "path": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat/license.txt",
+      "kind": "license_record",
+      "size_bytes": 341,
+      "sha256": "6949fa4b13811fe10130e85bdd844901322c5b941fec90b7af183e7eb6f8590c",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat/license.txt",
+        "author": "Liquidus Labs (https://superspl.at/user/liquiduslabs)",
+        "title": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat",
+        "source_url": "https://superspl.at/scene/6fa3b996",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "bicycle",
+      "group": "bicycle",
+      "path": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat/scene.ply",
+      "kind": "raw_capture",
+      "size_bytes": 1032441298,
+      "sha256": "10c9b2ae7e73584c63412ea5e94397524d0dc20850f8d2cd53e05cdb83817210",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat/license.txt",
+        "author": "Liquidus Labs (https://superspl.at/user/liquiduslabs)",
+        "title": "Mip-NeRF 360 Bicycle - Reconstructed with LuluSplat",
+        "source_url": "https://superspl.at/scene/6fa3b996",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "synthetic-office-license",
+      "group": "synthetic-office",
+      "path": "Synthetic Office/license.txt",
+      "kind": "license_record",
+      "size_bytes": 329,
+      "sha256": "49e45405be010f539b95b7949ada042a6f678f44a2aff0d6ff5fba61157a4d10",
+      "license": {
+        "spdx": "CC-BY-NC-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "Synthetic Office/license.txt",
+        "author": "Corridori Ruggero (https://superspl.at/user/argenzio)",
+        "title": "Synthetic Office",
+        "source_url": "https://superspl.at/scene/a972d838",
+        "license_url": "http://creativecommons.org/licenses/by-nc/4.0/",
+        "requirements": "Author must be credited. No commercial use.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by-nc/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "contains_noncommercial_terms",
+      "required": false
+    },
+    {
+      "id": "synthetic-office",
+      "group": "synthetic-office",
+      "path": "Synthetic Office/scene.ply",
+      "kind": "raw_capture",
+      "size_bytes": 2356319642,
+      "sha256": "8f897819e63dece95e3ea693f374fba4b7da02ce99564156b5ba976923066d3c",
+      "license": {
+        "spdx": "CC-BY-NC-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "Synthetic Office/license.txt",
+        "author": "Corridori Ruggero (https://superspl.at/user/argenzio)",
+        "title": "Synthetic Office",
+        "source_url": "https://superspl.at/scene/a972d838",
+        "license_url": "http://creativecommons.org/licenses/by-nc/4.0/",
+        "requirements": "Author must be credited. No commercial use.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by-nc/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "contains_noncommercial_terms",
+      "required": false
+    },
+    {
+      "id": "opole-fallback-manifest",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/fallbacks/bhatt_sh0_fallbacks.json",
+      "kind": "derived_metadata",
+      "size_bytes": 22001,
+      "sha256": "5ba4267ff95810a2a5458c5d52ae49343e468e28dfaeddf490bfcc49c4aabbd3",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Metadata for precomputed optional scene variants.",
+      "required": false
+    },
+    {
+      "id": "opole-fixed-bhatt-sh0-134490",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/fallbacks/scene.sh0.bhatt.fixed.134490.ply",
+      "kind": "precomputed_lod_capture",
+      "size_bytes": 8742518,
+      "sha256": "2c9f44cdf3c88cba58a3b0476e6960ffd03ff46d14a828f43982f99e50dee5b6",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Precomputed reduced-detail SH0 scene variant.",
+      "required": false
+    },
+    {
+      "id": "opole-fixed-bhatt-sh0-1621745",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/fallbacks/scene.sh0.bhatt.fixed.1621745.ply",
+      "kind": "precomputed_lod_capture",
+      "size_bytes": 105414094,
+      "sha256": "60689a9dbf9b12ca20ee4ff8d2b3b15cc6e62c923583d441d6710353818e0e3a",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Precomputed reduced-detail SH0 scene variant.",
+      "required": false
+    },
+    {
+      "id": "opole-fixed-bhatt-sh0-35719",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/fallbacks/scene.sh0.bhatt.fixed.35719.ply",
+      "kind": "precomputed_lod_capture",
+      "size_bytes": 2322402,
+      "sha256": "7740560627b025290219b40d5d3b203d65ea0a3cb34d2d935721dff83fbc70b5",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Precomputed reduced-detail SH0 scene variant.",
+      "required": false
+    },
+    {
+      "id": "opole-fixed-bhatt-sh0-469721",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/fallbacks/scene.sh0.bhatt.fixed.469721.ply",
+      "kind": "precomputed_lod_capture",
+      "size_bytes": 30532533,
+      "sha256": "d5083856c55c0d6f70853f99cf72c23d5dd27e7bfbfe2510d871658209e38a63",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Precomputed reduced-detail SH0 scene variant.",
+      "required": false
+    },
+    {
+      "id": "opole-license",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+      "kind": "license_record",
+      "size_bytes": 353,
+      "sha256": "ac595e5b0a17f0d47d1ce42351c6daff6eac2350c3385862b7b9352ffd764e2f",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": true
+    },
+    {
+      "id": "opole",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/scene.ply",
+      "kind": "raw_capture",
+      "size_bytes": 5471186411,
+      "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "required": false
+    },
+    {
+      "id": "opole-bhatt-sh0-dynamic",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/scene.sh0.bhatt.dgslod",
+      "kind": "lod_sidecar",
+      "size_bytes": 875720123,
+      "sha256": "d3e1172f759e6008cf4a49eb26571a5839ba6c66ac5d5b3c20c4eab25d096251",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Precomputed HLOD asset for the recorded source capture.",
+      "required": true
+    },
+    {
+      "id": "opole-sh0",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/scene.sh0.ply",
+      "kind": "sh0_downgrade",
+      "size_bytes": 1298247636,
+      "sha256": "fcf2f2fd494dcf9d60b28bd49def712132f2ec1c0159e10b99187737654c5d6f",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "derived_from": {
+        "id": "opole",
+        "sha256": "d1501973870fbfbb7958601ebde9df8e65bfa28fb064e66d1e803139795c4e06"
+      },
+      "modifications": "Higher-order SH removed; xyz/scale/quaternion/opacity/DC unchanged.",
+      "required": true
+    },
+    {
+      "id": "dexshop3",
+      "group": "dexshop3",
+      "path": "dexshop3.ply",
+      "kind": "raw_capture",
+      "size_bytes": 424870585,
+      "sha256": "7cbdd1787f84ef924e1b2d4b6d2f5420ee680c9d5bee79d5a41c1cdc90b5e4eb",
+      "license": {
+        "spdx": "MIT",
+        "status": "author_declared",
+        "file": null,
+        "author": "DEXFORCE",
+        "title": "DexShop 3DGS interior scan",
+        "source_url": null,
+        "license_url": "https://opensource.org/licenses/MIT",
+        "requirements": "MIT License: retain the copyright and permission notice; the asset is provided without warranty.",
+        "source_checked_date": "2026-10-28",
+        "note": "Asset authored by DEXFORCE; MIT license declared by the asset author on 2026-10-28."
+      },
+      "publication_review": "author_declared_mit",
+      "required": true
+    },
+    {
+      "id": "hall",
+      "group": "hall",
+      "path": "point_cloud_hall.ply",
+      "kind": "raw_capture",
+      "size_bytes": 387877417,
+      "sha256": "eb05535d65ce47b3559633e5d753342066768ad716e4ab7370fc208815082124",
+      "license": {
+        "spdx": "MIT",
+        "status": "author_declared",
+        "file": null,
+        "author": "DEXFORCE",
+        "title": "Hall 3DGS scan",
+        "source_url": null,
+        "license_url": "https://opensource.org/licenses/MIT",
+        "requirements": "MIT License: retain the copyright and permission notice; the asset is provided without warranty.",
+        "source_checked_date": "2026-10-28",
+        "note": "Asset authored by DEXFORCE; MIT license declared by the asset author on 2026-10-28."
+      },
+      "publication_review": "author_declared_mit",
+      "required": false
+    },
+    {
+      "id": "garden-relighting",
+      "group": "garden",
+      "store": "relighting",
+      "path": "garden_normals.ply",
+      "kind": "relighting_capture",
+      "size_bytes": 1364705423,
+      "sha256": "a1a9819f58acccc38b45231c52fd96b2dadeaa1bd694795f360e708c2b4a9a0d",
+      "required": true,
+      "license": {
+        "status": "company_generated_internal_share",
+        "spdx": null,
+        "file": null,
+        "title": "Generated Garden relighting scene",
+        "author": "Company-generated asset",
+        "requirements": "Company-internal sharing requested by the asset owner; public asset redistribution terms are not recorded."
+      },
+      "publication_review": "internal_asset_not_bundled_with_public_code"
+    },
+    {
+      "id": "garden-mesh-proxy",
+      "group": "garden",
+      "store": "relighting",
+      "path": "garden_normals.ply.gsmesh",
+      "kind": "relighting_companion",
+      "size_bytes": 653885264,
+      "sha256": "8064728993728d96f2a65099381924a89123d47e193115ef66fef5c4c038a458",
+      "required": true,
+      "license": {
+        "status": "company_generated_internal_share",
+        "spdx": null,
+        "file": null,
+        "title": "Generated Garden relighting scene",
+        "author": "Company-generated asset",
+        "requirements": "Company-internal sharing requested by the asset owner; public asset redistribution terms are not recorded."
+      },
+      "publication_review": "internal_asset_not_bundled_with_public_code"
+    },
+    {
+      "id": "opole-compressed-high",
+      "group": "opole",
+      "path": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/scene.high.gsq",
+      "kind": "compressed_scene",
+      "size_bytes": 1906800838,
+      "sha256": "e5d630e70dd061360770c145d19e84f7cdc71a3544460d785edf1c425eeca62e",
+      "required": false,
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "status": "recorded_in_local_license_file",
+        "file": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/license.txt",
+        "author": "Andrii Shramko (https://superspl.at/user/andriishramko)",
+        "title": "University of Opole — FPV Simulator Scan with XGRIDS L2 Pro",
+        "source_url": "https://superspl.at/scene/9baef54b",
+        "license_url": "http://creativecommons.org/licenses/by/4.0/",
+        "requirements": "Author must be credited. Commercial use is allowed.",
+        "source_checked_date": "2026-10-27",
+        "source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_check_note": "Official scene page rel=license and visible download license agree with this record; local license file preserved."
+      },
+      "publication_review": "preserve_attribution_and_identify_modifications",
+      "modifications": "Precomputed compressed scene asset; byte identity pinned for optional benchmark use."
+    }
+  ]
+}
