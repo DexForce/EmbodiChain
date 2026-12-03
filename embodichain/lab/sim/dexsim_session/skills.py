@@ -361,7 +361,10 @@ class AtomicSkillAdapter:
             uid=path.rsplit("/", 1)[-1],
             control_parts=parts,
             solver_cfg={
-                self.motion_part: PytorchSolverCfg(end_link_name=self.end_link)
+                self.motion_part: PytorchSolverCfg(
+                    end_link_name=self.end_link,
+                    root_link_name=self.context.robot.root_name,
+                )
             },
         )
 

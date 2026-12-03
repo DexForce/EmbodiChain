@@ -529,10 +529,19 @@ def test_a_scene_robot_needs_no_registry_configuration():
             }
         )
     )
+    adapter.setup(
+        SimpleNamespace(
+            robot=SimpleNamespace(
+                joint_names=JOINTS, path="/World/fr3", root_name="base"
+            ),
+            policy_dt=0.02,
+        )
+    )
     cfg = adapter._scene_robot_cfg("/World/fr3")
     assert cfg.uid == "fr3"
     assert cfg.control_parts == {"arm": ["j0", "j1"], "eef": ["f0"]}
     assert cfg.solver_cfg["arm"].end_link_name == "tool"
+    assert cfg.solver_cfg["arm"].root_link_name == "base"
     missing = AtomicSkillAdapter(SimpleNamespace(config={}))
     with pytest.raises(ValueError, match="arm_joints and end_link"):
         missing._scene_robot_cfg("/World/fr3")
