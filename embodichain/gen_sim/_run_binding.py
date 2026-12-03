@@ -1029,6 +1029,37 @@ def _relation_axes(calibration: dict[str, Any] | None) -> Any:
     }
 
 
+def _beside_only_references(graph: dict[str, Any], entity_ids: set[str]) -> set[str]:
+    """Return the entities the plan only places objects beside, never touches.
+
+    An entity qualifies when every call naming it does so as the reference of
+    a side placement (``left_of``, ``right_of``, ...). Any other mention, as a
+    grasped, placed, supporting or operated object, counts as contact.
+    """
+    from embodichain.compute.geometry.directional import DIRECTIONAL_RELATION_AXES
+
+    beside: set[str] = set()
+    touched: set[str] = set()
+    for node in graph["nodes"]:
+        call = node["call"]
+        arguments = call.get("arguments", {})
+        side_reference = None
+        if (
+            call.get("call_id") == "simulation.place_relative"
+            and arguments.get("relation") in DIRECTIONAL_RELATION_AXES
+        ):
+            side_reference = arguments.get("reference")
+        for key, value in [*call.items(), *arguments.items()]:
+            if key in ("kind", "call_id", "resources", "arguments"):
+                continue
+            if isinstance(value, str) and value in entity_ids:
+                if value == side_reference and key == "reference":
+                    beside.add(value)
+                else:
+                    touched.add(value)
+    return beside - touched
+
+
 def _nearest_resource(anchors: dict[str, Any], position: Any) -> str:
     """Return the resource whose configured planar anchor is nearest."""
     import numpy as np
@@ -1862,8 +1893,18 @@ def _bind_deployment(
         # use. An object that a call grasps or places against moves or is
         # touched during that call, so it cannot be a fixed obstacle.
         used = set(bindings["objects"].values())
+        # Opt-in: an object the plan only places things beside never moves,
+        # so it is a fixed obstacle like the objects the plan does not use.
+        beside_only = (
+            _beside_only_references(graph, set(bindings["objects"]))
+            if cfg.binding.get("reference_obstacles", False)
+            else set()
+        )
         for declaration in semantic_scene["rigid_objects"]:
-            if declaration["simulation_uid"] == "table":
+            if (
+                declaration["simulation_uid"] == "table"
+                or declaration["entity_id"] in beside_only
+            ):
                 declaration["collision_role"] = "static"
         for native, entry in entries.items():
             if native in used or native in articulation_uids:

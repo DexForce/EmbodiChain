@@ -4096,3 +4096,35 @@ def test_planned_park_is_bound_without_run_configuration(run_cfg, monkeypatch):
     lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
     # The planned park is bound although the run configures no park lowerer.
     assert {"kind": "park"} in lowerers
+
+
+def test_only_side_placement_references_become_fixed_obstacles() -> None:
+    from embodichain.gen_sim._run_binding import _beside_only_references
+
+    def place(obj, reference, relation):
+        return {
+            "call": {
+                "kind": "registered",
+                "call_id": "simulation.place_relative",
+                "arguments": {
+                    "object": obj,
+                    "reference": reference,
+                    "relation": relation,
+                },
+            }
+        }
+
+    graph = {
+        "nodes": [
+            {"call": {"kind": "pick", "object": "can"}},
+            place("can", "pot", "right_of"),
+            place("can", "plate", "on"),
+            place("cup", "bowl", "left_of"),
+            {"call": {"kind": "pick", "object": "bowl"}},
+        ]
+    }
+
+    # The pot is only beside; the plate supports, the bowl is also grasped.
+    assert _beside_only_references(graph, {"can", "pot", "plate", "cup", "bowl"}) == {
+        "pot"
+    }
