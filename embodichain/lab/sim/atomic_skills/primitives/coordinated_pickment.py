@@ -758,6 +758,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                             seed,
                             env_ids,
                             (waypoint for _, waypoint in stages),
+                            collision_checker=self.motion_generator,
                         )
 
                     sample = select_ranked_grasp(

@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import torch
 
@@ -822,12 +822,18 @@ def reachable_path(
     env_ids: torch.Tensor | None,
     waypoints: Iterable[torch.Tensor],
     *,
+    collision_checker: Any | None = None,
     return_joints: bool = False,
 ) -> torch.Tensor | tuple[torch.Tensor, list[torch.Tensor]]:
     """Continue batch IK from approach to grasp and across skill-specific waypoints.
 
-    With ``return_joints`` also return the joint solution ``(B, M, dof)`` at each
-    waypoint (valid where the path is feasible).
+    Args:
+        collision_checker: Optional motion generator. When it validates joint
+            samples against a static planning world, a candidate whose arm
+            collides with that world at any waypoint is infeasible: an IK
+            solution under the table cannot be planned to.
+        return_joints: Also return the joint solution ``(B, M, dof)`` at each
+            waypoint (valid where the path is feasible).
     """
     seed = start_qpos[:, None, :]
     feasible = torch.ones_like(seed[..., 0], dtype=torch.bool)
@@ -843,6 +849,18 @@ def reachable_path(
         feasible = feasible & ok.reshape(poses.shape[:2]).bool()
         seed = torch.where(feasible[..., None], joints.reshape_as(seed), seed)
         joints_per_waypoint.append(seed)
+    if (
+        collision_checker is not None
+        and getattr(collision_checker, "supports_joint_trajectory_validation", False)
+        is True
+        and not getattr(collision_checker, "dynamic_collision_entity_ids", ())
+        and feasible.any()
+    ):
+        for joints in joints_per_waypoint:
+            valid = collision_checker.validate_joint_trajectory(
+                joints.float(), control_part=control_part
+            )
+            feasible = feasible & valid.to(device=feasible.device, dtype=torch.bool)
     if return_joints:
         return feasible, joints_per_waypoint
     return feasible

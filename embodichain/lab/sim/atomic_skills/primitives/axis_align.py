@@ -508,6 +508,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                         offset_pose(poses, lift),
                         align_motion[:, None] @ poses,
                     ),
+                    collision_checker=self.motion_generator,
                 )
 
             return select_ranked_grasp(

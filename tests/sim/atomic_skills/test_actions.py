@@ -4678,6 +4678,43 @@ def test_validated_labels_preserve_affordance_branches_and_preferred_pose():
     torch.testing.assert_close(sample.poses, objects @ local[[1, 2, 1]])
 
 
+def test_reachable_path_rejects_arm_configurations_in_the_planning_world() -> None:
+    from embodichain.lab.sim.atomic_skills._grasp_selection import reachable_path
+
+    # IK always succeeds; each candidate's joints carry its pose's x.
+    robot = SimpleNamespace(
+        compute_batch_ik=lambda *, pose, name, joint_seed, **_: (
+            torch.ones(pose.shape[:2], dtype=torch.bool),
+            pose[..., 0, 3, None].expand(*pose.shape[:2], 2),
+        )
+    )
+    poses = torch.eye(4).repeat(1, 3, 1, 1)
+    poses[0, :, 0, 3] = torch.tensor([0.1, 0.6, 0.2])
+    checked = []
+
+    def validate_joint_trajectory(trajectory, *, control_part):
+        checked.append(control_part)
+        # The planning world rejects joints beyond 0.5, as a table would.
+        return trajectory[..., 0] < 0.5
+
+    planner = SimpleNamespace(
+        supports_joint_trajectory_validation=True,
+        dynamic_collision_entity_ids=(),
+        validate_joint_trajectory=validate_joint_trajectory,
+    )
+    args = (robot, "arm", torch.zeros(1, 2), None, (poses,))
+
+    assert reachable_path(*args).tolist() == [[True, True, True]]
+    screened = reachable_path(*args, collision_checker=planner)
+    assert screened.tolist() == [[True, False, True]]
+    assert checked == ["arm"]
+    # Without a validating static world the screen stays off.
+    live = SimpleNamespace(
+        **{**vars(planner), "dynamic_collision_entity_ids": ("cup",)}
+    )
+    assert reachable_path(*args, collision_checker=live).tolist() == [[True] * 3]
+
+
 def test_validated_grasp_checks_commanded_approach_before_selection() -> None:
     from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
 

@@ -303,7 +303,12 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 offset_pose(final, -options.retract_distance * retract_axis[:, None]),
             )
             return reachable_path(
-                self.robot, control_part, start_arm_qpos, context.env_ids, route
+                self.robot,
+                control_part,
+                start_arm_qpos,
+                context.env_ids,
+                route,
+                collision_checker=self.motion_generator,
             )
 
         grasp_sample = sample_link_grasp(

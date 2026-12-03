@@ -2343,6 +2343,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                     seed,
                     context.env_ids,
                     [approach, poses, *(m[:, None] @ poses for m in motions)],
+                    collision_checker=self.motion_generator,
                     **({"return_joints": True} if measure else {}),
                 )
                 if not measure:
