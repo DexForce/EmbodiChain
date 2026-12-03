@@ -71,7 +71,8 @@ _ROTATION = slice(3, 12)
 _CLEARANCE = 12
 _PADS = slice(13, 15)
 _SUPPORT = 15
-_ACCEL = 16
+_OPPOSED = 16
+_ACCEL = 17
 
 
 def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
@@ -587,7 +588,35 @@ class GraspValidator:
         supported = (paired == self.support_id) & valid
         lost = self.sensor.get_latest_contact_loss_mask()
         lost = lost | (data["is_valid"] & ~evidence).any(1)
+        self._pad_rows = (paired, valid)
         return fingers, supported, lost
+
+    def _opposed(self) -> torch.Tensor:
+        """Return whether the pads touch the target from opposite sides.
+
+        This is the runtime grip check (``classify_contacts``): some contact of
+        one pad and some contact of the other have outward normals at least
+        120 degrees apart. Pads that straddle a rim or wedge against one wall
+        touch the target without holding it. Uses the latest contact rows.
+        """
+        paired, valid = self._pad_rows
+        data = self.sensor.get_data()
+        a, _ = data["user_ids"].unbind(-1)
+        normals = torch.nn.functional.normalize(data["normal"], dim=-1)
+        outward = torch.where((a == self.target_id)[..., None], normals, -normals)
+        usable = valid & torch.isfinite(outward).all(-1)
+        sides = []
+        for pad in range(2):
+            rows = usable & (paired == self.pad_ids[:, pad, None])
+            # A pad touches with few rows; keep at most 16 of them per pad.
+            count = min(16, rows.shape[1])
+            taken, index = rows.float().topk(count, dim=1)
+            picked = outward.gather(1, index[..., None].expand(-1, -1, 3))
+            sides.append((picked, taken > 0))
+        (first, first_ok), (second, second_ok) = sides
+        dots = torch.einsum("eci,edi->ecd", first, second)
+        opposed = (dots <= -0.5) & first_ok[:, :, None] & second_ok[:, None, :]
+        return opposed.flatten(1).any(1)
 
     def _park_hand(self) -> None:
         n = self.sim.num_envs
@@ -825,6 +854,7 @@ class GraspValidator:
             if step < lift_end:
                 continue
             fingers, support, lost = self._contacts()
+            opposed = self._opposed()
             unavailable |= lost
             history.append(
                 torch.cat(
@@ -834,6 +864,7 @@ class GraspValidator:
                         self._clearance(pose)[:, None],
                         fingers,
                         support[:, None],
+                        opposed[:, None],
                         acc,
                     ],
                     dim=1,
@@ -857,7 +888,8 @@ def _window(row):
     end = int(failed[0]) + 1 if len(failed) else len(row)
     p, cosine = p[:end], cosine[:end]
     return dict(
-        success=bool(retained.all() and pads[-1].all()),
+        # The pads must end opposed: the runtime grip check requires it.
+        success=bool(retained.all() and pads[-1].all() and row[-1, _OPPOSED]),
         entered=entered,
         drop_s=float(failed[0] * DT) if entered and len(failed) else None,
         censored=bool(entered and not len(failed)),

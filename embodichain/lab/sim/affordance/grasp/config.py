@@ -27,7 +27,7 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 6
+VALIDATION_REVISION = 7
 
 
 def _normalize_validation_directions(value: object) -> np.ndarray:
