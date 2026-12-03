@@ -736,6 +736,14 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         coordinated_updates = {
             key: None for key in state.coordinated_held_objects if task_state_key in key
         }
+        # Once the hand opens, the object settles into or onto its destination
+        # and may shift it. A replan then would start without the object.
+        end_segment = (
+            "approach"
+            if segment_lengths.get("approach", 0) > 0
+            and self._scene_dependencies(request)
+            else None
+        )
         return self.build_plan(
             request,
             context,
@@ -767,6 +775,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
                 ),
             ),
             segment_lengths=segment_lengths,
+            scene_dependency_end_segment=end_segment,
         )
 
     def _resolve_place_xpos(

@@ -2226,6 +2226,8 @@ def test_place_holds_fully_open_before_retracting_when_configured(
     release = plan.segment("release")
     assert plan.scene_dependencies == ("destination",)
     assert plan.scene_dependency_monitor_until == {}
+    # A destination shifted by the released object no longer replans the place.
+    assert plan.scene_dependency_end_segment == "approach"
     assert plan.commands.frame_count >= sample_count + settle_steps
     assert release.stop - release.start == 5 + settle_steps
     hand_positions = _joint_command_positions(plan, "hand")
