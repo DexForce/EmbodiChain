@@ -2288,6 +2288,14 @@ class PickUp(
                     success | recovered,
                     torch.where(recovered[..., None], retried_qpos, qpos),
                 )
+        if options.screen_downstream_approach:
+            # A downstream pose whose arm configuration meets the static
+            # planning world, such as fingers set into the table by a low
+            # side grasp, cannot be planned to when the object is placed.
+            downstream_results = [
+                (success & self._collision_free(qpos, manipulator), qpos)
+                for success, qpos in downstream_results
+            ]
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
@@ -2352,6 +2360,26 @@ class PickUp(
             + ((pre_qpos - start).abs() * weights).sum(-1)
             + ((grasp_qpos - pre_qpos).abs() * weights).sum(-1)
         )
+
+    def _collision_free(
+        self, qpos: torch.Tensor, manipulator: JointPositionTarget
+    ) -> torch.Tensor:
+        """Check candidate arm configurations against the static planning world.
+
+        Returns all-true when the planner cannot validate joint samples, or
+        when its world contains obstacles that move with the scene.
+        """
+        checker = self.motion_generator
+        free = torch.ones(qpos.shape[:-1], dtype=torch.bool, device=qpos.device)
+        if getattr(
+            checker, "supports_joint_trajectory_validation", False
+        ) is not True or getattr(checker, "dynamic_collision_entity_ids", ()):
+            return free
+        flat = qpos.reshape(qpos.shape[0], -1, qpos.shape[-1]).float()
+        valid = checker.validate_joint_trajectory(
+            flat, control_part=manipulator.control_part
+        )
+        return valid.to(device=qpos.device, dtype=torch.bool).reshape(free.shape)
 
     def _handover_exchange_feasibility(
         self,

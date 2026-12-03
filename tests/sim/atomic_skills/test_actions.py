@@ -3816,6 +3816,43 @@ def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
     assert feasible.tolist() == [[[True, False]]] * NUM_ENVS
 
 
+@pytest.mark.parametrize("screen", [False, True])
+def test_pick_screen_rejects_a_downstream_pose_in_the_planning_world(
+    monkeypatch: pytest.MonkeyPatch, screen: bool
+) -> None:
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def solve(poses, seed, manipulator):
+        # Mark each variant's configuration with its index.
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        qpos[..., 0] = torch.arange(poses.shape[2], dtype=torch.float32)
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = solve
+    checker = action.motion_generator
+    checker.validate_joint_trajectory = Mock(
+        side_effect=lambda q, control_part: q[..., 0] < 0.5
+    )
+    monkeypatch.setattr(
+        type(checker),
+        "supports_joint_trajectory_validation",
+        property(lambda self: True),
+    )
+    feasible = action._grasp_path_feasibility(
+        torch.eye(4).repeat(NUM_ENVS, 1, 2, 1, 1),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            downstream_object_target_poses=(torch.eye(4),),
+            screen_downstream_approach=screen,
+        ),
+        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+    )
+    # The second variant's placement configuration meets the planning world.
+    assert feasible.tolist() == [[[True, not screen]]] * NUM_ENVS
+
+
 def test_pick_approach_passes_through_evenly_spaced_poses() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, PickUp())
