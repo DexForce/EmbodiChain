@@ -1514,10 +1514,15 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "left_to_right_arm_direction",
                     "middle_empty_ratio",
                     "grasp_seed",
+                    "releasable_grasp",
                 }
             ),
         )
         kwargs: dict[str, object] = {}
+        if "releasable_grasp" in config:
+            kwargs["releasable_grasp"] = _boolean(
+                config["releasable_grasp"], path=f"{path}.releasable_grasp"
+            )
         for field_name in (
             "object_motion_keyframes",
             "hand_interp_steps",

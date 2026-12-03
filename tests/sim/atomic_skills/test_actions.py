@@ -10189,6 +10189,7 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
                 hand_interp_steps=4,
                 hold_steps=2,
                 object_motion_keyframes=3,
+                releasable_grasp=physical,
             ),
         ),
     )
@@ -10225,8 +10226,18 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
             generator.robot.compute_fk.side_effect = fk
 
         def labels(
-            vertices, triangles, attrs, poses, direction, *, axis, positive, middle_gap
+            vertices,
+            triangles,
+            attrs,
+            poses,
+            direction,
+            *,
+            axis,
+            positive,
+            middle_gap,
+            release_clearance=False,
         ):
+            assert release_clearance
             calls.append((positive, middle_gap))
             return candidates, order, "tray"
 
