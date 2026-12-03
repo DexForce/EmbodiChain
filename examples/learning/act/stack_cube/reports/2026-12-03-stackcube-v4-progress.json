@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T07:53:08.635837+08:00",
+  "observed_at": "2026-12-03T08:11:47.574292+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "evaluation",
@@ -266,7 +266,7 @@
   "total_training_runs": 15,
   "completed_effective_updates": 360000,
   "total_effective_updates": 360000,
-  "completed_formal_evaluation_batches": 64,
+  "completed_formal_evaluation_batches": 92,
   "total_formal_evaluation_batches": 150,
   "preflight_passed": true,
   "expert_calibration_stable": 50,
@@ -521,8 +521,10 @@
   "gpu_job_bindings": {
     "train-614202-F": 5,
     "train-614203-N": 1,
+    "confirmation-300": 1,
     "train-614204-D": 1,
     "train-614203-D": 4,
+    "confirmation-350": 4,
     "train-614204-FD": 4,
     "confirmation-200": 1,
     "confirmation-50": 4,
@@ -2465,119 +2467,119 @@
     }
   },
   "partial_evaluation_latest": {
-    "observed_unix": 1796255435.0752983,
+    "observed_unix": 1796256658.182767,
     "passed": true,
-    "scope": "FIRST200 of frozen500 scenes only; final iff scenes==500; descriptive prefix, all checkpoints remain frozen",
-    "native_batches": 60,
-    "policy_episodes": 3000,
-    "shared_scene_ids": 200,
+    "scope": "FIRST300 of frozen500 scenes only; final iff scenes==500; descriptive prefix, all checkpoints remain frozen",
+    "native_batches": 90,
+    "policy_episodes": 4500,
+    "shared_scene_ids": 300,
     "paired_initials_exact": true,
     "independent_same_GPU_check": true,
     "counts": {
       "614202/N": {
-        "approach_red": 200,
-        "lift_red": 188,
-        "place_red": 186,
-        "release_red": 3,
-        "final_stable": 3
+        "approach_red": 299,
+        "lift_red": 285,
+        "place_red": 283,
+        "release_red": 8,
+        "final_stable": 8
       },
       "614202/D": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 197,
-        "final_stable": 197
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 296,
+        "final_stable": 296
       },
       "614202/B": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 182,
-        "release_red": 180,
-        "final_stable": 179
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 272,
+        "release_red": 267,
+        "final_stable": 264
       },
       "614202/F": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 198,
-        "release_red": 1,
-        "final_stable": 1
+        "approach_red": 300,
+        "lift_red": 299,
+        "place_red": 294,
+        "release_red": 2,
+        "final_stable": 2
       },
       "614202/FD": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 199,
-        "final_stable": 198
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 296,
+        "final_stable": 294
       },
       "614203/N": {
-        "approach_red": 200,
-        "lift_red": 195,
-        "place_red": 193,
+        "approach_red": 300,
+        "lift_red": 288,
+        "place_red": 286,
         "release_red": 0,
         "final_stable": 0
       },
       "614203/D": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 200,
-        "final_stable": 200
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 300,
+        "final_stable": 300
       },
       "614203/B": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 200,
-        "final_stable": 200
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 299,
+        "final_stable": 299
       },
       "614203/F": {
-        "approach_red": 200,
-        "lift_red": 199,
-        "place_red": 199,
+        "approach_red": 300,
+        "lift_red": 299,
+        "place_red": 299,
         "release_red": 0,
         "final_stable": 0
       },
       "614203/FD": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 198,
-        "final_stable": 197
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 296,
+        "final_stable": 295
       },
       "614204/N": {
-        "approach_red": 200,
-        "lift_red": 197,
-        "place_red": 193,
-        "release_red": 0,
-        "final_stable": 0
+        "approach_red": 300,
+        "lift_red": 294,
+        "place_red": 284,
+        "release_red": 2,
+        "final_stable": 2
       },
       "614204/D": {
-        "approach_red": 200,
-        "lift_red": 199,
-        "place_red": 197,
-        "release_red": 190,
-        "final_stable": 187
+        "approach_red": 300,
+        "lift_red": 298,
+        "place_red": 295,
+        "release_red": 287,
+        "final_stable": 284
       },
       "614204/B": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 200,
-        "release_red": 196,
-        "final_stable": 195
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 300,
+        "release_red": 292,
+        "final_stable": 291
       },
       "614204/F": {
-        "approach_red": 200,
-        "lift_red": 199,
-        "place_red": 196,
+        "approach_red": 300,
+        "lift_red": 298,
+        "place_red": 294,
         "release_red": 0,
         "final_stable": 0
       },
       "614204/FD": {
-        "approach_red": 200,
-        "lift_red": 200,
-        "place_red": 199,
-        "release_red": 199,
-        "final_stable": 198
+        "approach_red": 300,
+        "lift_red": 300,
+        "place_red": 299,
+        "release_red": 298,
+        "final_stable": 297
       }
     }
   },
