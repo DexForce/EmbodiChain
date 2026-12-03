@@ -754,10 +754,16 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
         results = list(visualization._label_and_record_grasps("task.yaml", external))
     else:
         files = [path for source in sources for path in source.prepare(external)]
+        # A deployment upgraded to paired TCPs can still replay its earlier
+        # certified singletons and publishes the key of the file actually used.
+        sources[0] = replace(
+            sources[0], cache=replace(sources[0].cache, tcp_symmetry="z_roll_180")
+        )
         # Explicit file order is independent of the order of the deployment's calls.
         results = list(
             visualization.visualize_grasp_labels("task.yaml", files[::-1], videos)
         )
+        assert results[0][2].stem.endswith("_" + files[0].stem)
     assert [(hand, target) for hand, target, _ in results] == [
         ("left_eef", "light_cube"),
         ("right_eef", "heavy_cube"),
@@ -2289,6 +2295,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
             "center_mode": "centroid",
             "angle_weight": 2.0,
             "center_weight": 3.0,
+            "tcp_symmetry": "z_roll_180",
             "root_from_contact_frame": contact,
         },
         path="generator",
@@ -2299,6 +2306,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
     assert generator.algorithm_cfg.center_mode == "centroid"
     assert generator.algorithm_cfg.angle_weight == 2.0
     assert generator.algorithm_cfg.center_weight == 3.0
+    assert generator.validated_labels.tcp_symmetry == "z_roll_180"
 
     assert geometry_values["root_from_contact_frame"] == contact
 
@@ -2311,6 +2319,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": 0},
         {"max_candidates": True},
         {"center_mode": "guessed"},
+        {"tcp_symmetry": "world_z"},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
         {"opening_weight": 1.0},
@@ -2330,7 +2339,17 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
         )
 
 
-def test_task_grasp_ranking_overrides_change_service_identity() -> None:
+@pytest.mark.parametrize(
+    ("override", "changes_identity"),
+    [
+        ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
+        ({"tcp_symmetry": "z_roll_180"}, True),
+        ({"tcp_symmetry": "none"}, False),
+    ],
+)
+def test_task_grasp_overrides_identify_effective_policy(
+    override: dict[str, object], changes_identity: bool
+) -> None:
     path = _config_path("hand_over")
     config = _gym_config("hand_over")
     physical = _physical_components(path, config)
@@ -2342,9 +2361,9 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     _, declaration, _ = _resolve_task_program_components(
         config["task_program"], base_dir=path.parent
     )
-    declaration.setdefault("runtime_services", {})["grasp_pose_generator_overrides"] = {
-        "left_eef": {"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}
-    }
+    declaration["runtime_services"]["grasp_pose_generator_overrides"][
+        "left_eef"
+    ].update(override)
     tuned = load_configured_task_program_deployment(
         task_program={**config["task_program"], "integration": {"inline": declaration}},
         skill_profile=physical.embodiment_skill_profile,
@@ -2353,7 +2372,7 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     assert (
         tuned.integration.integration_fingerprint
         != original.integration.integration_fingerprint
-    )
+    ) == changes_identity
 
 
 @pytest.mark.parametrize(
@@ -2535,6 +2554,11 @@ def test_embodiment_grasp_defaults_reach_composed_deployments(
     generator = factory()
 
     assert generator.gripper_data["model_id"] == model_id
+    assert generator.validated_labels.tcp_symmetry == (
+        "z_roll_180"
+        if relative_path == "repeated_pick_place/task.franka.yaml"
+        else "none"
+    )
     assert generator.algorithm_cfg == AntipodalGraspPoseGeneratorCfg()
     assert generator.collision_cfg == ParallelJawGraspCollisionCfg(
         filter_ground_collision=not relative_path.startswith("open_drawer/")
@@ -5621,6 +5645,78 @@ def test_contact_path_options_decode_and_keep_inactive_identity() -> None:
     for declaration in (
         {"kind": "pick_up", "cartesian_lift": 1},
         {"kind": "hand_over", "grasp_retract_distance": -0.01},
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            _decode_skill_options(declaration, path="options")
+
+
+def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+    from embodichain.lab.sim.atomic_skills import HandOverOptions
+
+    pick = _decode_skill_options(
+        {
+            "kind": "pick_up",
+            "prefer_least_joint_motion": True,
+            "prefer_least_joint_motion_within_pair": True,
+            "least_motion_candidates": 8,
+            "grasp_variant": "original",
+            "joint_motion_weights": [2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
+        },
+        path="options",
+    )
+    handover = _decode_skill_options(
+        {
+            "kind": "hand_over",
+            "receive_prefer_least_joint_motion": True,
+            "receive_prefer_least_joint_motion_within_pair": True,
+        },
+        path="options",
+    )
+    assert pick.prefer_least_joint_motion is True
+    assert pick.prefer_least_joint_motion_within_pair is True
+    assert pick.least_motion_candidates == 8
+    assert pick.grasp_variant == "original"
+    assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
+    assert handover.receive_prefer_least_joint_motion is True
+    assert handover.receive_prefer_least_joint_motion_within_pair is True
+    inactive_pick = _canonical_value(PickUpOptions())["fields"]
+    for name in (
+        "prefer_least_joint_motion",
+        "prefer_least_joint_motion_within_pair",
+        "least_motion_candidates",
+        "joint_motion_weights",
+    ):
+        assert name not in inactive_pick
+    inactive_handover = _canonical_value(HandOverOptions())["fields"]
+    pickup_preference = "pickup_prefer_least_joint_motion_within_pair"
+    pickup_only = _decode_skill_options(
+        {"kind": "hand_over", pickup_preference: True}, path="options"
+    )
+    assert pickup_preference not in inactive_handover
+    assert _canonical_value(pickup_only)["fields"] == inactive_handover | {
+        pickup_preference: True
+    }
+    for name in (
+        "receive_prefer_least_joint_motion",
+        "receive_prefer_least_joint_motion_within_pair",
+    ):
+        assert name not in inactive_handover
+        assert _canonical_value(handover)["fields"][name] is True
+    assert _canonical_value(pick)["fields"]["prefer_least_joint_motion"] is True
+    assert (
+        _canonical_value(pick)["fields"]["prefer_least_joint_motion_within_pair"]
+        is True
+    )
+    for declaration in (
+        {"kind": "pick_up", "prefer_least_joint_motion": 1},
+        {"kind": "pick_up", "prefer_least_joint_motion_within_pair": "yes"},
+        {"kind": "pick_up", "least_motion_candidates": 0},
+        {"kind": "pick_up", "joint_motion_weights": [-1.0]},
+        {"kind": "axis_align", "prefer_least_joint_motion": True},
+        {"kind": "hand_over", "pickup_prefer_least_joint_motion_within_pair": "yes"},
+        {"kind": "hand_over", "receive_prefer_least_joint_motion": "yes"},
+        {"kind": "hand_over", "receive_prefer_least_joint_motion_within_pair": 1},
     ):
         with pytest.raises((ValueError, TypeError)):
             _decode_skill_options(declaration, path="options")

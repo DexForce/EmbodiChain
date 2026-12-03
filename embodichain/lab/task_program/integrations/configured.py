@@ -1103,6 +1103,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "release",
                 "release_at_target",
                 "arm_selection",
+                "pickup_prefer_least_joint_motion_within_pair",
+                "receive_prefer_least_joint_motion",
+                "receive_prefer_least_joint_motion_within_pair",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1120,6 +1123,11 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "approach_lift_height",
                 "pre_grasp_distance",
                 "initial_lift_height",
+                "prefer_least_joint_motion",
+                "prefer_least_joint_motion_within_pair",
+                "least_motion_candidates",
+                "grasp_variant",
+                "joint_motion_weights",
                 "grasp_commit_fraction",
                 "approach_direction",
                 "left_to_right_arm_direction",
@@ -1190,6 +1198,11 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "approach_along_grasp_axis",
                             "initial_lift_height",
                             "cartesian_lift",
+                            "prefer_least_joint_motion",
+                            "prefer_least_joint_motion_within_pair",
+                            "grasp_variant",
+                            "least_motion_candidates",
+                            "joint_motion_weights",
                         )
                         if kind == "pick_up"
                         else ()
@@ -1199,9 +1212,39 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             ),
         )
         kwargs: dict[str, object] = {}
+        if "grasp_variant" in config:
+            kwargs["grasp_variant"] = _identifier(
+                config["grasp_variant"], path=f"{path}.grasp_variant"
+            )
         if "cartesian_lift" in config:
             kwargs["cartesian_lift"] = _boolean(
                 config["cartesian_lift"], path=f"{path}.cartesian_lift"
+            )
+        for name in (
+            "prefer_least_joint_motion",
+            "prefer_least_joint_motion_within_pair",
+        ):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
+        if "least_motion_candidates" in config:
+            kwargs["least_motion_candidates"] = _integer(
+                config["least_motion_candidates"],
+                path=f"{path}.least_motion_candidates",
+                minimum=1,
+            )
+        if "joint_motion_weights" in config:
+            kwargs["joint_motion_weights"] = tuple(
+                _real(
+                    weight,
+                    path=f"{path}.joint_motion_weights[{index}]",
+                    minimum=0.0,
+                )
+                for index, weight in enumerate(
+                    _finite_tuple(
+                        config["joint_motion_weights"],
+                        path=f"{path}.joint_motion_weights",
+                    )
+                )
             )
         if "approach_along_grasp_axis" in config:
             kwargs["approach_along_grasp_axis"] = _boolean(
@@ -1782,6 +1825,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "receive_approach_tolerance_deg",
                     "release_at_target",
                     "arm_selection",
+                    "pickup_prefer_least_joint_motion_within_pair",
+                    "receive_prefer_least_joint_motion",
+                    "receive_prefer_least_joint_motion_within_pair",
                 }
             ),
         )
@@ -1831,6 +1877,13 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config["arm_selection"],
                 path=f"{path}.arm_selection",
             )
+        for name in (
+            "pickup_prefer_least_joint_motion_within_pair",
+            "receive_prefer_least_joint_motion",
+            "receive_prefer_least_joint_motion_within_pair",
+        ):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         return HandOverOptions(**kwargs)
     raise ValueError(
         f"Unsupported {path}.kind {kind!r}; supported kinds are "
@@ -2470,6 +2523,7 @@ def _decode_grasp_generator(
                 "center_mode",
                 "angle_weight",
                 "center_weight",
+                "tcp_symmetry",
                 "filter_ground_collision",
                 "force_refresh",
                 "point_spacing",
@@ -2538,6 +2592,9 @@ def _decode_grasp_generator(
         ]
     _validate_gripper_transform(defaults["default_root_from_tcp"])
     center_mode = config.get("center_mode")
+    tcp_symmetry = config.get("tcp_symmetry", "none")
+    if tcp_symmetry not in ("none", "z_roll_180"):
+        raise ValueError(f"{path}.tcp_symmetry must be 'none' or 'z_roll_180'.")
     if "center_mode" in config and center_mode not in ("bounds", "centroid"):
         raise ValueError(f"{path}.center_mode must be 'bounds' or 'centroid'.")
     from embodichain.toolkits.graspkit.pg_grasp._ranking import (
@@ -2609,6 +2666,7 @@ def _decode_grasp_generator(
             else None
         ),
         center_mode=center_mode,
+        tcp_symmetry=tcp_symmetry,
         **ranking_weights,
         filter_ground_collision=(
             _boolean(
@@ -3978,6 +4036,7 @@ def _decode_configured_task_program_integration(
                     }
                     and value is None
                 )
+                and not (key == "tcp_symmetry" and value == "none")
             },
         }
         for target_id, factory in services.grasp_pose_generators

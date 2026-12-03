@@ -105,7 +105,9 @@ joint-target factory includes the authored target in its registration fingerprin
 
 Configured action options may add clearance waypoints before a native motion.
 PickUp's `initial_lift_height` adds a world-Z offset to the starting TCP pose
-before moving toward pre-grasp. Slide's `push_approach_offset` adds a waypoint
+before moving toward pre-grasp. PickUp's `prefer_least_joint_motion` and
+HandOver's `receive_prefer_least_joint_motion` opt into joint-travel grasp ranking;
+left off they are omitted from the integration identity. Slide's `push_approach_offset` adds a waypoint
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 

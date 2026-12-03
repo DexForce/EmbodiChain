@@ -80,6 +80,14 @@ when a translated or rotated TCP is configured. Runtime ``set_tcp()`` and
 ``set_iteration_params()`` updates preserve this behavior. The default
 ``False`` continues to require both position and rotation convergence.
 
+The ``"nearest"`` selection folds each multi-start candidate into ``[-pi, pi]``
+before measuring its distance to the seed. On joints whose limits allow more
+than one turn, set ``PytorchSolverCfg.ik_wrap_to_seed=True`` to compare and
+return each candidate at its whole-turn equivalent nearest the seed (nearest the
+previous waypoint in continuous path selection). A joint near ``+-pi`` then
+keeps its branch instead of switching to a flipped-wrist solution for nearly the
+same pose. The default ``False`` keeps the folded comparison.
+
 .. autoclass:: PytorchSolverCfg
     :members:
     :exclude-members: __init__, copy, replace, to_dict, validate

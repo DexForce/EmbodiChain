@@ -73,6 +73,7 @@ _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
         "approach_direction_samples",
         "point_spacing",
         "filter_ground_collision",
+        "tcp_symmetry",
         "force_refresh",
     }
 )

@@ -34,6 +34,7 @@ from embodichain.compute.geometry.rigid import validate_rigid_pose_batch
 from .cache import (
     _external_label_resolver,
     _internal_label_path,
+    _resolve_label_key,
     _validated_grasp_poses,
 )
 
@@ -112,6 +113,16 @@ def _collect_video_jobs(
                     mesh.validation_attrs,
                     source.pose_adjustment,
                 )
+                if prepare_in is None:
+                    key, label_path = _resolve_label_key(
+                        key,
+                        resolve,
+                        urdf,
+                        mesh.mesh_vertices,
+                        mesh.mesh_triangles,
+                        signature,
+                        source.pose_adjustment,
+                    )
                 pair = source.hand, source.target, key
                 if pair in jobs:
                     jobs[pair].approach_filter.add_approach(source.approach)
@@ -122,9 +133,7 @@ def _collect_video_jobs(
                     assets, urdf, mesh.mesh_vertices, mesh.mesh_triangles
                 )
                 mesh_path = assets / "target.obj"
-                if prepare_in is None:
-                    label_path = resolve(key)
-                else:
+                if prepare_in is not None:
                     label_path = cache._prepare_labels(
                         key,
                         hand_urdf,

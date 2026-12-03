@@ -63,8 +63,16 @@ The labeling command finds the Franka hand and its cube target from the
 program's PickUp calls. It writes one `<key>.pt` per distinct combination of
 mounted hand, scaled object geometry, physical settings, hand commands and
 final TCP. Repeated calls with the same key reuse one file.
-Each file contains a single `grasp_pose` tensor
-of shape `[N, 4, 4]` in object coordinates. Keep its filename when moving it.
+Each file contains `grasp_pose[N, 4, 4]` in object coordinates. The Franka
+generator declares `tcp_symmetry: z_roll_180`. Its compact files also contain
+`variant_pairs[G, 2]`, the label indices for the original and half-turn about
+the calibrated TCP's local Z axis. A side that failed physical validation
+has index `-1`. Labeling suppresses duplicates in either finger ordering and
+prefers a complete pair when it covers the same successful sides. Rerun
+the labeling command to refresh earlier paired files under the new key.
+Keep the keyed filename when moving the file. Older pose-only
+files remain usable as single orientations; rerun the labeling command to
+obtain independent validation for both sides.
 `--grasp-labels "$labels"` finds each required key in the output directory.
 It also accepts individual files and multiple paths, including the shell
 expansion `"$labels"/*.pt`. A missing key is reported during planning.
@@ -76,8 +84,27 @@ file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
 For each placement, PickUp checks support clearance, recomputes the antipodal
 cost over eligible labels, then breaks equal costs by alignment of the runtime
-TCP +Z with the requested approach. It checks the ordered candidates in groups
-of 50 and selects the first reachable pre-grasp, grasp and lift sequence.
+TCP +Z with the requested approach. It checks each side's pre-grasp, grasp
+and lift in batches of up to 50 TCPs. Within the first reachable grasp pair
+it selects the side nearest the starting TCP orientation, using joint travel
+to break an angular tie. If full trajectory planning or the optional approach
+collision check rejects that side, PickUp can retry the other validated side
+in the same environment.
+
+To keep grasp quality order and reduce wrist travel, set
+`prefer_least_joint_motion_within_pair: true` in the `pick_up` skill options.
+For each retained pair with two reachable, physically tested sides, this uses
+weighted joint travel from the current posture through pre-grasp to grasp.
+A single tested side keeps its pose. To also rank the first
+`least_motion_candidates` reachable grasps by travel (default 32), set
+`prefer_least_joint_motion: true`.
+
+In `hand_over`, set `pickup_prefer_least_joint_motion_within_pair` for the
+hand picking up the object and `receive_prefer_least_joint_motion_within_pair`
+for the hand receiving it. Either hand can use joint travel independently.
+When the source already holds the object, its attachment stays fixed.
+`receive_prefer_least_joint_motion` also reranks the receiving hand's shortlist.
+All these options reuse the same paired labels.
 
 ## Configured trajectory expansion
 
