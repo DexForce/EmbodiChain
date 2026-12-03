@@ -272,6 +272,14 @@ class PickUpOptions(SkillOptions):
     still selects which labels are ranked.
     """
 
+    approach_waypoint_spacing: float | None = None
+    """Optional largest distance between poses from pre-grasp to grasp [m].
+
+    The approach then passes through poses spaced along the approach
+    direction, so a free-space planner between them keeps the hand near the
+    line a grasp was validated on. ``None`` plans pre-grasp to grasp directly.
+    """
+
     cartesian_lift: bool = False
     """Preserve a straight world-Z lift with IK interpolation and native limits.
 
@@ -423,6 +431,13 @@ class PickUpOptions(SkillOptions):
             raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
+        if self.approach_waypoint_spacing is not None and not (
+            isinstance(self.approach_waypoint_spacing, (int, float))
+            and not isinstance(self.approach_waypoint_spacing, bool)
+            and math.isfinite(self.approach_waypoint_spacing)
+            and self.approach_waypoint_spacing > 0.0
+        ):
+            raise ValueError("approach_waypoint_spacing must be finite and positive.")
         if self.fixed_object_to_eef is not None:
             _validate_single_se3(self.fixed_object_to_eef, "fixed_object_to_eef")
         object.__setattr__(self, "approach_direction", self.approach_direction.clone())
@@ -694,8 +709,16 @@ class PickUp(
                 # motion generator resolves backend defaults when no explicit
                 # planner options were supplied.
                 motion_options.sample_count = None
-            waypoints = [pre_grasp_xpos, grasp_xpos, lift_xpos]
-            phase_names = ["pre_grasp", "grasp", "lift"]
+            approach_poses = self._approach_waypoints(
+                grasp_xpos, approach_direction, options
+            )
+            waypoints = [pre_grasp_xpos, *approach_poses, grasp_xpos, lift_xpos]
+            phase_names = [
+                "pre_grasp",
+                *(["grasp"] * len(approach_poses)),
+                "grasp",
+                "lift",
+            ]
             if options.initial_lift_height > 0.0:
                 start_xpos = self.robot.compute_fk(
                     qpos=start_arm_qpos,
@@ -848,6 +871,27 @@ class PickUp(
                 "lift": n_lift,
             },
         )
+
+    @staticmethod
+    def _approach_waypoints(
+        grasp_xpos: torch.Tensor,
+        approach_direction: torch.Tensor,
+        options: PickUpOptions,
+    ) -> list[torch.Tensor]:
+        """Return the poses between pre-grasp and grasp, farthest first."""
+        spacing = options.approach_waypoint_spacing
+        if spacing is None or options.pre_grasp_distance <= spacing:
+            return []
+        intervals = math.ceil(options.pre_grasp_distance / spacing)
+        return [
+            translate_pose_world(
+                grasp_xpos,
+                -approach_direction
+                * options.pre_grasp_distance
+                * (1.0 - index / intervals),
+            )
+            for index in range(1, intervals)
+        ]
 
     def _plan(
         self,

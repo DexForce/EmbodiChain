@@ -3763,6 +3763,37 @@ def test_pick_explicit_batched_object_pose_is_scene_independent() -> None:
     )
 
 
+def test_pick_approach_passes_through_evenly_spaced_poses() -> None:
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    semantics = ObjectSemantics(
+        affordance=Affordance(), geometry={}, label="object", entity_id="target"
+    )
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    generator.generate = Mock(wraps=generator.generate)
+    _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=GraspGoal(semantics=semantics),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=20),
+            skill_options=PickUpOptions(
+                fixed_object_to_eef=torch.eye(4),
+                pre_grasp_distance=0.15,
+                approach_waypoint_spacing=0.05,
+            ),
+        ),
+        _context(scene=_target_scene(object_pose, timestamp=0.0, version=0)),
+    )
+    targets = generator.generate.call_args.args[0]
+    heights = [round(float(target.xpos[0, 2, 3]), 6) for target in targets]
+    # Pre-grasp 15 cm above, two poses 5 cm apart on the way down, the grasp
+    # and the lift.
+    assert heights[:4] == pytest.approx([0.15, 0.10, 0.05, 0.0])
+    assert len(targets) == 5
+
+
 @pytest.mark.parametrize(
     ("follow_axis", "least_motion", "variant"),
     [

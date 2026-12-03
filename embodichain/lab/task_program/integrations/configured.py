@@ -1159,6 +1159,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "translation_distance",
                 "preshape_fraction",
                 "approach_along_grasp_axis",
+                "approach_waypoint_spacing",
                 "cartesian_lift",
                 "release_retreat_distance",
                 "push_approach_offset",
@@ -1205,6 +1206,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     *(
                         (
                             "approach_along_grasp_axis",
+                            "approach_waypoint_spacing",
                             "approach_tilts",
                             "initial_lift_height",
                             "cartesian_lift",
@@ -1267,6 +1269,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             kwargs["approach_along_grasp_axis"] = _boolean(
                 config["approach_along_grasp_axis"],
                 path=f"{path}.approach_along_grasp_axis",
+            )
+        if "approach_waypoint_spacing" in config:
+            kwargs["approach_waypoint_spacing"] = _real(
+                config["approach_waypoint_spacing"],
+                path=f"{path}.approach_waypoint_spacing",
+                minimum=0.0,
             )
         if "hand_interp_steps" in config:
             kwargs["hand_interp_steps"] = _integer(
