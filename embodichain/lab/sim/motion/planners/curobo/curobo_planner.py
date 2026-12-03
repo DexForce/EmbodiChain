@@ -478,6 +478,18 @@ class CuroboPlannerCfg(BasePlannerCfg):
     held_object_sphere_radius: float = field(default=0.05, kw_only=True)
     """Largest held-object sphere radius (m) the world voxel grid is padded for."""
 
+    pose_goal_configuration: str = field(default="planner", kw_only=True)
+    """How the arm configuration reaching an unconstrained pose goal is chosen.
+
+    ``"planner"`` (default) optimizes toward the pose from every IK solution
+    cuRobo finds and keeps the best trajectory, so near-equal configurations
+    can swap between otherwise identical runs. ``"nearest"`` first solves IK,
+    plans in joint space to the successful solution closest to the start
+    joints, then to the next distinct ones, and falls back to the default when
+    none is reachable. It applies to single-environment plans; constrained or
+    position/orientation-only segments keep the default.
+    """
+
     graph_planner_algorithm: str = field(default="rrt", kw_only=True)
     """Fallback route initializer: GPU ``"rrt"`` or legacy ``"prm"``.
 
@@ -1576,6 +1588,20 @@ class CuroboPlanner(BasePlanner):
                 f"cuRobo does not support move types {sorted(str(x) for x in unsupported)}.",
                 ValueError,
             )
+        goal_configuration = getattr(self.cfg, "pose_goal_configuration", "planner")
+        if goal_configuration not in ("planner", "nearest"):
+            logger.log_error(
+                "CuroboPlannerCfg.pose_goal_configuration must be 'planner' or "
+                f"'nearest', got {goal_configuration!r}.",
+                ValueError,
+            )
+        if (
+            goal_configuration == "nearest"
+            and MoveType.EEF_MOVE in move_types
+            and start.shape[0] == 1
+        ):
+            # Pose goals are reached through a joint goal chosen from IK.
+            move_types.add(MoveType.JOINT_MOVE)
         backends = {
             move_type: self._get_backend(
                 control_part,
@@ -1684,6 +1710,85 @@ class CuroboPlanner(BasePlanner):
             error = self._detach_payload(carrying.pop())
             if error is not None:
                 logger.log_warning(f"cuRobo held-object release failed: {error}")
+
+    _NEAREST_IK_CANDIDATES = 3
+    """Distinct IK solutions tried, nearest first, before the default pose plan."""
+
+    def _plan_pose_to_nearest_ik(
+        self,
+        goal: "Any",
+        current: torch.Tensor,
+        pose_backend: _CuroboBackend,
+        joint_backend: _CuroboBackend,
+        max_attempts: int,
+    ) -> tuple[Any, _CuroboBackend] | None:
+        """Reach a pose goal through the IK solution nearest the start joints.
+
+        Args:
+            goal: Native pose goal of ``pose_backend``.
+            current: Simulator-order start joints ``(1, dof)``.
+            pose_backend: Backend whose tool frame the goal refers to.
+            joint_backend: Joint-goal backend of the same control part.
+            max_attempts: Native planning attempts per joint goal.
+
+        Returns:
+            The successful native result and the backend that produced it, or
+            ``None`` when IK finds no solution or none of the nearest distinct
+            solutions is reachable, leaving the pose plan to the caller.
+        """
+        planner = pose_backend.planner
+        start = self._to_curobo_joint_state(current, pose_backend)
+        with (
+            self._planning_capture_scope(pose_backend),
+            torch.cuda.device(self._curobo_device),
+        ):
+            ik = planner.ik_solver.solve_pose(
+                goal,
+                return_seeds=int(planner.trajopt_solver.config.num_seeds),
+                current_state=start,
+            )
+        success = ik.success.reshape(-1)
+        if not bool(success.any()):
+            return None
+        dof = start.position.shape[-1]
+        solutions = ik.solution.reshape(-1, dof)[success]
+        distance = torch.linalg.vector_norm(
+            solutions - start.position.reshape(1, dof), dim=-1
+        )
+        # cuRobo order back to simulator order, as _to_curobo_joint_state maps it.
+        to_curobo = pose_backend.sim_to_curobo_col_idx
+        tried: list[torch.Tensor] = []
+        for index in torch.argsort(distance).tolist():
+            solution = solutions[index]
+            if any(torch.allclose(solution, other, atol=1e-2) for other in tried):
+                continue
+            tried.append(solution)
+            sim_goal = current[0].to(solution.device, dtype=solution.dtype).clone()
+            sim_goal[to_curobo] = solution
+            goal_state = self._to_curobo_joint_goal(sim_goal[None], joint_backend)
+            with (
+                self._planning_capture_scope(joint_backend),
+                torch.cuda.device(self._curobo_device),
+            ):
+                result = joint_backend.planner.plan_cspace(
+                    goal_state,
+                    self._to_curobo_joint_state(current, joint_backend),
+                    max_attempts=max_attempts,
+                    enable_graph_attempt=1,
+                )
+            if result is not None and bool(torch.as_tensor(result.success).any()):
+                logger.log_info(
+                    f"cuRobo reached the pose goal through IK solution "
+                    f"{len(tried)} by distance ({float(distance[index]):.3f} rad "
+                    f"from the start, {int(success.sum())} solutions)."
+                )
+                return result, joint_backend
+            if len(tried) >= self._NEAREST_IK_CANDIDATES:
+                break
+        logger.log_info(
+            "cuRobo found no reachable nearby IK solution; planning to the pose."
+        )
+        return None
 
     # ------------------------------------------------------------------
     # Profile / start resolution
@@ -3340,6 +3445,7 @@ class CuroboPlanner(BasePlanner):
                 # The remaining segments reach the contact that ends the hold.
                 self._release_held_object(carrying)
             backend = backends[target.move_type]
+            result_backend = backend
             constraint = (
                 None
                 if options.path_constraints is None
@@ -3369,20 +3475,37 @@ class CuroboPlanner(BasePlanner):
                         xpos[:, :3, :3] = target.xpos[:, :3, :3]
                 goal = self._to_curobo_pose_goal(xpos, backend, sim_base_pose_inv)
                 start_time = time.time()
-                capture_mode = self._planning_capture_scope(backend)
-                with (
-                    capture_mode,
-                    torch.cuda.device(self._curobo_device),
-                    self._pose_constraint_scope(backend, constraint),
+                nearest = None
+                if (
+                    getattr(self.cfg, "pose_goal_configuration", "planner") == "nearest"
+                    and constraint is None
+                    and modality == "pose"
+                    and MoveType.JOINT_MOVE in backends
                 ):
-                    v2_result = backend.planner.plan_pose(
+                    nearest = self._plan_pose_to_nearest_ik(
                         goal,
-                        current_state,
-                        max_attempts=max_attempts,
-                        # Keep direct-first planning for scalar and batched
-                        # calls, using graph routes only on subsequent attempts.
-                        enable_graph_attempt=1,
+                        current,
+                        backend,
+                        backends[MoveType.JOINT_MOVE],
+                        max_attempts,
                     )
+                if nearest is not None:
+                    v2_result, result_backend = nearest
+                else:
+                    capture_mode = self._planning_capture_scope(backend)
+                    with (
+                        capture_mode,
+                        torch.cuda.device(self._curobo_device),
+                        self._pose_constraint_scope(backend, constraint),
+                    ):
+                        v2_result = backend.planner.plan_pose(
+                            goal,
+                            current_state,
+                            max_attempts=max_attempts,
+                            # Keep direct-first planning for scalar and batched
+                            # calls, using graph routes only on subsequent attempts.
+                            enable_graph_attempt=1,
+                        )
                 logger.log_info(
                     f"cuRobo plan_pose segment {seg_idx} cost time: "
                     f"{time.time() - start_time:.4f}s"
@@ -3434,7 +3557,7 @@ class CuroboPlanner(BasePlanner):
                     seg_dt,
                     seg_velocities,
                     seg_accelerations,
-                ) = self._extract_segment(v2_result, backend)
+                ) = self._extract_segment(v2_result, result_backend)
                 if constraint is not None:
                     assert target.xpos is not None
                     with torch.cuda.device(self._curobo_device):

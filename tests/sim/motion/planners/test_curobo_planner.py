@@ -3417,3 +3417,55 @@ def test_motion_generator_binds_held_objects_only_for_a_supporting_planner():
     limited = generator.with_held_object_segments(bound, 1)
     assert limited.held_object_segments == 1 and bound.held_object_segments is None
     assert generator.with_held_object_segments(caller, 1) is caller
+
+
+def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    planner = object.__new__(CuroboPlanner)
+    planner._curobo_device = "cpu"
+    planner._planning_capture_scope = lambda backend: nullcontext()
+    planner._to_curobo_joint_state = lambda q, backend: SimpleNamespace(position=q)
+    planner._to_curobo_joint_goal = lambda q, backend: q
+    solutions = torch.tensor(
+        [[[3.0, 0.0], [1.0, 0.0], [1.001, 0.0], [2.0, 0.0], [0.5, 0.0], [9.0, 9.0]]]
+    )
+    ik = SimpleNamespace(
+        solution=solutions,
+        success=torch.tensor([[True, True, True, True, False, True]]),
+    )
+    goals = []
+
+    def plan_cspace(goal, start, **kwargs):
+        goals.append(goal[0, 1].item())
+        return SimpleNamespace(success=torch.tensor([goal[0, 1].item() == 2.0]))
+
+    pose_backend = SimpleNamespace(
+        planner=SimpleNamespace(
+            ik_solver=SimpleNamespace(solve_pose=lambda *a, **k: ik),
+            trajopt_solver=SimpleNamespace(config=SimpleNamespace(num_seeds=6)),
+        ),
+        sim_to_curobo_col_idx=torch.tensor([1, 0]),
+    )
+    joint_backend = SimpleNamespace(planner=SimpleNamespace(plan_cspace=plan_cspace))
+    start = torch.zeros(1, 2)
+
+    result, backend = planner._plan_pose_to_nearest_ik(
+        "goal", start, pose_backend, joint_backend, max_attempts=1
+    )
+
+    # Simulator order is the reverse of cuRobo order in this backend.
+    assert backend is joint_backend and bool(result.success.all())
+    assert goals == [1.0, 2.0]
+    goals.clear()
+    joint_backend.planner.plan_cspace = lambda goal, start, **kwargs: (
+        goals.append(goal[0, 1].item())
+        or SimpleNamespace(success=torch.tensor([False]))
+    )
+    assert (
+        planner._plan_pose_to_nearest_ik(
+            "goal", start, pose_backend, joint_backend, max_attempts=1
+        )
+        is None
+    )
+    # Nearest first, the near-duplicate skipped, the failed 0.5 never offered.
+    assert goals == [1.0, 2.0, 3.0]
