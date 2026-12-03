@@ -1186,7 +1186,10 @@ def config_to_cfg(
     record_episode_outcomes = config["env"].get(
         "record_episode_outcomes", env_cfg.record_episode_outcomes
     )
-    if record_episode_outcomes is not None and type(record_episode_outcomes) is not bool:
+    if (
+        record_episode_outcomes is not None
+        and type(record_episode_outcomes) is not bool
+    ):
         raise TypeError("env.record_episode_outcomes must be a bool or None.")
     env_cfg.record_episode_outcomes = record_episode_outcomes
     task_instruction = config["env"].get("task_instruction")

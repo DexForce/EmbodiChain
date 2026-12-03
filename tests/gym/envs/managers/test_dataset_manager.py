@@ -523,6 +523,7 @@ def test_automatic_and_manual_reset_report_ownership():
         {"episode_outcome": {"identity": {"row": i}, "persistence": None}}
         for i in range(3)
     ]
+
     def record_receipts(*, mode, env_ids):
         assert mode == "save"
         return {row: [f"episode-{row}"] for row in env_ids.tolist()}

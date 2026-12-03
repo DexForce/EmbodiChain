@@ -189,9 +189,9 @@ def _clone_outcome_value(
             cloned: dict[Any, Any] = {}
             memo[obj_id] = cloned
             for key, item in node.items():
-                cloned[
-                    key if _type(key) in _immutable else clone_node(key)
-                ] = item if _type(item) in _immutable else clone_node(item)
+                cloned[key if _type(key) in _immutable else clone_node(key)] = (
+                    item if _type(item) in _immutable else clone_node(item)
+                )
             return cloned
         if node_type is list:
             cloned_list: list[Any] = []
@@ -206,8 +206,7 @@ def _clone_outcome_value(
                 return node
             memo[obj_id] = _in_progress
             items = [
-                item if _type(item) in _immutable else clone_node(item)
-                for item in node
+                item if _type(item) in _immutable else clone_node(item) for item in node
             ]
             if all(a is b for a, b in zip(items, node)):
                 memo[obj_id] = node
@@ -2208,9 +2207,15 @@ class EmbodiedEnv(BaseEnv):
 
         def build_outcome(*, clone_payloads: bool) -> dict[str, Any]:
             physical: dict[str, Any] = {
-                "objective": _clone_outcome_value(objective) if clone_payloads else None,
-                "conditions": _clone_outcome_value(conditions) if clone_payloads else None,
-                "final_acceptance": _clone_outcome_value(final) if clone_payloads else None,
+                "objective": (
+                    _clone_outcome_value(objective) if clone_payloads else None
+                ),
+                "conditions": (
+                    _clone_outcome_value(conditions) if clone_payloads else None
+                ),
+                "final_acceptance": (
+                    _clone_outcome_value(final) if clone_payloads else None
+                ),
             }
             if clone_payloads and progress_mgr is not None:
                 physical["stage_progress"] = _clone_outcome_value(
@@ -2550,9 +2555,7 @@ class EmbodiedEnv(BaseEnv):
                         if isinstance(functor_cfg.func, record_camera_data):
                             recordable_ids = get_valid_recording_ids()
                             if save_data and recordable_ids.numel():
-                                functor_cfg.func.save_and_clear(
-                                    env_ids=recordable_ids
-                                )
+                                functor_cfg.func.save_and_clear(env_ids=recordable_ids)
                             discard_ids = (
                                 env_ids_to_process[
                                     ~torch.isin(env_ids_to_process, recordable_ids)

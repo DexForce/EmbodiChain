@@ -1639,7 +1639,9 @@ def test_push_interval_countdown_matches_naive_and_invalidates_on_external_write
         env.sim_cfg = SimpleNamespace(physics_dt=0.005)
         env.sim = SimpleNamespace(device=torch.device("cpu"))
         env._locomotion_generator = torch.Generator(device="cpu").manual_seed(123)
-        env._push_remaining = torch.tensor([0.10, 0.25, 0.50, 1.00], dtype=torch.float32)
+        env._push_remaining = torch.tensor(
+            [0.10, 0.25, 0.50, 1.00], dtype=torch.float32
+        )
         env._push_steps_until_check = 0
         env._push_remaining_tracked = None
         env._push_remaining_version = None
@@ -1651,7 +1653,13 @@ def test_push_interval_countdown_matches_naive_and_invalidates_on_external_write
         step_idx = [0]
 
         def set_state(**kwargs):
-            pushes.append((step_idx[0], kwargs["env_ids"].tolist(), kwargs["root_velocity"].clone()))
+            pushes.append(
+                (
+                    step_idx[0],
+                    kwargs["env_ids"].tolist(),
+                    kwargs["root_velocity"].clone(),
+                )
+            )
 
         env.robot = SimpleNamespace(
             body_data=SimpleNamespace(root_vel=root_vel), set_state=set_state

@@ -1135,7 +1135,11 @@ def test_outcome_clone_preserves_isolation_aliasing_cycles_and_custom_types() ->
     report0["physical"]["objective"] = {"mutated": 1}
     report0["acceptance"]["accepted"] = False
     report0["termination"]["reason"] = "tampered"
-    report0["persistence"] = {"dataset_selected": True, "dataset": ["x"], "trajectory": None}
+    report0["persistence"] = {
+        "dataset_selected": True,
+        "dataset": ["x"],
+        "trajectory": None,
+    }
     assert sealed0["identity"]["episode"] != -99
     assert sealed0["execution"]["segments"] == []
     assert sealed0["physical"]["objective"] is None
@@ -1161,7 +1165,10 @@ def test_outcome_clone_preserves_isolation_aliasing_cycles_and_custom_types() ->
     cloned1 = already_reports[1]
     assert cloned1 == existing
     assert cloned1["identity"]["custom_ref"] is cloned1["custom_section"]["alias"]
-    assert cloned1["identity"]["custom_ref"] is cloned1["custom_section"]["tuple_with_mutable"][0]
+    assert (
+        cloned1["identity"]["custom_ref"]
+        is cloned1["custom_section"]["tuple_with_mutable"][0]
+    )
     assert cloned1["identity"]["custom_ref"] is not shared
     cloned1["identity"]["custom_ref"]["flag"] = 999
     cloned1["identity"]["custom_ref"]["items"].append(30)
@@ -1193,7 +1200,13 @@ def test_outcome_clone_preserves_isolation_aliasing_cycles_and_custom_types() ->
 
     custom = CustomDict(a=1)
     tensor = torch.tensor([1.0, 2.0])
-    payload = {"plain": shared, "plain_alias": shared, "custom": custom, "custom_alias": custom, "t": tensor}
+    payload = {
+        "plain": shared,
+        "plain_alias": shared,
+        "custom": custom,
+        "custom_alias": custom,
+        "t": tensor,
+    }
     cloned_payload = _clone_outcome_value(payload)
     assert isinstance(cloned_payload["custom"], CustomDict)
     assert cloned_payload["custom"] is cloned_payload["custom_alias"]

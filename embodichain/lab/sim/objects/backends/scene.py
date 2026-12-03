@@ -722,29 +722,45 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         self._copy_root_pose(scratch, root_pose)
 
     def _pose_read_buffer(self, output: torch.Tensor) -> torch.Tensor:
-        stream = torch.cuda.current_stream(self.device) if self.device.type == "cuda" else None
+        stream = (
+            torch.cuda.current_stream(self.device)
+            if self.device.type == "cuda"
+            else None
+        )
         scratch = self._root_pose_scratch
-        if (scratch is None or scratch.shape != output.shape
-                or stream != self._root_pose_stream):
+        if (
+            scratch is None
+            or scratch.shape != output.shape
+            or stream != self._root_pose_stream
+        ):
             with torch.inference_mode(False):
-                scratch = torch.empty_like(output, dtype=torch.float32, device=self.device)
+                scratch = torch.empty_like(
+                    output, dtype=torch.float32, device=self.device
+                )
             self._root_pose_scratch = scratch
             self._root_pose_stream = stream
         return scratch
 
     @staticmethod
     def _copy_root_pose(source: torch.Tensor, output: torch.Tensor) -> None:
-        if (torch.is_inference_mode_enabled() and output.device == source.device
-                and output.dtype == source.dtype and output.is_contiguous()
-                and output.data_ptr() != source.data_ptr()):
+        if (
+            torch.is_inference_mode_enabled()
+            and output.device == source.device
+            and output.dtype == source.dtype
+            and output.is_contiguous()
+            and output.data_ptr() != source.data_ptr()
+        ):
             torch.cat((source[..., 4:], source[..., :4]), dim=-1, out=output)
         else:
             output[..., :3].copy_(source[..., 4:])
             output[..., 3:].copy_(source[..., :4])
 
     def fetch_root_pose(self, data: torch.Tensor) -> torch.Tensor:
-        if (self.device.type == "cuda" and self.is_newton_backend
-                and torch.is_inference_mode_enabled()):
+        if (
+            self.device.type == "cuda"
+            and self.is_newton_backend
+            and torch.is_inference_mode_enabled()
+        ):
             batch_pose = self._pose_read_buffer(data)
             _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
             self._copy_root_pose(batch_pose, data)

@@ -543,9 +543,9 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     else None
                 )
                 self._observation_cache = None
-                remaining[ids] = torch.empty(
-                    ids.numel(), device=self.device
-                ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+                remaining[ids] = torch.empty(ids.numel(), device=self.device).uniform_(
+                    10.0, 15.0, generator=self._locomotion_generator
+                )
             if remaining.numel() > 0 and not remaining.is_inference():
                 min_remaining = float(remaining.min().item())
                 self._push_steps_until_check = max(
@@ -787,9 +787,9 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             and not remaining.is_inference()
             and remaining._version == tracked_version
         )
-        remaining[ids] = torch.empty(
-            ids.numel(), device=self.device
-        ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+        remaining[ids] = torch.empty(ids.numel(), device=self.device).uniform_(
+            10.0, 15.0, generator=self._locomotion_generator
+        )
         if was_valid:
             self._push_steps_until_check = min(
                 getattr(self, "_push_steps_until_check", 0),

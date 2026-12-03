@@ -69,12 +69,14 @@ def test_default_record_episode_outcomes_preserves_legacy_config_hash() -> None:
 
 def test_record_episode_outcomes_type_validation() -> None:
     assert BaseEnv._cfg_record_episode_outcomes(EnvCfg()) is True
-    assert BaseEnv._cfg_record_episode_outcomes(
-        EnvCfg(record_episode_outcomes=True)
-    ) is True
-    assert BaseEnv._cfg_record_episode_outcomes(
-        EnvCfg(record_episode_outcomes=False)
-    ) is False
+    assert (
+        BaseEnv._cfg_record_episode_outcomes(EnvCfg(record_episode_outcomes=True))
+        is True
+    )
+    assert (
+        BaseEnv._cfg_record_episode_outcomes(EnvCfg(record_episode_outcomes=False))
+        is False
+    )
     for invalid in (0, 1, "false", []):
         with pytest.raises(TypeError, match="record_episode_outcomes"):
             BaseEnv._cfg_record_episode_outcomes(
@@ -270,7 +272,9 @@ class _HarnessEnv(EmbodiedEnv):
         return super()._seal_episode_outcome(*args, **kwargs)
 
 
-def test_disabled_outcomes_skips_step_and_reset_sealing_while_preserving_rl_tensors() -> None:
+def test_disabled_outcomes_skips_step_and_reset_sealing_while_preserving_rl_tensors() -> (
+    None
+):
     default_env = _HarnessEnv(record_episode_outcomes=None)
     fast_env = _HarnessEnv(record_episode_outcomes=False)
 

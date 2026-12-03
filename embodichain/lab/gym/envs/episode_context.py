@@ -134,7 +134,9 @@ class EpisodeContext:
             values and (min(values) < 0 or max(values) >= self._count)
         ):
             raise ValueError("Environment IDs must be unique valid rows.")
-        return torch.tensor(values, device=self._device, dtype=torch.long), tuple(values)
+        return torch.tensor(values, device=self._device, dtype=torch.long), tuple(
+            values
+        )
 
     def _ids(
         self, env_ids: Sequence[int] | torch.Tensor | slice | None
