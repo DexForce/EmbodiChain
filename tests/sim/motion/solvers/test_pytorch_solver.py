@@ -163,6 +163,7 @@ def _wide_limit_solver(
     solver._seed_sampler = None
     solver._solution_selection = "nearest"
     solver._wrap_to_seed = wrap
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
     solver.ik_nearest_weight = torch.ones(1)
     solver.lower_qpos_limits = torch.tensor([-10.0])
     solver.upper_qpos_limits = torch.tensor([10.0])
@@ -200,6 +201,7 @@ def test_continuous_path_selection_compares_whole_turn_equivalents(wrap) -> None
     solver.device = torch.device("cpu")
     solver.dof = 1
     solver._wrap_to_seed = wrap
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
     solver.ik_nearest_weight = torch.ones(1)
     solver.lower_qpos_limits = torch.tensor([-10.0])
     solver.upper_qpos_limits = torch.tensor([10.0])
@@ -216,9 +218,55 @@ def test_continuous_path_selection_compares_whole_turn_equivalents(wrap) -> None
 
 
 @pytest.mark.no_sim
+def test_whole_turn_wrap_leaves_prismatic_joints_unchanged() -> None:
+    """Only revolute joints of the chain are shifted by whole turns."""
+    import pytorch_kinematics as pk
+
+    chain = pk.build_serial_chain_from_urdf(
+        '<robot name="r"><link name="a"/><link name="b"/><link name="c"/>'
+        '<joint name="turn" type="revolute"><parent link="a"/><child link="b"/>'
+        '<axis xyz="0 0 1"/><limit lower="-10" upper="10" effort="1" velocity="1"/>'
+        '</joint><joint name="slide" type="prismatic"><parent link="b"/>'
+        '<child link="c"/><axis xyz="1 0 0"/>'
+        '<limit lower="-4" upper="4" effort="1" velocity="1"/></joint></robot>',
+        "c",
+    )
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.pk_serial_chain = chain
+    solver._wrap_to_seed = True
+    solver.lower_qpos_limits = torch.tensor([-10.0, -4.0])
+    solver.upper_qpos_limits = torch.tensor([10.0, 4.0])
+
+    wrapped = solver._wrap_candidates_to_reference(
+        torch.tensor([[-3.0, -3.0]]), torch.tensor([[3.0, 3.0]])
+    )
+
+    assert solver.get_periodic_joint_mask().tolist() == [True, False]
+    torch.testing.assert_close(wrapped, torch.tensor([[-3.0 + 2.0 * torch.pi, -3.0]]))
+
+
+@pytest.mark.no_sim
+def test_whole_turn_wrap_option_is_keyword_only() -> None:
+    """The option keeps the positional order of the existing seed-selection fields."""
+    import inspect
+
+    parameters = inspect.signature(PytorchSolverCfg).parameters
+    positional = [
+        name
+        for name, parameter in parameters.items()
+        if parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    ]
+    assert parameters["ik_wrap_to_seed"].kind is inspect.Parameter.KEYWORD_ONLY
+    index = positional.index("ik_solution_selection")
+    assert positional[index + 1] == "enable_seed_selection"
+
+
+@pytest.mark.no_sim
 def test_whole_turn_wrap_keeps_joints_limited_to_one_turn() -> None:
     solver = object.__new__(PytorchSolver)
     solver._wrap_to_seed = True
+    solver._periodic_joint_mask = torch.ones(2, dtype=torch.bool)
     solver.lower_qpos_limits = torch.tensor([-3.2, -10.0])
     solver.upper_qpos_limits = torch.tensor([3.2, 10.0])
 

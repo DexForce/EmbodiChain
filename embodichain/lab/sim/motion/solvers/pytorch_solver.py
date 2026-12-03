@@ -21,6 +21,7 @@ import torch
 
 from typing import Union, Tuple, TYPE_CHECKING
 from copy import deepcopy
+from dataclasses import field
 
 from embodichain.utils import configclass, logger
 from embodichain.utils.math import inv_transform
@@ -96,7 +97,7 @@ class PytorchSolverCfg(SolverCfg):
     returns the best-conditioned posture instead of the first/nearest one.
     """
 
-    ik_wrap_to_seed: bool = False
+    ik_wrap_to_seed: bool = field(default=False, kw_only=True)
     """Compare IK candidates at the whole-turn equivalent angles nearest the seed.
 
     Candidates are folded into ``[-pi, pi]`` before the ``"nearest"`` comparison. On a
@@ -106,8 +107,9 @@ class PytorchSolverCfg(SolverCfg):
     selected for nearly the same pose. When enabled, each candidate is shifted by whole
     turns to the equivalent angle nearest the seed (nearest the previous waypoint in
     continuous path selection) before the distance is measured, and that equivalent is
-    returned. Joints whose limit range is at most one turn and shifts that would leave the
-    limits are unchanged. ``False`` (default) keeps the folded comparison.
+    returned (see :meth:`BaseSolver.nearest_periodic_equivalents`). Prismatic joints, joints
+    whose limit range is at most one turn and shifts that would leave the limits are
+    unchanged. ``False`` (default) keeps the folded comparison. Keyword-only.
     """
 
     enable_seed_selection: bool = False
@@ -459,16 +461,7 @@ class PytorchSolver(BaseSolver):
         """
         if not self._wrap_to_seed:
             return candidates
-        lower = self.lower_qpos_limits.to(candidates.device, candidates.dtype)
-        upper = self.upper_qpos_limits.to(candidates.device, candidates.dtype)
-        turn = 2.0 * torch.pi
-        reference = reference.to(candidates.device, candidates.dtype)
-        shifted = candidates + torch.round((reference - candidates) / turn) * turn
-        shifted = torch.where(shifted > upper, shifted - turn, shifted)
-        shifted = torch.where(shifted < lower, shifted + turn, shifted)
-        keep = ((upper - lower) > turn + 1e-6) & (shifted >= lower) & (shifted <= upper)
-        keep = keep & torch.isfinite(shifted)
-        return torch.where(keep, shifted, candidates)
+        return self.nearest_periodic_equivalents(candidates, reference)
 
     @ensure_pose_shape
     def get_ik(

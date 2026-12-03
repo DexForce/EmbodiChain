@@ -160,6 +160,25 @@ implementation; aggregation stays in the consuming layer.
 .. automodule:: embodichain.compute.kinematics.manipulability
    :members:
 
+Whole-turn joint equivalents
+----------------------------
+
+A revolute joint whose limits span more than one turn reaches the same pose at
+several angles. ``nearest_periodic_equivalents`` moves each such joint to the
+equivalent nearest a reference posture (an IK seed or the previous path
+waypoint) within its limits, and leaves prismatic joints unchanged. IK backends
+call it through ``BaseSolver.nearest_periodic_equivalents`` before ranking
+candidates by joint distance.
+
+.. currentmodule:: embodichain.compute.kinematics
+
+.. autosummary::
+
+   nearest_periodic_equivalents
+
+.. automodule:: embodichain.compute.kinematics.periodic
+   :members:
+
 Migration
 ---------
 

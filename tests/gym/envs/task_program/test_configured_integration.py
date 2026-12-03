@@ -5678,6 +5678,13 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
     assert pick.least_motion_candidates == 8
     assert pick.grasp_variant == "original"
     assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
+    # An empty list keeps every weight at 1, as PickUpOptions' empty tuple does.
+    assert (
+        _decode_skill_options(
+            {"kind": "pick_up", "joint_motion_weights": []}, path="options"
+        ).joint_motion_weights
+        == ()
+    )
     assert handover.receive_prefer_least_joint_motion is True
     assert handover.receive_prefer_least_joint_motion_within_pair is True
     inactive_pick = _canonical_value(PickUpOptions())["fields"]

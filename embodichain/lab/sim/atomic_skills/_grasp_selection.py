@@ -327,15 +327,23 @@ def _reachable_label_groups(
     order: torch.Tensor,
     object_pose: torch.Tensor,
     capacity: int,
-    feasible: Callable[[torch.Tensor], torch.Tensor],
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Keep the reachable sides of the first reachable groups in each row."""
+    feasible: Callable[
+        [torch.Tensor], torch.Tensor | tuple[torch.Tensor, torch.Tensor]
+    ],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
+    """Keep the reachable sides of the first reachable groups in each row.
+
+    When ``feasible`` also returns the joint travel of the TCPs it screened, that
+    travel is kept for the same group sides (``inf`` where unreachable); otherwise
+    the fourth result is ``None``.
+    """
     batch, group_count, side_count = order.shape
     ranks = order.new_full((batch, capacity), -1)
     ids = order.new_full((batch, capacity, side_count), -1)
     poses = torch.eye(4).to(object_pose).repeat(batch, capacity, side_count, 1, 1)
+    screened = None
     if not len(local) or not group_count:
-        return ranks, ids, poses
+        return ranks, ids, poses, screened
     counts = order.new_zeros(batch)
     # Rows may have different lengths, or a missing group before a valid one.
     group_indices = torch.arange(group_count, device=order.device)
@@ -345,7 +353,11 @@ def _reachable_label_groups(
     for offset in range(0, group_count, chunk):
         block = order[:, offset : offset + chunk]
         world = object_pose[:, None, None] @ local[block.clamp_min(0)]
-        ok = (block >= 0) & feasible(world.flatten(1, 2)).reshape_as(block)
+        result = feasible(world.flatten(1, 2))
+        travel = None
+        if isinstance(result, tuple):
+            result, travel = result
+        ok = (block >= 0) & result.reshape_as(block)
         reachable = ok.any(-1)
         slots = counts[:, None] + reachable.long().cumsum(1) - 1
         rows, cols = torch.where(reachable & (slots < capacity))
@@ -353,10 +365,16 @@ def _reachable_label_groups(
         ranks[rows, dest] = offset + cols
         ids[rows, dest] = block[rows, cols].masked_fill(~ok[rows, cols], -1)
         poses[rows, dest] = world[rows, cols]
+        if travel is not None:
+            if screened is None:
+                screened = torch.full(ids.shape, torch.inf).to(poses)
+            travel = travel.reshape(block.shape).to(poses)
+            travel = travel.masked_fill(~ok | ~torch.isfinite(travel), torch.inf)
+            screened[rows, dest] = travel[rows, cols]
         counts += reachable.sum(1)
         if ((counts >= capacity) | (last < offset + chunk)).all():
             break
-    return ranks, ids, poses
+    return ranks, ids, poses, screened
 
 
 def _label_motion_cost(
@@ -369,6 +387,40 @@ def _label_motion_cost(
     return cost.masked_fill(~torch.isfinite(cost), torch.inf)
 
 
+def motion_ranked_costs(
+    costs: torch.Tensor,
+    eligible: torch.Tensor,
+    shortlist: torch.Tensor,
+    travel: torch.Tensor,
+) -> torch.Tensor:
+    """Costs that put the shortlisted candidates in joint-travel order ahead of the rest.
+
+    Eligible candidates are ordered in three groups: shortlisted ones with a finite
+    ``travel`` (by travel), shortlisted ones whose travel is not finite, then the other
+    eligible ones. Within a group and for equal travel, ``costs`` decides, then the
+    candidate index. Each eligible candidate gets its position in this order as cost, so
+    the order does not depend on the travel's scale; ineligible candidates keep
+    ``costs``. All tensors are ``(B, N)``.
+    """
+    base = costs.masked_fill(~eligible, torch.inf).argsort(dim=1, stable=True)
+    position = torch.arange(costs.shape[1], device=costs.device).expand_as(base)
+    reachable = eligible.gather(1, base)
+    listed = reachable & shortlist.gather(1, base)
+    step = travel.to(costs.dtype).gather(1, base)
+    measured = listed & torch.isfinite(step)
+    group = torch.where(
+        measured, 0, torch.where(listed, 1, torch.where(reachable, 2, 3))
+    )
+    by_travel = torch.where(measured, step, torch.zeros_like(step)).argsort(
+        dim=1, stable=True
+    )
+    order = base.gather(1, by_travel)
+    order = order.gather(1, group.gather(1, by_travel).argsort(dim=1, stable=True))
+    rank = torch.empty_like(order)
+    rank.scatter_(1, order, position)
+    return torch.where(eligible, rank.to(costs.dtype), costs)
+
+
 def _preferred_label_sides(
     ids: torch.Tensor,
     poses: torch.Tensor,
@@ -376,8 +428,13 @@ def _preferred_label_sides(
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None,
     travel: torch.Tensor | None,
     side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None,
+    screened: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Compare certified sides within each group, independently of other groups."""
+    """Compare certified sides within each group, independently of other groups.
+
+    ``screened`` is the joint travel recorded while screening the groups; when given,
+    it is used instead of calling ``tie_break_cost`` or ``side_motion_cost``.
+    """
     sides = torch.zeros_like(ids[..., 0])
     if ids.shape[-1] == 1:
         return sides
@@ -389,6 +446,8 @@ def _preferred_label_sides(
         # Reuse the shortlist's travel values for side selection.
         both = both[:, prefix:]
         poses = poses[:, prefix:]
+        if screened is not None:
+            screened = screened[:, prefix:]
         remaining = mirrored[:, prefix:]
         tie_break_cost = None
     else:
@@ -413,7 +472,11 @@ def _preferred_label_sides(
     if evaluate is not None:
         columns = compare.any(0)
         if columns.any():
-            cost = _label_motion_cost(poses[:, columns], evaluate)
+            cost = (
+                screened[:, columns]
+                if screened is not None
+                else _label_motion_cost(poses[:, columns], evaluate)
+            )
             remaining[:, columns] |= compare[:, columns] & (cost[..., 1] < cost[..., 0])
     return mirrored.long()
 
@@ -599,6 +662,11 @@ def select_ranked_grasp(
     order. Collision rejection tries the other reachable label in the same
     group before eliminating it. Groups beyond the motion shortlist use
     ``side_motion_cost`` when supplied and the wrist angle otherwise.
+
+    ``feasible`` may return ``(reachable, travel)`` instead of a mask, where
+    ``travel`` is the joint travel that ``motion_cost``, ``tie_break_cost`` and
+    ``side_motion_cost`` would give those TCPs, measured from the IK solutions of the
+    screening itself. The travel is then reused and those callables are not called.
     """
     local, order, cache_key = labels
     paired = order.ndim == 3
@@ -618,7 +686,7 @@ def select_ranked_grasp(
     if motion_cost is not None:
         limit = max(limit, motion_candidates)
     capacity = max(1, min(limit, order.shape[1]))
-    ranks, ids, poses = _reachable_label_groups(
+    ranks, ids, poses, screened = _reachable_label_groups(
         local, order, object_pose, capacity, feasible
     )
     eligible = (ids >= 0).any(-1)
@@ -626,10 +694,14 @@ def select_ranked_grasp(
     travel = None
     compared = min(motion_candidates, capacity)
     if motion_cost is not None and eligible.any():
-        travel = _label_motion_cost(poses[:, :compared], motion_cost)
+        travel = (
+            screened[:, :compared]
+            if screened is not None
+            else _label_motion_cost(poses[:, :compared], motion_cost)
+        )
 
     sides = _preferred_label_sides(
-        ids, poses, reference_pose, tie_break_cost, travel, side_motion_cost
+        ids, poses, reference_pose, tie_break_cost, travel, side_motion_cost, screened
     )
     rows = torch.arange(len(object_pose), device=order.device)
     groups = torch.arange(capacity, device=order.device)
@@ -649,11 +721,14 @@ def select_ranked_grasp(
             match_sides = difference.argmin(-1)
             match_poses = poses[rows[:, None], groups, match_sides]
     if travel is not None:
-        motion = travel[:, :compared].gather(2, sides[:, :compared, None]).squeeze(-1)
-        # Preserve the cache-rank tie breaker of flat physical-label shortlists.
-        motion = motion.nan_to_num(nan=1.0e6, posinf=1.0e6, neginf=1.0e6)
-        costs = torch.where(eligible, 1.0e7 + costs, costs)
-        costs[:, :compared] = motion + 1.0e-6 * ranks[:, :compared]
+        motion = torch.full_like(costs, torch.inf)
+        motion[:, :compared] = (
+            travel[:, :compared].gather(2, sides[:, :compared, None]).squeeze(-1)
+        )
+        shortlist = torch.zeros_like(eligible)
+        shortlist[:, :compared] = True
+        # Cache rank breaks equal travel and orders the groups beyond the shortlist.
+        costs = motion_ranked_costs(costs, eligible, shortlist, motion)
 
     while True:
         sample = _sample_pose_candidates(
@@ -746,10 +821,17 @@ def reachable_path(
     start_qpos: torch.Tensor,
     env_ids: torch.Tensor | None,
     waypoints: Iterable[torch.Tensor],
-) -> torch.Tensor:
-    """Continue batch IK from approach to grasp and across skill-specific waypoints."""
+    *,
+    return_joints: bool = False,
+) -> torch.Tensor | tuple[torch.Tensor, list[torch.Tensor]]:
+    """Continue batch IK from approach to grasp and across skill-specific waypoints.
+
+    With ``return_joints`` also return the joint solution ``(B, M, dof)`` at each
+    waypoint (valid where the path is feasible).
+    """
     seed = start_qpos[:, None, :]
     feasible = torch.ones_like(seed[..., 0], dtype=torch.bool)
+    joints_per_waypoint = []
     for poses in waypoints:
         seed = seed.expand(-1, poses.shape[1], -1)
         ok, joints = robot.compute_batch_ik(
@@ -760,6 +842,9 @@ def reachable_path(
         )
         feasible = feasible & ok.reshape(poses.shape[:2]).bool()
         seed = torch.where(feasible[..., None], joints.reshape_as(seed), seed)
+        joints_per_waypoint.append(seed)
+    if return_joints:
+        return feasible, joints_per_waypoint
     return feasible
 
 

@@ -2313,15 +2313,30 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             seed = context.last_qpos[:, list(arm.joint_ids)]
             motions = [target @ pose_inv(object_pose) for target in follow_targets]
 
-            def feasible(poses: torch.Tensor) -> torch.Tensor:
+            measure = least_motion or least_motion_within_pair
+
+            def feasible(
+                poses: torch.Tensor,
+            ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
                 approach = offset_pose(poses, -pre_grasp_distance * poses[..., :3, 2])
-                return reachable_path(
+                result = reachable_path(
                     self.robot,
                     arm.control_part,
                     seed,
                     context.env_ids,
                     [approach, poses, *(m[:, None] @ poses for m in motions)],
+                    **({"return_joints": True} if measure else {}),
                 )
+                if not measure:
+                    return result
+                # Reuse the screening's pre-grasp and grasp solutions as ``travel``
+                # would solve them.
+                ok, (pre_qpos, grasp_qpos, *_) = result
+                start = seed[:, None, :].to(pre_qpos)
+                cost = (pre_qpos - start).abs().sum(-1) + (
+                    grasp_qpos - pre_qpos
+                ).abs().sum(-1)
+                return ok, torch.where(ok, cost, torch.full_like(cost, torch.inf))
 
             def travel(poses: torch.Tensor) -> torch.Tensor:
                 count = poses.shape[1]

@@ -100,8 +100,11 @@ to the preceding selected posture under `ik_nearest_weight`; this continuous
 path selection is independent of its ordinary per-target
 `ik_solution_selection` policy. Both nearest comparisons fold candidates into
 `[-pi, pi]`; opt-in `PytorchSolverCfg.ik_wrap_to_seed` compares and returns the
-whole-turn equivalent nearest the seed or previous waypoint on joints whose
-limits exceed one turn, so a joint near `+-pi` keeps its branch.
+whole-turn equivalent nearest the seed or previous waypoint on revolute joints
+whose limits exceed one turn, so a joint near `+-pi` keeps its branch. The rule
+is the pure `compute.kinematics.nearest_periodic_equivalents`, applied through
+`BaseSolver.nearest_periodic_equivalents` with the chain's joint types; other
+backends can adopt it the same way.
 
 ## Computation and state ownership
 
