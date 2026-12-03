@@ -283,6 +283,41 @@ def _fit_object(
     }
 
 
+_FLOOR_Z = 0.0
+"""Height of the ground plane, which the room floor shows, in the world frame."""
+
+
+def _beside_table(
+    centre: Any, generated: tuple[Any, Any], calibrated: tuple[Any, Any]
+) -> Any:
+    """Move a point with the table from its generated to its calibrated footprint.
+
+    Per horizontal axis, a point beyond a table edge keeps its distance from
+    that edge, and a point within the table keeps its fraction of the width.
+
+    Args:
+        centre: Generated XY point.
+        generated: Generated table footprint ``(low_xy, high_xy)``.
+        calibrated: Calibrated table footprint ``(low_xy, high_xy)``.
+
+    Returns:
+        The calibrated XY point.
+    """
+    import numpy as np
+
+    (low, high), (new_low, new_high) = generated, calibrated
+    fraction = (centre - low) / np.maximum(high - low, 1e-9)
+    return np.where(
+        centre > high,
+        new_high + centre - high,
+        np.where(
+            centre < low,
+            new_low + centre - low,
+            new_low + fraction * (new_high - new_low),
+        ),
+    )
+
+
 def calibrate_scene(
     data: dict[str, Any],
     export: Path,
@@ -304,22 +339,9 @@ def calibrate_scene(
         The calibrated export and a ``reference_layout`` report.
 
     Raises:
-        ValueError: An object lacks a mask, the scene contains floor-supported
-            objects or articulations, or the table is missing or misaligned.
+        ValueError: A tabletop object lacks a mask, the scene contains
+            articulations, or the table is missing or misaligned.
     """
-    # Supporting floor objects requires a floor plane calibrated in the same
-    # world frame as the camera, then fitting each object to its own support.
-    floor_uids = sorted(
-        entry["uid"]
-        for entry in data.get("rigid_object", [])
-        if entry.get("placement_support") == "floor"
-    )
-    if floor_uids:
-        raise ValueError(
-            "Source calibration only supports tabletop objects. "
-            f"Floor-supported objects: {', '.join(floor_uids)}."
-        )
-
     import numpy as np
     from scipy.spatial.transform import Rotation
     from ._run_binding import _EULER
@@ -383,6 +405,9 @@ def calibrate_scene(
     scale = np.asarray(table.get("body_scale", [1, 1, 1]), dtype=float)
     # body_scale is authored in the export's Y-up axes: (x, height, depth).
     table["body_scale"] = (scale * factor[[0, 2, 1]]).tolist()
+    generated = body @ world_rotation.T + yaw @ np.asarray(
+        table.get("init_pos", [0, 0, 0]), dtype=float
+    )
     vertices = (body * factor) @ world_rotation.T
     low, high = vertices.min(axis=0), vertices.max(axis=0)
     table["init_pos"] = [
@@ -399,7 +424,31 @@ def calibrate_scene(
     if collision.approximation == "convex_decomposition":
         collision.acd_method = "vhacd"
     table["shape"]["collision"] = collision.to_dict()
+    edges = (
+        (generated.min(axis=0)[:2], generated.max(axis=0)[:2]),
+        (
+            low[:2] + np.asarray(table["init_pos"][:2]),
+            high[:2] + np.asarray(table["init_pos"][:2]),
+        ),
+    )
     for entry in result.get("rigid_object", []):
+        if entry.get("placement_support") == "floor":
+            # A floor object is often cut off by the image border, so its mask
+            # does not give its size. It keeps its generated size and its place
+            # beside the table, and stands on the ground plane.
+            vertices = _world_vertices(entry, export, yaw)
+            middle = (vertices.min(axis=0) + vertices.max(axis=0)) / 2
+            centre = yaw @ np.asarray(entry["init_pos"], dtype=float) + middle
+            position = [
+                *(_beside_table(centre[:2], *edges) - middle[:2]),
+                _FLOOR_Z + clearance - vertices[:, 2].min(),
+            ]
+            entry["init_rot"] = oriented(entry)
+            entry["init_pos"] = [float(value) for value in position]
+            report["objects"].append(
+                {"uid": entry["uid"], "position": entry["init_pos"], "scale": 1.0}
+            )
+            continue
         mask = masks / f"{entry['uid']}_mask.png"
         if not mask.is_file():
             raise ValueError(f"No image mask for calibrated object {entry['uid']!r}")

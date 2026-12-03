@@ -211,22 +211,42 @@ def test_calibration_requires_a_mask_for_every_object(tmp_path: Path) -> None:
         calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
 
 
-def test_calibration_rejects_floor_objects_before_reading_assets(
+def test_floor_object_keeps_its_size_and_place_beside_the_table(
     tmp_path: Path,
 ) -> None:
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
+    trimesh.creation.box(extents=[0.2, 0.4, 0.2]).export(tmp_path / "bin.glb")
+    # The generated 2.0 x 1.6 m table stands at the origin; a 40 cm bin stands
+    # on the floor 20 cm beyond its +X edge. No mask is needed for it: the
+    # image border often cuts a floor object off.
     data = {
-        "background": [{"uid": "table", "shape": {"fpath": "table.glb"}}],
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
         "rigid_object": [
-            {"uid": "cup", "shape": {"fpath": "cup.glb"}},
             {
                 "uid": "dustbin",
-                "shape": {"fpath": "dustbin.glb"},
+                "shape": {"fpath": "bin.glb"},
+                "init_pos": [1.3, 0.2, 0.2],
+                "init_rot": [0, 0, 180],
                 "placement_support": "floor",
-            },
+            }
         ],
     }
-    with pytest.raises(ValueError, match=r"tabletop.*dustbin"):
-        calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
+
+    result, report = calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
+
+    # The scene turns 180 degrees onto the 1.2 x 0.7 m tabletop. The bin stays
+    # 20 cm beyond the same edge, now at x = -0.6, at the same fraction of the
+    # table depth, and on the ground plane.
+    (bin_entry,) = result["rigid_object"]
+    assert bin_entry["init_pos"] == pytest.approx([-0.9, -0.0875, 0.201])
+    assert bin_entry["init_rot"] == pytest.approx([0, 0, 0], abs=1e-6)
+    assert "body_scale" not in bin_entry
+    assert report["objects"] == [
+        {"uid": "dustbin", "position": bin_entry["init_pos"], "scale": 1.0}
+    ]
+    yaml.safe_dump(result)
 
 
 def test_calibration_rejects_off_axis_tables_and_articulations(
