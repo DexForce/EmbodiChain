@@ -53,6 +53,9 @@ from embodichain.lab.sim.atomic_skills import (
     SkillDescriptor,
 )
 from embodichain.lab.sim.atomic_skills.goals import resolve_pose_goal
+from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+    HandoverExchangeScreen,
+)
 from embodichain.lab.task_program.semantics.calls import (
     HandOver,
     MoveHeldObjectCall,
@@ -332,6 +335,7 @@ class AnalyzedSemanticCall:
     effect_monitor_ref: EffectMonitorRef | None = None
     downstream_object_targets: tuple[SemanticObjectTarget, ...] = ()
     handover_source_pick_object_part: str | None = None
+    handover_after_pick: BoundSemanticCall | None = None
     requires_verified_held_object: bool = False
     requires_fresh_observation: bool = True
     policy_preset_id: str | None = None
@@ -384,6 +388,10 @@ class AnalyzedSemanticCall:
                 "handover_source_pick_object_part must be a non-empty string "
                 "or None."
             )
+        if self.handover_after_pick is not None and (
+            type(self.handover_after_pick) is not BoundSemanticCall
+        ):
+            raise TypeError("handover_after_pick must be a BoundSemanticCall or None.")
         if type(self.requires_verified_held_object) is not bool:
             raise TypeError("requires_verified_held_object must be a bool.")
         if type(self.requires_fresh_observation) is not bool:
@@ -1529,6 +1537,11 @@ class SemanticCallCompiler:
                 if type(call) is Pick
                 else None
             )
+            handover_after_pick = (
+                self._handover_after_pick(index, bound_calls)
+                if type(call) is Pick
+                else None
+            )
             effect_monitor_ref = self._effect_monitor_ref(
                 bound,
                 path=(*path, index, "effect_monitor"),
@@ -1549,6 +1562,7 @@ class SemanticCallCompiler:
                     effect_monitor_ref=effect_monitor_ref,
                     downstream_object_targets=downstream_targets,
                     handover_source_pick_object_part=(handover_source_pick_object_part),
+                    handover_after_pick=handover_after_pick,
                     requires_verified_held_object=requires_held,
                     handover_from_held=handover_from_held,
                 )
@@ -2109,6 +2123,73 @@ class SemanticCallCompiler:
             }[handover_options.receive_pick_object_part]
         return None
 
+    @staticmethod
+    def _handover_after_pick(
+        pick_index: int,
+        bound_calls: list[BoundSemanticCall],
+    ) -> BoundSemanticCall | None:
+        """Return the handover that next moves the picked object from its arm."""
+        pick = bound_calls[pick_index].linked.call
+        assert type(pick) is Pick
+        resource = bound_calls[pick_index].binding.resource_ids.get("primary")
+        for bound in bound_calls[pick_index + 1 :]:
+            call = bound.linked.call
+            call_object = getattr(call, "object", None)
+            if type(call_object) is not SceneObjectRef or (
+                call_object.entity_id != pick.object.entity_id
+            ):
+                continue
+            if (
+                type(call) is HandOver
+                and bound.binding.resource_ids.get("source") == resource
+            ):
+                return bound
+            return None
+        return None
+
+    def _handover_exchange_screen(
+        self,
+        bound: BoundSemanticCall,
+        context: PlanningContext,
+        *,
+        path: tuple[PathPart, ...],
+    ) -> HandoverExchangeScreen | None:
+        """Describe the exchange of a handover for the preceding pickup."""
+        from embodichain.lab.task_program.semantics.profiles import (
+            ControlPartEndpoint,
+        )
+
+        call = bound.linked.call
+        assert type(call) is HandOver
+        receiver = bound.binding.resources.get("destination")
+        motion = None if receiver is None else receiver.endpoints.get("motion")
+        if motion is None or not isinstance(motion.endpoint, ControlPartEndpoint):
+            return None
+        if call.final_target is not None:
+            final_target = SemanticObjectTarget(pose=call.final_target)
+        else:
+            _, provider = self._require_handover_pose_provider(call, path=path)
+            final_target = self._resolve_handover_targets(
+                provider, call, context=context, bound=bound
+            ).final
+        final = resolve_pose_goal(
+            self._ground_object_target(final_target, context),
+            context,
+            name="handover_target_pose",
+        )
+        if not isinstance(final, torch.Tensor):
+            return None
+        options = bound.preset.skill_option_template(call.semantic_id)
+        if type(options) is not HandOverOptions:
+            raise AssertionError(
+                "Linked handover call has a non-HandOverOptions template."
+            )
+        return HandoverExchangeScreen(
+            receiver_control_part=motion.endpoint.control_part,
+            minimum_height=final[..., 2, 3],
+            retreat_distance=options.retreat_distance,
+        )
+
     def _lower_pick(
         self,
         analyzed: AnalyzedSemanticCall,
@@ -2153,6 +2234,16 @@ class SemanticCallCompiler:
                     or option_template.pick_object_part
                 ),
                 downstream_object_target_poses=tuple(downstream_targets),
+                handover_exchange=(
+                    self._handover_exchange_screen(
+                        analyzed.handover_after_pick,
+                        context,
+                        path=("handover", analyzed.index),
+                    )
+                    if analyzed.handover_after_pick is not None
+                    and option_template.screen_downstream_approach
+                    else option_template.handover_exchange
+                ),
             ),
         )
 

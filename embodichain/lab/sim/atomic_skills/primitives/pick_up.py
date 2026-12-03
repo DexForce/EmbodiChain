@@ -204,6 +204,44 @@ def _validate_single_se3(value: torch.Tensor, name: str) -> None:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class HandoverExchangeScreen:
+    """A handover by the picking arm that follows the pickup.
+
+    The handover moves the lifted object, in its current orientation, to the
+    midpoint of the two arm roots, at least ``minimum_height`` high, and the
+    source hand then retraces its grasp approach by ``retreat_distance``.
+
+    Args:
+        receiver_control_part: Arm control part that receives the object.
+        minimum_height: Lowest exchange height of the object origin [m],
+            shared or one per environment.
+        retreat_distance: Distance the source hand retraces after release [m].
+    """
+
+    receiver_control_part: str
+    minimum_height: torch.Tensor
+    retreat_distance: float
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.receiver_control_part) is not str
+            or not self.receiver_control_part
+        ):
+            raise ValueError("receiver_control_part must be a non-empty string.")
+        height = torch.as_tensor(self.minimum_height, dtype=torch.float32)
+        if height.ndim > 1 or not bool(torch.isfinite(height).all()):
+            raise ValueError("minimum_height must be finite, shared or (B,).")
+        object.__setattr__(self, "minimum_height", height.detach().clone())
+        if not (
+            isinstance(self.retreat_distance, (int, float))
+            and not isinstance(self.retreat_distance, bool)
+            and math.isfinite(self.retreat_distance)
+            and self.retreat_distance >= 0.0
+        ):
+            raise ValueError("retreat_distance must be finite and non-negative.")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class PickUpOptions(SkillOptions):
     """Per-invocation pickup behavior."""
 
@@ -270,6 +308,13 @@ class PickUpOptions(SkillOptions):
     the object's observed rotation for ``fixed_object_to_eef``, and for a
     sampled label the direction it was validated along. ``approach_direction``
     still selects which labels are ranked.
+    """
+
+    handover_exchange: HandoverExchangeScreen | None = None
+    """Optional handover that follows; grasps it cannot complete are skipped.
+
+    A grasp is kept only when the arm reaches the handover exchange holding
+    the object with it and can then retrace its approach.
     """
 
     release_clearance: float | None = None
@@ -438,6 +483,10 @@ class PickUpOptions(SkillOptions):
             raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
+        if self.handover_exchange is not None and (
+            type(self.handover_exchange) is not HandoverExchangeScreen
+        ):
+            raise TypeError("handover_exchange must be a HandoverExchangeScreen.")
         if self.release_clearance is not None and not (
             isinstance(self.release_clearance, (int, float))
             and not isinstance(self.release_clearance, bool)
@@ -2242,6 +2291,16 @@ class PickUp(
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
+        if options.handover_exchange is not None:
+            pickup_success &= self._handover_exchange_feasibility(
+                options.handover_exchange,
+                object_poses,
+                object_to_eef_variants,
+                lift_qpos,
+                manipulator,
+                options.lift_height,
+            )
+            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
         if not pickup_success.any(dim=(1, 2)).all():
             logger.log_warning(
                 "PickUp found no candidate with a feasible vertical pickup path: "
@@ -2293,6 +2352,46 @@ class PickUp(
             + ((pre_qpos - start).abs() * weights).sum(-1)
             + ((grasp_qpos - pre_qpos).abs() * weights).sum(-1)
         )
+
+    def _handover_exchange_feasibility(
+        self,
+        exchange: HandoverExchangeScreen,
+        object_poses: torch.Tensor,
+        object_to_eef_variants: torch.Tensor,
+        lift_qpos: torch.Tensor,
+        manipulator: JointPositionTarget,
+        lift_height: float,
+    ) -> torch.Tensor:
+        """Check the exchange and source retreat of a following handover."""
+        from .hand_over import HandOver, arm_root_link_pose
+
+        num_envs = len(object_poses)
+        env_ids = self.planning_services.env_ids
+        if env_ids is None:
+            env_ids = torch.arange(num_envs, device=self.device)
+        roots = [
+            arm_root_link_pose(
+                self.robot, part, env_ids, num_envs=num_envs, device=self.device
+            )
+            for part in (manipulator.control_part, exchange.receiver_control_part)
+        ]
+        lifted = object_poses.to(device=self.device, dtype=torch.float32).clone()
+        lifted[:, 2, 3] += lift_height
+        height = exchange.minimum_height.to(lifted).expand(num_envs)
+        lifted[:, 2, 3] = torch.maximum(lifted[:, 2, 3], height)
+        exchange_object = HandOver._middle_object_pose(lifted, *roots)
+        exchange_eef = torch.matmul(
+            exchange_object[:, None, None], object_to_eef_variants
+        )
+        reached, reached_qpos = self._compute_batch_candidate_ik(
+            exchange_eef, lift_qpos, manipulator
+        )
+        retreat = exchange_eef.clone()
+        retreat[..., :3, 3] -= retreat[..., :3, 2] * exchange.retreat_distance
+        retreated, _ = self._compute_batch_candidate_ik(
+            retreat, reached_qpos, manipulator
+        )
+        return reached & retreated
 
     def _approach_alignment_mask(
         self,
@@ -2392,6 +2491,7 @@ __all__ = [
     "GraspGoal",
     "ContactGraspGoal",
     "ContactPickUpGoal",
+    "HandoverExchangeScreen",
     "PickUp",
     "PickUpOptions",
 ]

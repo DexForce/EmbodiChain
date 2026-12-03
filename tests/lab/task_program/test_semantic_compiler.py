@@ -2103,6 +2103,40 @@ def test_pick_lookahead_reserves_the_opposite_handover_object_part() -> None:
     ).invocation.skill_options
     assert type(handover_options) is PickUpOptions
     assert handover_options.pick_object_part == "top"
+    # Without the downstream screen the handover exchange is not screened.
+    assert handover_options.handover_exchange is None
+
+
+def test_screened_pick_carries_the_following_handover_exchange() -> None:
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["hand_over"] = replace(templates["hand_over"], release_at_target=False)
+    templates["pick"] = replace(templates["pick"], screen_downstream_approach=True)
+    compiler, _ = _compiler(
+        registry,
+        profile=_dual_profile(preset=_preset("safe", skill_option_templates=templates)),
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    context = _context(registry, robot_dof=4)
+    isolated = compiler.ground(
+        compiler.analyze((Pick(object=SceneObjectRef("cube")),)), 0, context
+    ).invocation.skill_options
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube")),
+            HandOver(object=SceneObjectRef("cube")),
+        )
+    )
+    options = compiler.ground(workflow, 0, context).invocation.skill_options
+
+    assert isolated.handover_exchange is None
+    exchange = options.handover_exchange
+    assert exchange is not None
+    source = workflow.calls[1].bound.binding.resource_ids["source"]
+    destination = workflow.calls[1].bound.binding.resource_ids["destination"]
+    assert exchange.receiver_control_part == f"{destination}_arm" != f"{source}_arm"
+    assert exchange.retreat_distance == templates["hand_over"].retreat_distance
+    assert bool(torch.isfinite(exchange.minimum_height).all())
 
 
 def test_pick_preserves_rigidized_articulation_root_frame_geometry() -> None:
@@ -2334,8 +2368,10 @@ def test_pick_replan_resolves_downstream_target_from_latest_snapshot() -> None:
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
+        check_selection: object = None,
     ) -> AffordanceSample:
         del (
+            check_selection,
             self,
             semantics,
             start_qpos,

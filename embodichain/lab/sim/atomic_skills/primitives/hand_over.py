@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import torch
 
@@ -277,6 +277,42 @@ class _DirectionalPlan:
     receive_grasp_xpos: torch.Tensor
     affordance_samples: dict[str, dict[str, object]]
     policy_batching: dict[str, object] | None = None
+
+
+def arm_root_link_pose(
+    robot: Any,
+    control_part: str,
+    env_ids: torch.Tensor,
+    *,
+    num_envs: int,
+    device: torch.device | str,
+) -> torch.Tensor:
+    """Read the root-link pose configured for one arm control part.
+
+    A handover places its exchange between the root links of its two arms.
+    """
+    robot_cfg = getattr(robot, "cfg", None)
+    solver_cfg = getattr(robot_cfg, "solver_cfg", None)
+    if not isinstance(solver_cfg, Mapping) or control_part not in solver_cfg:
+        raise ValueError(
+            "HandOver requires " f"solver_cfg[{control_part!r}].root_link_name."
+        )
+    root_link_name = getattr(solver_cfg[control_part], "root_link_name", None)
+    if not isinstance(root_link_name, str) or not root_link_name:
+        raise ValueError(
+            f"HandOver requires a root_link_name for arm {control_part!r}."
+        )
+    pose = robot.get_link_pose(
+        link_name=root_link_name,
+        env_ids=env_ids.tolist(),
+        to_matrix=True,
+    )
+    return resolve_batched_pose(
+        pose,
+        num_envs=num_envs,
+        device=device,
+        name=f"{control_part} root-link pose",
+    )
 
 
 class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
@@ -2232,27 +2268,12 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         env_ids: torch.Tensor,
     ) -> torch.Tensor:
         """Read the root-link pose configured for ``arm``."""
-        robot_cfg = getattr(self.robot, "cfg", None)
-        solver_cfg = getattr(robot_cfg, "solver_cfg", None)
-        if not isinstance(solver_cfg, Mapping) or arm.control_part not in solver_cfg:
-            raise ValueError(
-                "HandOver requires " f"solver_cfg[{arm.control_part!r}].root_link_name."
-            )
-        root_link_name = getattr(solver_cfg[arm.control_part], "root_link_name", None)
-        if not isinstance(root_link_name, str) or not root_link_name:
-            raise ValueError(
-                "HandOver requires a root_link_name for arm " f"{arm.control_part!r}."
-            )
-        pose = self.robot.get_link_pose(
-            link_name=root_link_name,
-            env_ids=env_ids.tolist(),
-            to_matrix=True,
-        )
-        return resolve_batched_pose(
-            pose,
+        return arm_root_link_pose(
+            self.robot,
+            arm.control_part,
+            env_ids,
             num_envs=self.num_envs,
             device=self.device,
-            name=f"{arm.control_part} root-link pose",
         )
 
     def _resolve_grasp(

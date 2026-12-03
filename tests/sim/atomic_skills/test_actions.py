@@ -3763,6 +3763,59 @@ def test_pick_explicit_batched_object_pose_is_scene_independent() -> None:
     )
 
 
+def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.sim.atomic_skills.primitives import hand_over
+    from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+        HandoverExchangeScreen,
+    )
+
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def root(robot, part, env_ids, *, num_envs, device):
+        pose = torch.eye(4).repeat(num_envs, 1, 1)
+        pose[:, 0, 3] = -0.3 if part == "arm" else 0.3
+        return pose
+
+    monkeypatch.setattr(hand_over, "arm_root_link_pose", root)
+    reached = []
+
+    def solve(poses, seed, manipulator):
+        reached.append(poses[..., :3, 3].clone())
+        # Nothing below 0.25 m is reachable.
+        return (
+            poses[..., 2, 3] >= 0.25,
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = solve
+    # One grasp from above (retreat up), one from below (retreat down).
+    down, up = torch.eye(4), torch.eye(4)
+    down[:3, :3] = torch.diag(torch.tensor([1.0, -1.0, -1.0]))
+    down[0, 3] = up[0, 3] = 0.2
+    variants = torch.stack((down, up))[None, None].repeat(NUM_ENVS, 1, 1, 1, 1)
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_pose[:, 0, 3] = 0.2
+    feasible = action._handover_exchange_feasibility(
+        HandoverExchangeScreen(
+            receiver_control_part="other_arm",
+            minimum_height=torch.tensor(0.3),
+            retreat_distance=0.1,
+        ),
+        object_pose,
+        torch.matmul(torch.linalg.inv(object_pose)[:, None, None], variants),
+        torch.zeros(NUM_ENVS, 1, 2, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        0.1,
+    )
+    # The exchange is between the two roots (x = 0), 0.3 m high.
+    torch.testing.assert_close(
+        reached[0][0, 0, 0], torch.tensor([0.0, 0.0, 0.3]), atol=1e-6, rtol=0
+    )
+    assert feasible.tolist() == [[[True, False]]] * NUM_ENVS
+
+
 def test_pick_approach_passes_through_evenly_spaced_poses() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, PickUp())
