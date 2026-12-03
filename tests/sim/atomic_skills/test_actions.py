@@ -3883,27 +3883,32 @@ def test_sampled_grasp_screen_approaches_along_each_label_axis(
     grasp = torch.eye(4)
     grasp[:3, :3] = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
     variants = grasp.repeat(NUM_ENVS, 1, 1, 1, 1)
-    feasible = action._grasp_path_feasibility(
-        variants,
-        torch.eye(4).repeat(NUM_ENVS, 1, 1),
-        torch.zeros(NUM_ENVS, ARM_DOF),
-        JointPositionTarget("arm", tuple(range(ARM_DOF))),
-        PickUpOptions(
-            approach_along_grasp_axis=along_axis,
-            approach_alignment_max_angle=0.1,
-            pre_grasp_distance=0.1,
-        ),
-        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
-    )
+
+    def screen(max_angle: float | None) -> torch.Tensor:
+        return action._grasp_path_feasibility(
+            variants,
+            torch.eye(4).repeat(NUM_ENVS, 1, 1),
+            torch.zeros(NUM_ENVS, ARM_DOF),
+            JointPositionTarget("arm", tuple(range(ARM_DOF))),
+            PickUpOptions(
+                approach_along_grasp_axis=along_axis,
+                approach_alignment_max_angle=max_angle,
+                pre_grasp_distance=0.1,
+            ),
+            torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+        )
+
+    # The side approach lies outside a 0.1 rad cone about the configured
+    # approach, whether the label is reached along its own axis or not.
+    assert not screen(0.1).any()
     pre_grasp = screened[0][0, 0, 0, :3, 3]
     if along_axis:
         # Validated along its own axis, the label is reached from 10 cm back
-        # along it, and the shared approach no longer rules it out.
+        # along it; without a cone that approach is accepted.
         torch.testing.assert_close(pre_grasp, torch.tensor([-0.1, 0.0, 0.0]))
-        assert feasible.all()
+        assert screen(None).all()
     else:
         torch.testing.assert_close(pre_grasp, torch.tensor([0.0, 0.0, 0.1]))
-        assert not feasible.any()
 
 
 @pytest.mark.parametrize(
@@ -5011,6 +5016,43 @@ def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
     # chosen label once more, as after any tilt search.
     next_label = pytest.approx([0.01] * NUM_ENVS)
     assert planned == [[0.0] * NUM_ENVS, next_label] + [next_label] * bool(tilts)
+
+
+@pytest.mark.parametrize("along_axis", [False, True])
+def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
+    monkeypatch: pytest.MonkeyPatch, along_axis: bool
+) -> None:
+    from embodichain.lab.sim.atomic_skills.primitives import pick_up as pick_up_module
+
+    action = _bind_action(_motion_generator(), PickUp())
+    requests = []
+
+    def labels(*args, **kwargs):
+        requests.append(kwargs)
+        return torch.eye(4)[None], torch.zeros(NUM_ENVS, 1, dtype=torch.long), "l"
+
+    monkeypatch.setattr(
+        pick_up_module, "validated_label_provider", lambda generator, hand, **_: labels
+    )
+    semantics = ObjectSemantics(
+        entity_id="target",
+        label="target",
+        geometry={},
+        affordance=AntipodalAffordance(
+            mesh_vertices=torch.eye(3) * 0.01, mesh_triangles=torch.tensor([[0, 1, 2]])
+        ),
+    )
+    scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
+    invocation = replace(
+        _invocation(action, GraspGoal(semantics=semantics)),
+        skill_options=PickUpOptions(approach_along_grasp_axis=along_axis),
+    )
+    _plan_action(action, invocation, _context(scene=scene))
+    assert requests
+    assert all(
+        request.get("prefer_validated_rest", False) is along_axis
+        for request in requests
+    )
 
 
 def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:

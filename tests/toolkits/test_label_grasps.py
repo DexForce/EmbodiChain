@@ -668,6 +668,29 @@ def test_live_cost_precedes_tcp_alignment_and_uses_the_current_support() -> None
     assert on_table.tolist() == [[2, 0], [1, -1]]
 
 
+def test_labels_validated_on_the_current_resting_face_rank_first() -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import _validated_rest_first
+
+    # Placement 0 rests upright; placement 1 lies on its side (object +X up).
+    side = torch.eye(4)
+    side[:3, :3] = torch.tensor([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    labels = {
+        "object_pose": torch.stack([torch.eye(4), side]),
+        "object_pose_index": torch.tensor([1, 0, 1, 0]),
+    }
+    order = torch.tensor([[2, 0, 3, 1], [2, 0, 3, -1]])
+    upright = torch.eye(4)
+    lying = side.clone()
+    lying[:3, 3] = torch.tensor([0.5, 0.0, 0.0])
+    # Within each group the ranked order is kept; padding stays at the end.
+    ranked = _validated_rest_first(order, labels, torch.stack([upright, lying]))
+    assert ranked.tolist() == [[3, 1, 2, 0], [2, 0, 3, -1]]
+    # Labels saved without their placements keep the ranked order.
+    assert torch.equal(
+        _validated_rest_first(order, {}, torch.stack([upright] * 2)), order
+    )
+
+
 def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None:
     from embodichain.lab.sim.affordance.grasp.cache import _rank_labels
     from embodichain.toolkits.graspkit.pg_grasp import (

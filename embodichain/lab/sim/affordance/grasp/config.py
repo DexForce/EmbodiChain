@@ -28,6 +28,8 @@ __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
 VALIDATION_REVISION = 7
+SUPPORT_NORMAL_TOLERANCE_DEG = 20.0
+"""Largest angle between support normals that counts as the same resting face."""
 
 
 def _normalize_validation_directions(value: object) -> np.ndarray:

@@ -66,6 +66,7 @@ from embodichain.toolkits.graspkit.pg_grasp import (
 )
 from embodichain.utils.nms import pose_nms_indices
 from .config import (
+    SUPPORT_NORMAL_TOLERANCE_DEG,
     VALIDATION_REVISION,
     GraspSamplingCfg,
     _normalize_validation_directions,
@@ -241,7 +242,7 @@ def _support_modes(poses, centers, vertices, up_axis):
             (
                 i
                 for i, (n, c) in enumerate(representatives)
-                if n @ normal >= math.cos(math.radians(20))
+                if n @ normal >= math.cos(math.radians(SUPPORT_NORMAL_TOLERANCE_DEG))
                 and (center - c).norm() <= max(0.002, diameter * 0.12)
             ),
             len(representatives),

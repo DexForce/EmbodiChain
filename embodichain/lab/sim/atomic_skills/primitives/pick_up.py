@@ -1626,6 +1626,13 @@ class PickUp(
                 options.pick_object_part,
                 on_support=affordance.mesh_scope == "object",
                 pose_adjustment=pickup_adjustment(options),
+                # An approach along the label axis was validated with the
+                # support under the face the object rested on then.
+                **(
+                    {"prefer_validated_rest": True}
+                    if options.approach_along_grasp_axis
+                    else {}
+                ),
             )
             return self._select_validated_grasp(
                 local,
@@ -2230,13 +2237,13 @@ class PickUp(
         options: PickUpOptions,
         approach_direction: torch.Tensor,
     ) -> torch.Tensor:
-        """Return candidates whose final TCP z-axis follows the approach direction."""
+        """Return candidates whose final TCP z-axis follows the approach direction.
+
+        With ``approach_along_grasp_axis`` the TCP z-axis is the approach, so
+        this keeps that approach inside the configured cone.
+        """
         max_angle = options.approach_alignment_max_angle
-        if (
-            options.rotate_upright is not None
-            or max_angle is None
-            or options.approach_along_grasp_axis
-        ):
+        if options.rotate_upright is not None or max_angle is None:
             return torch.ones(
                 grasp_poses.shape[:3], dtype=torch.bool, device=grasp_poses.device
             )

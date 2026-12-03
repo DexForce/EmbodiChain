@@ -542,6 +542,34 @@ def _group_ranked_variants(
     return torch.nn.utils.rnn.pad_sequence(result, batch_first=True, padding_value=-1)
 
 
+def _validated_rest_first(
+    order: torch.Tensor, labels: dict, object_poses: torch.Tensor
+) -> torch.Tensor:
+    """Move labels validated on each object's current resting face to the front.
+
+    A label records the placement it was validated in. Row 2 of a placement's
+    rotation is the table normal in the object frame; two placements rest on
+    the same face when these normals agree within the support tolerance used
+    to group placements. Labels without placement records keep their order.
+    """
+    if "object_pose" not in labels or "object_pose_index" not in labels:
+        return order
+    from .config import SUPPORT_NORMAL_TOLERANCE_DEG
+
+    normals = labels["object_pose"][:, 2, :3].to(object_poses)
+    label_normals = normals[labels["object_pose_index"].long().to(normals.device)]
+    label_normals = torch.nn.functional.normalize(label_normals, dim=-1)
+    current = torch.nn.functional.normalize(object_poses[:, 2, :3], dim=-1)
+    threshold = math.cos(math.radians(SUPPORT_NORMAL_TOLERANCE_DEG))
+    rows = []
+    for ids, normal in zip(order, current, strict=True):
+        ids = ids[ids >= 0]
+        same = (label_normals[ids.to(label_normals.device)] @ normal) >= threshold
+        same = same.to(ids.device)
+        rows.append(torch.cat([ids[same], ids[~same]]))
+    return torch.nn.utils.rnn.pad_sequence(rows, batch_first=True, padding_value=-1)
+
+
 def _world_pose_rows(
     local: torch.Tensor, order: torch.Tensor, object_poses: torch.Tensor
 ) -> list[tuple[torch.Tensor, torch.Tensor]]:
@@ -1082,6 +1110,7 @@ class ValidatedGraspCache:
         pose_adjustment: dict | None = None,
         tcp_tolerance_deg: float | None = None,
         group_variants: bool = False,
+        prefer_validated_rest: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
@@ -1089,6 +1118,12 @@ class ValidatedGraspCache:
         configuration before planning. Each call ranks the stored TCPs
         for the current object placements and approach directions. A padding
         index of -1 marks the end of a scene's eligible candidates.
+
+        Args:
+            prefer_validated_rest: Rank labels that were validated with the
+                object resting on its current face ahead of the others,
+                keeping the order within each group. Their approach was tested
+                with the support where it is now.
         """
         labels, key, algorithm = self._lookup(
             vertices, triangles, attrs, pose_adjustment
@@ -1119,6 +1154,8 @@ class ValidatedGraspCache:
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )
+        if prefer_validated_rest:
+            order = _validated_rest_first(order, labels, object_poses)
         if (
             group_variants
             and self.tcp_symmetry == "z_roll_180"
