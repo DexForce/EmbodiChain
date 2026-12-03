@@ -50,6 +50,10 @@ errors. These operations reserve the durable identity and feedback boundary need
 by a later bounded agent loop, but do not implement an agent runtime, MCP transport
 or automatic retry loop.
 
+Run configuration forwards provider options into the hashed request and records
+the job reference before waiting. The command guide covers timeouts, completed
+scene reuse and optional native grasp-label preparation.
+
 Owned transports close when the run exits; explicit legacy clients and supplied
 service runs remain caller-owned. Chat requests own their stateless transport.
 Edit: import export → validate graph/typed edit plan → generate additions
