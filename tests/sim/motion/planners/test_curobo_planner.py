@@ -3473,3 +3473,41 @@ def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
     )
     # Nearest first, the near-duplicate skipped, the failed 0.5 never offered.
     assert goals == [1.0, 2.0, 3.0]
+
+
+def test_a_held_object_that_blocks_the_motion_is_planned_without():
+    from embodichain.lab.sim.motion.planners.curobo.payload import CuroboPayload
+
+    planner = object.__new__(CuroboPlanner)
+    events = []
+    planner._attach_payload = lambda backend, held, start: events.append("attach")
+    planner._release_held_object = lambda carrying: carrying and events.append(
+        "release"
+    )
+    outcomes = iter([False, True])
+
+    def plan_segments(*args, carrying=None):
+        events.append("plan with" if carrying else "plan without")
+        return SimpleNamespace(success=torch.tensor([next(outcomes)]))
+
+    planner._plan_segments = plan_segments
+    held = CuroboPayload(
+        object_id="bin",
+        control_part="left_arm",
+        spheres=torch.tensor([[0.0, 0.0, 0.0, 0.05]]),
+        object_pose=torch.eye(4)[None],
+    )
+    backends = {MoveType.EEF_MOVE: object()}
+
+    result = planner._plan_carrying(
+        held, [], torch.zeros(1, 6), backends, CuroboPlanOptions(), None
+    )
+
+    assert bool(result.success.all())
+    assert events == ["attach", "plan with", "release", "plan without"]
+    events.clear()
+    outcomes = iter([True])
+    planner._plan_carrying(
+        None, [], torch.zeros(1, 6), backends, CuroboPlanOptions(), None
+    )
+    assert events == ["plan without"]

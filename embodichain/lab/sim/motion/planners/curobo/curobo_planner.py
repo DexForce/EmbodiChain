@@ -1631,13 +1631,34 @@ class CuroboPlanner(BasePlanner):
                 options.dynamic_obstacle_poses, backend, sim_base_pose_inv
             )
         held = self._held_object_payload(options, control_part, start)
+        return self._plan_carrying(
+            held, target_states, start, backends, options, sim_base_pose_inv
+        )
+
+    def _plan_carrying(
+        self,
+        held: CuroboPayload | None,
+        target_states: list[PlanState],
+        start: torch.Tensor,
+        backends: dict[MoveType, _CuroboBackend],
+        options: CuroboPlanOptions,
+        sim_base_pose_inv: torch.Tensor | None,
+    ) -> PlanResult:
+        """Plan with ``held`` attached, or as before when it blocks the motion.
+
+        The held object's spheres only approximate it, so a motion they block
+        is planned again without them.
+        """
+        if held is None:
+            return self._plan_segments(
+                target_states, start, backends, options, sim_base_pose_inv
+            )
         carrying: list[_CuroboBackend] = []
         try:
-            if held is not None:
-                for backend in backends.values():
-                    carrying.append(backend)
-                    self._attach_payload(backend, held, start)
-            return self._plan_segments(
+            for backend in backends.values():
+                carrying.append(backend)
+                self._attach_payload(backend, held, start)
+            result = self._plan_segments(
                 target_states,
                 start,
                 backends,
@@ -1647,6 +1668,15 @@ class CuroboPlanner(BasePlanner):
             )
         finally:
             self._release_held_object(carrying)
+        if bool(torch.as_tensor(result.success).all()):
+            return result
+        logger.log_warning(
+            f"cuRobo could not plan with held object {held.object_id!r}; "
+            "planning without it."
+        )
+        return self._plan_segments(
+            target_states, start, backends, options, sim_base_pose_inv
+        )
 
     def _held_object_payload(
         self, options: CuroboPlanOptions, control_part: str, start: torch.Tensor
