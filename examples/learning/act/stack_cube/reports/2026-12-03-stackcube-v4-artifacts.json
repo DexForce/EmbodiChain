@@ -36,16 +36,16 @@
     "bytes": 3271
   },
   "2026-12-03-stackcube-v4-resources.csv": {
-    "sha256": "18974f3d44e73084d312ebccbd2827ad4aa66767c4c47ff2b1bd4005dca3c62d",
-    "bytes": 1118
+    "sha256": "52e03624b41be20ecefa59bdb694f340efe0ef6381779f008fddba091aa0ff4c",
+    "bytes": 1102
   },
   "2026-12-03-stackcube-v4-stages.csv": {
-    "sha256": "5f5bf1851d2fc7bbd0fb4aeaddef1c633ab17100e4c0591e9dc4b86f779ac823",
-    "bytes": 694
+    "sha256": "1a5e165563f757c3021a6d1a81ec4aa27cbf5aebd4948b3531400385c93352bd",
+    "bytes": 678
   },
   "2026-12-03-stackcube-v4-outcomes.csv": {
-    "sha256": "d2a7823cc5ff4da52186497c107fcae23aa0a980ce24ed483eb8e2d2a3ba87f0",
-    "bytes": 194
+    "sha256": "be440ed49fdf22acebb56d23ae0d8a04e8839133427310425d90f51654beba96",
+    "bytes": 188
   },
   "raw_server_results_sha256": "ba07e3d12800032007757b2be2812564484dfc66a2ec9ac7246d9b4fefd0cf2a",
   "source_commit": "9699aae42cc1ebd1d0a5fd3dbb7cdb1733ffda0f",
