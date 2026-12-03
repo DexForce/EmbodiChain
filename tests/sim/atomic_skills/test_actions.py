@@ -3864,9 +3864,46 @@ def test_pick_fixed_object_to_eef_bypasses_sampling_and_adjustments(
     )
 
 
-def test_pick_grasp_axis_approach_requires_calibration() -> None:
-    with pytest.raises(ValueError, match="fixed_object_to_eef"):
-        PickUpOptions(approach_along_grasp_axis=True)
+@pytest.mark.parametrize("along_axis", [False, True])
+def test_sampled_grasp_screen_approaches_along_each_label_axis(
+    along_axis: bool,
+) -> None:
+    action = _bind_action(_motion_generator(), PickUp())
+    screened = []
+
+    def solve(poses, seed, manipulator):
+        screened.append(poses.clone())
+        return (
+            torch.ones(poses.shape[:3], dtype=torch.bool),
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = solve
+    # A side grasp: the label's TCP +Z points along world +X.
+    grasp = torch.eye(4)
+    grasp[:3, :3] = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+    variants = grasp.repeat(NUM_ENVS, 1, 1, 1, 1)
+    feasible = action._grasp_path_feasibility(
+        variants,
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            approach_along_grasp_axis=along_axis,
+            approach_alignment_max_angle=0.1,
+            pre_grasp_distance=0.1,
+        ),
+        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+    )
+    pre_grasp = screened[0][0, 0, 0, :3, 3]
+    if along_axis:
+        # Validated along its own axis, the label is reached from 10 cm back
+        # along it, and the shared approach no longer rules it out.
+        torch.testing.assert_close(pre_grasp, torch.tensor([-0.1, 0.0, 0.0]))
+        assert feasible.all()
+    else:
+        torch.testing.assert_close(pre_grasp, torch.tensor([0.0, 0.0, 0.1]))
+        assert not feasible.any()
 
 
 @pytest.mark.parametrize(

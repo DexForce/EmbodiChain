@@ -266,8 +266,10 @@ class PickUpOptions(SkillOptions):
     approach_along_grasp_axis: bool = False
     """Use the realized calibrated TCP +Z for native pre-grasp translation.
 
-    Requires ``fixed_object_to_eef``. The approach then follows the object's
-    observed rotation instead of a shared world vector.
+    The approach then follows each grasp instead of a shared world vector:
+    the object's observed rotation for ``fixed_object_to_eef``, and for a
+    sampled label the direction it was validated along. ``approach_direction``
+    still selects which labels are ranked.
     """
 
     cartesian_lift: bool = False
@@ -421,8 +423,6 @@ class PickUpOptions(SkillOptions):
             raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
-        if self.approach_along_grasp_axis and self.fixed_object_to_eef is None:
-            raise ValueError("Grasp-axis approach requires fixed_object_to_eef.")
         if self.fixed_object_to_eef is not None:
             _validate_single_se3(self.fixed_object_to_eef, "fixed_object_to_eef")
         object.__setattr__(self, "approach_direction", self.approach_direction.clone())
@@ -2073,9 +2073,13 @@ class PickUp(
         num_envs = len(object_poses)
         pre_grasp_variants = grasp_variants.clone()
         candidate_approach = (
-            approach_direction[:, None, None, :]
-            if approach_direction.ndim == 2
-            else approach_direction
+            grasp_variants[..., :3, 2]
+            if options.approach_along_grasp_axis
+            else (
+                approach_direction[:, None, None, :]
+                if approach_direction.ndim == 2
+                else approach_direction
+            )
         )
         pre_grasp_variants[..., :3, 3] -= (
             candidate_approach * options.pre_grasp_distance
@@ -2228,7 +2232,11 @@ class PickUp(
     ) -> torch.Tensor:
         """Return candidates whose final TCP z-axis follows the approach direction."""
         max_angle = options.approach_alignment_max_angle
-        if options.rotate_upright is not None or max_angle is None:
+        if (
+            options.rotate_upright is not None
+            or max_angle is None
+            or options.approach_along_grasp_axis
+        ):
             return torch.ones(
                 grasp_poses.shape[:3], dtype=torch.bool, device=grasp_poses.device
             )
