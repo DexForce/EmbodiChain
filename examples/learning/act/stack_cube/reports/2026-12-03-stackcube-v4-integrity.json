@@ -1,0 +1,29 @@
+{
+  "passed": true,
+  "observed_unix": 1796260617.2043877,
+  "models": 15,
+  "effective_updates": 360000,
+  "anchors": 11520000,
+  "native_batches": 150,
+  "policy_episodes": 7500,
+  "shared_scene_ids": 500,
+  "completed_jobs": 168,
+  "maximum_distinct_study_GPUs": 2,
+  "formal_union_GPU_hours": 19.315872296426033,
+  "source_receipt_sha256": "44081deb191f0c735680f57516984265c555b7b2fe6d2614f2da20e855e119bf",
+  "protocol_sha256": "f5dc9ed53b3dd8f2fa97729708abecb28b370d112cf0e87d42d882429a2dba23",
+  "all_frozen_source_and_manifest_hashes_match": true,
+  "panels_disjoint_and_confirmation_previously_unattempted": true,
+  "package_versions_unchanged_since_midrun_observation": {
+    "torch": "2.11.0+cu128",
+    "torchvision": "0.26.0+cu128",
+    "lerobot": "0.6.1",
+    "tensordict": "0.15.3",
+    "numpy": "2.2.6",
+    "scipy": "1.18.1",
+    "zstandard": "0.25.0",
+    "dexsim-engine": "0.6.0"
+  },
+  "panda_urdf_sha256": "bab737f22329c7e0d74084caeeae0771c1416fe5636ae82a95226c7d01d876de",
+  "scope": "Independent CPU checks; raw frozen results and report remain preserved. Hover correction is descriptive-only and separately archived."
+}

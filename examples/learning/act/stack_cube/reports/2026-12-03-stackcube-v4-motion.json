@@ -1,0 +1,3305 @@
+{
+  "observed_unix": 1796260608.9389038,
+  "scope": "Observational diagnostics, not causal attribution. Held proxy: lifted >35mm, TCP-red distance <55mm, both fingers between5and39mm; first5consecutive controls. Blue orientation was not logged, so no exact held-out oracle counterfactual is reconstructed.",
+  "models": {
+    "614202/N": {
+      "categories": {
+        "success": 13,
+        "no_lift": 25,
+        "lift_without_place": 3,
+        "place_without_release": 459,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122020310",
+            "batch_offset": 0,
+            "lane": 27,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 19.109074532985687,
+              "p50": 20.96286964416504,
+              "p95": 24.285817337036132,
+              "p99": 24.53051025390625,
+              "max": 24.712905883789062
+            },
+            "final_xy_error_mm": 207.83558654785156,
+            "final_height_error_mm": 46.80000686645508
+          },
+          {
+            "request_id": "formal-train-122031858",
+            "batch_offset": 50,
+            "lane": 3,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 286,
+              "mean": 13.53549454939532,
+              "p50": 14.656020641326904,
+              "p95": 19.95200824737549,
+              "p99": 21.4124285697937,
+              "max": 21.65777015686035
+            },
+            "final_xy_error_mm": 222.40435791015625,
+            "final_height_error_mm": 46.79996109008789
+          },
+          {
+            "request_id": "formal-train-122003157",
+            "batch_offset": 50,
+            "lane": 32,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 12.40976654546889,
+              "p50": 11.88922643661499,
+              "p95": 24.18119525909424,
+              "p99": 24.26355085372925,
+              "max": 24.485607147216797
+            },
+            "final_xy_error_mm": 174.34420776367188,
+            "final_height_error_mm": 46.800025939941406
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122019500",
+            "batch_offset": 0,
+            "lane": 9,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 82,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 274,
+              "mean": 11.78979346808726,
+              "p50": 10.511045932769775,
+              "p95": 19.96586847305297,
+              "p99": 22.51573301315306,
+              "max": 23.46458625793457
+            },
+            "final_xy_error_mm": 15.206735610961914,
+            "final_height_error_mm": 10.912943840026855
+          },
+          {
+            "request_id": "formal-train-122009132",
+            "batch_offset": 0,
+            "lane": 12,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 172,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 10.493853200657838,
+              "p50": 9.624955177307129,
+              "p95": 21.484250259399413,
+              "p99": 21.77199779510498,
+              "max": 22.060636520385742
+            },
+            "final_xy_error_mm": 30.789697647094727,
+            "final_height_error_mm": 22.31820297241211
+          },
+          {
+            "request_id": "formal-train-122002306",
+            "batch_offset": 400,
+            "lane": 20,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 174,
+              "mean": 10.980503779204412,
+              "p50": 12.779809951782227,
+              "p95": 19.057097053527833,
+              "p99": 21.149761066436767,
+              "max": 21.715465545654297
+            },
+            "final_xy_error_mm": 16.430099487304688,
+            "final_height_error_mm": 12.182247161865234
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": 139,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 8.810438530626943,
+              "p50": 3.3144123554229736,
+              "p95": 18.915505409240723,
+              "p99": 21.017555656433107,
+              "max": 21.97098159790039
+            },
+            "final_xy_error_mm": 2.0177180767059326,
+            "final_height_error_mm": 2.7337968349456787
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 78,
+              "place_red": 128,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 297,
+              "mean": 8.814570020746302,
+              "p50": 4.152690410614014,
+              "p95": 18.91287307739258,
+              "p99": 21.263124847412115,
+              "max": 21.621627807617188
+            },
+            "final_xy_error_mm": 3.8607518672943115,
+            "final_height_error_mm": 2.7046985626220703
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 130,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 272,
+              "mean": 7.267925839432898,
+              "p50": 2.9107948541641235,
+              "p95": 18.861224365234374,
+              "p99": 19.855336551666262,
+              "max": 21.313871383666992
+            },
+            "final_xy_error_mm": 12.691307067871094,
+            "final_height_error_mm": 4.553828239440918
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 458,
+      "no_grip_request_above_0_5_after_first_place": 459,
+      "no_physical_full_open_after_first_place": 459,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 142186,
+          "mean": 8.764530936462481,
+          "p50": 3.935445547103882,
+          "p95": 18.895689010620117,
+          "p99": 21.40669441223143,
+          "max": 25.903722763061523
+        },
+        "moving_rotation_residual_deg": {
+          "count": 142186,
+          "mean": 1.0326845289893114,
+          "p50": 0.09691328555345535,
+          "p95": 5.35730504989624,
+          "p99": 5.362569808959961,
+          "max": 6.580522537231445
+        },
+        "moving_step_attainment": {
+          "count": 142186,
+          "mean": 0.11191068927576159,
+          "p50": 0.0634867511689663,
+          "p95": 0.24779776483774185,
+          "p99": 0.2703889369964597,
+          "max": 3.563070774078369
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 100717,
+          "mean": 1.4011733392702765,
+          "p50": 1.4838765859603882,
+          "p95": 3.293712520599364,
+          "p99": 5.888477210998504,
+          "max": 15.461859703063965
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 100717,
+          "mean": 1.0667667870693398,
+          "p50": 0.36045196652412415,
+          "p95": 5.1091849327087395,
+          "p99": 11.283525619506822,
+          "max": 26.74104881286621
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 475,
+          "mean": 3.7874315802674543,
+          "p50": 2.954134941101074,
+          "p95": 9.772752475738523,
+          "p99": 15.615096569061278,
+          "max": 28.987096786499023
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 475,
+          "mean": 1.4308152017742395,
+          "p50": 0.5421248078346252,
+          "p95": 6.178704309463491,
+          "p99": 12.059481277465817,
+          "max": 41.224605560302734
+        }
+      }
+    },
+    "614202/D": {
+      "categories": {
+        "success": 494,
+        "no_lift": 0,
+        "lift_without_place": 0,
+        "place_without_release": 6,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122022193",
+            "batch_offset": 50,
+            "lane": 28,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 129,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 297,
+              "mean": 7.774409352227895,
+              "p50": 2.807459592819214,
+              "p95": 18.832137298583984,
+              "p99": 20.655063171386722,
+              "max": 20.980220794677734
+            },
+            "final_xy_error_mm": 5.1418046951293945,
+            "final_height_error_mm": 3.5069732666015625
+          },
+          {
+            "request_id": "formal-train-122010566",
+            "batch_offset": 100,
+            "lane": 39,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 81,
+              "place_red": 143,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 297,
+              "mean": 8.13269253009899,
+              "p50": 2.274934768676758,
+              "p95": 18.880464553833008,
+              "p99": 20.643476104736337,
+              "max": 21.471237182617188
+            },
+            "final_xy_error_mm": 4.820730686187744,
+            "final_height_error_mm": 1.3341121673583984
+          },
+          {
+            "request_id": "formal-train-122006173",
+            "batch_offset": 150,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 143,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 299,
+              "mean": 8.666401329247847,
+              "p50": 3.9302823543548584,
+              "p95": 18.89315757751465,
+              "p99": 20.624962882995604,
+              "max": 21.442819595336914
+            },
+            "final_xy_error_mm": 4.7505693435668945,
+            "final_height_error_mm": 0.003293156623840332
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 0,
+      "no_grip_request_above_0_5_after_first_place": 4,
+      "no_physical_full_open_after_first_place": 6,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 90196,
+          "mean": 13.087740662954479,
+          "p50": 18.640070915222168,
+          "p95": 18.915666103363037,
+          "p99": 20.935101890563963,
+          "max": 25.406293869018555
+        },
+        "moving_rotation_residual_deg": {
+          "count": 90196,
+          "mean": 1.7895863275952109,
+          "p50": 0.3825729489326477,
+          "p95": 5.357670783996582,
+          "p99": 5.363665580749512,
+          "max": 5.567112922668457
+        },
+        "moving_step_attainment": {
+          "count": 90196,
+          "mean": 0.2198398131354804,
+          "p50": 0.21857855468988419,
+          "p95": 0.266727015376091,
+          "p99": 0.30442052632570266,
+          "max": 0.6243234276771545
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 31523,
+          "mean": 0.4242976616173327,
+          "p50": 0.006730248220264912,
+          "p95": 2.789488935470552,
+          "p99": 9.41061340332031,
+          "max": 13.807825088500977
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 31523,
+          "mean": 0.8369364175338446,
+          "p50": 0.02797645330429077,
+          "p95": 4.558127212524411,
+          "p99": 20.67656280517578,
+          "max": 36.559898376464844
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.3361046289205551,
+          "p50": 0.7867932021617889,
+          "p95": 4.351866960525512,
+          "p99": 5.353435192108154,
+          "max": 6.9049177169799805
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.8246690901108086,
+          "p50": 0.37088643014431,
+          "p95": 2.4234921932220383,
+          "p99": 13.187310476303098,
+          "max": 14.705355644226074
+        }
+      }
+    },
+    "614202/B": {
+      "categories": {
+        "success": 440,
+        "no_lift": 0,
+        "lift_without_place": 48,
+        "place_without_release": 9,
+        "release_without_final_stability": 3
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122030658",
+            "batch_offset": 0,
+            "lane": 17,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 291,
+              "mean": 4.782023658559904,
+              "p50": 1.071889042854309,
+              "p95": 18.82598114013672,
+              "p99": 19.02181510925296,
+              "max": 21.06730842590332
+            },
+            "final_xy_error_mm": 126.65514373779297,
+            "final_height_error_mm": 48.94184112548828
+          },
+          {
+            "request_id": "formal-train-122030575",
+            "batch_offset": 0,
+            "lane": 30,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 298,
+              "mean": 5.908534735541216,
+              "p50": 3.345129370689392,
+              "p95": 18.820448112487792,
+              "p99": 18.9091857719421,
+              "max": 20.98476219177246
+            },
+            "final_xy_error_mm": 141.9982452392578,
+            "final_height_error_mm": 193.23806762695312
+          },
+          {
+            "request_id": "formal-train-122009865",
+            "batch_offset": 0,
+            "lane": 32,
+            "first_control": {
+              "approach_red": 66,
+              "lift_red": 82,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 204,
+              "mean": 6.474231372130852,
+              "p50": 0.9329534769058228,
+              "p95": 18.841029739379884,
+              "p99": 20.409712810516357,
+              "max": 21.06087303161621
+            },
+            "final_xy_error_mm": 74.13275909423828,
+            "final_height_error_mm": 48.392887115478516
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026211",
+            "batch_offset": 0,
+            "lane": 45,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 79,
+              "place_red": 131,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 272,
+              "mean": 8.7110358667286,
+              "p50": 4.751333951950073,
+              "p95": 18.921540832519533,
+              "p99": 20.701415081024177,
+              "max": 21.689010620117188
+            },
+            "final_xy_error_mm": 52.97829818725586,
+            "final_height_error_mm": 46.79998779296875
+          },
+          {
+            "request_id": "formal-train-122017677",
+            "batch_offset": 150,
+            "lane": 11,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": 131,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 7.976759777541047,
+              "p50": 2.6556203365325928,
+              "p95": 18.84290428161621,
+              "p99": 20.654036941528318,
+              "max": 21.534332275390625
+            },
+            "final_xy_error_mm": 1.9111990928649902,
+            "final_height_error_mm": 0.837583065032959
+          },
+          {
+            "request_id": "formal-train-122019552",
+            "batch_offset": 200,
+            "lane": 28,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 81,
+              "place_red": 127,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 298,
+              "mean": 8.79740351638538,
+              "p50": 5.9323766231536865,
+              "p95": 18.929008865356444,
+              "p99": 20.416145915985105,
+              "max": 21.562341690063477
+            },
+            "final_xy_error_mm": 54.16722106933594,
+            "final_height_error_mm": 46.79998779296875
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122017694",
+            "batch_offset": 150,
+            "lane": 20,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 81,
+              "place_red": 133,
+              "release_red": 292
+            },
+            "moving_tracking_residual_mm": {
+              "count": 300,
+              "mean": 8.25473361770312,
+              "p50": 2.975051164627075,
+              "p95": 18.889821434020995,
+              "p99": 19.756962757110585,
+              "max": 21.479551315307617
+            },
+            "final_xy_error_mm": 47.4566650390625,
+            "final_height_error_mm": 46.799991607666016
+          },
+          {
+            "request_id": "formal-train-122013250",
+            "batch_offset": 200,
+            "lane": 31,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 80,
+              "place_red": 142,
+              "release_red": 282
+            },
+            "moving_tracking_residual_mm": {
+              "count": 271,
+              "mean": 9.555166227351256,
+              "p50": 7.91825532913208,
+              "p95": 18.922446250915527,
+              "p99": 20.20928955078125,
+              "max": 21.641111373901367
+            },
+            "final_xy_error_mm": 0.6854246854782104,
+            "final_height_error_mm": 0.00010058283805847168
+          },
+          {
+            "request_id": "formal-train-122020238",
+            "batch_offset": 200,
+            "lane": 35,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 280,
+              "release_red": 284
+            },
+            "moving_tracking_residual_mm": {
+              "count": 290,
+              "mean": 8.229294792537031,
+              "p50": 2.9035539627075195,
+              "p95": 18.83451929092407,
+              "p99": 20.154282836914064,
+              "max": 21.00057029724121
+            },
+            "final_xy_error_mm": 2.5717575550079346,
+            "final_height_error_mm": 0.00022351741790771484
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 6,
+      "no_grip_request_above_0_5_after_first_place": 6,
+      "no_physical_full_open_after_first_place": 6,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 96128,
+          "mean": 12.004096515224806,
+          "p50": 18.00135040283203,
+          "p95": 18.91135969161987,
+          "p99": 20.777930183410636,
+          "max": 34.28779220581055
+        },
+        "moving_rotation_residual_deg": {
+          "count": 96128,
+          "mean": 1.8267549635807487,
+          "p50": 0.46140071749687195,
+          "p95": 5.361473560333252,
+          "p99": 5.366567940711975,
+          "max": 7.9465556144714355
+        },
+        "moving_step_attainment": {
+          "count": 96128,
+          "mean": 0.2133376152172419,
+          "p50": 0.2180129513144493,
+          "p95": 0.27064300924539564,
+          "p99": 0.3209862443804738,
+          "max": 2.3484153747558594
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 40262,
+          "mean": 0.19102701414312567,
+          "p50": 0.010445571970194578,
+          "p95": 0.6504215568304049,
+          "p99": 3.01513237476348,
+          "max": 48.979713439941406
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 40262,
+          "mean": 0.49384931042234514,
+          "p50": 0.02797645330429077,
+          "p95": 1.5993657112121582,
+          "p99": 12.31010705947876,
+          "max": 46.21120071411133
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.1935540939569473,
+          "p50": 0.7508238852024078,
+          "p95": 3.8260041236877442,
+          "p99": 4.986047101020812,
+          "max": 5.969099521636963
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.8604960222914815,
+          "p50": 0.32203130424022675,
+          "p95": 3.67396644353866,
+          "p99": 11.418304109573361,
+          "max": 13.957318305969238
+        }
+      }
+    },
+    "614202/F": {
+      "categories": {
+        "success": 5,
+        "no_lift": 2,
+        "lift_without_place": 5,
+        "place_without_release": 487,
+        "release_without_final_stability": 1
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122014534",
+            "batch_offset": 200,
+            "lane": 44,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 291,
+              "mean": 17.28911497082907,
+              "p50": 18.775917053222656,
+              "p95": 24.37570858001709,
+              "p99": 24.617539596557616,
+              "max": 24.69923210144043
+            },
+            "final_xy_error_mm": 120.35636901855469,
+            "final_height_error_mm": 46.79999542236328
+          },
+          {
+            "request_id": "formal-train-122013585",
+            "batch_offset": 300,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 290,
+              "mean": 10.956875985449757,
+              "p50": 10.245996475219727,
+              "p95": 19.520321941375737,
+              "p99": 21.880572376251223,
+              "max": 23.263477325439453
+            },
+            "final_xy_error_mm": 270.40185546875,
+            "final_height_error_mm": 46.800010681152344
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122030360",
+            "batch_offset": 50,
+            "lane": 25,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": 85,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 8.913085055189068,
+              "p50": 5.203527450561523,
+              "p95": 18.885856056213377,
+              "p99": 20.630142459869383,
+              "max": 21.469066619873047
+            },
+            "final_xy_error_mm": 7.220699310302734,
+            "final_height_error_mm": 26.03447723388672
+          },
+          {
+            "request_id": "formal-train-122027180",
+            "batch_offset": 100,
+            "lane": 35,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 280,
+              "mean": 6.998263200798205,
+              "p50": 2.2953344583511353,
+              "p95": 18.86103582382202,
+              "p99": 19.77443620681762,
+              "max": 21.22034454345703
+            },
+            "final_xy_error_mm": 10.016749382019043,
+            "final_height_error_mm": 6.48058557510376
+          },
+          {
+            "request_id": "formal-train-122015468",
+            "batch_offset": 200,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": 85,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 239,
+              "mean": 8.822860384835359,
+              "p50": 5.13097620010376,
+              "p95": 18.830282783508302,
+              "p99": 19.320804862976075,
+              "max": 20.845487594604492
+            },
+            "final_xy_error_mm": 1.6861350536346436,
+            "final_height_error_mm": 7.491405963897705
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 80,
+              "place_red": 139,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 8.137537185807485,
+              "p50": 1.8908624649047852,
+              "p95": 18.90870237350464,
+              "p99": 20.93657703399658,
+              "max": 21.333894729614258
+            },
+            "final_xy_error_mm": 1.3755645751953125,
+            "final_height_error_mm": 1.7924010753631592
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 81,
+              "place_red": 129,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 9.070916045557809,
+              "p50": 5.17195463180542,
+              "p95": 18.893617153167725,
+              "p99": 20.81999635696411,
+              "max": 21.275005340576172
+            },
+            "final_xy_error_mm": 2.819920301437378,
+            "final_height_error_mm": 2.953935384750366
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 130,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 287,
+              "mean": 7.598376044205257,
+              "p50": 2.972334861755371,
+              "p95": 18.851959419250488,
+              "p99": 20.524368286132805,
+              "max": 21.26875114440918
+            },
+            "final_xy_error_mm": 3.0142288208007812,
+            "final_height_error_mm": 5.567502021789551
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122024594",
+            "batch_offset": 300,
+            "lane": 46,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 133,
+              "release_red": 146
+            },
+            "moving_tracking_residual_mm": {
+              "count": 279,
+              "mean": 8.017570883783389,
+              "p50": 3.8298733234405518,
+              "p95": 18.853294372558594,
+              "p99": 20.90475032806396,
+              "max": 21.815919876098633
+            },
+            "final_xy_error_mm": 7.7452712059021,
+            "final_height_error_mm": 13.972501754760742
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 487,
+      "no_grip_request_above_0_5_after_first_place": 487,
+      "no_physical_full_open_after_first_place": 487,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 143407,
+          "mean": 8.280540429316863,
+          "p50": 3.453132152557373,
+          "p95": 18.85590190887451,
+          "p99": 20.796971588134767,
+          "max": 24.69923210144043
+        },
+        "moving_rotation_residual_deg": {
+          "count": 143407,
+          "mean": 0.9707555256965957,
+          "p50": 0.08392936736345291,
+          "p95": 5.350497722625732,
+          "p99": 5.359206676483154,
+          "max": 5.552096366882324
+        },
+        "moving_step_attainment": {
+          "count": 143407,
+          "mean": 0.10937802212294487,
+          "p50": 0.04000173136591911,
+          "p95": 0.2496947646141052,
+          "p99": 0.2712920534610748,
+          "max": 1.6807583570480347
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 106608,
+          "mean": 1.1936569341231682,
+          "p50": 1.3203930258750916,
+          "p95": 2.463914656639098,
+          "p99": 3.989780130386336,
+          "max": 15.825240135192871
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 106608,
+          "mean": 0.8688145503818286,
+          "p50": 0.3000143766403198,
+          "p95": 3.7444968223571777,
+          "p99": 9.615133295059202,
+          "max": 28.74424934387207
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 498,
+          "mean": 2.393614489510356,
+          "p50": 1.6481974720954895,
+          "p95": 6.679811000823973,
+          "p99": 10.507881174087514,
+          "max": 13.435778617858887
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 498,
+          "mean": 1.2379108128927079,
+          "p50": 0.42772482335567474,
+          "p95": 6.840545248985286,
+          "p99": 11.40643150329587,
+          "max": 18.909069061279297
+        }
+      }
+    },
+    "614202/FD": {
+      "categories": {
+        "success": 486,
+        "no_lift": 0,
+        "lift_without_place": 0,
+        "place_without_release": 8,
+        "release_without_final_stability": 6
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122006394",
+            "batch_offset": 100,
+            "lane": 18,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 82,
+              "place_red": 146,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 299,
+              "mean": 7.809521995260564,
+              "p50": 1.2588073015213013,
+              "p95": 18.880696487426757,
+              "p99": 20.6809275817871,
+              "max": 21.296539306640625
+            },
+            "final_xy_error_mm": 0.42877206206321716,
+            "final_height_error_mm": 0.08788332343101501
+          },
+          {
+            "request_id": "formal-train-122007576",
+            "batch_offset": 200,
+            "lane": 36,
+            "first_control": {
+              "approach_red": 68,
+              "lift_red": 84,
+              "place_red": 127,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 7.2574587404525195,
+              "p50": 1.9952728152275085,
+              "p95": 18.878539943695067,
+              "p99": 20.148338222503657,
+              "max": 21.38718032836914
+            },
+            "final_xy_error_mm": 2.579641103744507,
+            "final_height_error_mm": 2.756871223449707
+          },
+          {
+            "request_id": "formal-train-122019372",
+            "batch_offset": 200,
+            "lane": 47,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 139,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 231,
+              "mean": 10.576417805054486,
+              "p50": 10.95421028137207,
+              "p95": 18.90825653076172,
+              "p99": 20.765876388549803,
+              "max": 21.394227981567383
+            },
+            "final_xy_error_mm": 48.285560607910156,
+            "final_height_error_mm": 46.79998779296875
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122013178",
+            "batch_offset": 100,
+            "lane": 17,
+            "first_control": {
+              "approach_red": 66,
+              "lift_red": 83,
+              "place_red": 135,
+              "release_red": 150
+            },
+            "moving_tracking_residual_mm": {
+              "count": 292,
+              "mean": 9.375377418856099,
+              "p50": 4.6036696434021,
+              "p95": 18.85768003463745,
+              "p99": 19.76603633880613,
+              "max": 20.97735023498535
+            },
+            "final_xy_error_mm": 12.226236343383789,
+            "final_height_error_mm": 2.5642402172088623
+          },
+          {
+            "request_id": "formal-train-122031487",
+            "batch_offset": 250,
+            "lane": 8,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": 125,
+              "release_red": 149
+            },
+            "moving_tracking_residual_mm": {
+              "count": 290,
+              "mean": 9.224429368767245,
+              "p50": 5.337181091308594,
+              "p95": 18.85620822906494,
+              "p99": 20.138974876403818,
+              "max": 21.09781837463379
+            },
+            "final_xy_error_mm": 17.11085319519043,
+            "final_height_error_mm": 0.980965793132782
+          },
+          {
+            "request_id": "formal-train-122017880",
+            "batch_offset": 300,
+            "lane": 45,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 147,
+              "release_red": 175
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 10.552834666201047,
+              "p50": 9.041397094726562,
+              "p95": 18.86917324066162,
+              "p99": 20.78924726486206,
+              "max": 22.67984390258789
+            },
+            "final_xy_error_mm": 21.078641891479492,
+            "final_height_error_mm": 0.04592910408973694
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 3,
+      "no_grip_request_above_0_5_after_first_place": 3,
+      "no_physical_full_open_after_first_place": 3,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 90690,
+          "mean": 13.037502627412701,
+          "p50": 18.71589183807373,
+          "p95": 18.91924705505371,
+          "p99": 20.972762794494628,
+          "max": 22.67984390258789
+        },
+        "moving_rotation_residual_deg": {
+          "count": 90690,
+          "mean": 1.665192872502977,
+          "p50": 0.24066273868083954,
+          "p95": 5.346981048583984,
+          "p99": 5.359280109405518,
+          "max": 5.5301690101623535
+        },
+        "moving_step_attainment": {
+          "count": 90690,
+          "mean": 0.2133079910165715,
+          "p50": 0.21839769184589386,
+          "p95": 0.2658419653773308,
+          "p99": 0.29788245528936386,
+          "max": 0.8009878993034363
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 32404,
+          "mean": 0.1140881783762753,
+          "p50": 0.006480534793809056,
+          "p95": 0.5976419001817702,
+          "p99": 1.5231272339820872,
+          "max": 20.313600540161133
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 32404,
+          "mean": 0.4543353800288574,
+          "p50": 0.02797645330429077,
+          "p95": 1.3463060021400444,
+          "p99": 12.226449766159064,
+          "max": 49.605125427246094
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 0.9442299680709839,
+          "p50": 0.6119074523448944,
+          "p95": 3.5009654998779287,
+          "p99": 4.425194182395934,
+          "max": 5.682955741882324
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.7508955327533186,
+          "p50": 0.275535449385643,
+          "p95": 3.1319194436073103,
+          "p99": 11.195132093429551,
+          "max": 13.57535457611084
+        }
+      }
+    },
+    "614203/N": {
+      "categories": {
+        "success": 0,
+        "no_lift": 17,
+        "lift_without_place": 6,
+        "place_without_release": 477,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122015445",
+            "batch_offset": 0,
+            "lane": 15,
+            "first_control": {
+              "approach_red": 68,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 16.160698475069918,
+              "p50": 16.335433959960938,
+              "p95": 24.36927185058594,
+              "p99": 24.508380889892578,
+              "max": 24.532100677490234
+            },
+            "final_xy_error_mm": 167.28868103027344,
+            "final_height_error_mm": 46.800010681152344
+          },
+          {
+            "request_id": "formal-train-122003157",
+            "batch_offset": 50,
+            "lane": 32,
+            "first_control": {
+              "approach_red": 66,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 14.231975352844676,
+              "p50": 11.97631311416626,
+              "p95": 24.176741123199463,
+              "p99": 24.23775053024292,
+              "max": 24.442413330078125
+            },
+            "final_xy_error_mm": 387.0637512207031,
+            "final_height_error_mm": 46.8000602722168
+          },
+          {
+            "request_id": "formal-train-122027910",
+            "batch_offset": 100,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 60,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 251,
+              "mean": 5.426091511885958,
+              "p50": 1.0972914695739746,
+              "p95": 18.78090190887451,
+              "p99": 20.905420303344727,
+              "max": 21.421262741088867
+            },
+            "final_xy_error_mm": 149.20826721191406,
+            "final_height_error_mm": 46.79998016357422
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122013178",
+            "batch_offset": 100,
+            "lane": 17,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 226,
+              "mean": 8.714437491598382,
+              "p50": 4.671480894088745,
+              "p95": 18.80340051651001,
+              "p99": 20.36328363418579,
+              "max": 21.022136688232422
+            },
+            "final_xy_error_mm": 1.6356321573257446,
+            "final_height_error_mm": 5.5347161293029785
+          },
+          {
+            "request_id": "formal-train-122010259",
+            "batch_offset": 150,
+            "lane": 4,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 78,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 9.797985369049554,
+              "p50": 7.439992427825928,
+              "p95": 18.83191032409668,
+              "p99": 20.682494506835937,
+              "max": 21.126197814941406
+            },
+            "final_xy_error_mm": 4.744722366333008,
+            "final_height_error_mm": 11.46804141998291
+          },
+          {
+            "request_id": "formal-train-122008010",
+            "batch_offset": 300,
+            "lane": 40,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": 93,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 222,
+              "mean": 10.73141655849444,
+              "p50": 12.518059730529785,
+              "p95": 18.880715942382814,
+              "p99": 20.2061413192749,
+              "max": 21.43691635131836
+            },
+            "final_xy_error_mm": 16.643749237060547,
+            "final_height_error_mm": 11.962343215942383
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 138,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 9.428691394123677,
+              "p50": 4.615476369857788,
+              "p95": 18.878061771392822,
+              "p99": 20.120596313476565,
+              "max": 21.569242477416992
+            },
+            "final_xy_error_mm": 4.242494106292725,
+            "final_height_error_mm": 3.6299750804901123
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 78,
+              "place_red": 129,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 10.198340780227571,
+              "p50": 7.409033536911011,
+              "p95": 18.850751876831055,
+              "p99": 20.231345462799084,
+              "max": 21.52848243713379
+            },
+            "final_xy_error_mm": 5.984640121459961,
+            "final_height_error_mm": 4.906792163848877
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 82,
+              "place_red": 133,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 286,
+              "mean": 7.470078573256106,
+              "p50": 2.867509603500366,
+              "p95": 18.819939613342285,
+              "p99": 20.95520429611206,
+              "max": 21.13376808166504
+            },
+            "final_xy_error_mm": 4.439727783203125,
+            "final_height_error_mm": 2.8633363246917725
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 477,
+      "no_grip_request_above_0_5_after_first_place": 477,
+      "no_physical_full_open_after_first_place": 477,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 144454,
+          "mean": 9.409545866754454,
+          "p50": 6.106338262557983,
+          "p95": 18.834412479400633,
+          "p99": 21.041100540161132,
+          "max": 25.23243522644043
+        },
+        "moving_rotation_residual_deg": {
+          "count": 144454,
+          "mean": 1.0028245856189273,
+          "p50": 0.08846931904554367,
+          "p95": 5.356646537780762,
+          "p99": 5.363081455230713,
+          "max": 6.866213798522949
+        },
+        "moving_step_attainment": {
+          "count": 144454,
+          "mean": 0.10164434331091993,
+          "p50": 0.01983783394098282,
+          "p95": 0.24593384340405466,
+          "p99": 0.2656443923711777,
+          "max": 3.7714340686798096
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 103949,
+          "mean": 1.7441735116069124,
+          "p50": 1.8921986818313599,
+          "p95": 3.8360573768615716,
+          "p99": 5.86754068374634,
+          "max": 41.533077239990234
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 103949,
+          "mean": 1.4739099186707283,
+          "p50": 0.5012409090995789,
+          "p95": 6.581357002258301,
+          "p99": 12.251035842895508,
+          "max": 64.6041030883789
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 483,
+          "mean": 3.4860483611592596,
+          "p50": 2.515831232070923,
+          "p95": 9.359106922149657,
+          "p99": 14.818244953155524,
+          "max": 22.724451065063477
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 483,
+          "mean": 1.5477260536365751,
+          "p50": 0.5797971487045288,
+          "p95": 6.975959920883163,
+          "p99": 13.50190227508545,
+          "max": 22.345029830932617
+        }
+      }
+    },
+    "614203/D": {
+      "categories": {
+        "success": 500,
+        "no_lift": 0,
+        "lift_without_place": 0,
+        "place_without_release": 0,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [],
+        "place_without_release": [],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 0,
+      "no_grip_request_above_0_5_after_first_place": 0,
+      "no_physical_full_open_after_first_place": 0,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 86079,
+          "mean": 13.64429517642629,
+          "p50": 18.72608757019043,
+          "p95": 18.919497108459474,
+          "p99": 20.866911468505858,
+          "max": 22.454696655273438
+        },
+        "moving_rotation_residual_deg": {
+          "count": 86079,
+          "mean": 1.8357790928892668,
+          "p50": 0.3483045697212219,
+          "p95": 5.362058162689209,
+          "p99": 5.366952896118164,
+          "max": 5.576047897338867
+        },
+        "moving_step_attainment": {
+          "count": 86079,
+          "mean": 0.22195522474488025,
+          "p50": 0.21847447752952576,
+          "p95": 0.2668988734483719,
+          "p99": 0.3143122029304504,
+          "max": 1.3441863059997559
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 29603,
+          "mean": 0.0938946700823915,
+          "p50": 0.0055802008137106895,
+          "p95": 0.1714831456542013,
+          "p99": 2.731616096496582,
+          "max": 13.962897300720215
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 29603,
+          "mean": 0.328453410782789,
+          "p50": 0.02797645330429077,
+          "p95": 0.7538138628005981,
+          "p99": 11.466089344024658,
+          "max": 35.65131759643555
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.414753763437271,
+          "p50": 0.8340287804603577,
+          "p95": 4.129467153549189,
+          "p99": 5.522768535614012,
+          "max": 7.046594619750977
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.9397115542888641,
+          "p50": 0.546077698469162,
+          "p95": 3.644519293308258,
+          "p99": 10.028973731994618,
+          "max": 15.09190845489502
+        }
+      }
+    },
+    "614203/B": {
+      "categories": {
+        "success": 499,
+        "no_lift": 0,
+        "lift_without_place": 0,
+        "place_without_release": 1,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122032158",
+            "batch_offset": 250,
+            "lane": 39,
+            "first_control": {
+              "approach_red": 61,
+              "lift_red": 82,
+              "place_red": 141,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 270,
+              "mean": 8.77314662690516,
+              "p50": 5.862939119338989,
+              "p95": 18.85913152694702,
+              "p99": 20.735902462005615,
+              "max": 21.146682739257812
+            },
+            "final_xy_error_mm": 52.70386505126953,
+            "final_height_error_mm": 46.79999542236328
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 0,
+      "no_grip_request_above_0_5_after_first_place": 0,
+      "no_physical_full_open_after_first_place": 0,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 87413,
+          "mean": 13.494518660546479,
+          "p50": 18.729684829711914,
+          "p95": 18.928261947631835,
+          "p99": 21.047997207641608,
+          "max": 22.899608612060547
+        },
+        "moving_rotation_residual_deg": {
+          "count": 87413,
+          "mean": 1.8123111865111998,
+          "p50": 0.3516591191291809,
+          "p95": 5.361618995666504,
+          "p99": 5.365564823150635,
+          "max": 5.574852466583252
+        },
+        "moving_step_attainment": {
+          "count": 87413,
+          "mean": 0.22333448463144928,
+          "p50": 0.2185097634792328,
+          "p95": 0.2667720258235931,
+          "p99": 0.31155100703239447,
+          "max": 4.242798805236816
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 28572,
+          "mean": 0.15341772633345152,
+          "p50": 0.005355048691853881,
+          "p95": 0.09054935760796068,
+          "p99": 5.2382957649231,
+          "max": 18.787479400634766
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 28572,
+          "mean": 0.4300948372707877,
+          "p50": 0.02797645330429077,
+          "p95": 1.647332483530037,
+          "p99": 14.431221513748168,
+          "max": 25.980077743530273
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.6703779281973838,
+          "p50": 1.1169236302375793,
+          "p95": 4.846896457672115,
+          "p99": 7.580469183921814,
+          "max": 10.562407493591309
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.8961695788428188,
+          "p50": 0.4235909730195999,
+          "p95": 3.354408180713651,
+          "p99": 9.319750814437862,
+          "max": 15.660225868225098
+        }
+      }
+    },
+    "614203/F": {
+      "categories": {
+        "success": 1,
+        "no_lift": 4,
+        "lift_without_place": 1,
+        "place_without_release": 494,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122010398",
+            "batch_offset": 100,
+            "lane": 11,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 292,
+              "mean": 6.248354695533236,
+              "p50": 3.248772144317627,
+              "p95": 18.795157146453857,
+              "p99": 19.992874355316157,
+              "max": 21.42784309387207
+            },
+            "final_xy_error_mm": 178.30899047851562,
+            "final_height_error_mm": 40.85101318359375
+          },
+          {
+            "request_id": "formal-train-122024755",
+            "batch_offset": 350,
+            "lane": 26,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 6.421222645931178,
+              "p50": 4.12925386428833,
+              "p95": 18.748070526123048,
+              "p99": 18.865993423461916,
+              "max": 21.487138748168945
+            },
+            "final_xy_error_mm": 219.3031768798828,
+            "final_height_error_mm": 40.9749755859375
+          },
+          {
+            "request_id": "formal-train-122009741",
+            "batch_offset": 400,
+            "lane": 3,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 288,
+              "mean": 21.070607242174447,
+              "p50": 23.742199897766113,
+              "p95": 24.41857280731201,
+              "p99": 24.53435070037842,
+              "max": 24.650962829589844
+            },
+            "final_xy_error_mm": 57.545494079589844,
+            "final_height_error_mm": 46.79999542236328
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122013585",
+            "batch_offset": 300,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 87,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 241,
+              "mean": 11.850468544791843,
+              "p50": 17.358280181884766,
+              "p95": 20.46055793762207,
+              "p99": 23.23208847045898,
+              "max": 23.981325149536133
+            },
+            "final_xy_error_mm": 15.697672843933105,
+            "final_height_error_mm": 6.2869415283203125
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 137,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 8.977779814377934,
+              "p50": 3.5266274213790894,
+              "p95": 18.916028881072997,
+              "p99": 21.32919729232788,
+              "max": 21.58932876586914
+            },
+            "final_xy_error_mm": 3.613832473754883,
+            "final_height_error_mm": 2.7856788635253906
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 79,
+              "place_red": 125,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 299,
+              "mean": 9.978154498099483,
+              "p50": 6.9782819747924805,
+              "p95": 18.902636909484862,
+              "p99": 20.629003524780273,
+              "max": 21.290386199951172
+            },
+            "final_xy_error_mm": 5.7267842292785645,
+            "final_height_error_mm": 4.339106559753418
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 132,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 277,
+              "mean": 7.730738760547087,
+              "p50": 3.243781089782715,
+              "p95": 18.86160011291504,
+              "p99": 20.886558380126953,
+              "max": 21.224912643432617
+            },
+            "final_xy_error_mm": 8.126320838928223,
+            "final_height_error_mm": 5.06429386138916
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 494,
+      "no_grip_request_above_0_5_after_first_place": 494,
+      "no_physical_full_open_after_first_place": 494,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 144237,
+          "mean": 8.66830587249765,
+          "p50": 4.351120471954346,
+          "p95": 18.864824295043945,
+          "p99": 20.89760818481444,
+          "max": 25.484777450561523
+        },
+        "moving_rotation_residual_deg": {
+          "count": 144237,
+          "mean": 0.9736794707608675,
+          "p50": 0.09691328555345535,
+          "p95": 5.35781717300415,
+          "p99": 5.363373756408691,
+          "max": 5.572250843048096
+        },
+        "moving_step_attainment": {
+          "count": 144237,
+          "mean": 0.1029522402472886,
+          "p50": 0.02735062874853611,
+          "p95": 0.24766782820224761,
+          "p99": 0.2684692955017086,
+          "max": 1.014859676361084
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 106983,
+          "mean": 1.6126603314053676,
+          "p50": 1.7748724222183228,
+          "p95": 3.404281091690062,
+          "p99": 4.300364351272582,
+          "max": 8.837987899780273
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 106983,
+          "mean": 1.0800678527300707,
+          "p50": 0.43521249294281006,
+          "p95": 4.5790673732757545,
+          "p99": 10.251919174194335,
+          "max": 21.990968704223633
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 496,
+          "mean": 2.342749016119107,
+          "p50": 1.6496803164482117,
+          "p95": 6.368536114692688,
+          "p99": 10.615883827209474,
+          "max": 13.503235816955566
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 496,
+          "mean": 1.2286773711300245,
+          "p50": 0.4722953289747238,
+          "p95": 5.871347784996033,
+          "p99": 10.223387718200689,
+          "max": 39.01115798950195
+        }
+      }
+    },
+    "614203/FD": {
+      "categories": {
+        "success": 489,
+        "no_lift": 0,
+        "lift_without_place": 1,
+        "place_without_release": 8,
+        "release_without_final_stability": 2
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122014169",
+            "batch_offset": 400,
+            "lane": 19,
+            "first_control": {
+              "approach_red": 60,
+              "lift_red": 79,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 190,
+              "mean": 10.347396225835148,
+              "p50": 10.263384819030762,
+              "p95": 18.879277229309082,
+              "p99": 20.716597900390614,
+              "max": 21.42310905456543
+            },
+            "final_xy_error_mm": 0.8261606693267822,
+            "final_height_error_mm": 9.14832592010498
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122008516",
+            "batch_offset": 50,
+            "lane": 24,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 138,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 148,
+              "mean": 13.608448092599172,
+              "p50": 18.759689331054688,
+              "p95": 18.83445816040039,
+              "p99": 20.378350219726563,
+              "max": 20.907939910888672
+            },
+            "final_xy_error_mm": 3.0125622749328613,
+            "final_height_error_mm": 1.335252046585083
+          },
+          {
+            "request_id": "formal-train-122022193",
+            "batch_offset": 50,
+            "lane": 28,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 80,
+              "place_red": 129,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 158,
+              "mean": 10.600613457492635,
+              "p50": 11.019450187683105,
+              "p95": 18.820247650146484,
+              "p99": 20.262172012329103,
+              "max": 20.998199462890625
+            },
+            "final_xy_error_mm": 2.026409149169922,
+            "final_height_error_mm": 2.9878132343292236
+          },
+          {
+            "request_id": "formal-train-122028245",
+            "batch_offset": 200,
+            "lane": 18,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 133,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 146,
+              "mean": 12.575583372826445,
+              "p50": 18.72757911682129,
+              "p95": 18.87258291244507,
+              "p99": 20.4925895690918,
+              "max": 20.9287109375
+            },
+            "final_xy_error_mm": 4.002620220184326,
+            "final_height_error_mm": 2.2732279300689697
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122002790",
+            "batch_offset": 50,
+            "lane": 47,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 136,
+              "release_red": 283
+            },
+            "moving_tracking_residual_mm": {
+              "count": 167,
+              "mean": 13.92802390670348,
+              "p50": 18.761808395385742,
+              "p95": 18.827644538879394,
+              "p99": 20.701271629333498,
+              "max": 21.050992965698242
+            },
+            "final_xy_error_mm": 10.146775245666504,
+            "final_height_error_mm": 5.21540641784668e-05
+          },
+          {
+            "request_id": "formal-train-122023868",
+            "batch_offset": 400,
+            "lane": 46,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 80,
+              "place_red": 135,
+              "release_red": 288
+            },
+            "moving_tracking_residual_mm": {
+              "count": 160,
+              "mean": 14.728804612718523,
+              "p50": 18.73966407775879,
+              "p95": 19.066693019866943,
+              "p99": 20.988780441284177,
+              "max": 21.484739303588867
+            },
+            "final_xy_error_mm": 5.237170219421387,
+            "final_height_error_mm": 0.00010058283805847168
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 8,
+      "no_grip_request_above_0_5_after_first_place": 8,
+      "no_physical_full_open_after_first_place": 8,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 85660,
+          "mean": 13.640438837427563,
+          "p50": 18.735004425048828,
+          "p95": 18.92776689529419,
+          "p99": 20.90693044662476,
+          "max": 24.0351619720459
+        },
+        "moving_rotation_residual_deg": {
+          "count": 85660,
+          "mean": 1.7589194070488239,
+          "p50": 0.2853052616119385,
+          "p95": 5.361473560333252,
+          "p99": 5.365594930648804,
+          "max": 5.583985328674316
+        },
+        "moving_step_attainment": {
+          "count": 85660,
+          "mean": 0.2216965595981497,
+          "p50": 0.2184174656867981,
+          "p95": 0.2707181632518768,
+          "p99": 0.30514179021120075,
+          "max": 1.0425444841384888
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 32267,
+          "mean": 0.07967137131511019,
+          "p50": 0.006319426000118256,
+          "p95": 0.23573205024003896,
+          "p99": 2.333527746200562,
+          "max": 13.644079208374023
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 32267,
+          "mean": 0.5108423682654342,
+          "p50": 0.02797645330429077,
+          "p95": 1.0406072378158404,
+          "p99": 19.424962997436523,
+          "max": 44.20105743408203
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.2179290697574616,
+          "p50": 0.6940860748291016,
+          "p95": 3.912205946445464,
+          "p99": 5.672186880111694,
+          "max": 6.675421714782715
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 0.8891657730489969,
+          "p50": 0.3951527178287506,
+          "p95": 2.238054192066176,
+          "p99": 10.835292205810527,
+          "max": 19.219018936157227
+        }
+      }
+    },
+    "614204/N": {
+      "categories": {
+        "success": 2,
+        "no_lift": 13,
+        "lift_without_place": 18,
+        "place_without_release": 467,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122015445",
+            "batch_offset": 0,
+            "lane": 15,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 298,
+              "mean": 12.692807350082685,
+              "p50": 10.046456813812256,
+              "p95": 24.40845603942871,
+              "p99": 24.662267169952393,
+              "max": 24.916706085205078
+            },
+            "final_xy_error_mm": 162.95095825195312,
+            "final_height_error_mm": 46.800025939941406
+          },
+          {
+            "request_id": "formal-train-122023102",
+            "batch_offset": 50,
+            "lane": 42,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 156,
+              "mean": 5.920872380145085,
+              "p50": 0.7543685436248779,
+              "p95": 18.79101324081421,
+              "p99": 19.577019309997546,
+              "max": 21.37026023864746
+            },
+            "final_xy_error_mm": 108.51285552978516,
+            "final_height_error_mm": 39.27098083496094
+          },
+          {
+            "request_id": "formal-train-122031553",
+            "batch_offset": 100,
+            "lane": 13,
+            "first_control": {
+              "approach_red": 67,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 300,
+              "mean": 10.734048287471136,
+              "p50": 7.337164878845215,
+              "p95": 24.44709300994873,
+              "p99": 24.579660511016844,
+              "max": 24.676759719848633
+            },
+            "final_xy_error_mm": 325.3498840332031,
+            "final_height_error_mm": 46.80003356933594
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122018536",
+            "batch_offset": 50,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 61,
+              "lift_red": 80,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 291,
+              "mean": 7.6845596025080205,
+              "p50": 4.802475452423096,
+              "p95": 18.896220207214355,
+              "p99": 20.249054718017597,
+              "max": 21.26316261291504
+            },
+            "final_xy_error_mm": 7.433941841125488,
+            "final_height_error_mm": 10.079935073852539
+          },
+          {
+            "request_id": "formal-train-122004905",
+            "batch_offset": 50,
+            "lane": 6,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 287,
+              "mean": 7.5709726815647365,
+              "p50": 0.7438338994979858,
+              "p95": 18.910364723205568,
+              "p99": 20.38328735351562,
+              "max": 21.579971313476562
+            },
+            "final_xy_error_mm": 12.315679550170898,
+            "final_height_error_mm": 9.231727600097656
+          },
+          {
+            "request_id": "formal-train-122008995",
+            "batch_offset": 50,
+            "lane": 8,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 278,
+              "mean": 8.422020956873894,
+              "p50": 2.9458945989608765,
+              "p95": 18.9108078956604,
+              "p99": 19.88822498321534,
+              "max": 21.604324340820312
+            },
+            "final_xy_error_mm": 15.975730895996094,
+            "final_height_error_mm": 10.719362258911133
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 61,
+              "lift_red": 79,
+              "place_red": 139,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 8.311963834271237,
+              "p50": 3.546619415283203,
+              "p95": 18.91012477874756,
+              "p99": 19.87282295227051,
+              "max": 21.348276138305664
+            },
+            "final_xy_error_mm": 3.3732821941375732,
+            "final_height_error_mm": 3.6433451175689697
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 79,
+              "place_red": 128,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 298,
+              "mean": 7.869214572462459,
+              "p50": 2.888177514076233,
+              "p95": 18.913764476776123,
+              "p99": 20.351741752624484,
+              "max": 21.62383460998535
+            },
+            "final_xy_error_mm": 4.015540599822998,
+            "final_height_error_mm": 3.15289568901062
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 138,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 265,
+              "mean": 7.035566343114061,
+              "p50": 1.1485017538070679,
+              "p95": 18.860480117797852,
+              "p99": 19.89662551879883,
+              "max": 20.967636108398438
+            },
+            "final_xy_error_mm": 14.827787399291992,
+            "final_height_error_mm": 10.225393295288086
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 466,
+      "no_grip_request_above_0_5_after_first_place": 467,
+      "no_physical_full_open_after_first_place": 467,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 135301,
+          "mean": 8.09824623852049,
+          "p50": 3.1759579181671143,
+          "p95": 18.879289627075195,
+          "p99": 20.979068756103516,
+          "max": 25.527202606201172
+        },
+        "moving_rotation_residual_deg": {
+          "count": 135301,
+          "mean": 1.0771240528543444,
+          "p50": 0.1251145303249359,
+          "p95": 5.360157489776611,
+          "p99": 5.364250183105469,
+          "max": 6.7851243019104
+        },
+        "moving_step_attainment": {
+          "count": 135301,
+          "mean": 0.12664210467356377,
+          "p50": 0.17980387806892395,
+          "p95": 0.2516211271286011,
+          "p99": 0.27147814631462097,
+          "max": 2.3521194458007812
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 104340,
+          "mean": 0.5806894024651595,
+          "p50": 0.2200191468000412,
+          "p95": 1.8345707595348333,
+          "p99": 3.7102816843986512,
+          "max": 48.46815872192383
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 104340,
+          "mean": 0.6070589502471113,
+          "p50": 0.11190582811832428,
+          "p95": 2.7331018567085232,
+          "p99": 8.930863323211671,
+          "max": 47.535194396972656
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 487,
+          "mean": 3.4829981911170163,
+          "p50": 2.6987266540527344,
+          "p95": 8.93210277557373,
+          "p99": 12.937738742828337,
+          "max": 21.594240188598633
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 487,
+          "mean": 1.7482752015343743,
+          "p50": 0.5263757109642029,
+          "p95": 7.9015783786773675,
+          "p99": 14.560871849060057,
+          "max": 47.2087287902832
+        }
+      }
+    },
+    "614204/D": {
+      "categories": {
+        "success": 472,
+        "no_lift": 2,
+        "lift_without_place": 7,
+        "place_without_release": 15,
+        "release_without_final_stability": 4
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122000505",
+            "batch_offset": 0,
+            "lane": 44,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 288,
+              "mean": 3.9989497445316777,
+              "p50": 1.2714312672615051,
+              "p95": 18.783347034454344,
+              "p99": 19.01095888137817,
+              "max": 21.079097747802734
+            },
+            "final_xy_error_mm": 150.53428649902344,
+            "final_height_error_mm": 45.188201904296875
+          },
+          {
+            "request_id": "formal-train-122031886",
+            "batch_offset": 200,
+            "lane": 20,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 4.287904040211212,
+              "p50": 2.0229833126068115,
+              "p95": 18.784036254882814,
+              "p99": 19.043005065917978,
+              "max": 20.99720001220703
+            },
+            "final_xy_error_mm": 131.8423309326172,
+            "final_height_error_mm": 44.583492279052734
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122020310",
+            "batch_offset": 0,
+            "lane": 27,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 100,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 4.987852846668666,
+              "p50": 1.5174338817596436,
+              "p95": 18.78717460632324,
+              "p99": 19.963515243530278,
+              "max": 21.180130004882812
+            },
+            "final_xy_error_mm": 133.23291015625,
+            "final_height_error_mm": 8.21757698059082
+          },
+          {
+            "request_id": "formal-train-122010738",
+            "batch_offset": 150,
+            "lane": 23,
+            "first_control": {
+              "approach_red": 61,
+              "lift_red": 79,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 5.334429837941309,
+              "p50": 2.194533348083496,
+              "p95": 18.783716201782227,
+              "p99": 19.269864120483373,
+              "max": 21.019079208374023
+            },
+            "final_xy_error_mm": 90.1863021850586,
+            "final_height_error_mm": 36.47856903076172
+          },
+          {
+            "request_id": "formal-train-122005714",
+            "batch_offset": 200,
+            "lane": 14,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 82,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 4.895923853436144,
+              "p50": 1.3264223337173462,
+              "p95": 18.83127670288086,
+              "p99": 19.739001617431644,
+              "max": 21.306724548339844
+            },
+            "final_xy_error_mm": 70.04222869873047,
+            "final_height_error_mm": 29.909770965576172
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122031264",
+            "batch_offset": 0,
+            "lane": 16,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 146,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 294,
+              "mean": 7.850117129634838,
+              "p50": 1.8664557933807373,
+              "p95": 18.88276262283325,
+              "p99": 19.778394660949704,
+              "max": 21.11654281616211
+            },
+            "final_xy_error_mm": 3.0775599479675293,
+            "final_height_error_mm": 0.3794170916080475
+          },
+          {
+            "request_id": "formal-train-122001232",
+            "batch_offset": 0,
+            "lane": 38,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 144,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 8.33732299501613,
+              "p50": 3.189692974090576,
+              "p95": 18.880299949645995,
+              "p99": 20.747961349487305,
+              "max": 21.21590805053711
+            },
+            "final_xy_error_mm": 4.123821258544922,
+            "final_height_error_mm": 1.0076277256011963
+          },
+          {
+            "request_id": "formal-train-122023243",
+            "batch_offset": 50,
+            "lane": 16,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 145,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 7.92194981898816,
+              "p50": 1.445210576057434,
+              "p95": 18.835881423950195,
+              "p99": 20.647623901367187,
+              "max": 20.97032356262207
+            },
+            "final_xy_error_mm": 2.1503348350524902,
+            "final_height_error_mm": 0.010516494512557983
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122003868",
+            "batch_offset": 50,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 143,
+              "release_red": 282
+            },
+            "moving_tracking_residual_mm": {
+              "count": 286,
+              "mean": 8.545253512534229,
+              "p50": 2.1908038854599,
+              "p95": 18.845146656036377,
+              "p99": 20.743026161193843,
+              "max": 21.090993881225586
+            },
+            "final_xy_error_mm": 10.172513961791992,
+            "final_height_error_mm": 5.587935447692871e-05
+          },
+          {
+            "request_id": "formal-train-122027014",
+            "batch_offset": 50,
+            "lane": 7,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 83,
+              "place_red": 280,
+              "release_red": 290
+            },
+            "moving_tracking_residual_mm": {
+              "count": 296,
+              "mean": 7.296614455411563,
+              "p50": 2.235949397087097,
+              "p95": 18.8619327545166,
+              "p99": 19.64401817321778,
+              "max": 20.985332489013672
+            },
+            "final_xy_error_mm": 2.089977741241455,
+            "final_height_error_mm": 9.313225746154785e-05
+          },
+          {
+            "request_id": "formal-train-122003788",
+            "batch_offset": 100,
+            "lane": 43,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 81,
+              "place_red": 132,
+              "release_red": 285
+            },
+            "moving_tracking_residual_mm": {
+              "count": 204,
+              "mean": 10.27667873265112,
+              "p50": 10.182145118713379,
+              "p95": 18.877726554870605,
+              "p99": 20.37093566894531,
+              "max": 20.997961044311523
+            },
+            "final_xy_error_mm": 3.4987008571624756,
+            "final_height_error_mm": 7.450580596923828e-06
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 11,
+      "no_grip_request_above_0_5_after_first_place": 12,
+      "no_physical_full_open_after_first_place": 13,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 97196,
+          "mean": 12.142632996552377,
+          "p50": 18.50721549987793,
+          "p95": 18.911734104156494,
+          "p99": 20.778509998321535,
+          "max": 23.00609588623047
+        },
+        "moving_rotation_residual_deg": {
+          "count": 97196,
+          "mean": 1.574815761191352,
+          "p50": 0.2839302718639374,
+          "p95": 5.361546516418457,
+          "p99": 5.366003513336182,
+          "max": 5.585599899291992
+        },
+        "moving_step_attainment": {
+          "count": 97196,
+          "mean": 0.2136414685048178,
+          "p50": 0.21824415773153305,
+          "p95": 0.26941604912281036,
+          "p99": 0.3109512403607369,
+          "max": 2.3648595809936523
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 37706,
+          "mean": 0.2536863474574091,
+          "p50": 0.008294055238366127,
+          "p95": 1.0289507508277893,
+          "p99": 6.663120818138121,
+          "max": 21.757905960083008
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 37706,
+          "mean": 0.6126388022538286,
+          "p50": 0.02797645330429077,
+          "p95": 2.2912774085998535,
+          "p99": 16.57466049194335,
+          "max": 68.61051940917969
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 498,
+          "mean": 1.4411187876898601,
+          "p50": 0.9331749677658081,
+          "p95": 4.235134172439575,
+          "p99": 6.135541324615478,
+          "max": 6.928552627563477
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 498,
+          "mean": 1.0692819867088612,
+          "p50": 0.5175603330135345,
+          "p95": 3.8747279047965963,
+          "p99": 12.564923248290999,
+          "max": 16.09250259399414
+        }
+      }
+    },
+    "614204/B": {
+      "categories": {
+        "success": 481,
+        "no_lift": 0,
+        "lift_without_place": 0,
+        "place_without_release": 16,
+        "release_without_final_stability": 3
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026212",
+            "batch_offset": 0,
+            "lane": 18,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 81,
+              "place_red": 133,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 299,
+              "mean": 7.668907421887121,
+              "p50": 2.1429152488708496,
+              "p95": 18.877006340026856,
+              "p99": 19.591572875976553,
+              "max": 21.67291259765625
+            },
+            "final_xy_error_mm": 2.722249984741211,
+            "final_height_error_mm": 0.00996515154838562
+          },
+          {
+            "request_id": "formal-train-122013261",
+            "batch_offset": 50,
+            "lane": 13,
+            "first_control": {
+              "approach_red": 66,
+              "lift_red": 83,
+              "place_red": 132,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 6.683410372673455,
+              "p50": 0.9781286120414734,
+              "p95": 18.878888893127442,
+              "p99": 19.757452545166018,
+              "max": 21.474390029907227
+            },
+            "final_xy_error_mm": 3.5782623291015625,
+            "final_height_error_mm": 0.0044852495193481445
+          },
+          {
+            "request_id": "formal-train-122017694",
+            "batch_offset": 150,
+            "lane": 20,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 135,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 8.701433988866546,
+              "p50": 3.2838573455810547,
+              "p95": 18.84926109313965,
+              "p99": 19.27861030578611,
+              "max": 21.266794204711914
+            },
+            "final_xy_error_mm": 54.92203903198242,
+            "final_height_error_mm": 46.80000305175781
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122023258",
+            "batch_offset": 150,
+            "lane": 41,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 80,
+              "place_red": 136,
+              "release_red": 284
+            },
+            "moving_tracking_residual_mm": {
+              "count": 288,
+              "mean": 8.454300562747651,
+              "p50": 1.5314415097236633,
+              "p95": 18.806006813049315,
+              "p99": 20.69100927352905,
+              "max": 21.034652709960938
+            },
+            "final_xy_error_mm": 4.459235191345215,
+            "final_height_error_mm": 1.4901161193847656e-05
+          },
+          {
+            "request_id": "formal-train-122009681",
+            "batch_offset": 350,
+            "lane": 16,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 80,
+              "place_red": 143,
+              "release_red": 286
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 8.378021446612914,
+              "p50": 1.9167635440826416,
+              "p95": 18.7973274230957,
+              "p99": 19.810491485595694,
+              "max": 21.070865631103516
+            },
+            "final_xy_error_mm": 2.994070053100586,
+            "final_height_error_mm": 6.332993507385254e-05
+          },
+          {
+            "request_id": "formal-train-122010402",
+            "batch_offset": 350,
+            "lane": 17,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": 135,
+              "release_red": 291
+            },
+            "moving_tracking_residual_mm": {
+              "count": 201,
+              "mean": 11.063276949510053,
+              "p50": 18.00870704650879,
+              "p95": 18.85409164428711,
+              "p99": 20.235748291015625,
+              "max": 21.447315216064453
+            },
+            "final_xy_error_mm": 3.2109453678131104,
+            "final_height_error_mm": 7.82310962677002e-05
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 12,
+      "no_grip_request_above_0_5_after_first_place": 12,
+      "no_physical_full_open_after_first_place": 14,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 93676,
+          "mean": 12.564506957423342,
+          "p50": 18.677926063537598,
+          "p95": 18.881929874420166,
+          "p99": 20.894104957580566,
+          "max": 21.716842651367188
+        },
+        "moving_rotation_residual_deg": {
+          "count": 93676,
+          "mean": 1.679812925877559,
+          "p50": 0.30901041626930237,
+          "p95": 5.3618388175964355,
+          "p99": 5.366880416870117,
+          "max": 5.585038185119629
+        },
+        "moving_step_attainment": {
+          "count": 93676,
+          "mean": 0.2131618141710953,
+          "p50": 0.21825604140758514,
+          "p95": 0.2676481679081917,
+          "p99": 0.30279261618852615,
+          "max": 1.2917612791061401
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 37148,
+          "mean": 0.31097170277294245,
+          "p50": 0.008152826223522425,
+          "p95": 0.9530285328626634,
+          "p99": 7.88631956577301,
+          "max": 23.908971786499023
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 37148,
+          "mean": 0.6721085994762619,
+          "p50": 0.02797645330429077,
+          "p95": 1.7489767611026774,
+          "p99": 23.098143520355194,
+          "max": 48.08809280395508
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.6927399341464042,
+          "p50": 1.2794221639633179,
+          "p95": 4.670034980773924,
+          "p99": 5.62883044719696,
+          "max": 9.815657615661621
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 1.0222773158811034,
+          "p50": 0.4392400532960892,
+          "p95": 4.187372946739184,
+          "p99": 11.688452281951891,
+          "max": 21.99397850036621
+        }
+      }
+    },
+    "614204/F": {
+      "categories": {
+        "success": 0,
+        "no_lift": 5,
+        "lift_without_place": 6,
+        "place_without_release": 489,
+        "release_without_final_stability": 0
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [
+          {
+            "request_id": "formal-train-122002790",
+            "batch_offset": 50,
+            "lane": 47,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 289,
+              "mean": 11.017770421236857,
+              "p50": 10.35482406616211,
+              "p95": 21.98790588378906,
+              "p99": 22.477576217651368,
+              "max": 24.175384521484375
+            },
+            "final_xy_error_mm": 125.29643249511719,
+            "final_height_error_mm": 46.79999542236328
+          },
+          {
+            "request_id": "formal-train-122014534",
+            "batch_offset": 200,
+            "lane": 44,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 14.040000219971446,
+              "p50": 13.778768539428711,
+              "p95": 22.871376037597656,
+              "p99": 23.73941692352295,
+              "max": 24.20244026184082
+            },
+            "final_xy_error_mm": 120.4944076538086,
+            "final_height_error_mm": 46.79999542236328
+          },
+          {
+            "request_id": "formal-train-122013585",
+            "batch_offset": 300,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 61,
+              "lift_red": null,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 298,
+              "mean": 12.065278513719571,
+              "p50": 11.756082534790039,
+              "p95": 21.82705669403076,
+              "p99": 22.244275035858152,
+              "max": 23.969953536987305
+            },
+            "final_xy_error_mm": 286.8655090332031,
+            "final_height_error_mm": 46.800018310546875
+          }
+        ],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122002341",
+            "batch_offset": 0,
+            "lane": 23,
+            "first_control": {
+              "approach_red": 63,
+              "lift_red": 81,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 189,
+              "mean": 10.444279472348551,
+              "p50": 9.055087089538574,
+              "p95": 18.86520919799805,
+              "p99": 20.671676483154297,
+              "max": 21.014719009399414
+            },
+            "final_xy_error_mm": 4.677708148956299,
+            "final_height_error_mm": 6.8436079025268555
+          },
+          {
+            "request_id": "formal-train-122012603",
+            "batch_offset": 50,
+            "lane": 10,
+            "first_control": {
+              "approach_red": 65,
+              "lift_red": 87,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 9.951252530793012,
+              "p50": 9.68563461303711,
+              "p95": 18.832154083251954,
+              "p99": 20.95972427368164,
+              "max": 24.185977935791016
+            },
+            "final_xy_error_mm": 10.399286270141602,
+            "final_height_error_mm": 59.40142059326172
+          },
+          {
+            "request_id": "formal-train-122020312",
+            "batch_offset": 50,
+            "lane": 41,
+            "first_control": {
+              "approach_red": 60,
+              "lift_red": 79,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 180,
+              "mean": 9.914752143787013,
+              "p50": 8.935324668884277,
+              "p95": 18.840097427368164,
+              "p99": 20.940596599578857,
+              "max": 21.02553939819336
+            },
+            "final_xy_error_mm": 8.764864921569824,
+            "final_height_error_mm": 7.709059715270996
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122026400",
+            "batch_offset": 0,
+            "lane": 0,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 80,
+              "place_red": 139,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 297,
+              "mean": 8.753843103695397,
+              "p50": 3.3611042499542236,
+              "p95": 18.890387344360352,
+              "p99": 20.116558532714873,
+              "max": 21.61359214782715
+            },
+            "final_xy_error_mm": 3.3724746704101562,
+            "final_height_error_mm": 3.6915130615234375
+          },
+          {
+            "request_id": "formal-train-122002419",
+            "batch_offset": 0,
+            "lane": 1,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 131,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 299,
+              "mean": 8.4750666925341,
+              "p50": 3.537851333618164,
+              "p95": 18.872095108032227,
+              "p99": 19.987279167175288,
+              "max": 21.551570892333984
+            },
+            "final_xy_error_mm": 3.0339362621307373,
+            "final_height_error_mm": 3.616053581237793
+          },
+          {
+            "request_id": "formal-train-122030073",
+            "batch_offset": 0,
+            "lane": 2,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 133,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 288,
+              "mean": 8.480197407926122,
+              "p50": 5.016804933547974,
+              "p95": 18.829119300842287,
+              "p99": 20.12676698684692,
+              "max": 21.14063835144043
+            },
+            "final_xy_error_mm": 17.00177574157715,
+            "final_height_error_mm": 2.9983856678009033
+          }
+        ],
+        "release_without_final_stability": []
+      },
+      "no_positive_grip_request_after_first_place": 489,
+      "no_grip_request_above_0_5_after_first_place": 489,
+      "no_physical_full_open_after_first_place": 489,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 126938,
+          "mean": 8.742032301474486,
+          "p50": 3.4774328470230103,
+          "p95": 18.850151920318602,
+          "p99": 20.84641857147217,
+          "max": 24.23077964782715
+        },
+        "moving_rotation_residual_deg": {
+          "count": 126938,
+          "mean": 1.106835711687334,
+          "p50": 0.10467831045389175,
+          "p95": 5.360157489776611,
+          "p99": 5.364250183105469,
+          "max": 5.574993133544922
+        },
+        "moving_step_attainment": {
+          "count": 126938,
+          "mean": 0.11774476041820911,
+          "p50": 0.19952981919050217,
+          "p95": 0.25240824222564695,
+          "p99": 0.2880796375870708,
+          "max": 1.6517665386199951
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 106521,
+          "mean": 0.7392431281356439,
+          "p50": 0.403476744890213,
+          "p95": 2.176278591156006,
+          "p99": 3.758115959167487,
+          "max": 7.244915008544922
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 106521,
+          "mean": 0.708405615757557,
+          "p50": 0.17693869769573212,
+          "p95": 3.0232319831848145,
+          "p99": 11.076121520996095,
+          "max": 20.5008544921875
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 495,
+          "mean": 2.444304776733572,
+          "p50": 1.7045941352844238,
+          "p95": 6.973498487472533,
+          "p99": 10.314449920654297,
+          "max": 11.65927505493164
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 495,
+          "mean": 1.520348225447415,
+          "p50": 0.4252062439918518,
+          "p95": 7.29275975227355,
+          "p99": 13.811652622222901,
+          "max": 52.38765335083008
+        }
+      }
+    },
+    "614204/FD": {
+      "categories": {
+        "success": 496,
+        "no_lift": 0,
+        "lift_without_place": 1,
+        "place_without_release": 2,
+        "release_without_final_stability": 1
+      },
+      "first_three_failures_per_category": {
+        "no_lift": [],
+        "lift_without_place": [
+          {
+            "request_id": "formal-train-122001372",
+            "batch_offset": 100,
+            "lane": 25,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 85,
+              "place_red": null,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 12.16294415421405,
+              "p50": 14.02655029296875,
+              "p95": 19.175172615051274,
+              "p99": 22.9837064743042,
+              "max": 23.983585357666016
+            },
+            "final_xy_error_mm": 21.478221893310547,
+            "final_height_error_mm": 71.2818832397461
+          }
+        ],
+        "place_without_release": [
+          {
+            "request_id": "formal-train-122019552",
+            "batch_offset": 200,
+            "lane": 28,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 81,
+              "place_red": 127,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 9.37418301560111,
+              "p50": 6.1978068351745605,
+              "p95": 18.84914321899414,
+              "p99": 20.104936141967773,
+              "max": 21.598358154296875
+            },
+            "final_xy_error_mm": 56.68587112426758,
+            "final_height_error_mm": 46.80000305175781
+          },
+          {
+            "request_id": "formal-train-122003716",
+            "batch_offset": 400,
+            "lane": 43,
+            "first_control": {
+              "approach_red": 62,
+              "lift_red": 79,
+              "place_red": 142,
+              "release_red": null
+            },
+            "moving_tracking_residual_mm": {
+              "count": 295,
+              "mean": 11.484727744631849,
+              "p50": 12.776962280273438,
+              "p95": 18.86879196166992,
+              "p99": 21.211364364624025,
+              "max": 21.604585647583008
+            },
+            "final_xy_error_mm": 50.912376403808594,
+            "final_height_error_mm": 46.79999542236328
+          }
+        ],
+        "release_without_final_stability": [
+          {
+            "request_id": "formal-train-122006173",
+            "batch_offset": 150,
+            "lane": 37,
+            "first_control": {
+              "approach_red": 64,
+              "lift_red": 82,
+              "place_red": 143,
+              "release_red": 165
+            },
+            "moving_tracking_residual_mm": {
+              "count": 293,
+              "mean": 10.349221308178462,
+              "p50": 8.636354446411133,
+              "p95": 18.82798500061035,
+              "p99": 20.73641662597656,
+              "max": 21.33076286315918
+            },
+            "final_xy_error_mm": 50.90165710449219,
+            "final_height_error_mm": 46.79999542236328
+          }
+        ]
+      },
+      "no_positive_grip_request_after_first_place": 0,
+      "no_grip_request_above_0_5_after_first_place": 0,
+      "no_physical_full_open_after_first_place": 0,
+      "diagnostics": {
+        "moving_tracking_residual_mm": {
+          "count": 90910,
+          "mean": 13.126601612620025,
+          "p50": 18.635258674621582,
+          "p95": 18.891501903533936,
+          "p99": 20.888692226409916,
+          "max": 23.983585357666016
+        },
+        "moving_rotation_residual_deg": {
+          "count": 90910,
+          "mean": 1.7156612042634336,
+          "p50": 0.2866736054420471,
+          "p95": 5.359353065490723,
+          "p99": 5.365638256072998,
+          "max": 5.562746047973633
+        },
+        "moving_step_attainment": {
+          "count": 90910,
+          "mean": 0.2204223183268199,
+          "p50": 0.2186203896999359,
+          "p95": 0.26394656598567967,
+          "p99": 0.29971590638160756,
+          "max": 1.2104599475860596
+        },
+        "held_grasp_translation_drift_mm": {
+          "count": 30497,
+          "mean": 0.12092209332820315,
+          "p50": 0.005356721114367247,
+          "p95": 0.1962484002113341,
+          "p99": 3.289282121658329,
+          "max": 47.287235260009766
+        },
+        "held_grasp_rotation_drift_deg": {
+          "count": 30497,
+          "mean": 0.5091688473558282,
+          "p50": 0.0,
+          "p95": 1.614127445220945,
+          "p99": 15.928309478759768,
+          "max": 56.91938018798828
+        },
+        "initial_grasp_xy_offset_mm": {
+          "count": 500,
+          "mean": 1.7643788100481033,
+          "p50": 1.28152734041214,
+          "p95": 4.9932954788208,
+          "p99": 7.757695665359494,
+          "max": 9.429664611816406
+        },
+        "initial_cube_face_tilt_deg": {
+          "count": 500,
+          "mean": 1.0055461129508914,
+          "p50": 0.3244549036026001,
+          "p95": 5.122504329681389,
+          "p99": 13.560272426605223,
+          "max": 15.336546897888184
+        }
+      }
+    }
+  },
+  "methods": {
+    "N": {
+      "policy_episodes": 1500,
+      "categories": {
+        "success": 15,
+        "no_lift": 55,
+        "lift_without_place": 27,
+        "place_without_release": 1403,
+        "release_without_final_stability": 0
+      },
+      "no_positive_grip_request_after_first_place": 1401,
+      "no_physical_full_open_after_first_place": 1403
+    },
+    "D": {
+      "policy_episodes": 1500,
+      "categories": {
+        "success": 1466,
+        "no_lift": 2,
+        "lift_without_place": 7,
+        "place_without_release": 21,
+        "release_without_final_stability": 4
+      },
+      "no_positive_grip_request_after_first_place": 11,
+      "no_physical_full_open_after_first_place": 19
+    },
+    "B": {
+      "policy_episodes": 1500,
+      "categories": {
+        "success": 1420,
+        "no_lift": 0,
+        "lift_without_place": 48,
+        "place_without_release": 26,
+        "release_without_final_stability": 6
+      },
+      "no_positive_grip_request_after_first_place": 18,
+      "no_physical_full_open_after_first_place": 20
+    },
+    "F": {
+      "policy_episodes": 1500,
+      "categories": {
+        "success": 6,
+        "no_lift": 11,
+        "lift_without_place": 12,
+        "place_without_release": 1470,
+        "release_without_final_stability": 1
+      },
+      "no_positive_grip_request_after_first_place": 1470,
+      "no_physical_full_open_after_first_place": 1470
+    },
+    "FD": {
+      "policy_episodes": 1500,
+      "categories": {
+        "success": 1471,
+        "no_lift": 0,
+        "lift_without_place": 2,
+        "place_without_release": 18,
+        "release_without_final_stability": 9
+      },
+      "no_positive_grip_request_after_first_place": 11,
+      "no_physical_full_open_after_first_place": 11
+    }
+  },
+  "analysis_sha256": "7a5df9600cac3b821c231ae4d2cc5da559f62b4492d01acf69cc7dad508a32c9"
+}

@@ -1,0 +1,97 @@
+{
+  "observed_unix": 1796260604.6482265,
+  "scope": "Reporting-only diagnostic correction. Training, evaluation, physical success bits and source receipts remain unchanged. STATE stores signed fingers [q_left,-q_right], so both magnitudes must satisfy the proxy bound. Frozen original reporter output is retained.",
+  "scenes_per_model": 500,
+  "models": {
+    "614202/N": {
+      "corrected_ever_aligned_hover12": 47,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 47,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614202/D": {
+      "corrected_ever_aligned_hover12": 37,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 37,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614202/B": {
+      "corrected_ever_aligned_hover12": 57,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 57,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614202/F": {
+      "corrected_ever_aligned_hover12": 22,
+      "corrected_final_aligned_hover12": 1,
+      "legacy_ever_aligned_hover12": 22,
+      "legacy_final_aligned_hover12": 1
+    },
+    "614202/FD": {
+      "corrected_ever_aligned_hover12": 6,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 6,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614203/N": {
+      "corrected_ever_aligned_hover12": 53,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 53,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614203/D": {
+      "corrected_ever_aligned_hover12": 29,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 29,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614203/B": {
+      "corrected_ever_aligned_hover12": 11,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 11,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614203/F": {
+      "corrected_ever_aligned_hover12": 5,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 5,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614203/FD": {
+      "corrected_ever_aligned_hover12": 3,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 3,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614204/N": {
+      "corrected_ever_aligned_hover12": 23,
+      "corrected_final_aligned_hover12": 1,
+      "legacy_ever_aligned_hover12": 23,
+      "legacy_final_aligned_hover12": 1
+    },
+    "614204/D": {
+      "corrected_ever_aligned_hover12": 175,
+      "corrected_final_aligned_hover12": 0,
+      "legacy_ever_aligned_hover12": 175,
+      "legacy_final_aligned_hover12": 0
+    },
+    "614204/B": {
+      "corrected_ever_aligned_hover12": 88,
+      "corrected_final_aligned_hover12": 1,
+      "legacy_ever_aligned_hover12": 88,
+      "legacy_final_aligned_hover12": 1
+    },
+    "614204/F": {
+      "corrected_ever_aligned_hover12": 20,
+      "corrected_final_aligned_hover12": 3,
+      "legacy_ever_aligned_hover12": 20,
+      "legacy_final_aligned_hover12": 3
+    },
+    "614204/FD": {
+      "corrected_ever_aligned_hover12": 98,
+      "corrected_final_aligned_hover12": 1,
+      "legacy_ever_aligned_hover12": 98,
+      "legacy_final_aligned_hover12": 1
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "posthoc_analysis.py": {
+    "sha256": "7a5df9600cac3b821c231ae4d2cc5da559f62b4492d01acf69cc7dad508a32c9",
+    "bytes": 13055
+  },
+  "release_supervision.py": {
+    "sha256": "acc00294cc5b0060fdf9f239582548ad31351038fad8035efb052802f752e1be",
+    "bytes": 4070
+  },
+  "correct_hover.py": {
+    "sha256": "86f7b161bfcf5d2c730fae9fbc6ea449cbc8f593b341fe164e5511b7cf88a06a",
+    "bytes": 2548
+  },
+  "audit_partial_evaluation.py": {
+    "sha256": "1d327c4c597c050af307f640e7842e16b910f72d22a4eecfcbc957b7e3959071",
+    "bytes": 3331
+  },
+  "finalize_remote.py": {
+    "sha256": "ff5c808ffac8b2741b7ec0ff16a408f6570c75586c6077f133e8654ebf72c985",
+    "bytes": 6233
+  },
+  "build_final_report.py": {
+    "sha256": "3e3334d17e0975cb729601c84abfff93745da5715df0c39b7961bdcd1960b0ac",
+    "bytes": 16937
+  },
+  "plot_final.py": {
+    "sha256": "767d983f72580ee9351d476530af29ce69a3cdadff0132ea04091d9310177f0c",
+    "bytes": 2530
+  },
+  "archive_sha256": "c09603f8636c254425347288d76f8e03d268188b4738bd3d70330db8c03ac3dd"
+}
