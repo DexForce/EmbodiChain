@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-03T08:11:47.574292+08:00",
+  "observed_at": "2026-12-03T08:32:52.951386+08:00",
   "run_id": "stack-ods-dagger-v4-20261202-181553",
   "status": {
     "phase": "evaluation",
@@ -266,7 +266,7 @@
   "total_training_runs": 15,
   "completed_effective_updates": 360000,
   "total_effective_updates": 360000,
-  "completed_formal_evaluation_batches": 92,
+  "completed_formal_evaluation_batches": 121,
   "total_formal_evaluation_batches": 150,
   "preflight_passed": true,
   "expert_calibration_stable": 50,
@@ -519,6 +519,7 @@
     "all_300_source_episodes_used_by_22000": true
   },
   "gpu_job_bindings": {
+    "confirmation-400": 1,
     "train-614202-F": 5,
     "train-614203-N": 1,
     "confirmation-300": 1,
@@ -2467,119 +2468,119 @@
     }
   },
   "partial_evaluation_latest": {
-    "observed_unix": 1796256658.182767,
+    "observed_unix": 1796257927.767121,
     "passed": true,
-    "scope": "FIRST300 of frozen500 scenes only; final iff scenes==500; descriptive prefix, all checkpoints remain frozen",
-    "native_batches": 90,
-    "policy_episodes": 4500,
-    "shared_scene_ids": 300,
+    "scope": "FIRST400 of frozen500 scenes only; final iff scenes==500; descriptive prefix, all checkpoints remain frozen",
+    "native_batches": 120,
+    "policy_episodes": 6000,
+    "shared_scene_ids": 400,
     "paired_initials_exact": true,
     "independent_same_GPU_check": true,
     "counts": {
       "614202/N": {
-        "approach_red": 299,
-        "lift_red": 285,
-        "place_red": 283,
-        "release_red": 8,
-        "final_stable": 8
+        "approach_red": 399,
+        "lift_red": 379,
+        "place_red": 377,
+        "release_red": 11,
+        "final_stable": 11
       },
       "614202/D": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 296,
-        "final_stable": 296
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 394,
+        "final_stable": 394
       },
       "614202/B": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 272,
-        "release_red": 267,
-        "final_stable": 264
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 363,
+        "release_red": 356,
+        "final_stable": 353
       },
       "614202/F": {
-        "approach_red": 300,
-        "lift_red": 299,
-        "place_red": 294,
-        "release_red": 2,
-        "final_stable": 2
+        "approach_red": 400,
+        "lift_red": 398,
+        "place_red": 393,
+        "release_red": 5,
+        "final_stable": 4
       },
       "614202/FD": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 296,
-        "final_stable": 294
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 394,
+        "final_stable": 390
       },
       "614203/N": {
-        "approach_red": 300,
-        "lift_red": 288,
-        "place_red": 286,
+        "approach_red": 400,
+        "lift_red": 385,
+        "place_red": 381,
         "release_red": 0,
         "final_stable": 0
       },
       "614203/D": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 300,
-        "final_stable": 300
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 400,
+        "final_stable": 400
       },
       "614203/B": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 299,
-        "final_stable": 299
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 399,
+        "final_stable": 399
       },
       "614203/F": {
-        "approach_red": 300,
-        "lift_red": 299,
-        "place_red": 299,
+        "approach_red": 400,
+        "lift_red": 398,
+        "place_red": 397,
         "release_red": 0,
         "final_stable": 0
       },
       "614203/FD": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 296,
-        "final_stable": 295
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 393,
+        "final_stable": 392
       },
       "614204/N": {
-        "approach_red": 300,
-        "lift_red": 294,
-        "place_red": 284,
+        "approach_red": 400,
+        "lift_red": 390,
+        "place_red": 375,
         "release_red": 2,
         "final_stable": 2
       },
       "614204/D": {
-        "approach_red": 300,
-        "lift_red": 298,
-        "place_red": 295,
-        "release_red": 287,
-        "final_stable": 284
+        "approach_red": 400,
+        "lift_red": 398,
+        "place_red": 394,
+        "release_red": 383,
+        "final_stable": 379
       },
       "614204/B": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 300,
-        "release_red": 292,
-        "final_stable": 291
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 400,
+        "release_red": 388,
+        "final_stable": 385
       },
       "614204/F": {
-        "approach_red": 300,
-        "lift_red": 298,
-        "place_red": 294,
+        "approach_red": 400,
+        "lift_red": 395,
+        "place_red": 389,
         "release_red": 0,
         "final_stable": 0
       },
       "614204/FD": {
-        "approach_red": 300,
-        "lift_red": 300,
-        "place_red": 299,
-        "release_red": 298,
-        "final_stable": 297
+        "approach_red": 400,
+        "lift_red": 400,
+        "place_red": 399,
+        "release_red": 398,
+        "final_stable": 397
       }
     }
   },
