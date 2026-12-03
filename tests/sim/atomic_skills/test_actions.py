@@ -8655,10 +8655,18 @@ def test_handover_horizontal_mode_receives_from_side_at_opposite_end() -> None:
 
 
 @pytest.mark.parametrize(
-    "least_motion,within_pair", [(False, False), (True, False), (False, True)]
+    "options,expected_sides",
+    [
+        ({}, (1, 1)),
+        ({"receive_prefer_least_joint_motion": True}, (1, 0)),
+        ({"receive_prefer_least_joint_motion_within_pair": True}, (1, 0)),
+        ({"pickup_prefer_least_joint_motion_within_pair": True}, (0, 1)),
+    ],
 )
 def test_handover_selects_arm_per_environment(
-    monkeypatch: pytest.MonkeyPatch, least_motion: bool, within_pair: bool
+    monkeypatch: pytest.MonkeyPatch,
+    options: dict[str, bool],
+    expected_sides: tuple[int, int],
 ) -> None:
     generator = _dual_motion_generator()
     action = _bind_action(generator, HandOver())
@@ -8696,11 +8704,7 @@ def test_handover_selects_arm_per_environment(
         goal=HandOverGoal(semantics, target_pose=torch.eye(4)),
         binding=_dual_binding(action, "source", "destination"),
         motion_policy=MotionPolicy(sample_count=24),
-        skill_options=HandOverOptions(
-            hand_interp_steps=2,
-            receive_prefer_least_joint_motion=least_motion,
-            receive_prefer_least_joint_motion_within_pair=within_pair,
-        ),
+        skill_options=HandOverOptions(hand_interp_steps=2, **options),
     )
 
     plan = _plan_action(action, invocation, _handover_context(object_pose))
@@ -8715,7 +8719,10 @@ def test_handover_selects_arm_per_environment(
     assert torch.all(positions[1, DUAL_ARM_DOF + 2 :] == 1)
 
     samples = plan.diagnostics.metadata["affordance_sample"]
-    for phase, physical_row in (("pickup_grasp", 0), ("receive_grasp", 1)):
+    for phase, physical_row, expected_side in (
+        ("pickup_grasp", 0, expected_sides[0]),
+        ("receive_grasp", 1, expected_sides[1]),
+    ):
         sample = samples[phase]
         geometric_row = 1 - physical_row
         assert sample["validated_cache"][physical_row] == "pgi"
@@ -8724,9 +8731,6 @@ def test_handover_selects_arm_per_environment(
         assert sample["candidate_ranks"][geometric_row] is None
         assert sample["valid_candidate_counts"][physical_row] == 1
         assert sample["valid_candidate_counts"][geometric_row] == 1
-        expected_side = (
-            0 if (least_motion or within_pair) and phase == "receive_grasp" else 1
-        )
         assert sample["candidate_ids"][physical_row] == expected_side
         assert sample["candidate_sides"][physical_row] == expected_side
         assert sample["candidate_ids"][geometric_row] == 0
@@ -11873,7 +11877,11 @@ def test_handover_retries_certified_sides_after_interior_path_failure(
     context = _handover_context(objects, task)
     if mask_failure:
         context = replace(context, planning_mask=torch.tensor([True, False]))
-    options = HandOverOptions(release_at_target=False, hand_interp_steps=2)
+    options = HandOverOptions(
+        release_at_target=False,
+        hand_interp_steps=2,
+        pickup_prefer_least_joint_motion_within_pair=already_held,
+    )
     count = 30
     plan = _plan_action(
         action,

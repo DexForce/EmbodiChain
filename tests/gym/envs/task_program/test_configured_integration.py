@@ -5492,6 +5492,14 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
     ):
         assert name not in inactive_pick
     inactive_handover = _canonical_value(HandOverOptions())["fields"]
+    pickup_preference = "pickup_prefer_least_joint_motion_within_pair"
+    pickup_only = _decode_skill_options(
+        {"kind": "hand_over", pickup_preference: True}, path="options"
+    )
+    assert pickup_preference not in inactive_handover
+    assert _canonical_value(pickup_only)["fields"] == inactive_handover | {
+        pickup_preference: True
+    }
     for name in (
         "receive_prefer_least_joint_motion",
         "receive_prefer_least_joint_motion_within_pair",
@@ -5509,6 +5517,7 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
         {"kind": "pick_up", "least_motion_candidates": 0},
         {"kind": "pick_up", "joint_motion_weights": [-1.0]},
         {"kind": "axis_align", "prefer_least_joint_motion": True},
+        {"kind": "hand_over", "pickup_prefer_least_joint_motion_within_pair": "yes"},
         {"kind": "hand_over", "receive_prefer_least_joint_motion": "yes"},
         {"kind": "hand_over", "receive_prefer_least_joint_motion_within_pair": 1},
     ):

@@ -63,11 +63,12 @@ Legacy pose-only labels supply singletons.
 
 Branch selection and preferred-pose matching operate on groups that pass
 waypoint IK. The default picks a reachable side by rotation from the arm's
-starting TCP. PickUp and HandOver's receiving arm can select the side by
-joint travel while preserving group quality order, or explicitly rerank a
-bounded shortlist by travel. A full trajectory failure can retry the other
-validated side for that row. An existing hold keeps its attachment, and
-successful rows keep their trajectories. A preview host can additionally
+starting TCP. PickUp and each HandOver role can independently select the
+side by joint travel while preserving group quality order. PickUp and the
+receiving hand can also rerank a bounded shortlist by travel. A full
+trajectory failure can retry the other validated side for that row. An
+existing hold keeps its attachment, and successful rows keep their
+trajectories. A preview host can additionally
 check the commanded PickUp approach against scene collision geometry.
 
 ## Current host boundary

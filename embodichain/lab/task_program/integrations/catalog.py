@@ -302,16 +302,14 @@ def _canonical_value(value: object) -> object:
             metadata.pop("joint_motion_weights")
         if isinstance(value, HandOverOptions) and value.grasp_retract_distance == 0.0:
             metadata.pop("grasp_retract_distance")
-        if (
-            isinstance(value, HandOverOptions)
-            and not value.receive_prefer_least_joint_motion
-        ):
-            metadata.pop("receive_prefer_least_joint_motion")
-        if (
-            isinstance(value, HandOverOptions)
-            and not value.receive_prefer_least_joint_motion_within_pair
-        ):
-            metadata.pop("receive_prefer_least_joint_motion_within_pair")
+        if isinstance(value, HandOverOptions):
+            for name in (
+                "pickup_prefer_least_joint_motion_within_pair",
+                "receive_prefer_least_joint_motion",
+                "receive_prefer_least_joint_motion_within_pair",
+            ):
+                if not metadata[name]:
+                    metadata.pop(name)
         if isinstance(value, PlaceOptions) and value.cartesian_approach is False:
             metadata.pop("cartesian_approach")
         if isinstance(value, PlaceOptions) and value.release_settle_duration == 0.0:

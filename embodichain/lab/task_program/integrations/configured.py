@@ -1103,6 +1103,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "release",
                 "release_at_target",
                 "arm_selection",
+                "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",
                 "release_steps",
@@ -1824,6 +1825,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "receive_approach_tolerance_deg",
                     "release_at_target",
                     "arm_selection",
+                    "pickup_prefer_least_joint_motion_within_pair",
                     "receive_prefer_least_joint_motion",
                     "receive_prefer_least_joint_motion_within_pair",
                 }
@@ -1876,6 +1878,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 path=f"{path}.arm_selection",
             )
         for name in (
+            "pickup_prefer_least_joint_motion_within_pair",
             "receive_prefer_least_joint_motion",
             "receive_prefer_least_joint_motion_within_pair",
         ):

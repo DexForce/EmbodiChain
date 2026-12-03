@@ -97,10 +97,14 @@ For each retained pair with two reachable, physically tested sides, this uses
 weighted joint travel from the current posture through pre-grasp to grasp.
 A single tested side keeps its pose. To also rank the first
 `least_motion_candidates` reachable grasps by travel (default 32), set
-`prefer_least_joint_motion: true`. The corresponding receiving-hand options in
-`hand_over` are `receive_prefer_least_joint_motion_within_pair` and
-`receive_prefer_least_joint_motion`. These runtime preferences use the same
-paired labels.
+`prefer_least_joint_motion: true`.
+
+In `hand_over`, set `pickup_prefer_least_joint_motion_within_pair` for the
+hand picking up the object and `receive_prefer_least_joint_motion_within_pair`
+for the hand receiving it. Either hand can use joint travel independently.
+When the source already holds the object, its attachment stays fixed.
+`receive_prefer_least_joint_motion` also reranks the receiving hand's shortlist.
+All these options reuse the same paired labels.
 
 ## Configured trajectory expansion
 

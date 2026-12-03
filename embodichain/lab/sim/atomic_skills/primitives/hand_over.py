@@ -157,6 +157,15 @@ class HandOverOptions(SkillOptions):
     followed by a later Place call without moving that workflow into Task Engine.
     """
 
+    pickup_prefer_least_joint_motion_within_pair: bool = field(
+        default=False, kw_only=True
+    )
+    """Choose the source hand's side by joint travel within a validated grasp pair.
+
+    Applies when the source picks up the object. An existing hold keeps its
+    attachment. Grasp groups retain their cache quality order.
+    """
+
     receive_prefer_least_joint_motion: bool = field(default=False, kw_only=True)
     """Choose the receiving grasp by joint travel among the first 32 reachable validated grasps.
 
@@ -213,10 +222,12 @@ class HandOverOptions(SkillOptions):
             )
         if type(self.release_at_target) is not bool:
             raise TypeError("release_at_target must be a bool.")
-        if type(self.receive_prefer_least_joint_motion_within_pair) is not bool:
-            raise TypeError(
-                "receive_prefer_least_joint_motion_within_pair must be boolean."
-            )
+        for name in (
+            "pickup_prefer_least_joint_motion_within_pair",
+            "receive_prefer_least_joint_motion_within_pair",
+        ):
+            if type(getattr(self, name)) is not bool:
+                raise TypeError(f"{name} must be boolean.")
         if self.arm_selection not in ("nearest", "bound"):
             raise ValueError("arm_selection must be exactly 'nearest' or 'bound'.")
 
@@ -1390,6 +1401,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 follow_targets=(lifted_object_pose, middle_object_pose),
                 context=context,
                 sample_key=(request.invocation_id or self.skill_id) + ":pickup_grasp",
+                least_motion_within_pair=options.pickup_prefer_least_joint_motion_within_pair,
             )
         )
         handover_grasp_success = handover_sample.success
