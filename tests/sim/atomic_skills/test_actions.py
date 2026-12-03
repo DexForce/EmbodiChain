@@ -4878,8 +4878,9 @@ def test_validated_singleton_groups_screen_only_the_present_side() -> None:
     assert sample.metadata["candidate_ids"] == [99, 99]
 
 
+@pytest.mark.parametrize("tilts", [(), (0.3,)], ids=["vertical", "tilted"])
 def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tilts: tuple[float, ...]
 ) -> None:
     """Without an approach check, the planner itself checks the selected grasp."""
     from embodichain.lab.sim.atomic_skills.primitives import pick_up as pick_up_module
@@ -4917,15 +4918,23 @@ def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
     )
     scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
 
-    plan = _plan_action(
-        action,
+    invocation = replace(
         _invocation(action, GraspGoal(semantics=semantics)),
-        _context(scene=scene),
+        skill_options=PickUpOptions(approach_tilts=tilts),
     )
+    # The arm base stands one metre from the object, so a tilt is possible.
+    base = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    base[:, 0, 3] = -1.0
+    action.robot.get_control_part_base_pose = Mock(return_value=base)
+
+    plan = _plan_action(action, invocation, _context(scene=scene))
 
     assert plan.plan_success.tolist() == [True] * NUM_ENVS
-    # The selection planned the best label, then the next; the plan reuses it.
-    assert planned == [[0.0] * NUM_ENVS, pytest.approx([0.01] * NUM_ENVS)]
+    # The selection planned the best label, then the next. The configured
+    # direction keeps its grasp, so no tilt is tried; a tilted pick plans the
+    # chosen label once more, as after any tilt search.
+    next_label = pytest.approx([0.01] * NUM_ENVS)
+    assert planned == [[0.0] * NUM_ENVS, next_label] + [next_label] * bool(tilts)
 
 
 def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:

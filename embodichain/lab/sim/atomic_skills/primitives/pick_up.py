@@ -996,10 +996,7 @@ class PickUp(
 
         # The kinematic screen ignores the collision world, so the planner may
         # still reject the selected grasp. Plan the selection and let a grasp
-        # the planner rejects give way to the next reachable label. Approach
-        # tilts compare reachable-label counts, which the larger label pool of
-        # a checked selection would change, so they keep the unchecked choice.
-        checks_selection = check_path is not None or not options.approach_tilts
+        # the planner rejects give way to the next reachable label.
 
         if isinstance(target, ContactGraspGoal):
             object_pose = None
@@ -1053,10 +1050,15 @@ class PickUp(
                         approach_direction,
                         context,
                         hand_commands=(hand_open_qpos, hand_grasp_qpos),
-                        check_selection_along=(
-                            check_selection_along if checks_selection else None
-                        ),
+                        check_selection_along=check_selection_along,
                         sample_key=(request.invocation_id or self.skill_id) + ":grasp",
+                        # A checked nominal selection screens a wider label
+                        # pool than the single label it used to; tilts still
+                        # replace only a direction without a grasp there.
+                        compare_reachable_counts=(
+                            check_path is not None
+                            or (sampling is not None and sampling.enabled)
+                        ),
                     )
                     if options.approach_tilts:
                         # The last selection check may belong to another
@@ -1456,12 +1458,16 @@ class PickUp(
             ]
             | None
         ) = None,
+        compare_reachable_counts: bool = True,
     ) -> tuple[AffordanceSample, torch.Tensor]:
         """Resolve a grasp along the most reachable configured approach.
 
         Args:
             check_selection_along: Returns the selection check of grasps that
                 approach along a given direction.
+            compare_reachable_counts: Prefer the direction with more reachable
+                labels. Without it a tilt replaces only a direction that has
+                no grasp.
 
         Returns:
             The grasp sample and the approach direction each row uses. Both are
@@ -1493,6 +1499,8 @@ class PickUp(
                 if isinstance(reachable, list) and len(reachable) == self.num_envs
                 else sample.success.to(torch.long)
             )
+            if not compare_reachable_counts:
+                counts = counts.clamp(max=1)
             return sample, torch.where(sample.success, counts, 0)
 
         sample, counts = resolve(approach_direction)
@@ -1535,7 +1543,9 @@ class PickUp(
         alternate_ids, alternate_poses = alternates(sample)
         tilts = torch.zeros(self.num_envs, device=self.device)
         for angle in sorted(options.approach_tilts):
-            if not tiltable.any():
+            if not tiltable.any() or (
+                not compare_reachable_counts and bool(success.all())
+            ):
                 break
             tilted = torch.where(
                 tiltable[:, None],
