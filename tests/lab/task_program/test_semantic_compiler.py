@@ -2205,6 +2205,10 @@ def test_screened_handover_carries_the_receivers_following_placement() -> None:
     options = compiler.ground(workflow, 1, held).invocation.skill_options
 
     assert len(workflow.calls[1].downstream_object_targets) == 1
+    # The receiver sets the object down next, so it takes the top part and
+    # the source the bottom.
+    assert options.receive_pick_object_part == "top"
+    assert workflow.calls[0].handover_source_pick_object_part == "bottom"
     poses = options.downstream_object_target_poses
     # The placement, preceded by the pose it is approached from when the
     # placement declares an approach clearance.

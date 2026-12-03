@@ -2120,7 +2120,8 @@ class SemanticCallCompiler:
         pick = bound_calls[pick_index].linked.call
         assert type(pick) is Pick
         object_id = pick.object.entity_id
-        for bound in bound_calls[pick_index + 1 :]:
+        for index in range(pick_index + 1, len(bound_calls)):
+            bound = bound_calls[index]
             call = bound.linked.call
             call_object = getattr(call, "object", None)
             if type(call_object) is not SceneObjectRef or (
@@ -2134,12 +2135,30 @@ class SemanticCallCompiler:
                 raise AssertionError(
                     "Linked handover call has a non-HandOverOptions template."
                 )
+            receive_part = self._handover_receive_part(
+                handover_options,
+                self._downstream_targets(index, bound_calls, holder_slot="destination"),
+            )
             return {
                 "bottom": "top",
                 "top": "bottom",
                 "center": "center",
-            }[handover_options.receive_pick_object_part]
+            }[receive_part]
         return None
+
+    @staticmethod
+    def _handover_receive_part(
+        options: HandOverOptions,
+        receiver_targets: tuple[SemanticObjectTarget, ...],
+    ) -> str:
+        """Return the object part the receiving hand takes.
+
+        A receiver that screens what it does next and then sets the object
+        down takes its top part, so the support stays clear of its fingers.
+        """
+        if options.screen_downstream_targets and receiver_targets:
+            return "top"
+        return options.receive_pick_object_part
 
     @staticmethod
     def _handover_after_pick(
@@ -2350,6 +2369,9 @@ class SemanticCallCompiler:
         if option_template.screen_downstream_targets:
             option_template = replace(
                 option_template,
+                receive_pick_object_part=self._handover_receive_part(
+                    option_template, analyzed.downstream_object_targets
+                ),
                 downstream_object_target_poses=self._grounded_downstream_targets(
                     analyzed, call.object.entity_id, context
                 ),
