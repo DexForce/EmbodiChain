@@ -4878,6 +4878,56 @@ def test_validated_singleton_groups_screen_only_the_present_side() -> None:
     assert sample.metadata["candidate_ids"] == [99, 99]
 
 
+def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without an approach check, the planner itself checks the selected grasp."""
+    from embodichain.lab.sim.atomic_skills.primitives import pick_up as pick_up_module
+
+    action = _bind_action(_motion_generator(), PickUp())
+    local = torch.eye(4).repeat(3, 1, 1)
+    local[:, 0, 3] = torch.tensor([0.0, 0.01, 0.02])
+    order = torch.arange(3).expand(NUM_ENVS, -1)
+    monkeypatch.setattr(
+        pick_up_module,
+        "validated_label_provider",
+        lambda generator, hand, **_: lambda *args, **kwargs: (local, order, "labels"),
+    )
+    # Every label passes the kinematic screen.
+    action._grasp_path_feasibility = lambda poses, *args, **kwargs: torch.ones(
+        poses.shape[:3], dtype=torch.bool
+    )
+    planned = []
+    plan_pickup = action._get_full_pickup_trajectory
+
+    def collision_aware_pickup(grasp_xpos, *args, **kwargs):
+        success, full, lengths = plan_pickup(grasp_xpos, *args, **kwargs)
+        planned.append(grasp_xpos[:, 0, 3].tolist())
+        # As a collision world would, the planner rejects the best label.
+        return success & (grasp_xpos[:, 0, 3] > 0.005), full, lengths
+
+    action._get_full_pickup_trajectory = collision_aware_pickup
+    semantics = ObjectSemantics(
+        entity_id="target",
+        label="target",
+        geometry={},
+        affordance=AntipodalAffordance(
+            mesh_vertices=torch.eye(3) * 0.01, mesh_triangles=torch.tensor([[0, 1, 2]])
+        ),
+    )
+    scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
+
+    plan = _plan_action(
+        action,
+        _invocation(action, GraspGoal(semantics=semantics)),
+        _context(scene=scene),
+    )
+
+    assert plan.plan_success.tolist() == [True] * NUM_ENVS
+    # The selection planned the best label, then the next; the plan reuses it.
+    assert planned == [[0.0] * NUM_ENVS, pytest.approx([0.01] * NUM_ENVS)]
+
+
 def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:
     """Endpoint calibration is applied after canonical grasp generation."""
     generator = _motion_generator()

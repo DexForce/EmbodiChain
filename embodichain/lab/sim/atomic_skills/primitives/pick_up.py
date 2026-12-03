@@ -972,7 +972,8 @@ class PickUp(
                 clear = selected.clone()
                 if scope is not None:
                     selected = selected & scope
-                if selected.any():
+                # Without an approach check the planned trajectory decides.
+                if check_path is not None and selected.any():
                     clear[selected] = check_path(
                         context.env_ids[selected], full[selected, : lengths["approach"]]
                     )
@@ -992,6 +993,14 @@ class PickUp(
 
         # The fixed grasp a half-turn twin replaced, to plan where the twin fails.
         authored_grasp: torch.Tensor | None = None
+
+        # The kinematic screen ignores the collision world, so the planner may
+        # still reject the selected grasp. Plan the selection and let a grasp
+        # the planner rejects give way to the next reachable label. Approach
+        # tilts compare reachable-label counts, which the larger label pool of
+        # a checked selection would change, so they keep the unchecked choice.
+        checks_selection = check_path is not None or not options.approach_tilts
+
         if isinstance(target, ContactGraspGoal):
             object_pose = None
             affordance_sample = None
@@ -1045,7 +1054,7 @@ class PickUp(
                         context,
                         hand_commands=(hand_open_qpos, hand_grasp_qpos),
                         check_selection_along=(
-                            check_selection_along if check_path is not None else None
+                            check_selection_along if checks_selection else None
                         ),
                         sample_key=(request.invocation_id or self.skill_id) + ":grasp",
                     )
