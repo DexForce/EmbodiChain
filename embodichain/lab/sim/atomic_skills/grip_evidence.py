@@ -143,10 +143,11 @@ class DriverOpeningBinding:
             measured = qpos[env_id, indices]
             target = measured.new_tensor(binding.open_qpos)[indices]
             finite = bool(torch.isfinite(qpos[env_id]).all())
+            open_drivers = ((measured - target).abs() < binding.tolerance).tolist()
             return {
                 "finite": finite,
-                "open": finite
-                and bool(((measured - target).abs() < binding.tolerance).all()),
+                "open": finite and all(open_drivers),
+                "open_drivers": [finite and value for value in open_drivers],
                 "driving_joint_names": [binding.joint_names[i] for i in indices],
                 "measured_qpos": measured.detach().cpu().tolist(),
                 "open_qpos": target.detach().cpu().tolist(),
@@ -210,7 +211,8 @@ class GripContactObserver:
     Revision 1 requires opposed positive-impulse pad contacts or a measured clear
     release. Revision 2 additionally permits the explicitly configured open-hand
     observation for one-sided release; it never certifies acquisition, bilateral
-    release, or geometric separation.
+    release, or geometric separation. With one opening driver per pad, listed in
+    pad order, only the finger whose pad still touches the object must be open.
     """
 
     def __init__(
@@ -506,7 +508,16 @@ class GripContactObserver:
                     opening = dict(self._release_opening(part, env_id))
                     finite &= opening["finite"] is True
                     finite_query &= finite
-                    ok = opening["open"] is True and finite
+                    open_drivers = opening.get("open_drivers")
+                    if isinstance(open_drivers, list) and len(open_drivers) == len(
+                        pads
+                    ):
+                        # One driver per pad, in pad order: the hand lets go
+                        # when the finger still touching the object is open;
+                        # the other finger may be stopped by something else.
+                        ok = open_drivers[touching.index(True)] is True and finite
+                    else:
+                        ok = opening["open"] is True and finite
             ok &= sample.dropped_contacts == 0 and available
             values.append(value)
             valid.append(ok)

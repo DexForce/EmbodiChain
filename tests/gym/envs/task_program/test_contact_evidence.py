@@ -178,6 +178,30 @@ def test_explicit_open_release_revision_preserves_physical_negative_controls(
     assert reader.snapshot_trace()["recorded_query_count"] == 1
 
 
+@pytest.mark.parametrize(
+    "open_drivers,valid", [([True, False], True), ([False, True], False)]
+)
+def test_one_sided_release_needs_only_the_touching_finger_open(open_drivers, valid):
+    """The finger off the object may be stopped by something else."""
+    source = ContactSource()
+    # Only pad_a still touches the released object.
+    source.data["is_valid"][0, 1] = False
+    reader = observer(
+        source,
+        revision=2,
+        opening=lambda part, env: {
+            "finite": True,
+            "open": all(open_drivers),
+            "open_drivers": open_drivers,
+        },
+    )
+    result = reader(
+        query(expected=False, relation=HeldObjectRelation.DETACHED), context()
+    )
+    assert result.valid.tolist() == [valid]
+    assert result.values.tolist() == [False]
+
+
 @pytest.mark.parametrize("damage", ["zero_normal", "nonopposing", "negative_impulse"])
 def test_opening_does_not_resolve_invalid_or_nonopposing_contacts(damage):
     source = ContactSource()
