@@ -40,15 +40,36 @@ def test_label_grasps_uses_deployment_settings_for_external_files(
         "--output-dir",
         str(tmp_path),
     ]
-    with patch(
-        "embodichain.lab.gym.envs.task_program._grasp_preparation.prepare_deployment_grasps"
-    ) as prepare:
+    with (
+        patch(
+            "embodichain.lab.gym.envs.task_program._grasp_preparation.prepare_deployment_grasps"
+        ) as prepare,
+        patch(
+            "embodichain.lab.sim.affordance.grasp.visualization._label_and_record_grasps"
+        ) as record,
+    ):
         affordance.main(args)
         prepare.assert_called_once_with("task.yaml", "newton", output_dir=tmp_path)
+        record.assert_not_called()
+        affordance.main([*args, "--record-video"])
+        record.assert_called_once_with("task.yaml", tmp_path, physics="newton")
         with pytest.raises(SystemExit) as error:
             affordance.main([*args, "--directions", "1"])
         assert error.value.code == 2
         prepare.assert_called_once()
+
+    with pytest.raises(SystemExit) as error:
+        affordance.main(
+            [
+                "label-grasps",
+                "--config",
+                "hand.yaml",
+                "--output",
+                "labels.pt",
+                "--record-video",
+            ]
+        )
+    assert error.value.code == 2
 
 
 def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:

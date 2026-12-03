@@ -169,8 +169,14 @@ Both deployment labeling commands discover mounted hands and targets from the
 Task Program's sampled-grasp calls. The physical cache key includes hand drives,
 contact settings, the physics backend, resolved open/grasp commands and final
 TCP adjustments. `affordance label-grasps --gym-config` writes one object-relative
-pose file per key to `--output-dir`. `run-task --grasp-labels` finds the matching
-key in the supplied directories or files. `affordance precompute-grasp-cache`
+pose file per key to `--output-dir` and reuses existing matching files.
+With `--record-video`, the NoRender labeling process passes the resolved mesh,
+mounted hand settings and label paths to a fresh FastRT process. The recorder
+filters poses by the calls' approach directions in the replay placement, then
+writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
+
+`run-task --grasp-labels` finds the matching key in the supplied directories
+or files. `affordance precompute-grasp-cache`
 prepares full evidence in the default cache. Planning reports missing keys before
 starting a grasp trajectory and filters available poses by the live approach
 direction and calibrated closing axis before ranking and batch IK.

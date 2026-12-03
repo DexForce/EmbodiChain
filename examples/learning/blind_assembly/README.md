@@ -25,7 +25,7 @@ with an isolated installed wheel. Both exceed the 95% development target, with
 per-episode reports matching aggregate statistics. `model.json` pins the unchanged
 model archive, original qualification and separate current-code replay evidence.
 
-[Trained Peg inference video (1280×720, 25 fps)](https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/preview.mp4)
+[Trained Peg inference video (1280×720, 25 fps)](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/preview.mp4)
 records the complete fixed seed sequence 30000–30002, with 3/3 successes.
 
 ## Training and evaluation

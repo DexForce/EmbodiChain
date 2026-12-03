@@ -19,6 +19,7 @@
 from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -56,6 +57,9 @@ ROLE_METHODS = {
     "articulation_jobs": "submit",
 }
 _ADAPTER_ENTRY_POINT_GROUP = "embodichain.gensim_service_adapters"
+_record_capture: ContextVar[tuple[GenSimServices, list[dict[str, Any]]] | None] = (
+    ContextVar("gensim_service_record_capture", default=None)
+)
 
 
 class ServiceRegistry:
@@ -373,9 +377,10 @@ class _ObservedService:
             with self._owner._lock:
                 if self._owner._closed:
                     raise ServiceError("Service run is closed")
-            from ._telemetry import attempts
+            from ._telemetry import attempts, provider_request_id
 
-            token = attempts.set(0)
+            attempts_token = attempts.set(0)
+            request_id_token = provider_request_id.set(None)
             started = perf_counter()
             record = {
                 "role": self._role,
@@ -403,7 +408,7 @@ class _ObservedService:
                         and not isinstance(value, bool)
                     }
                 return result
-            except Exception as error:
+            except BaseException as error:
                 record.update(
                     status="failed",
                     error=getattr(error, "code", type(error).__name__),
@@ -413,9 +418,11 @@ class _ObservedService:
             finally:
                 record["elapsed_seconds"] = perf_counter() - started
                 record["attempts"] = max(record["attempts"], attempts.get())
-                attempts.reset(token)
-                with self._owner._lock:
-                    self._owner._records.append(record)
+                if (request_id := provider_request_id.get()) is not None:
+                    record["request_id"] = request_id
+                provider_request_id.reset(request_id_token)
+                attempts.reset(attempts_token)
+                self._owner._record_call(record)
 
         return invoke
 
@@ -509,22 +516,31 @@ class GenSimServices:
                 raise CapabilityError(f"Unknown service role: {role}")
             if role in self._instances:
                 return self._instances[role]
-            owned = role not in self._injected
-            if not owned:
-                instance, profile = self._injected[role], {"adapter": "injected"}
-            elif self.cfg is None:
-                instance, profile = _legacy_service(role, self._models.get(role))
-            else:
-                from .config import resolve_profile
+            from ._telemetry import attempts
 
-                name = self.cfg.roles.get(role)
-                if name is None:
-                    raise ServiceConfigurationError(f"No profile bound to role {role}")
-                profile = resolve_profile(self.cfg.profiles[name])
-                if self._models.get(role):
-                    profile["model"] = self._models[role]
-                instance = self.registry.create(role, profile)
+            owned = role not in self._injected
+            source = self._source if owned else "injected"
+            instance = None
+            profile: dict[str, Any] = {}
+            attempts_token = attempts.set(0)
             try:
+                if not owned:
+                    instance, profile = self._injected[role], {"adapter": "injected"}
+                elif self.cfg is None:
+                    instance, profile = _legacy_service(role, self._models.get(role))
+                else:
+                    from .config import resolve_profile
+
+                    name = self.cfg.roles.get(role)
+                    if name is None:
+                        raise ServiceConfigurationError(
+                            f"No profile bound to role {role}"
+                        )
+                    profile = self.cfg.profiles[name]
+                    profile = resolve_profile(profile)
+                    if self._models.get(role):
+                        profile["model"] = self._models[role]
+                    instance = self.registry.create(role, profile)
                 if not callable(getattr(instance, ROLE_METHODS[role], None)):
                     raise CapabilityError(
                         f"Adapter lacks {ROLE_METHODS[role]} for {role}"
@@ -533,13 +549,17 @@ class GenSimServices:
                 if check is not None:
                     check()
             except BaseException as error:
-                self._records.append(
+                reported_attempts = (
+                    error.attempts if isinstance(error, ServiceError) else 0
+                )
+                self._record_call(
                     {
+                        **_service_selection(profile, source),
                         "role": role,
                         "operation": "initialize",
                         "status": "failed",
                         "error": getattr(error, "code", type(error).__name__),
-                        "attempts": 0,
+                        "attempts": max(attempts.get(), reported_attempts),
                     }
                 )
                 if owned and hasattr(instance, "close"):
@@ -548,17 +568,37 @@ class GenSimServices:
                     except Exception:
                         pass
                 raise
+            finally:
+                attempts.reset(attempts_token)
             if owned:
                 if not any(client is instance for client in self._owned):
                     self._owned.append(instance)
-            self._profiles[role] = {
-                key: profile[key] for key in ("adapter", "model") if key in profile
-            }
-            self._profiles[role]["source"] = self._source if owned else "injected"
+            self._profiles[role] = _service_selection(profile, source)
             self._instances[role] = _ObservedService(
                 self, instance, role, self._profiles[role], ROLE_METHODS[role]
             )
             return self._instances[role]
+
+    @contextmanager
+    def capture_records(self) -> Iterator[list[dict[str, Any]]]:
+        """Capture calls made by this run in the current invocation context.
+
+        Each capture starts empty and takes precedence over any enclosing
+        capture. The run also retains its complete call history.
+        """
+        records: list[dict[str, Any]] = []
+        token = _record_capture.set((self, records))
+        try:
+            yield records
+        finally:
+            _record_capture.reset(token)
+
+    def _record_call(self, record: dict[str, Any]) -> None:
+        with self._lock:
+            self._records.append(record)
+            capture = _record_capture.get()
+            if capture is not None and capture[0] is self:
+                capture[1].append(deepcopy(record))
 
     def records(self) -> list[dict[str, Any]]:
         """Return a copy of safe call records, without prompts or credentials."""
@@ -576,14 +616,7 @@ class GenSimServices:
         import os
         import tempfile
 
-        selected = Path(path).expanduser().resolve()
-        if any(
-            (parent / "integration_fingerprint.json").exists()
-            for parent in selected.parents
-        ):
-            raise ServiceConfigurationError(
-                "Service records cannot change a sealed bundle"
-            )
+        selected = validate_service_record_destination(path)
         selected.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=".service-calls-", dir=selected.parent)
         try:
@@ -615,6 +648,28 @@ class GenSimServices:
                 first = first or error
         if first is not None:
             raise first
+
+
+def _service_selection(profile: Mapping[str, Any], source: str) -> dict[str, str]:
+    return {
+        "source": source,
+        **{
+            key: value
+            for key in ("adapter", "model")
+            if isinstance(value := profile.get(key), str)
+        },
+    }
+
+
+def validate_service_record_destination(path: str | Path) -> Path:
+    """Resolve a service record destination and reject sealed bundle ancestors."""
+    selected = Path(path).expanduser().resolve()
+    if any(
+        (parent / "integration_fingerprint.json").exists()
+        for parent in selected.parents
+    ):
+        raise ServiceConfigurationError("Service records cannot change a sealed bundle")
+    return selected
 
 
 @contextmanager

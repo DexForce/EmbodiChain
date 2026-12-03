@@ -3456,6 +3456,19 @@ Sample and validate grasp candidates, checkpoint trials and save their evidence.
 
    label_grasps
 
+embodichain.lab.sim.affordance.grasp.visualization
+--------------------------------------------------
+
+Replay a deployment's cached grasps in one multi-camera validation batch per hand and target.
+
+.. automodule:: embodichain.lab.sim.affordance.grasp.visualization
+   :members: visualize_grasp_labels
+
+.. autosummary::
+   :nosignatures:
+
+   visualize_grasp_labels
+
 embodichain.lab.sim.affordance.interactions
 -------------------------------------------
 

@@ -94,7 +94,11 @@ def test_label_file_formats_and_completed_resume(
         assert full["trials"]["success"].tolist() == [True]
 
 
-def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
+def test_object_frame_nms_keeps_width_and_verification_placement(
+    tmp_path: Path,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.visualization import _video_rows
+
     placements = torch.eye(4).repeat(2, 1, 1)
     placements[1, :3, 3] = torch.tensor([0.4, -0.2, 0.1])
     placements[1, :2, :2] = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
@@ -138,6 +142,11 @@ def test_object_frame_nms_keeps_width_and_verification_placement() -> None:
     torch.testing.assert_close(result["grasp_pose"], local[:1])
     torch.testing.assert_close(result["open_length"], torch.tensor([0.03]))
     assert result["object_pose_index"].tolist() == [1]
+    evidence = tmp_path / "validated.pt"
+    torch.save(result, evidence)
+    replay_tcp, replay_placement = _video_rows(evidence)
+    torch.testing.assert_close(replay_tcp, local[:1])
+    torch.testing.assert_close(replay_placement, placements[1:])
     torch.testing.assert_close(result["approach_direction_world"], directions[1:])
     assert result["physics"] == "default"
     assert result["representative_trial_index"].tolist() == [1]
@@ -399,6 +408,139 @@ def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None
         "center",
     )
     assert order.tolist() == [[1]]  # Candidate 0 closes parallel to the live approach.
+
+
+@pytest.mark.parametrize(
+    ("contact_angle", "tcp_tolerance_deg", "selected"),
+    [
+        (None, None, [1]),
+        (None, 25.0, [0, 2]),
+        (None, 0.0, [0]),
+        (math.radians(30), 25.0, []),
+    ],
+)
+def test_grasp_video_checks_contact_and_tcp_axes_in_each_replayed_placement(
+    contact_angle: float | None, tcp_tolerance_deg: float | None, selected: list[int]
+) -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _VideoFilter
+    from embodichain.lab.sim.atomic_skills._grasp_selection import _GraspApproach
+
+    # All labels have identical local TCPs. The calibrated contact frame is a
+    # quarter turn from the TCP. The original tests used three object orientations.
+    local_tcp = torch.eye(4).repeat(3, 1, 1)
+    placement = local_tcp.clone()
+    quarter_turn = torch.tensor([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+    placement[1, :3, :3] = quarter_turn
+    angle = math.radians(20)
+    c, s = math.cos(angle), math.sin(angle)
+    placement[2, :3, :3] = torch.tensor([[1, 0, 0], [0, c, -s], [0, s, c]])
+    calibration = torch.eye(4)
+    calibration[:3, :3] = quarter_turn
+    query = _GraspApproach(torch.tensor([[0.0, 0.0, 1.0]]), tcp_tolerance_deg)
+    video_filter = _VideoFilter(calibration, math.radians(30), contact_angle, [query])
+
+    assert video_filter.select(local_tcp, placement, 64).tolist() == selected
+
+
+def _video_queries(skill, goal, hands=("eef",)):
+    from embodichain.lab.sim.atomic_skills._grasp_selection import _preview_approaches
+
+    context = SimpleNamespace(
+        batch_size=1, robot=SimpleNamespace(qpos=torch.zeros(1, 1))
+    )
+    request = SimpleNamespace(
+        skill_id=skill.skill_id, skill_options=skill.default_options, goal=goal
+    )
+    endpoints = [
+        SimpleNamespace(endpoint_id="grasp", target=SimpleNamespace(target_id=hand))
+        for hand in hands
+    ]
+    return _preview_approaches(
+        skill, request, context, endpoints, handover_from_held=False
+    )
+
+
+@pytest.mark.parametrize("skill_id", ["slide", "open_door"])
+def test_articulation_video_rotates_approach_with_each_replay_link(
+    skill_id: str,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _VideoFilter
+    from embodichain.lab.sim.atomic_skills import OpenDoor, Slide
+
+    # Both the prismatic push axis and the opposite opening tangent point along local +X.
+    affordance = SimpleNamespace(
+        translation_axis=torch.tensor([1.0, 0.0, 0.0]),
+        rotation_axis=torch.tensor([0.0, 0.0, 1.0]),
+        axis_origin=(0.0, 0.0, 0.0),
+        opening_direction=1,
+        mesh_vertices=torch.tensor([[0.0, 1.0, 0.0]]),
+    )
+    goal = SimpleNamespace(
+        target_pose=torch.eye(4), semantics=SimpleNamespace(affordance=affordance)
+    )
+    skill = Slide() if skill_id == "slide" else OpenDoor()
+    query = _video_queries(skill, goal)["eef"]
+    video_filter = _VideoFilter(torch.eye(4), math.radians(10), None, [query])
+    tcp = torch.eye(4).repeat(3, 1, 1)
+    tcp[[0, 2], :3, :3] = tcp.new_tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])  # +X
+    tcp[1, :3, :3] = tcp.new_tensor([[1, 0, 0], [0, 0, -1], [0, 1, 0]])  # -Y
+    placements = torch.eye(4).repeat(3, 1, 1)
+    placements[:2, :3, :3] = tcp.new_tensor([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+
+    assert video_filter.select(tcp, placements, 64).tolist() == [0, 2]
+
+
+def test_axis_align_video_uses_only_runtime_angular_constraints() -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _VideoFilter
+    from embodichain.lab.sim.atomic_skills import AxisAlign, AxisAlignOptions
+
+    skill = AxisAlign(
+        AxisAlignOptions(
+            approach_direction=torch.tensor([0.0, 0.0, 1.0]),
+            approach_alignment_max_angle=math.radians(5),
+        )
+    )
+    query = _video_queries(skill, None)["eef"]
+    tcp = torch.eye(4).repeat(2, 1, 1)
+    c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
+    # Both TCPs tilt away from +Z. Only the first keeps its closing axis perpendicular.
+    tcp[0, :3, :3] = tcp.new_tensor([[1, 0, 0], [0, c, -s], [0, s, c]])
+    tcp[1, :3, :3] = tcp.new_tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+    video_filter = _VideoFilter(torch.eye(4), math.radians(10), None, [query])
+    assert video_filter.select(tcp, torch.eye(4), 64).tolist() == [0]
+    video_filter.alignment_angle = math.radians(15)
+    assert video_filter.select(tcp, torch.eye(4), 64).tolist() == []
+
+
+def test_coordinated_video_accepts_lateral_fallback_for_both_hands() -> None:
+    from embodichain.lab.sim.affordance.grasp._video import _VideoFilter
+    from embodichain.lab.sim.atomic_skills import (
+        CoordinatedPickment,
+        CoordinatedPickmentOptions,
+    )
+
+    skill = CoordinatedPickment(
+        CoordinatedPickmentOptions(
+            approach_direction=torch.tensor([0.0, 0.0, -1.0]),
+            left_to_right_arm_direction=torch.tensor([0.0, 1.0, 0.0]),
+        )
+    )
+    skill._bind(SimpleNamespace(env_ids=(0,), device=torch.device("cpu")))
+    goal = SimpleNamespace(
+        object_initial_pose=torch.eye(4),
+        semantics=SimpleNamespace(
+            affordance=SimpleNamespace(mesh_vertices=torch.eye(3))
+        ),
+    )
+    hands = ("left_eef", "right_eef")
+    queries = _video_queries(skill, goal, hands)
+    tcp = torch.eye(4)[None]
+    tcp[0, :3, :3] = tcp.new_tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])  # +X
+    for hand in hands:
+        video_filter = _VideoFilter(
+            torch.eye(4), math.radians(10), math.radians(10), [queries[hand]]
+        )
+        assert video_filter.select(tcp, torch.eye(4), 64).tolist() == [0]
 
 
 def test_validated_grasps_partition_contact_centers_per_arm_in_the_live_frame() -> None:

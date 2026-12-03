@@ -15,11 +15,12 @@ tags:
 Public asset repository: [DexForceAI/embodichain_reports](https://huggingface.co/datasets/DexForceAI/embodichain_reports).
 
 This repository stores report-specific benchmark inputs, published measurement
-artifacts, figures, and videos for EmbodiChain technical reports. It starts with
-documentation and an [empty asset index](index.json): **no asset bundles are
-available yet**. The [download design](DOWNLOAD_DESIGN.md) specifies future
-integration; the Python helper and benchmark download commands are not
-implemented by this initialization.
+artifacts, figures, and videos for EmbodiChain technical reports. The checked-in
+[asset index](index.json) is the initialization template. The published dataset
+index provides the bundle inventory at each dataset revision.
+The [R-04 rendering experiment](../rendering/README.md#r-04-batched-camera-rendering)
+downloads its pinned Preview V4 inputs. The [download design](DOWNLOAD_DESIGN.md)
+describes the shared interface proposed for future integrations.
 
 ## Ownership
 
@@ -56,17 +57,14 @@ demonstrations/
 ```
 
 These match the L/R/P/G/D families in
-[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). Put future
-experiment-specific material under the appropriate family and experiment ID;
-shared definitions belong in `shared/`. The directories initially contain only
-Git placeholders. They are source organization, separate from the dataset's
-report layout below. Publish the three named bootstrap files explicitly, not
-the entire source directory or its `.gitkeep` files.
+[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). Store
+experiment-specific material under the appropriate family and experiment ID,
+with reusable definitions in `shared/`. The dataset uses the report layout
+below.
 
 Large input binaries remain in the selected asset repository and download to
 the external cache. Generated run artifacts and reports belong in
-`outputs/benchmarks/`. The first real input publication will define the matching
-bundle IDs and hashes; this scaffold does not supply datasets or measured results.
+`outputs/benchmarks/`.
 
 ## Layout
 
@@ -82,21 +80,17 @@ reports/<report-id>/
   videos/...
 ```
 
-The `reports/` subtree above is a convention, not a claim that those files
-already exist. Hugging Face may also maintain repository metadata such as
-`.gitattributes`.
+Hugging Face may also maintain repository metadata such as `.gitattributes`.
 
 ## Access
 
 The dataset is public and supports anonymous downloads. Publishing changes
-requires an account or token with write access to this repository. For the
-project's existing `huggingface_hub>=0.35.3,<1.0` dependency, publishers can use
-`hf auth login` or provide `HF_TOKEN` through the execution environment.
+requires an account or token with write access to this repository. Publishers
+can use `hf auth login` or provide `HF_TOKEN` through the execution environment.
 Credentials must not be written into report files, commands recorded in reports,
 or benchmark provenance. Downloads use `https://huggingface.co` directly.
 
-A client can retrieve the current empty index without logging in using the existing
-Hugging Face SDK; this is not the proposed EmbodiChain download helper:
+This Hugging Face SDK example reads the current published index anonymously.
 
 ```python
 from huggingface_hub import HfApi, hf_hub_download
