@@ -1527,11 +1527,14 @@ class SemanticCallCompiler:
                     # Registered extensions are fail-closed unless their installed
                     # lowerer explicitly declares an effectless symbolic contract.
                     latest_holder.clear()
-            downstream_targets = (
-                self._downstream_targets(index, bound_calls)
-                if type(call) is Pick
-                else ()
-            )
+            if type(call) is Pick:
+                downstream_targets = self._downstream_targets(index, bound_calls)
+            elif type(call) is HandOver:
+                downstream_targets = self._downstream_targets(
+                    index, bound_calls, holder_slot="destination"
+                )
+            else:
+                downstream_targets = ()
             handover_source_pick_object_part = (
                 self._handover_source_pick_object_part(index, bound_calls)
                 if type(call) is Pick
@@ -2022,21 +2025,26 @@ class SemanticCallCompiler:
         self,
         pick_index: int,
         bound_calls: list[BoundSemanticCall],
+        *,
+        holder_slot: str = "primary",
     ) -> tuple[SemanticObjectTarget, ...]:
-        """Propagate object targets until the picked object is released."""
+        """Propagate object targets until the picked object is released.
+
+        Args:
+            holder_slot: Slot of the call at ``pick_index`` whose resource
+                holds the object afterwards: ``destination`` for a handover.
+        """
         pick = bound_calls[pick_index].linked.call
-        assert type(pick) is Pick
+        assert type(pick) in (Pick, HandOver)
         object_id = pick.object.entity_id
+        holder = bound_calls[pick_index].binding.resource_ids[holder_slot]
         targets: list[SemanticObjectTarget] = []
         for index in range(pick_index + 1, len(bound_calls)):
             bound = bound_calls[index]
             call = bound.linked.call
             if type(call) in (RegisteredSemanticCall, MoveHeldObjectCall):
                 lowerer = self._registered_lowerers[call.call_id]
-                if (
-                    bound.binding.resource_ids.get("primary")
-                    != bound_calls[pick_index].binding.resource_ids["primary"]
-                ):
+                if bound.binding.resource_ids.get("primary") != holder:
                     break
                 registered_targets = lowerer.pick_lookahead_targets(
                     call,
@@ -2072,6 +2080,11 @@ class SemanticCallCompiler:
             if type(call) is HandOver:
                 break
             if type(call) is Place:
+                if (
+                    holder_slot != "primary"
+                    and bound.binding.resource_ids.get("primary") != holder
+                ):
+                    break
                 place_options = bound.preset.skill_option_template(call.semantic_id)
                 if type(place_options) is not PlaceOptions:
                     raise AssertionError(
@@ -2329,10 +2342,36 @@ class SemanticCallCompiler:
             final_target = targets.final
         final = self._ground_object_target(final_target, context)
         option_template = self._skill_option_template(analyzed, HandOverOptions)
+        if option_template.screen_downstream_targets:
+            option_template = replace(
+                option_template,
+                downstream_object_target_poses=self._grounded_downstream_targets(
+                    analyzed, call.object.entity_id, context
+                ),
+            )
         return SemanticLowering(
             goal=HandOverGoal(semantics=semantics, target_pose=final),
             skill_options=option_template,
         )
+
+    def _grounded_downstream_targets(
+        self,
+        analyzed: AnalyzedSemanticCall,
+        object_id: str,
+        context: PlanningContext,
+    ) -> tuple[PoseGoalValue, ...]:
+        """Ground look-ahead targets, each preceded by its approach pose."""
+        poses: list[PoseGoalValue] = []
+        for target in analyzed.downstream_object_targets:
+            grounded = self._ground_object_target(target, context)
+            if target.preserve_current_object_orientation:
+                grounded = self._target_with_observed_object_orientation(
+                    grounded, object_id=object_id, context=context
+                )
+            if target.approach_clearance > 0.0:
+                poses.append(_raised_pose_goal(grounded, target.approach_clearance))
+            poses.append(grounded)
+        return tuple(poses)
 
     def _lower_registered(
         self,

@@ -324,6 +324,25 @@ def _canonical_value(value: object) -> object:
             metadata.pop("approach_lift_height")
         if isinstance(value, SlideOptions) and value.push_approach_offset is None:
             metadata.pop("push_approach_offset")
+        from embodichain.lab.sim.atomic_skills.primitives.coordinated_pickment import (
+            CoordinatedPickmentOptions,
+        )
+        from embodichain.lab.sim.atomic_skills.primitives.open_door import (
+            OpenDoorOptions,
+        )
+
+        inactive_additions = (
+            (PickUpOptions, "approach_waypoint_spacing", None),
+            (PickUpOptions, "release_clearance", None),
+            (PickUpOptions, "handover_exchange", None),
+            (CoordinatedPickmentOptions, "release_clearance", None),
+            (OpenDoorOptions, "grasp_variant", "original"),
+            (HandOverOptions, "screen_downstream_targets", False),
+            (HandOverOptions, "downstream_object_target_poses", ()),
+        )
+        for option_type, name, inactive in inactive_additions:
+            if isinstance(value, option_type) and getattr(value, name) == inactive:
+                metadata.pop(name)
         return {"type": _qualified_name(value), "fields": metadata}
     raise TypeError(
         "Registration fingerprint metadata contains unsupported value type "

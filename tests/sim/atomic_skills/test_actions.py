@@ -9208,6 +9208,8 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     exchange[0, 3] = 0.6
     exchange[1, 3] = 0.4
     exchange[2, 3] = 0.05
+    placement = torch.eye(4)
+    placement[:3, 3] = torch.tensor([0.3, -0.2, 0.1])
 
     context = _handover_context(torch.eye(4).repeat(NUM_ENVS, 1, 1), task)
     source_hand_qpos = torch.tensor([[0.35, 0.45], [0.55, 0.65]])
@@ -9238,12 +9240,16 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
             pickup_approach_tolerance_deg=5,
             receive_approach_tolerance_deg=20,
             source_hand_hold=source_hand_hold,
+            downstream_object_target_poses=(placement,),
         ),
     )
     request = action.resolve_request(invocation)
     plan = action.plan(request, context)
 
     assert plan.plan_success.tolist() == [True, True]
+    # The receiving grasp must also reach the placement that follows.
+    (follow,) = action._resolve_grasp.call_args.kwargs["follow_targets"]
+    torch.testing.assert_close(follow, placement.expand(NUM_ENVS, -1, -1))
     if packed:
         grouped.assert_called_once()
         if packed is True:

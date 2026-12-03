@@ -2139,6 +2139,51 @@ def test_screened_pick_carries_the_following_handover_exchange() -> None:
     assert bool(torch.isfinite(exchange.minimum_height).all())
 
 
+def test_screened_handover_carries_the_receivers_following_placement() -> None:
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["hand_over"] = replace(
+        templates["hand_over"],
+        release_at_target=False,
+        screen_downstream_targets=True,
+    )
+    compiler, _ = _compiler(
+        registry,
+        profile=_dual_profile(preset=_preset("safe", skill_option_templates=templates)),
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    drop = SemanticPose((0.4, 0.2, 0.3), (0.0, 0.0, 0.0, 1.0))
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube"), resources={"primary": "left"}),
+            HandOver(
+                object=SceneObjectRef("cube"),
+                resources={"source": "left", "destination": "right"},
+            ),
+            Place(
+                object=SceneObjectRef("cube"), at=drop, resources={"primary": "right"}
+            ),
+        )
+    )
+    receiver = workflow.calls[1].bound.binding.resource_ids["destination"]
+    assert workflow.calls[2].bound.binding.resource_ids["primary"] == receiver
+    pick = compiler.ground(workflow, 0, _context(registry, robot_dof=4))
+    held = _held_context(
+        registry,
+        pick.invocation.goal.semantics,
+        torch.eye(4).repeat(2, 1, 1),
+        task_state_key="left",
+        robot_dof=4,
+    )
+    options = compiler.ground(workflow, 1, held).invocation.skill_options
+
+    assert len(workflow.calls[1].downstream_object_targets) == 1
+    poses = options.downstream_object_target_poses
+    # The placement, preceded by the pose it is approached from when the
+    # placement declares an approach clearance.
+    torch.testing.assert_close(poses[-1], drop.to_matrix())
+
+
 def test_pick_preserves_rigidized_articulation_root_frame_geometry() -> None:
     object_ref = SceneObjectRef("rubiks_cube")
     grasp_ref = SceneAffordanceRef("rubiks_cube_grasp")

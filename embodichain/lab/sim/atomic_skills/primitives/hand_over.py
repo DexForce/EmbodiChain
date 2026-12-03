@@ -204,7 +204,26 @@ class HandOverOptions(SkillOptions):
     while lifting, so the source keeps its grip until it releases.
     """
 
+    screen_downstream_targets: bool = field(default=False, kw_only=True)
+    """Let a task program fill ``downstream_object_target_poses``.
+
+    The receiving arm then takes the object only with a grasp that also
+    reaches the calls that follow the handover, such as a placement.
+    """
+
+    downstream_object_target_poses: tuple[PoseGoalValue, ...] = field(
+        default=(), kw_only=True
+    )
+    """Object poses the receiving hand must reach after an existing-hold handover."""
+
     def __post_init__(self) -> None:
+        if type(self.screen_downstream_targets) is not bool:
+            raise TypeError("screen_downstream_targets must be boolean.")
+        object.__setattr__(
+            self,
+            "downstream_object_target_poses",
+            tuple(self.downstream_object_target_poses),
+        )
         for name in (
             "pre_grasp_distance",
             "lift_height",
@@ -880,6 +899,17 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             tcp_tolerance_deg=options.receive_approach_tolerance_deg,
             retract=options.grasp_retract_distance,
             pre_grasp_distance=options.pre_grasp_distance,
+            follow_targets=tuple(
+                resolve_batched_pose(
+                    resolve_pose_goal(
+                        target, context, name=f"handover_downstream_target[{index}]"
+                    ),
+                    num_envs=self.num_envs,
+                    device=self.device,
+                    name=f"handover_downstream_target[{index}]",
+                ).to(exchange_pose)
+                for index, target in enumerate(options.downstream_object_target_poses)
+            ),
             on_support=False,
             context=context,
             sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
