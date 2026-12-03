@@ -24,7 +24,11 @@ from pathlib import Path
 
 import yaml
 
-from embodichain.cli.affordance import _add_physics_option, _prepare_deployment
+from embodichain.cli.affordance import (
+    _add_physics_option,
+    _prepare_deployment,
+    _print_paths,
+)
 from embodichain.data import get_data_path
 from embodichain.robot_registry import resolve_robot_cfg
 from embodichain.lab.sim.affordance.grasp.config import (
@@ -57,6 +61,7 @@ def cli(argv: Sequence[str] | None = None) -> None:
             to include opening widths, object placements and trial measurements.
             Use ``--gym-config`` and ``--output-dir`` to discover the deployment's
             sampled grasps and save their labels under the planning cache keys.
+            Add ``--record-video`` to replay those labels in a fresh FastRT process.
     """
     parser = argparse.ArgumentParser(
         prog="embodichain affordance label-grasps",
@@ -67,6 +72,12 @@ def cli(argv: Sequence[str] | None = None) -> None:
         "--config", type=Path, help="Standalone hand and mesh configuration."
     )
     source.add_argument("--gym-config", help="Task Program deployment YAML.")
+    parser.add_argument(
+        "--record-video",
+        action="store_true",
+        help="After --gym-config labeling, record one 8 x 8 MP4 per hand and "
+        "target under <output-dir>/videos.",
+    )
     _add_physics_option(parser)
     parser.add_argument("--mesh", help="Override the target mesh path in the YAML.")
     parser.add_argument(
@@ -121,8 +132,25 @@ def cli(argv: Sequence[str] | None = None) -> None:
             parser.error(
                 "Hand, mesh and sampling overrides, --resume and --save-evidence require --config"
             )
-        _prepare_deployment(args, output_dir=args.output_dir)
+        if args.record_video:
+            from embodichain.lab.sim.affordance.grasp.visualization import (
+                _label_and_record_grasps,
+            )
+
+            try:
+                _print_paths(
+                    _label_and_record_grasps(
+                        args.gym_config, args.output_dir, physics=args.physics
+                    ),
+                    "No grasp videos were recorded.",
+                )
+            except (FileNotFoundError, ValueError) as error:
+                parser.exit(1, f"{parser.prog}: {error}\n")
+        else:
+            _prepare_deployment(args, output_dir=args.output_dir)
         return
+    if args.record_video:
+        parser.error("--record-video requires --gym-config")
     if args.output is None or args.physics:
         parser.error(
             "--config requires --output. Use --gym-config for deployment options."

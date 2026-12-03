@@ -207,6 +207,62 @@ The [Franka example](../../../embodichain/extensions/tasks/configs/tasks/manipul
 shows both commands. A standalone `--config` export with a freely chosen
 filename has no deployment key.
 
+### Record a grid of cached grasps
+
+From the repository root, add `--record-video` to record the deployment's
+grasps. The command reuses matching pose files in `"$labels"` and generates
+any missing ones. All `.pt` files are ready for `run-task` before recording
+starts. The videos are saved in `"$labels/videos"`.
+
+```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+labels=outputs/grasp-labeling/franka_cube
+python -m embodichain label-grasps --gym-config "$task" --output-dir "$labels" --record-video
+```
+
+For each gripper, target and cache key, the recorder keeps the first 64 cached
+poses that match a requested task approach, in file order. It compares the
+gripper axes and approach directions in the same frame. World-space directions
+stay fixed. Slide and OpenDoor link-local directions rotate with the target
+in each replay placement. The recorder replays the cached poses with the object
+in its settled placement. CoordinatedPickment
+uses each hand's search directions, including the lateral and diagonal alternatives.
+
+The preview first checks that the calibrated closing axis is within the
+generator's angular tolerance of perpendicular to the requested approach.
+It then applies the contact-frame +Z and TCP +Z limits used by the skill.
+For AxisAlign, only the closing-axis check and any configured contact-frame cone
+apply. For a PickUp without a signed approach cone, the preview uses the mounted
+generator's `approach_deviation_angle` as its contact +Z cone. In the Franka
+example this selects approaches within 30° of world down. Multiple calls sharing
+a cache can contribute directions to the same video. If fewer than 64 poses
+match, the remaining tiles stay black. The command reports pairs with zero matches.
+
+The labeling command resolves the deployment and cache keys under NoRender.
+Once all label files are available and the discovery world has closed,
+a fresh Python process initializes FastRT. It reads the exact label paths
+and uses the scaled target mesh, mounted hand URDF and physical settings
+passed by the discovery process. Each pair runs one `GraspValidator.validate`
+batch. Each arena has its own
+128 × 128 RGB camera. Every 40 ms of simulation time, the recorder tiles the
+64 views in row-major order and streams a 1024 × 1024 frame to FFmpeg.
+
+Repeated runs add a number to the filename. Use `ffplay` to play any printed
+MP4. On Linux without a display, the recorder defaults SDL to `offscreen`.
+An explicitly set `SDL_VIDEODRIVER` takes precedence. Recording requires
+DexSim FastRT offscreen rendering with DLSS and FFmpeg with libx264.
+The example below selects the Franka deployment and label directory shown
+above. Pass `--gym-config` or `--output-dir` to override either default.
+
+```bash
+python examples/toolkits/grasp_labeling/record_video.py
+```
+
+Python callers can pass individual keyed files to
+`embodichain.lab.sim.affordance.grasp.visualization.visualize_grasp_labels`.
+Pass an empty label sequence to replay the built-in full-evidence cache using
+each grasp's recorded object placement.
+
 ## Precompute the atomic-skill planning cache
 
 To use the default cache, precompute the deployment's grasp labels from the

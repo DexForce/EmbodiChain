@@ -1,0 +1,7 @@
+# Common utilities; renderer environments own their Torch/engine dependencies.
+numpy
+Pillow
+scipy
+nvidia-ml-py
+huggingface_hub>=0.35.3,<0.36; python_version < '3.12'
+huggingface_hub>=1.6,<2; python_version >= '3.12'

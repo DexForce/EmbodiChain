@@ -18,9 +18,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import torch
 
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
     from embodichain.toolkits.graspkit.pg_grasp import GraspPoseGenerator
     from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+    from .core import AtomicSkill
     from .bindings import EndpointBinding
     from .invocation import ResolvedSkillRequest
     from .state import PlanningContext
@@ -55,8 +58,8 @@ SAMPLED_GRASP_SKILLS = frozenset(
 def pickup_adjustment(options: PickUpOptions) -> dict:
     """Describe optional TCP changes which must precede physical validation."""
     adjustment = {}
-    if options.grasp_variant == "mirrored":
-        adjustment["mirrored"] = True
+    if options.grasp_variant != "closest":
+        adjustment["mirrored"] = options.grasp_variant == "mirrored"
     if options.rotate_upright:
         adjustment.update(
             rotate_upright=options.rotate_upright,
@@ -93,6 +96,113 @@ def grasp_commands(
     )
 
 
+@dataclass
+class _GraspApproach:
+    """Unit directions in the world or target link frame for one preview."""
+
+    directions: torch.Tensor
+    tcp_tolerance_deg: float | None
+    link_local: bool = False
+    use_preview_cone: bool = True
+
+
+def _preview_approaches(
+    skill: AtomicSkill,
+    request: ResolvedSkillRequest,
+    context: PlanningContext,
+    endpoints: Iterable[EndpointBinding],
+    *,
+    handover_from_held: bool,
+) -> dict[str, _GraspApproach]:
+    """Read invocation-owned approach settings while the discovery world is live."""
+    from .primitives.coordinated_pickment import CoordinatedPickment
+    from .primitives.hand_over import HandOver
+    from .primitives.open_door import OpenDoor
+
+    options = request.skill_options
+    if request.skill_id == "hand_over":
+        if not isinstance(skill, HandOver):
+            raise TypeError("Expected the mounted HandOver planner for grasp preview")
+        resolved = skill._preview_grasp_approaches(
+            request, context, from_held=handover_from_held
+        )
+        return {
+            hand: _GraspApproach(direction.detach().cpu(), tolerance)
+            for hand, (direction, tolerance) in resolved.items()
+        }
+
+    tolerance = None
+    link_local = request.skill_id in {"slide", "open_door"}
+    if link_local:
+        affordance = request.goal.semantics.affordance
+        direction = (
+            affordance.translation_axis
+            if request.skill_id == "slide"
+            else OpenDoor._approach_direction_local(affordance)
+        )
+    elif request.skill_id == "coordinated_pickment":
+        if not isinstance(skill, CoordinatedPickment):
+            raise TypeError(
+                "Expected the mounted CoordinatedPickment planner for grasp preview"
+            )
+        pose = skill._resolve_object_initial_pose(request.goal, context)
+        direction = torch.stack(
+            skill._candidate_approach_directions(
+                request.goal.semantics.affordance,
+                pose,
+                torch.nn.functional.normalize(
+                    options.left_to_right_arm_direction.to(pose), dim=0
+                ),
+                requested=options.approach_direction.to(pose),
+            )
+        )
+    else:
+        direction = options.approach_direction
+        if request.skill_id == "pick_up" and options.rotate_upright is None:
+            angle = options.approach_alignment_max_angle
+            tolerance = math.degrees(angle) if angle is not None else None
+    direction = torch.nn.functional.normalize(
+        direction.detach().cpu().float().reshape(-1, 3), dim=-1
+    )
+    approach = _GraspApproach(
+        direction,
+        tolerance,
+        link_local=link_local,
+        use_preview_cone=request.skill_id != "axis_align",
+    )
+    return {
+        endpoint.target.target_id: approach
+        for endpoint in endpoints
+        if endpoint.endpoint_id == "grasp"
+    }
+
+
+@dataclass
+class _GraspLabelInput:
+    """Mounted hand, scaled target and distinct execution command pairs for a call."""
+
+    hand: str
+    target: str
+    cache: ValidatedGraspCache
+    affordance: AntipodalAffordance
+    commands: torch.Tensor
+    pose_adjustment: dict | None
+    approach: _GraspApproach | None = None
+
+    def prepare(self, output_dir: Path | None) -> tuple[Path, ...]:
+        return tuple(
+            self.cache.precompute(
+                self.affordance.mesh_vertices,
+                self.affordance.mesh_triangles,
+                self.affordance.validation_attrs,
+                hand_commands=(opened, closed),
+                pose_adjustment=self.pose_adjustment,
+                output_dir=output_dir,
+            )
+            for opened, closed in self.commands
+        )
+
+
 def prepare_grasp_request(
     request: ResolvedSkillRequest,
     generators: Mapping[str, GraspPoseGenerator],
@@ -109,7 +219,7 @@ def prepare_grasp_request(
         generators: Mounted grasp services keyed by target ID. Hosts may select
             a subset of hands to prepare.
         context: Planning batch defining command row count, dtype and device.
-        output_dir: Optional external directory for keyed pose-only label files.
+        output_dir: Optional external directory for keyed compact label files.
         require_all_hands: Require a generator for each sampled grasp endpoint
             when preparing a complete deployment.
         handover_from_held: Prepare only the receiving grasp for a HandOver
@@ -119,22 +229,43 @@ def prepare_grasp_request(
         Cache paths per hand, one for each distinct effective open/grasp pair.
         Skills and goals that bypass sampled physical labels return an empty mapping.
     """
+    return {
+        source.hand: source.prepare(output_dir)
+        for source in _grasp_label_inputs(
+            request,
+            generators,
+            context,
+            require_all_hands=require_all_hands,
+            handover_from_held=handover_from_held,
+        )
+    }
+
+
+def _grasp_label_inputs(
+    request: ResolvedSkillRequest,
+    generators: Mapping[str, GraspPoseGenerator],
+    context: PlanningContext,
+    *,
+    require_all_hands: bool,
+    handover_from_held: bool,
+    preview_skill: AtomicSkill | None = None,
+) -> Iterator[_GraspLabelInput]:
     from embodichain.lab.sim.affordance import AntipodalAffordance
 
     if request.skill_id not in SAMPLED_GRASP_SKILLS:
-        return {}
+        return
     goal, options = request.goal, request.skill_options
     affordance = getattr(getattr(goal, "semantics", None), "affordance", None)
     if (
         not isinstance(affordance, AntipodalAffordance)
         or getattr(goal, "grasp_xpos", None) is not None
     ):
-        return {}
+        return
     endpoints = request.binding.endpoints
     adjustment = None
     if request.skill_id == "pick_up":
         if options.fixed_object_to_eef is not None:
-            return {}
+            return
         adjustment = pickup_adjustment(options)
     elif request.skill_id == "hand_over":
         adjustment = handover_adjustment(options.grasp_retract_distance)
@@ -144,14 +275,14 @@ def prepare_grasp_request(
         request.skill_id == "coordinated_pickment"
         and options.paired_object_to_eef is not None
     ):
-        return {}
+        return
 
     dtype = (
         torch.float32
         if request.skill_id in {"hand_over", "coordinated_pickment"}
         else context.robot.qpos.dtype
     )
-    paths = {}
+    approaches = None
     for endpoint in endpoints:
         if endpoint.endpoint_id != "grasp":
             continue
@@ -169,18 +300,271 @@ def prepare_grasp_request(
                 dtype=dtype,
             )
             pairs = torch.stack(commands, dim=1).detach().cpu().unique(dim=0)
-            paths[part] = tuple(
-                cache.precompute(
-                    affordance.mesh_vertices,
-                    affordance.mesh_triangles,
-                    affordance.validation_attrs,
-                    hand_commands=(opened, closed),
-                    pose_adjustment=adjustment,
-                    output_dir=output_dir,
+            if preview_skill is not None and approaches is None:
+                approaches = _preview_approaches(
+                    preview_skill,
+                    request,
+                    context,
+                    endpoints,
+                    handover_from_held=handover_from_held,
                 )
-                for opened, closed in pairs
+            yield _GraspLabelInput(
+                part,
+                goal.semantics.entity_id,
+                cache,
+                affordance,
+                pairs,
+                adjustment,
+                approaches[part] if approaches is not None else None,
             )
-    return paths
+
+
+_LABEL_CHUNK_SIZE = 50
+
+
+def _reachable_label_groups(
+    local: torch.Tensor,
+    order: torch.Tensor,
+    object_pose: torch.Tensor,
+    capacity: int,
+    feasible: Callable[[torch.Tensor], torch.Tensor],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Keep the reachable sides of the first reachable groups in each row."""
+    batch, group_count, side_count = order.shape
+    ranks = order.new_full((batch, capacity), -1)
+    ids = order.new_full((batch, capacity, side_count), -1)
+    poses = torch.eye(4).to(object_pose).repeat(batch, capacity, side_count, 1, 1)
+    if not len(local) or not group_count:
+        return ranks, ids, poses
+    counts = order.new_zeros(batch)
+    # Rows may have different lengths, or a missing group before a valid one.
+    group_indices = torch.arange(group_count, device=order.device)
+    last = torch.where((order >= 0).any(-1), group_indices, -1).amax(1)
+    # Keep the IK batch bounded in TCPs, including when both sides were tested.
+    chunk = _LABEL_CHUNK_SIZE // side_count
+    for offset in range(0, group_count, chunk):
+        block = order[:, offset : offset + chunk]
+        world = object_pose[:, None, None] @ local[block.clamp_min(0)]
+        ok = (block >= 0) & feasible(world.flatten(1, 2)).reshape_as(block)
+        reachable = ok.any(-1)
+        slots = counts[:, None] + reachable.long().cumsum(1) - 1
+        rows, cols = torch.where(reachable & (slots < capacity))
+        dest = slots[rows, cols]
+        ranks[rows, dest] = offset + cols
+        ids[rows, dest] = block[rows, cols].masked_fill(~ok[rows, cols], -1)
+        poses[rows, dest] = world[rows, cols]
+        counts += reachable.sum(1)
+        if ((counts >= capacity) | (last < offset + chunk)).all():
+            break
+    return ranks, ids, poses
+
+
+def _label_motion_cost(
+    poses: torch.Tensor, evaluate: Callable[[torch.Tensor], torch.Tensor]
+) -> torch.Tensor:
+    """Evaluate joint travel with at most one IK block of TCPs per call."""
+    blocks = poses.flatten(1, 2).split(_LABEL_CHUNK_SIZE, dim=1)
+    cost = torch.cat([evaluate(block) for block in blocks], dim=1).to(poses)
+    cost = cost.reshape(poses.shape[:3])
+    return cost.masked_fill(~torch.isfinite(cost), torch.inf)
+
+
+def _preferred_label_sides(
+    ids: torch.Tensor,
+    poses: torch.Tensor,
+    reference_pose: Callable[[], torch.Tensor] | None,
+    tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None,
+    travel: torch.Tensor | None,
+    side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None,
+) -> torch.Tensor:
+    """Compare certified sides within each group, independently of other groups."""
+    sides = torch.zeros_like(ids[..., 0])
+    if ids.shape[-1] == 1:
+        return sides
+    both = (ids >= 0).all(-1)
+    mirrored = ids[..., 0] < 0
+    if travel is not None:
+        prefix = travel.shape[1]
+        mirrored[:, :prefix] |= both[:, :prefix] & (travel[..., 1] < travel[..., 0])
+        # Reuse the shortlist's travel values for side selection.
+        both = both[:, prefix:]
+        poses = poses[:, prefix:]
+        remaining = mirrored[:, prefix:]
+        tie_break_cost = None
+    else:
+        remaining = mirrored
+    compare = both
+    evaluate = side_motion_cost
+    if evaluate is None and reference_pose is not None and both.any():
+        # abs(q . q_ref) gives the same angle for either quaternion sign, and
+        # remains well conditioned when both rotations are near a half-turn.
+        from embodichain.utils.math import quat_from_matrix
+
+        reference = quat_from_matrix(reference_pose().to(poses)[:, :3, :3])
+        rotations = quat_from_matrix(poses[..., :3, :3])
+        cosine = (rotations * reference[:, None, None]).sum(-1).abs().clamp(max=1)
+        angles = 2 * torch.acos(cosine)
+        difference = angles[..., 0] - angles[..., 1]
+        tolerance_rad = 1.0e-5
+        remaining |= both & (difference > tolerance_rad)
+        if tie_break_cost is not None:
+            compare = both & (difference.abs() <= tolerance_rad)
+            evaluate = tie_break_cost
+    if evaluate is not None:
+        columns = compare.any(0)
+        if columns.any():
+            cost = _label_motion_cost(poses[:, columns], evaluate)
+            remaining[:, columns] |= compare[:, columns] & (cost[..., 1] < cost[..., 0])
+    return mirrored.long()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _PairedGraspSample(AffordanceSample):
+    """The other physically validated, waypoint-reachable TCP in the selected group."""
+
+    alternate_ids: torch.Tensor
+    alternate_poses: torch.Tensor
+
+
+def validated_alternate_rows(sample: AffordanceSample) -> torch.Tensor:
+    """Return rows whose selected group still has another tested, reachable side."""
+    if isinstance(sample, _PairedGraspSample):
+        return sample.success & (sample.alternate_ids >= 0)
+    return torch.zeros_like(sample.success)
+
+
+def alternate_grasp_sample(
+    sample: AffordanceSample, rows: torch.Tensor
+) -> AffordanceSample | None:
+    """Substitute the other exact label on requested rows that can retry."""
+    if not isinstance(sample, _PairedGraspSample):
+        return None
+    changed = rows & validated_alternate_rows(sample)
+    if not changed.any():
+        return None
+    poses = torch.where(changed[:, None, None], sample.alternate_poses, sample.poses)
+    metadata = dict(sample.metadata)
+    ids = sample.alternate_ids.new_tensor(metadata["candidate_ids"])
+    sides = sample.alternate_ids.new_tensor(metadata["candidate_sides"])
+    metadata.update(
+        candidate_ids=torch.where(changed, sample.alternate_ids, ids).tolist(),
+        candidate_sides=torch.where(changed, 1 - sides, sides).tolist(),
+        selected_poses=poses.detach().cpu().tolist(),
+    )
+    if matched := metadata.get("matched_preferred_local_pose"):
+        metadata["matched_preferred_local_pose"] = [
+            match and not flipped
+            for match, flipped in zip(matched, changed.tolist(), strict=True)
+        ]
+    return AffordanceSample(sample.success, poses, metadata)
+
+
+def merge_grasp_motion(
+    primary: dict[str, torch.Tensor],
+    retried: dict[str, torch.Tensor],
+    restored: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    """Keep each row's successful trajectory and synchronize matching phase boundaries."""
+    from .primitives._helpers import pad_trajectory_to_length
+
+    if tuple(primary) != tuple(retried):
+        raise ValueError("Grasp alternatives must have the same motion phases.")
+    merged = {}
+    for name, first in primary.items():
+        second = retried[name]
+        if (first.shape[1] == 0) != (second.shape[1] == 0):
+            raise ValueError(
+                f"Cannot merge an empty and a nonempty grasp phase {name!r}."
+            )
+        length = max(first.shape[1], second.shape[1])
+        if length:
+            first = pad_trajectory_to_length(first, length)
+            second = pad_trajectory_to_length(second, length)
+        merged[name] = torch.where(restored[:, None, None], second, first)
+    return merged
+
+
+_Motion = TypeVar("_Motion")
+
+
+def _retry_grasp_motion(
+    sample: AffordanceSample,
+    plan_motion: Callable[[torch.Tensor], tuple[torch.Tensor, _Motion]],
+    merge: Callable[[_Motion, _Motion, torch.Tensor], _Motion],
+    active: torch.Tensor | None,
+) -> tuple[AffordanceSample, torch.Tensor, _Motion]:
+    """Retry the failed rows on the certified sibling using the complete native planner."""
+    success, phases = plan_motion(sample.poses)
+    success = success.reshape_as(sample.success) & sample.success
+    if not isinstance(sample, _PairedGraspSample):
+        return sample, success, phases
+    failed = ~success & validated_alternate_rows(sample)
+    if active is not None:
+        failed &= active
+    alternative = alternate_grasp_sample(sample, failed)
+    if alternative is None:
+        return sample, success, phases
+    retry_success, retry_phases = plan_motion(alternative.poses)
+    restored = failed & retry_success.reshape_as(failed)
+    adopted = alternate_grasp_sample(sample, restored)
+    if adopted is None:
+        return sample, success, phases
+    return (
+        adopted,
+        success | restored,
+        merge(phases, retry_phases, restored),
+    )
+
+
+def plan_grasp_motion(
+    sample: AffordanceSample,
+    plan_motion: Callable[[torch.Tensor], tuple[torch.Tensor, dict[str, torch.Tensor]]],
+    *,
+    active: torch.Tensor | None = None,
+) -> tuple[AffordanceSample, torch.Tensor, dict[str, torch.Tensor]]:
+    """Retain successful rows and align their native phases when retrying a sibling."""
+    return _retry_grasp_motion(sample, plan_motion, merge_grasp_motion, active)
+
+
+def merge_grasp_trajectories(
+    primary: tuple[torch.Tensor, dict[str, int]],
+    retried: tuple[torch.Tensor, dict[str, int]],
+    restored: torch.Tensor,
+) -> tuple[torch.Tensor, dict[str, int]]:
+    """Merge assembled trajectories at their declared phase boundaries."""
+
+    def split(full: torch.Tensor, lengths: dict[str, int]) -> dict[str, torch.Tensor]:
+        return dict(
+            zip(lengths, full.split(tuple(lengths.values()), dim=1), strict=True)
+        )
+
+    motions = merge_grasp_motion(split(*primary), split(*retried), restored)
+    return (
+        torch.cat(tuple(motions.values()), dim=1),
+        {name: values.shape[1] for name, values in motions.items()},
+    )
+
+
+def plan_grasp_trajectory(
+    sample: AffordanceSample,
+    plan_trajectory: Callable[
+        [torch.Tensor], tuple[torch.Tensor, torch.Tensor, dict[str, int]]
+    ],
+    *,
+    active: torch.Tensor | None = None,
+) -> tuple[AffordanceSample, torch.Tensor, torch.Tensor, dict[str, int]]:
+    """Plan an assembled joint trajectory; merge phases only on a successful retry."""
+
+    def plan(
+        poses: torch.Tensor,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, dict[str, int]]]:
+        success, full, lengths = plan_trajectory(poses)
+        return success, (full, lengths)
+
+    sample, success, (full, lengths) = _retry_grasp_motion(
+        sample, plan, merge_grasp_trajectories, active
+    )
+    return sample, success, full, lengths
 
 
 def select_ranked_grasp(
@@ -194,86 +578,165 @@ def select_ranked_grasp(
     check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
     motion_candidates: int = 32,
+    reference_pose: Callable[[], torch.Tensor] | None = None,
+    tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> AffordanceSample:
-    """Apply Affordance branches to the best reachable, physically tested TCPs.
+    """Select a grasp group and a reachable, physically tested TCP within it.
 
-    ``motion_cost`` optionally maps reachable world TCPs ``(B, N, 4, 4)`` to a ``(B, N)``
-    cost (e.g. joint displacement from the current arm configuration). Only the first
-    ``motion_candidates`` reachable labels are ranked by that cost; any further labels in
-    the pool follow them in the cache's order. ``None`` keeps the cache order.
+    ``order[B,N]`` contains independent labels. In ``order[B,N,2]``, each
+    ranked group gives the original and half-turn label IDs, with -1 for a
+    missing side. Each group counts as one affordance branch. ``reference_pose``
+    supplies the current world TCP for the rotation comparison when both sides
+    are reachable. Within an angular tie, optional ``tie_break_cost`` compares
+    joint travel. An explicit ``side_motion_cost`` chooses between reachable
+    sides directly by travel while preserving the group's cache rank. A
+    remaining tie preserves the original side.
+
+    ``motion_cost`` overrides the angular preference and ranks the first
+    ``motion_candidates`` reachable groups against one another by joint travel.
+    Further groups retained for sampling or collision fallback follow in cache
+    order. Collision rejection tries the other reachable label in the same
+    group before eliminating it. Groups beyond the motion shortlist use
+    ``side_motion_cost`` when supplied and the wrist angle otherwise.
     """
     local, order, cache_key = labels
-    # Affordance diversifies the first max(32, 4*count) feasible candidates.
-    # A nominal request only needs the first reachable label.
+    paired = order.ndim == 3
+    singleton_sides = None
+    if order.ndim == 2:
+        order = order.unsqueeze(-1)
+    elif not paired or order.size(-1) != 2:
+        raise ValueError("Grasp label order must have shape (B,N) or (B,N,2).")
+    elif not (order >= 0).all(-1).any():
+        # Old caches and one-sided trials contain one real TCP per group.
+        # Screen it once even when original-only and mirrored-only rows mix.
+        singleton_sides = order[..., 0] < 0
+        order = order.amax(dim=-1, keepdim=True)
     limit = max(32, 4 * sampling.count) if sampling and sampling.enabled else 1
     if check_selection is not None:
         limit = max(limit, 32)
     if motion_cost is not None:
         limit = max(limit, motion_candidates)
     capacity = max(1, min(limit, order.shape[1]))
-    counts = torch.zeros(len(object_pose), dtype=torch.long, device=order.device)
-    ranks = order.new_full((len(counts), capacity), -1)
-    ids = torch.full_like(ranks, -1)
-    poses = torch.eye(4).to(object_pose).repeat(len(counts), capacity, 1, 1)
-    for offset in range(0, order.shape[1], 50):
-        block = order[:, offset : offset + 50]
-        world = object_pose[:, None] @ local[block.clamp_min(0)]
-        ok = (block >= 0) & feasible(world)
-        slots = counts[:, None] + ok.long().cumsum(1) - 1
-        rows, cols = torch.where(ok & (slots < capacity))
-        dest = slots[rows, cols]
-        ranks[rows, dest] = offset + cols
-        ids[rows, dest] = block[rows, cols]
-        poses[rows, dest] = world[rows, cols]
-        counts += ok.sum(1)
-        if (
-            offset + 50 >= order.shape[1]
-            or ((counts >= capacity) | (order[:, offset + 50] < 0)).all()
-        ):
-            break
-
-    rows = torch.arange(len(counts), device=order.device)
-    eligible = ids >= 0
+    ranks, ids, poses = _reachable_label_groups(
+        local, order, object_pose, capacity, feasible
+    )
+    eligible = (ids >= 0).any(-1)
     costs = ranks.to(poses.dtype)
+    travel = None
+    compared = min(motion_candidates, capacity)
     if motion_cost is not None and eligible.any():
-        # Rank the first ``motion_candidates`` reachable labels by the caller's
-        # motion cost, with the cache rank as a tie-breaker and a non-finite cost
-        # last. Labels collected beyond them (a larger pool kept for
-        # check_selection retries or sampling branches) follow in cache order.
-        compared = min(motion_candidates, capacity)
-        motion = torch.full_like(costs, 1.0e6)
-        motion[:, :compared] = motion_cost(poses[:, :compared]).to(motion)
+        travel = _label_motion_cost(poses[:, :compared], motion_cost)
+
+    sides = _preferred_label_sides(
+        ids, poses, reference_pose, tie_break_cost, travel, side_motion_cost
+    )
+    rows = torch.arange(len(object_pose), device=order.device)
+    groups = torch.arange(capacity, device=order.device)
+    # Keep the group representatives stable while other environments retry.
+    # A rejected side changes only the commanded pose for that group.
+    preferred = poses[rows[:, None], groups, sides]
+    match_sides = None
+    match_poses = None
+    if poses.size(2) == 2 and sampling is not None and sampling.enabled:
+        prior = dict(sampling.preferred_local_poses).get(key)
+        if prior is not None:
+            # Both sides have the same position. Compare their world rotations
+            # against the prior independently in each object's current frame.
+            target = object_pose @ poses.new_tensor(prior).reshape(4, 4)
+            delta = poses[..., :3, :3] - target[:, None, None, :3, :3]
+            difference = delta.square().sum((-1, -2)).masked_fill(ids < 0, torch.inf)
+            match_sides = difference.argmin(-1)
+            match_poses = poses[rows[:, None], groups, match_sides]
+    if travel is not None:
+        motion = travel[:, :compared].gather(2, sides[:, :compared, None]).squeeze(-1)
+        # Preserve the cache-rank tie breaker of flat physical-label shortlists.
         motion = motion.nan_to_num(nan=1.0e6, posinf=1.0e6, neginf=1.0e6)
-        column = torch.arange(capacity, device=costs.device)[None, :]
-        costs = torch.where(
-            eligible & (column < compared),
-            motion + 1.0e-6 * costs,
-            torch.where(eligible, 1.0e7 + costs, costs),
-        )
+        costs = torch.where(eligible, 1.0e7 + costs, costs)
+        costs[:, :compared] = motion + 1.0e-6 * ranks[:, :compared]
+
     while True:
         sample = _sample_pose_candidates(
-            AffordancePoseCandidates(poses, costs, eligible),
+            AffordancePoseCandidates(preferred, costs, eligible),
             sampling,
             env_ids=env_ids,
             key=key,
             reference_poses=object_pose,
+            preferred_match_poses=match_poses,
         )
-        selected = torch.tensor(
-            sample.metadata["candidate_ids"], device=order.device
-        ).clamp_min(0)
+        selected = order.new_tensor(sample.metadata["candidate_ids"]).clamp_min(0)
+        requested_side = sides[rows, selected]
+        if match_sides is not None:
+            matched = torch.tensor(
+                sample.metadata["matched_preferred_local_pose"], device=rows.device
+            )
+            requested_side = torch.where(
+                matched, match_sides[rows, selected], requested_side
+            )
+        chosen_side = requested_side
+        if poses.size(2) == 2:
+            chosen_side = torch.where(
+                ids[rows, selected, requested_side] >= 0,
+                requested_side,
+                1 - requested_side,
+            )
         if check_selection is None or not sample.success.any():
             break
-        rejected = sample.success & ~check_selection(sample.poses, sample.success)
+        # The command checker can cache the trajectory for the complete batch.
+        # Always pass it the actual pose in every successful row.
+        result = torch.where(
+            sample.success[:, None, None],
+            poses[rows, selected, chosen_side],
+            sample.poses,
+        )
+        rejected = sample.success & ~check_selection(result, sample.success)
         if not rejected.any():
+            changed = chosen_side != requested_side
+            if paired and (sample.success & changed).any():
+                metadata = dict(
+                    sample.metadata, selected_poses=result.detach().cpu().tolist()
+                )
+                if matched := metadata.get("matched_preferred_local_pose"):
+                    metadata["matched_preferred_local_pose"] = [
+                        was_matched and not flipped
+                        for was_matched, flipped in zip(
+                            matched, changed.tolist(), strict=True
+                        )
+                    ]
+                sample = AffordanceSample(sample.success, result, metadata)
             break
-        # Remove only colliding labels before assigning the requested branch
-        # again. Never send a rejected command or credit an unavailable branch.
-        eligible[rows[rejected], selected[rejected]] = False
+        rejected_rows = rows[rejected]
+        rejected_groups = selected[rejected]
+        ids[rejected_rows, rejected_groups, chosen_side[rejected]] = -1
+        eligible[rejected_rows, rejected_groups] = (
+            ids[rejected_rows, rejected_groups] >= 0
+        ).any(-1)
     sample.metadata.update(
         validated_cache=cache_key,
-        candidate_ids=ids[rows, selected].masked_fill(~sample.success, -1).tolist(),
+        candidate_ids=ids[rows, selected, chosen_side]
+        .masked_fill(~sample.success, -1)
+        .tolist(),
         candidate_ranks=ranks[rows, selected].masked_fill(~sample.success, -1).tolist(),
     )
+    if paired:
+        if singleton_sides is not None and singleton_sides.size(1):
+            chosen_side = singleton_sides[
+                rows, ranks[rows, selected].clamp_min(0)
+            ].long()
+        sample.metadata["candidate_sides"] = chosen_side.masked_fill(
+            ~sample.success, -1
+        ).tolist()
+    if poses.size(2) == 2 and check_selection is None:
+        # A host command checker already used its exact full trajectory when
+        # present. Never expose an unchecked sibling past that boundary.
+        other = 1 - chosen_side
+        return _PairedGraspSample(
+            sample.success,
+            sample.poses,
+            sample.metadata,
+            ids[rows, selected, other].masked_fill(~sample.success, -1),
+            poses[rows, selected, other],
+        )
     return sample
 
 
@@ -316,9 +779,11 @@ def sample_link_grasp(
     key: str,
     feasible: Callable[[torch.Tensor], torch.Tensor],
     hand_commands: tuple[torch.Tensor, torch.Tensor],
+    *,
+    reference_pose: Callable[[], torch.Tensor],
 ) -> AffordanceSample:
     """Check physical handle labels on the live link; custom query services own their sampling."""
-    labels = validated_label_provider(generator, hand_commands)
+    labels = validated_label_provider(generator, hand_commands, group_variants=True)
     if labels is not None:
         pool = labels(
             affordance.mesh_vertices,
@@ -335,6 +800,7 @@ def sample_link_grasp(
             key,
             feasible,
             sampling=context.affordance_sampling,
+            reference_pose=reference_pose,
         )
     return affordance.sample_candidates(
         affordance.get_grasp_candidates(generator, link_pose, direction),

@@ -19,14 +19,14 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 __all__ = ["main"]
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Dispatch standalone labeling or deployment cache preparation.
+    """Dispatch grasp labeling or deployment cache preparation.
 
     Args:
         argv: Command-line arguments, or None for the process arguments.
@@ -79,11 +79,16 @@ def _prepare_deployment(
         prepare_deployment_grasps,
     )
 
+    _print_paths(
+        prepare_deployment_grasps(args.gym_config, args.physics, output_dir=output_dir),
+        "This deployment uses no sampled grasp labels.",
+    )
+
+
+def _print_paths(paths: Iterable[tuple[str, str, Path]], empty_message: str) -> None:
     found = False
-    for hand, target, path in prepare_deployment_grasps(
-        args.gym_config, args.physics, output_dir=output_dir
-    ):
+    for hand, target, path in paths:
         found = True
         print(f"{hand} / {target}: {path}", flush=True)
     if not found:
-        print("This deployment uses no sampled grasp labels.")
+        print(empty_message)

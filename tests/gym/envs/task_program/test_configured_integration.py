@@ -448,10 +448,10 @@ def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         work = Path(argv[-1])
         import trimesh
 
-        mesh = trimesh.load_mesh(work / "target.obj", process=False)
+        job = json.loads((work / "job.json").read_text())
+        mesh = trimesh.load_mesh(job["mesh"], process=False)
         torch.testing.assert_close(torch.tensor(mesh.vertices).float(), vertices)
         assert mesh.faces.tolist() == [[0, 1, 2]]
-        job = json.loads((work / "job.json").read_text())
         jobs.append(job)
         torch.save({"grasp_pose": torch.empty(0, 4, 4)}, work / "labels.pt")
 
@@ -581,6 +581,203 @@ def test_exported_grasp_labels_use_planning_key_in_external_directory(
     assert external == output_dir / internal.name
     with pytest.raises(ValueError, match="external --output-dir"):
         cache.precompute(vertices, faces, output_dir=internal.parent)
+
+
+@pytest.fixture
+def handover_video_jobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handover_label_jobs
+):
+    import json
+    import trimesh
+    from embodichain.lab.sim.affordance.grasp import cache as labels
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        _GraspApproach,
+        _GraspLabelInput,
+    )
+
+    sources, label_rows, expected = [], {}, {}
+    # Deployment discovery exposes the scaled vertices of the imported GLB.
+    glb = tmp_path / "target.glb"
+    trimesh.Trimesh(vertices=torch.eye(3), faces=[[0, 1, 2]], process=False).export(glb)
+    imported = trimesh.load_mesh(glb, process=False)
+    vertices = torch.from_numpy(imported.vertices.copy()).float() * 0.02
+    triangles = torch.from_numpy(imported.faces.copy())
+    up = _GraspApproach(torch.tensor([[0.0, 0.0, 1.0]]), None)
+    for part, target, mass, count in (
+        ("left_eef", "light_cube", 0.05, 134),
+        ("left_eef", "wide_cube", 0.12, 0),
+        ("right_eef", "side_cube", 0.2, 2),
+        ("right_eef", "heavy_cube", 0.5, 3),
+    ):
+        cache = handover_label_jobs.cache_for(part)
+        affordance = AntipodalAffordance(
+            mesh_vertices=vertices * mass,
+            mesh_triangles=triangles,
+            validation_attrs={"mass_props": {"mass": mass}},
+        )
+        names = cache.hand["binding"]["control_joint_names"]
+        commands = torch.tensor(
+            [
+                [cache.hand["joint_commands"][cmd][n] for n in names]
+                for cmd in ("open", "grasp")
+            ]
+        )
+        if target == "heavy_cube":
+            commands[1] = (commands[0] + commands[1]) / 2
+        source = _GraspLabelInput(
+            part, target, cache, affordance, commands[None], None, up
+        )
+        sources.append(source)
+        contact = torch.eye(4).repeat(count, 1, 1)
+        retained = slice(None)
+        if target == "light_cube":
+            # First 70 miss both cones. The two invocations accept opposite
+            # approaches from the remaining 64 grasps.
+            contact[:70, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+            contact[71::2, 1, 1] = contact[71::2, 2, 2] = -1
+            retained = slice(70, None)
+        elif target == "side_cube":
+            contact[:, 1, 1] = contact[:, 2, 2] = -1
+            retained = slice(0)
+        calibration = torch.tensor(cache.geometry.provenance["grasp_from_tcp"])
+        poses = contact @ calibration.to(contact)
+        poses[:, 0, 3] = mass + torch.arange(count) / 1000
+        label_rows[mass] = poses
+        expected[mass] = poses[retained]
+
+    validation_assets = {}
+
+    def label(argv, *, check):
+        work = Path(argv[-1])
+        job = json.loads((work / "job.json").read_text())
+        mass = job["config"]["rigid"]["attrs"]["mass_props"]["mass"]
+        # Repeated invocations and recording retries reuse the published labels.
+        assert mass not in validation_assets
+        validation_assets[mass] = (
+            job["config"]["gripper"],
+            Path(job["urdf"]).read_bytes(),
+            Path(job["mesh"]).read_bytes(),
+        )
+        torch.save({"grasp_pose": label_rows[mass]}, work / "labels.pt")
+
+    monkeypatch.setattr(labels.subprocess, "run", label)
+    return sources, expected, validation_assets
+
+
+@pytest.mark.parametrize(
+    "label_and_record", [False, True], ids=["cache", "after-labeling"]
+)
+def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    handover_video_jobs,
+    label_and_record: bool,
+) -> None:
+    from contextlib import contextmanager
+    from dataclasses import replace
+    import subprocess
+    import sys
+    from unittest.mock import patch
+    from embodichain.lab.gym.envs.task_program import _grasp_preparation as deployment
+    from embodichain.lab.sim.affordance.grasp import (
+        _video,
+        _video_worker,
+        visualization,
+    )
+    from embodichain.lab.sim.atomic_skills._grasp_selection import _GraspApproach
+
+    sources, expected, validation_assets = handover_video_jobs
+    external, videos = tmp_path / "labels:handover", tmp_path / "videos:handover"
+    down = _GraspApproach(torch.tensor([[0.0, 0.0, -1.0]]), None)
+    discovery = []
+
+    @contextmanager
+    def discover(*_, renderer="no-render"):
+        assert renderer == "no-render"
+        discovery.append("open")
+        try:
+            yield None, None
+        finally:
+            discovery.append("close")
+
+    monkeypatch.setattr(deployment, "_deployment_program", discover)
+    # Repeated calls share a single video even when their approach cones differ.
+    monkeypatch.setattr(
+        deployment,
+        "_program_grasp_inputs",
+        lambda *_, **__: [*sources, replace(sources[0], approach=down), sources[0]],
+    )
+    recorded = []
+
+    def record(
+        config, mesh_path, urdf, poses, video, *, placements=None, approach_filter
+    ):
+        mass = config["rigid"]["attrs"]["mass_props"]["mass"]
+        assert ":" not in str(mesh_path)
+        assert (
+            config["gripper"],
+            urdf.read_bytes(),
+            mesh_path.read_bytes(),
+        ) == validation_assets[mass]
+        ids = approach_filter.select(poses, torch.eye(4), 64)
+        torch.testing.assert_close(poses[ids], expected[mass])
+        if not len(ids):
+            return 0
+        recorded.append(mass)
+        video.write_bytes(b"encoded")
+        return len(ids)
+
+    monkeypatch.setattr(_video, "record_grasp_video", record)
+    fail_recording = label_and_record
+
+    def playback(argv, **_):
+        assert argv[:-1] == [sys.executable, "-m", _video_worker.__name__]
+        assert discovery == ["open", "close"]
+        files = set(external.glob("*.pt"))
+        assert len(files) == len(sources)
+        if fail_recording:
+            return subprocess.CompletedProcess(argv, 1)
+        with patch.object(
+            _video_worker, "_video_rows", wraps=_video_worker._video_rows
+        ) as load:
+            _video_worker._record_manifest(Path(argv[-1]))
+        assert {call.args[0] for call in load.call_args_list} == files
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(visualization, "subprocess", SimpleNamespace(run=playback))
+    if label_and_record:
+        with pytest.raises(subprocess.CalledProcessError):
+            list(visualization._label_and_record_grasps("task.yaml", external))
+        fail_recording = False
+        discovery.clear()
+        results = list(visualization._label_and_record_grasps("task.yaml", external))
+    else:
+        files = [path for source in sources for path in source.prepare(external)]
+        # A deployment upgraded to paired TCPs can still replay its earlier
+        # certified singletons and publishes the key of the file actually used.
+        sources[0] = replace(
+            sources[0], cache=replace(sources[0].cache, tcp_symmetry="z_roll_180")
+        )
+        # Explicit file order is independent of the order of the deployment's calls.
+        results = list(
+            visualization.visualize_grasp_labels("task.yaml", files[::-1], videos)
+        )
+        assert results[0][2].stem.endswith("_" + files[0].stem)
+    assert [(hand, target) for hand, target, _ in results] == [
+        ("left_eef", "light_cube"),
+        ("right_eef", "heavy_cube"),
+    ]
+    assert recorded == [0.05, 0.5]
+    notices = capsys.readouterr().out
+    assert "wide_cube" in notices and "side_cube" in notices
+    assert len({path for _, _, path in results}) == 2
+    assert all(path.read_bytes() == b"encoded" for _, _, path in results)
+
+    if not label_and_record:
+        with pytest.raises(FileNotFoundError, match=files[-1].stem):
+            list(visualization.visualize_grasp_labels("task.yaml", files[:-1], videos))
+    assert len(validation_assets) == len(sources)
 
 
 def test_mounted_leader_override_moves_native_mimic_in_validation(
@@ -2098,6 +2295,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
             "center_mode": "centroid",
             "angle_weight": 2.0,
             "center_weight": 3.0,
+            "tcp_symmetry": "z_roll_180",
             "root_from_contact_frame": contact,
         },
         path="generator",
@@ -2108,6 +2306,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
     assert generator.algorithm_cfg.center_mode == "centroid"
     assert generator.algorithm_cfg.angle_weight == 2.0
     assert generator.algorithm_cfg.center_weight == 3.0
+    assert generator.validated_labels.tcp_symmetry == "z_roll_180"
 
     assert geometry_values["root_from_contact_frame"] == contact
 
@@ -2120,6 +2319,7 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": 0},
         {"max_candidates": True},
         {"center_mode": "guessed"},
+        {"tcp_symmetry": "world_z"},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
         {"opening_weight": 1.0},
@@ -2139,7 +2339,17 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
         )
 
 
-def test_task_grasp_ranking_overrides_change_service_identity() -> None:
+@pytest.mark.parametrize(
+    ("override", "changes_identity"),
+    [
+        ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
+        ({"tcp_symmetry": "z_roll_180"}, True),
+        ({"tcp_symmetry": "none"}, False),
+    ],
+)
+def test_task_grasp_overrides_identify_effective_policy(
+    override: dict[str, object], changes_identity: bool
+) -> None:
     path = _config_path("hand_over")
     config = _gym_config("hand_over")
     physical = _physical_components(path, config)
@@ -2151,9 +2361,9 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     _, declaration, _ = _resolve_task_program_components(
         config["task_program"], base_dir=path.parent
     )
-    declaration.setdefault("runtime_services", {})["grasp_pose_generator_overrides"] = {
-        "left_eef": {"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}
-    }
+    declaration["runtime_services"]["grasp_pose_generator_overrides"][
+        "left_eef"
+    ].update(override)
     tuned = load_configured_task_program_deployment(
         task_program={**config["task_program"], "integration": {"inline": declaration}},
         skill_profile=physical.embodiment_skill_profile,
@@ -2162,7 +2372,7 @@ def test_task_grasp_ranking_overrides_change_service_identity() -> None:
     assert (
         tuned.integration.integration_fingerprint
         != original.integration.integration_fingerprint
-    )
+    ) == changes_identity
 
 
 @pytest.mark.parametrize(
@@ -2344,6 +2554,11 @@ def test_embodiment_grasp_defaults_reach_composed_deployments(
     generator = factory()
 
     assert generator.gripper_data["model_id"] == model_id
+    assert generator.validated_labels.tcp_symmetry == (
+        "z_roll_180"
+        if relative_path == "repeated_pick_place/task.franka.yaml"
+        else "none"
+    )
     assert generator.algorithm_cfg == AntipodalGraspPoseGeneratorCfg()
     assert generator.collision_cfg == ParallelJawGraspCollisionCfg(
         filter_ground_collision=not relative_path.startswith("open_drawer/")
@@ -5443,37 +5658,65 @@ def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
         {
             "kind": "pick_up",
             "prefer_least_joint_motion": True,
+            "prefer_least_joint_motion_within_pair": True,
             "least_motion_candidates": 8,
+            "grasp_variant": "original",
             "joint_motion_weights": [2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
         },
         path="options",
     )
     handover = _decode_skill_options(
-        {"kind": "hand_over", "receive_prefer_least_joint_motion": True},
+        {
+            "kind": "hand_over",
+            "receive_prefer_least_joint_motion": True,
+            "receive_prefer_least_joint_motion_within_pair": True,
+        },
         path="options",
     )
     assert pick.prefer_least_joint_motion is True
+    assert pick.prefer_least_joint_motion_within_pair is True
     assert pick.least_motion_candidates == 8
+    assert pick.grasp_variant == "original"
     assert pick.joint_motion_weights == (2.0, 2.0, 1.0, 1.0, 1.0, 1.0)
     assert handover.receive_prefer_least_joint_motion is True
+    assert handover.receive_prefer_least_joint_motion_within_pair is True
     inactive_pick = _canonical_value(PickUpOptions())["fields"]
     for name in (
         "prefer_least_joint_motion",
+        "prefer_least_joint_motion_within_pair",
         "least_motion_candidates",
         "joint_motion_weights",
     ):
         assert name not in inactive_pick
-    assert (
-        "receive_prefer_least_joint_motion"
-        not in _canonical_value(HandOverOptions())["fields"]
+    inactive_handover = _canonical_value(HandOverOptions())["fields"]
+    pickup_preference = "pickup_prefer_least_joint_motion_within_pair"
+    pickup_only = _decode_skill_options(
+        {"kind": "hand_over", pickup_preference: True}, path="options"
     )
+    assert pickup_preference not in inactive_handover
+    assert _canonical_value(pickup_only)["fields"] == inactive_handover | {
+        pickup_preference: True
+    }
+    for name in (
+        "receive_prefer_least_joint_motion",
+        "receive_prefer_least_joint_motion_within_pair",
+    ):
+        assert name not in inactive_handover
+        assert _canonical_value(handover)["fields"][name] is True
     assert _canonical_value(pick)["fields"]["prefer_least_joint_motion"] is True
+    assert (
+        _canonical_value(pick)["fields"]["prefer_least_joint_motion_within_pair"]
+        is True
+    )
     for declaration in (
         {"kind": "pick_up", "prefer_least_joint_motion": 1},
+        {"kind": "pick_up", "prefer_least_joint_motion_within_pair": "yes"},
         {"kind": "pick_up", "least_motion_candidates": 0},
         {"kind": "pick_up", "joint_motion_weights": [-1.0]},
         {"kind": "axis_align", "prefer_least_joint_motion": True},
+        {"kind": "hand_over", "pickup_prefer_least_joint_motion_within_pair": "yes"},
         {"kind": "hand_over", "receive_prefer_least_joint_motion": "yes"},
+        {"kind": "hand_over", "receive_prefer_least_joint_motion_within_pair": 1},
     ):
         with pytest.raises((ValueError, TypeError)):
             _decode_skill_options(declaration, path="options")

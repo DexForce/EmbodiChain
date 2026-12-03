@@ -1,0 +1,2565 @@
+{
+  "scene": "University of Opole",
+  "source": "Assets/University of Opole — FPV Simulator Scan with XGRIDS L2 Pro/scene.sh0.ply (3DGS PLY, 23,182,987 gaussians; sha256 fcf2f2fd…)",
+  "note": "32 meaningful ground-level camera viewports for the University of Opole 3DGS scene, exported from the live Blender 5.3 viewport camera. Every eye point lies inside the user-annotated safe walkable courtyard, 1.6 m above the locally reconstructed floor, clear of walls/hedges, and every view was rendered and visually inspected to avoid the hollow (missing) reconstruction regions of the earlier single aerial overview. The three example Blender cameras placed by the user were reviewed as placement/style reference; they sit outside the annotated walkable outline, so the 32 benchmark views were placed inside it instead.",
+  "coordinate_system": {
+    "up_axis": "-Y",
+    "handedness": "right-handed",
+    "units": "metres",
+    "frame": "raw 3DGS PLY coordinates of scene.sh0.ply. In the live Blender scene the point cloud is imported with object rotation X=-90 deg, so blender_world = (raw_x, raw_z, -raw_y) and raw = (Wx, -Wz, Wy).",
+    "blender_import_rotation_deg": [
+      -90.0,
+      0.0,
+      0.0
+    ],
+    "benchmark_usage": "consumed by load_camera_viewports(); the worker loads the PLY with rotation (0,0,0) and applies capture_pose @ viewport_pose, so no --capture-rotation is needed."
+  },
+  "camera_model": {
+    "type": "perspective pinhole (Blender camera)",
+    "looks_along": "local -Z",
+    "local_up": "+Y",
+    "lens_mm": 50.0,
+    "sensor_width_mm": 36.0,
+    "quaternion_order": "wxyz (Blender mathutils.Quaternion order)",
+    "euler_order": "XYZ (if needed)",
+    "clip_start_m": 0.01,
+    "clip_end_m": 1000.0
+  },
+  "image_resolution": [
+    1280,
+    720
+  ],
+  "view_count": 32,
+  "camera_placement": {
+    "safe_area": "all 32 eye points are inside the user-drawn safe walkable area (red outline in the review screenshot), at least 1.0 m inside its boundary and at least 1.3 m from any reconstructed point",
+    "eye_height_above_floor_m": 1.6,
+    "orientation": "level cameras (pitch 0), yaw 0 = +Z in raw coordinates (+Y in the Blender import world)",
+    "selection": "courtyard/plaza, main-building staircase+fountain, chapel/statue, street and garden content, spread over the upper plaza and the lower right-hand plaza; scored by projected point coverage and inspected as a 32-frame contact sheet"
+  },
+  "yaw_pitch_definition": "yaw_deg is measured in the horizontal plane (raw X-Z, up = -Y) from raw +Z toward raw +X, i.e. equivalent to the Blender-import world yaw about +Z from +Y toward +X; pitch_deg is the elevation above that plane (positive up along -Y). All 32 views are level, so pitch_deg is 0.",
+  "user_safe_area": {
+    "frame": "Blender import world (x = raw x, y = raw z, z = -raw y)",
+    "polygon_xy": [
+      [
+        -15.431,
+        -7.193
+      ],
+      [
+        -14.257,
+        -10.169
+      ],
+      [
+        -0.723,
+        -6.252
+      ],
+      [
+        4.439,
+        -13.341
+      ],
+      [
+        14.189,
+        -15.601
+      ],
+      [
+        20.346,
+        -19.204
+      ],
+      [
+        24.918,
+        -15.505
+      ],
+      [
+        23.67,
+        -11.152
+      ],
+      [
+        14.864,
+        -11.722
+      ],
+      [
+        8.839,
+        -9.884
+      ],
+      [
+        7.192,
+        -5.441
+      ],
+      [
+        8.683,
+        -4.287
+      ],
+      [
+        6.365,
+        3.682
+      ],
+      [
+        2.273,
+        2.092
+      ],
+      [
+        1.338,
+        3.132
+      ],
+      [
+        -4.173,
+        0.425
+      ],
+      [
+        -3.161,
+        -2.756
+      ],
+      [
+        -6.552,
+        -4.568
+      ],
+      [
+        -7.864,
+        -3.567
+      ]
+    ]
+  },
+  "cameras": [
+    {
+      "index": 1,
+      "name": "plaza_building_steps",
+      "position": [
+        4.35,
+        -4.94,
+        -1.4
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        -0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        10.006854,
+        -4.94,
+        4.256854
+      ],
+      "yaw_deg": 45.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_01_plaza_building_steps.png",
+      "blender_world_position": [
+        4.35,
+        -1.4,
+        4.94
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -4.065864
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.94
+        ],
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          2.085965
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 3.343,
+      "floor_y_m": -3.343,
+      "height_above_floor_m": 1.597,
+      "render_mean_std": [
+        126.06,
+        30.72
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 2,
+      "name": "plaza_entrance_steps",
+      "position": [
+        1.85,
+        -4.63,
+        -2.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        1.85,
+        -4.63,
+        5.35
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_02_plaza_entrance_steps.png",
+      "blender_world_position": [
+        1.85,
+        -2.65,
+        4.63
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -1.85
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.63
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -2.65
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 3.027,
+      "floor_y_m": -3.027,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        117.11,
+        35.43
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 3,
+      "name": "plaza_fountain_lamp",
+      "position": [
+        5.6,
+        -4.25,
+        -5.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        5.6,
+        -4.25,
+        2.85
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_03_plaza_fountain_lamp.png",
+      "blender_world_position": [
+        5.6,
+        -5.15,
+        4.25
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -5.6
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.25
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -5.15
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 2.647,
+      "floor_y_m": -2.647,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        122.99,
+        28.59
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 4,
+      "name": "plaza_building_lower",
+      "position": [
+        3.1,
+        -3.3,
+        -7.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        -0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        8.756854,
+        -3.3,
+        -1.993146
+      ],
+      "yaw_deg": 45.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_04_plaza_building_lower.png",
+      "blender_world_position": [
+        3.1,
+        -7.65,
+        3.3
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -7.601398
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.3
+        ],
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          -3.217336
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.703,
+      "floor_y_m": -1.703,
+      "height_above_floor_m": 1.597,
+      "render_mean_std": [
+        126.57,
+        27.0
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 5,
+      "name": "plaza_steps_south",
+      "position": [
+        5.6,
+        -3.06,
+        -10.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        5.6,
+        -3.06,
+        -2.15
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_05_plaza_steps_south.png",
+      "blender_world_position": [
+        5.6,
+        -10.15,
+        3.06
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -5.6
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.06
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -10.15
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 1.461,
+      "floor_y_m": -1.461,
+      "height_above_floor_m": 1.599,
+      "render_mean_std": [
+        120.75,
+        30.25
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 6,
+      "name": "lower_building_approach",
+      "position": [
+        13.1,
+        -3.0,
+        -12.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.443146,
+        -3.0,
+        -6.993146
+      ],
+      "yaw_deg": 315.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_06_lower_building_approach.png",
+      "blender_world_position": [
+        13.1,
+        -12.65,
+        3.0
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          0.707107,
+          -0.318198
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.0
+        ],
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -18.208
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.397,
+      "floor_y_m": -1.397,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        118.61,
+        36.37
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 7,
+      "name": "lower_building_hero_a",
+      "position": [
+        15.6,
+        -2.95,
+        -13.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.866025404,
+        0.0,
+        0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        8.671797,
+        -2.95,
+        -9.9
+      ],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_07_lower_building_hero_a.png",
+      "blender_world_position": [
+        15.6,
+        -13.9,
+        2.95
+      ],
+      "view_matrix": [
+        [
+          0.5,
+          0.0,
+          0.866025,
+          4.237753
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.95
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          -20.459996
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.866025,
+        -0.0,
+        0.5
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.345,
+      "floor_y_m": -1.345,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        108.9,
+        45.0
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 8,
+      "name": "lower_building_hero_b",
+      "position": [
+        15.6,
+        -2.95,
+        -13.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.965925826,
+        0.0,
+        0.258819045
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        11.6,
+        -2.95,
+        -6.971797
+      ],
+      "yaw_deg": 330.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_08_lower_building_hero_b.png",
+      "blender_world_position": [
+        15.6,
+        -13.9,
+        2.95
+      ],
+      "view_matrix": [
+        [
+          0.866025,
+          0.0,
+          0.5,
+          -6.559996
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.95
+        ],
+        [
+          0.5,
+          -0.0,
+          -0.866025,
+          -19.837753
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.5,
+        -0.0,
+        0.866025
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.345,
+      "floor_y_m": -1.345,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        124.51,
+        26.79
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 9,
+      "name": "lower_building_hero_c",
+      "position": [
+        21.85,
+        -2.85,
+        -15.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.965925826,
+        0.0,
+        0.258819045
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        17.85,
+        -2.85,
+        -8.221797
+      ],
+      "yaw_deg": 330.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_09_lower_building_hero_c.png",
+      "blender_world_position": [
+        21.85,
+        -15.15,
+        2.85
+      ],
+      "view_matrix": [
+        [
+          0.866025,
+          0.0,
+          0.5,
+          -11.347655
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.85
+        ],
+        [
+          0.5,
+          -0.0,
+          -0.866025,
+          -24.045285
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.5,
+        -0.0,
+        0.866025
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.246,
+      "floor_y_m": -1.246,
+      "height_above_floor_m": 1.604,
+      "render_mean_std": [
+        121.94,
+        29.79
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 10,
+      "name": "lower_building_mid",
+      "position": [
+        18.1,
+        -2.95,
+        -13.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        12.443146,
+        -2.95,
+        -8.243146
+      ],
+      "yaw_deg": 315.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_10_lower_building_mid.png",
+      "blender_world_position": [
+        18.1,
+        -13.9,
+        2.95
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          0.707107,
+          -2.969848
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.95
+        ],
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -22.627417
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.348,
+      "floor_y_m": -1.348,
+      "height_above_floor_m": 1.602,
+      "render_mean_std": [
+        122.95,
+        33.14
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 11,
+      "name": "lower_building_west",
+      "position": [
+        23.1,
+        -2.85,
+        -15.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.866025404,
+        0.0,
+        0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        16.171797,
+        -2.85,
+        -11.15
+      ],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_11_lower_building_west.png",
+      "blender_world_position": [
+        23.1,
+        -15.15,
+        2.85
+      ],
+      "view_matrix": [
+        [
+          0.5,
+          0.0,
+          0.866025,
+          1.570285
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.85
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          -27.580187
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.866025,
+        -0.0,
+        0.5
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.247,
+      "floor_y_m": -1.247,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        116.25,
+        42.88
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 12,
+      "name": "lower_building_east",
+      "position": [
+        13.1,
+        -3.0,
+        -12.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.965925826,
+        0.0,
+        0.258819045
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.1,
+        -3.0,
+        -5.721797
+      ],
+      "yaw_deg": 330.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_12_lower_building_east.png",
+      "blender_world_position": [
+        13.1,
+        -12.65,
+        3.0
+      ],
+      "view_matrix": [
+        [
+          0.866025,
+          0.0,
+          0.5,
+          -5.019933
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.0
+        ],
+        [
+          0.5,
+          -0.0,
+          -0.866025,
+          -17.505221
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.5,
+        -0.0,
+        0.866025
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.397,
+      "floor_y_m": -1.397,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        123.64,
+        29.08
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 13,
+      "name": "plaza_steps_west",
+      "position": [
+        4.35,
+        -4.53,
+        -3.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        -0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        10.006854,
+        -4.53,
+        1.756854
+      ],
+      "yaw_deg": 45.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_13_plaza_steps_west.png",
+      "blender_world_position": [
+        4.35,
+        -3.9,
+        4.53
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -5.833631
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.53
+        ],
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          0.318198
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 2.93,
+      "floor_y_m": -2.93,
+      "height_above_floor_m": 1.6,
+      "render_mean_std": [
+        125.02,
+        30.11
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 14,
+      "name": "plaza_white_chapel",
+      "position": [
+        1.85,
+        -4.63,
+        -2.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.965925826,
+        0.0,
+        0.258819045
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -2.15,
+        -4.63,
+        4.278203
+      ],
+      "yaw_deg": 330.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_14_plaza_white_chapel.png",
+      "blender_world_position": [
+        1.85,
+        -2.65,
+        4.63
+      ],
+      "view_matrix": [
+        [
+          0.866025,
+          0.0,
+          0.5,
+          -0.277147
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.63
+        ],
+        [
+          0.5,
+          -0.0,
+          -0.866025,
+          -3.219967
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.5,
+        -0.0,
+        0.866025
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 3.027,
+      "floor_y_m": -3.027,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        119.46,
+        37.1
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 15,
+      "name": "plaza_white_statues",
+      "position": [
+        4.35,
+        -4.94,
+        -1.4
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.866025404,
+        0.0,
+        0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -2.578203,
+        -4.94,
+        2.6
+      ],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_15_plaza_white_statues.png",
+      "blender_world_position": [
+        4.35,
+        -1.4,
+        4.94
+      ],
+      "view_matrix": [
+        [
+          0.5,
+          0.0,
+          0.866025,
+          -0.962564
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.94
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          -4.467211
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.866025,
+        -0.0,
+        0.5
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 3.343,
+      "floor_y_m": -3.343,
+      "height_above_floor_m": 1.597,
+      "render_mean_std": [
+        116.51,
+        42.35
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 16,
+      "name": "plaza_statue_steps",
+      "position": [
+        5.6,
+        -4.25,
+        -5.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -0.056854,
+        -4.25,
+        0.506854
+      ],
+      "yaw_deg": 315.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_16_plaza_statue_steps.png",
+      "blender_world_position": [
+        5.6,
+        -5.15,
+        4.25
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          0.707107,
+          -0.318198
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.25
+        ],
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -7.601398
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 2.647,
+      "floor_y_m": -2.647,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        113.71,
+        40.08
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 17,
+      "name": "plaza_chapel_wall",
+      "position": [
+        0.6,
+        -5.22,
+        -0.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -5.056854,
+        -5.22,
+        5.506854
+      ],
+      "yaw_deg": 315.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_17_plaza_chapel_wall.png",
+      "blender_world_position": [
+        0.6,
+        -0.15,
+        5.22
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          0.707107,
+          -0.318198
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -5.22
+        ],
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -0.53033
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 3.622,
+      "floor_y_m": -3.622,
+      "height_above_floor_m": 1.598,
+      "render_mean_std": [
+        112.91,
+        42.34
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 18,
+      "name": "plaza_fountain_upper",
+      "position": [
+        5.6,
+        -3.14,
+        -8.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        5.6,
+        -3.14,
+        -0.9
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_18_plaza_fountain_upper.png",
+      "blender_world_position": [
+        5.6,
+        -8.9,
+        3.14
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -5.6
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.14
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -8.9
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 1.537,
+      "floor_y_m": -1.537,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        118.41,
+        30.93
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 19,
+      "name": "plaza_steps_close",
+      "position": [
+        4.35,
+        -4.53,
+        -3.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.35,
+        -4.53,
+        4.1
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_19_plaza_steps_close.png",
+      "blender_world_position": [
+        4.35,
+        -3.9,
+        4.53
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -4.35
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.53
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -3.9
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 2.93,
+      "floor_y_m": -2.93,
+      "height_above_floor_m": 1.6,
+      "render_mean_std": [
+        123.97,
+        27.78
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 20,
+      "name": "plaza_east_street",
+      "position": [
+        1.85,
+        -4.63,
+        -2.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        -0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.85,
+        -4.63,
+        -2.65
+      ],
+      "yaw_deg": 90.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_20_plaza_east_street.png",
+      "blender_world_position": [
+        1.85,
+        -2.65,
+        4.63
+      ],
+      "view_matrix": [
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          -2.65
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.63
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          1.85
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        -0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 3.027,
+      "floor_y_m": -3.027,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        130.61,
+        28.09
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 21,
+      "name": "plaza_east_corner",
+      "position": [
+        5.6,
+        -4.25,
+        -5.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        -0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        13.6,
+        -4.25,
+        -5.15
+      ],
+      "yaw_deg": 90.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_21_plaza_east_corner.png",
+      "blender_world_position": [
+        5.6,
+        -5.15,
+        4.25
+      ],
+      "view_matrix": [
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          -5.15
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.25
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          5.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        -0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 2.647,
+      "floor_y_m": -2.647,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        131.62,
+        25.55
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 22,
+      "name": "plaza_southeast_street",
+      "position": [
+        3.1,
+        -3.3,
+        -7.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        -0.382683432,
+        0.0,
+        0.923879533
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        8.756854,
+        -3.3,
+        -13.306854
+      ],
+      "yaw_deg": 135.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_22_plaza_southeast_street.png",
+      "blender_world_position": [
+        3.1,
+        -7.65,
+        3.3
+      ],
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          -3.217336
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.3
+        ],
+        [
+          -0.707107,
+          -0.0,
+          0.707107,
+          7.601398
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        -0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.703,
+      "floor_y_m": -1.703,
+      "height_above_floor_m": 1.597,
+      "render_mean_std": [
+        116.42,
+        45.45
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 23,
+      "name": "lower_east_street",
+      "position": [
+        10.6,
+        -3.0,
+        -12.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        -0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        18.6,
+        -3.0,
+        -12.65
+      ],
+      "yaw_deg": 90.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_23_lower_east_street.png",
+      "blender_world_position": [
+        10.6,
+        -12.65,
+        3.0
+      ],
+      "view_matrix": [
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          -12.65
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.0
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          10.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        -0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.395,
+      "floor_y_m": -1.395,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        127.7,
+        31.07
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 24,
+      "name": "lower_east_buildings",
+      "position": [
+        15.6,
+        -2.95,
+        -13.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        -0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        23.6,
+        -2.95,
+        -13.9
+      ],
+      "yaw_deg": 90.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_24_lower_east_buildings.png",
+      "blender_world_position": [
+        15.6,
+        -13.9,
+        2.95
+      ],
+      "view_matrix": [
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          -13.9
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.95
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          15.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        -0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.345,
+      "floor_y_m": -1.345,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        125.25,
+        35.4
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 25,
+      "name": "lower_west_obelisk",
+      "position": [
+        21.85,
+        -2.85,
+        -15.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        13.85,
+        -2.85,
+        -15.15
+      ],
+      "yaw_deg": 270.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_25_lower_west_obelisk.png",
+      "blender_world_position": [
+        21.85,
+        -15.15,
+        2.85
+      ],
+      "view_matrix": [
+        [
+          -0.0,
+          0.0,
+          1.0,
+          15.15
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.85
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          -21.85
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -1.0,
+        -0.0,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.246,
+      "floor_y_m": -1.246,
+      "height_above_floor_m": 1.604,
+      "render_mean_std": [
+        106.94,
+        51.43
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 26,
+      "name": "plaza_south_garden",
+      "position": [
+        4.35,
+        -4.94,
+        -1.4
+      ],
+      "rotation_quaternion": [
+        0.0,
+        -0.0,
+        0.0,
+        1.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.35,
+        -4.94,
+        -9.4
+      ],
+      "yaw_deg": 180.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_26_plaza_south_garden.png",
+      "blender_world_position": [
+        4.35,
+        -1.4,
+        4.94
+      ],
+      "view_matrix": [
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          4.35
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.94
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          1.4
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.0,
+        -0.0,
+        -1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 3.343,
+      "floor_y_m": -3.343,
+      "height_above_floor_m": 1.597,
+      "render_mean_std": [
+        98.11,
+        58.02
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 27,
+      "name": "lower_building_west_ii",
+      "position": [
+        21.85,
+        -2.85,
+        -15.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.866025404,
+        0.0,
+        0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        14.921797,
+        -2.85,
+        -11.15
+      ],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_27_lower_building_west_ii.png",
+      "blender_world_position": [
+        21.85,
+        -15.15,
+        2.85
+      ],
+      "view_matrix": [
+        [
+          0.5,
+          0.0,
+          0.866025,
+          2.195285
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.85
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          -26.497655
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.866025,
+        -0.0,
+        0.5
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.246,
+      "floor_y_m": -1.246,
+      "height_above_floor_m": 1.604,
+      "render_mean_std": [
+        115.41,
+        43.51
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 28,
+      "name": "lower_southeast_garden",
+      "position": [
+        10.6,
+        -3.0,
+        -12.65
+      ],
+      "rotation_quaternion": [
+        0.0,
+        -0.382683432,
+        0.0,
+        0.923879533
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        16.256854,
+        -3.0,
+        -18.306854
+      ],
+      "yaw_deg": 135.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_28_lower_southeast_garden.png",
+      "blender_world_position": [
+        10.6,
+        -12.65,
+        3.0
+      ],
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          -1.449569
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.0
+        ],
+        [
+          -0.707107,
+          -0.0,
+          0.707107,
+          16.440233
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        -0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.395,
+      "floor_y_m": -1.395,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        113.46,
+        45.29
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 29,
+      "name": "lower_west_obelisk_ii",
+      "position": [
+        15.6,
+        -2.95,
+        -13.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.707106781,
+        0.0,
+        0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.6,
+        -2.95,
+        -13.9
+      ],
+      "yaw_deg": 270.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_29_lower_west_obelisk_ii.png",
+      "blender_world_position": [
+        15.6,
+        -13.9,
+        2.95
+      ],
+      "view_matrix": [
+        [
+          -0.0,
+          0.0,
+          1.0,
+          13.9
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.95
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          -15.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -1.0,
+        -0.0,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 1e-09,
+      "floor_z_m": 1.345,
+      "floor_y_m": -1.345,
+      "height_above_floor_m": 1.605,
+      "render_mean_std": [
+        92.17,
+        51.73
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 30,
+      "name": "plaza_building_west",
+      "position": [
+        1.85,
+        -4.23,
+        -5.15
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        -0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.506854,
+        -4.23,
+        0.506854
+      ],
+      "yaw_deg": 45.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_30_plaza_building_west.png",
+      "blender_world_position": [
+        1.85,
+        -5.15,
+        4.23
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -4.949747
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.23
+        ],
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          -2.333452
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 2.632,
+      "floor_y_m": -2.632,
+      "height_above_floor_m": 1.598,
+      "render_mean_std": [
+        127.22,
+        27.5
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 31,
+      "name": "plaza_building_center",
+      "position": [
+        4.35,
+        -3.86,
+        -6.4
+      ],
+      "rotation_quaternion": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.35,
+        -3.86,
+        1.6
+      ],
+      "yaw_deg": 0.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_31_plaza_building_center.png",
+      "blender_world_position": [
+        4.35,
+        -6.4,
+        3.86
+      ],
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -4.35
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.86
+        ],
+        [
+          -0.0,
+          -0.0,
+          -1.0,
+          -6.4
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.0,
+        -0.0,
+        1.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": 2.26,
+      "floor_y_m": -2.26,
+      "height_above_floor_m": 1.6,
+      "render_mean_std": [
+        115.12,
+        32.61
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 32,
+      "name": "plaza_building_mid",
+      "position": [
+        5.6,
+        -3.14,
+        -8.9
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.923879533,
+        0.0,
+        -0.382683432
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        11.256854,
+        -3.14,
+        -3.243146
+      ],
+      "yaw_deg": 45.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        720
+      ],
+      "image": "results/university-views/views/view_32_plaza_building_mid.png",
+      "blender_world_position": [
+        5.6,
+        -8.9,
+        3.14
+      ],
+      "view_matrix": [
+        [
+          0.707107,
+          0.0,
+          -0.707107,
+          -10.253048
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -3.14
+        ],
+        [
+          -0.707107,
+          -0.0,
+          -0.707107,
+          -2.333452
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.0,
+        0.707107
+      ],
+      "check_quat_matrix_max_err": 2e-09,
+      "floor_z_m": 1.537,
+      "floor_y_m": -1.537,
+      "height_above_floor_m": 1.603,
+      "render_mean_std": [
+        128.2,
+        25.15
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    }
+  ],
+  "created_with": "Blender 5.3.0 Alpha (MCP scene3d viewport camera); exported camera poses = viewport eye + orientation converted to raw asset coordinates",
+  "height_above_floor": "eye height above the locally reconstructed floor under the camera; floor_z_m is the floor elevation along the scene up axis (-Y), so eye_z_m = -position.y and height_above_floor_m = -position.y - floor_z_m; floor_y_m = -floor_z_m is the same floor plane as a raw y value",
+  "validation": {
+    "method": "every pose was rendered from the live Blender viewport at 1280x754 (cropped to the declared 1280x720 16:9 frame) and visually inspected: all 32 frames contain dense courtyard/building/chapel/street geometry, none is black, inside a wall, or dominated by a reconstruction hollow. The earlier single aerial overview was rejected for its large hollow (missing reconstruction) regions; these views stay at eye level inside the dense ground-level capture volume.",
+    "round_trip": "cameras #09 and #22 were rebuilt purely from their JSON raw position + wxyz quaternion (raw -> Blender import world via X=-90 deg) and re-rendered in the live viewport; both captures are pixel-identical (max abs diff 0, identical PNG hash) to the stored evidence images",
+    "loader_check": "_gaussian_compare_common.load_camera_viewports() + viewport_camera_matrices(): pose round-trip max error 3.8e-07 m / 1.6e-08 in rotation; at 640x360 the derived intrinsics are fx=fy=888.89 px, cx=320, cy=180",
+    "rendered_views": "results/university-views/views/view_01 ... view_32",
+    "contact_sheet": "results/university-views/contact_sheet_32.png",
+    "positions_map": "results/university-views/camera_positions_map.png"
+  }
+}

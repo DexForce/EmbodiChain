@@ -367,6 +367,7 @@ class _AntipodalGraspPoseGeneratorFactory:
     center_weight: float | None = None
     filter_ground_collision: bool | None = None
     force_refresh: bool | None = None
+    tcp_symmetry: str = "none"
 
     def validate_binding(
         self, robot: object, target_id: str, *, contact_frame_override: object = None
@@ -500,6 +501,7 @@ class _AntipodalGraspPoseGeneratorFactory:
                 geometry,
                 force_refresh=bool(self.force_refresh),
                 physics=_validation_backend(robot),
+                tcp_symmetry=self.tcp_symmetry,
             ),
             model_id=defaults["model_id"],
             min_opening_width=defaults["min_opening_width"],

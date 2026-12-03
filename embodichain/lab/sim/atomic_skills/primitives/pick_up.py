@@ -21,7 +21,9 @@ from __future__ import annotations
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     pickup_adjustment,
     grasp_commands,
+    merge_grasp_trajectories,
     select_ranked_grasp,
+    plan_grasp_trajectory,
 )
 from embodichain.lab.sim.atomic_skills.continuation import PlanContinuationResult
 from embodichain.lab.sim.atomic_skills.primitives.contact import (
@@ -248,9 +250,11 @@ class PickUpOptions(SkillOptions):
     grasp_variant: str = "closest"
     """Symmetric TCP-roll variant to select after feasibility screening.
 
-    Physical labels preserve the exact tested TCP. An explicit mirror is applied
-    before physical validation. For a geometry-only service, ``"closest"`` uses selection of the feasible original or
-    mirrored grasp with the smallest rotation error from the current TCP.
+    With a paired physical label cache, ``"closest"`` selects a reachable,
+    independently tested TCP within the grasp. The default preference is the
+    smallest rotation from the current TCP, with joint travel breaking ties.
+    Unpaired physical labels retain their tested TCP. Geometry-only services
+    screen the original and mirrored candidates for kinematic feasibility.
     ``"original"`` and ``"mirrored"`` force one side and report an infeasible
     pickup when that side cannot pass the kinematic checks. Explicit goal
     grasps and ``fixed_object_to_eef`` bypass this sampled-grasp selection.
@@ -283,6 +287,14 @@ class PickUpOptions(SkillOptions):
     replaced by its half-turn twin about the approach axis when that needs less joint travel and
     its pickup path is feasible. Explicit goal grasps are unaffected."""
 
+    prefer_least_joint_motion_within_pair: bool = field(default=False, kw_only=True)
+    """Choose the side of a physically validated grasp pair by weighted joint travel.
+
+    With ``grasp_variant="closest"``, compare the two reachable sides from
+    the current arm posture through pre-grasp to grasp. The cache's grasp
+    quality order is preserved unless ``prefer_least_joint_motion`` is enabled.
+    """
+
     least_motion_candidates: int = field(default=32, kw_only=True)
     """Number of reachable grasp candidates compared by ``prefer_least_joint_motion``."""
 
@@ -290,8 +302,12 @@ class PickUpOptions(SkillOptions):
     """Per-arm-joint weights of the joint-travel cost; empty weighs every joint 1."""
 
     def __post_init__(self) -> None:
-        if type(self.prefer_least_joint_motion) is not bool:
-            raise TypeError("prefer_least_joint_motion must be boolean.")
+        for name in (
+            "prefer_least_joint_motion",
+            "prefer_least_joint_motion_within_pair",
+        ):
+            if type(getattr(self, name)) is not bool:
+                raise TypeError(f"{name} must be boolean.")
         if (
             type(self.least_motion_candidates) is not int
             or self.least_motion_candidates < 1
@@ -852,6 +868,7 @@ class PickUp(
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
 
         checked_trajectory = None
+        checked_poses = None
 
         def pickup_trajectory(
             poses: torch.Tensor,
@@ -876,18 +893,37 @@ class PickUp(
         check_path = sampling.check_grasp_approach if sampling is not None else None
 
         def check_selection(poses: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
-            nonlocal checked_trajectory
-            checked_trajectory = pickup_trajectory(poses)
-            success, full, lengths = checked_trajectory
-            selected = active & success.reshape_as(active)
+            nonlocal checked_trajectory, checked_poses
+            # A retry for another row can produce a different IK solution. Keep
+            # a row's accepted commands when its exact grasp is selected again.
+            keep = torch.zeros_like(active)
+            scope = context.planning_mask
+            if checked_trajectory is not None:
+                settled = checked_trajectory[0]
+                if scope is not None:
+                    settled = settled | ~scope
+                keep = active & settled & (checked_poses == poses).all((-2, -1))
+                if torch.equal(keep, active):
+                    return keep
+            success, full, lengths = pickup_trajectory(poses)
+            selected = active & ~keep & success.reshape_as(active)
             clear = selected.clone()
-            if context.planning_mask is not None:
-                selected = selected & context.planning_mask
+            if scope is not None:
+                selected = selected & scope
             if selected.any():
                 clear[selected] = check_path(
                     context.env_ids[selected], full[selected, : lengths["approach"]]
                 )
-            return clear
+            if checked_trajectory is not None and keep.any():
+                clear = torch.where(keep, checked_trajectory[0], clear)
+                full, lengths = merge_grasp_trajectories(
+                    (full, lengths), checked_trajectory[1:], keep
+                )
+            checked_poses = poses
+            checked_trajectory = (clear, full, lengths)
+            # The native result remains authoritative for every row. Only
+            # in-scope failures may drive selection of another physical label.
+            return clear if scope is None else clear | ~scope
 
         if isinstance(target, ContactGraspGoal):
             object_pose = None
@@ -994,9 +1030,17 @@ class PickUp(
                 request, context, message="Failed to resolve a grasp pose."
             )
 
-        trajectory_success, full, segment_lengths = (
-            checked_trajectory or pickup_trajectory(grasp_xpos)
-        )
+        if checked_trajectory is not None:
+            trajectory_success, full, segment_lengths = checked_trajectory
+        elif affordance_sample is not None:
+            affordance_sample, trajectory_success, full, segment_lengths = (
+                plan_grasp_trajectory(
+                    affordance_sample, pickup_trajectory, active=context.planning_mask
+                )
+            )
+            grasp_xpos = affordance_sample.poses
+        else:
+            trajectory_success, full, segment_lengths = pickup_trajectory(grasp_xpos)
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
             num_envs=self.num_envs,
@@ -1306,7 +1350,9 @@ class PickUp(
         if not isinstance(affordance, AntipodalAffordance):
             raise ValueError("PickUp grasp sampling requires AntipodalAffordance.")
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        validated_labels = validated_label_provider(generator, hand_commands)
+        validated_labels = validated_label_provider(
+            generator, hand_commands, group_variants=True
+        )
         if validated_labels is not None:
             local, order, cache_key = validated_labels(
                 affordance.mesh_vertices,
@@ -1597,7 +1643,13 @@ class PickUp(
             Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
         ) = None,
     ) -> AffordanceSample:
-        """Screen physical labels in cost/alignment order without changing the TCP."""
+        """Select a reachable tested TCP using the configured grasp preference."""
+
+        def travel(poses: torch.Tensor) -> torch.Tensor:
+            return self._joint_motion_cost(
+                poses, start_qpos, manipulator, options, direction
+            )
+
         return select_ranked_grasp(
             (local, order, cache_key),
             object_pose,
@@ -1613,16 +1665,18 @@ class PickUp(
             ).squeeze(2),
             sampling=context.affordance_sampling,
             check_selection=check_selection,
-            **(
-                {
-                    "motion_cost": lambda poses: self._joint_motion_cost(
-                        poses, start_qpos, manipulator, options, direction
-                    ),
-                    "motion_candidates": options.least_motion_candidates,
-                }
-                if options.prefer_least_joint_motion
-                else {}
+            reference_pose=lambda: self.robot.compute_fk(
+                qpos=start_qpos,
+                name=manipulator.control_part,
+                to_matrix=True,
+                env_ids=context.env_ids,
             ),
+            tie_break_cost=travel,
+            side_motion_cost=(
+                travel if options.prefer_least_joint_motion_within_pair else None
+            ),
+            motion_cost=travel if options.prefer_least_joint_motion else None,
+            motion_candidates=options.least_motion_candidates,
         )
 
     def _joint_motion_cost(
