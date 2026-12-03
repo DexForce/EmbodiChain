@@ -1738,19 +1738,23 @@ class CuroboPlanner(BasePlanner):
         """
         planner = pose_backend.planner
         start = self._to_curobo_joint_state(current, pose_backend)
+        dof = start.position.shape[-1]
         with (
             self._planning_capture_scope(pose_backend),
             torch.cuda.device(self._curobo_device),
         ):
+            # One IK seed starts at the current joints, so the solution reached
+            # continuously from the start is found in every run; the rest of
+            # the seeds stay random.
             ik = planner.ik_solver.solve_pose(
                 goal,
                 return_seeds=int(planner.trajopt_solver.config.num_seeds),
                 current_state=start,
+                seed_config=start.position.reshape(1, 1, dof),
             )
         success = ik.success.reshape(-1)
         if not bool(success.any()):
             return None
-        dof = start.position.shape[-1]
         solutions = ik.solution.reshape(-1, dof)[success]
         distance = torch.linalg.vector_norm(
             solutions - start.position.reshape(1, dof), dim=-1

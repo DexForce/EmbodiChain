@@ -3433,7 +3433,7 @@ def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
         solution=solutions,
         success=torch.tensor([[True, True, True, True, False, True]]),
     )
-    goals = []
+    goals, seeds = [], []
 
     def plan_cspace(goal, start, **kwargs):
         goals.append(goal[0, 1].item())
@@ -3441,7 +3441,9 @@ def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
 
     pose_backend = SimpleNamespace(
         planner=SimpleNamespace(
-            ik_solver=SimpleNamespace(solve_pose=lambda *a, **k: ik),
+            ik_solver=SimpleNamespace(
+                solve_pose=lambda *a, **k: seeds.append(k["seed_config"]) or ik
+            ),
             trajopt_solver=SimpleNamespace(config=SimpleNamespace(num_seeds=6)),
         ),
         sim_to_curobo_col_idx=torch.tensor([1, 0]),
@@ -3453,7 +3455,9 @@ def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
         "goal", start, pose_backend, joint_backend, max_attempts=1
     )
 
-    # Simulator order is the reverse of cuRobo order in this backend.
+    # IK also starts from the current joints; simulator order is the reverse
+    # of cuRobo order in this backend.
+    assert torch.equal(seeds[0], start.reshape(1, 1, 2))
     assert backend is joint_backend and bool(result.success.all())
     assert goals == [1.0, 2.0]
     goals.clear()
