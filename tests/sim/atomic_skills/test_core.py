@@ -1837,3 +1837,67 @@ def test_cartesian_policy_distinguishes_unsampled_keyframes_from_exact_samples()
         )
     with pytest.raises(TypeError, match="cartesian_keyframes"):
         policy.to_motion_gen_options(**inputs, cartesian_keyframes=1)
+
+
+def test_held_object_is_bound_for_motion_generation_only() -> None:
+    from types import SimpleNamespace
+
+    @dataclass(frozen=True)
+    class _Policy:
+        strategy: str
+        plan_opts: object = None
+
+    @dataclass(frozen=True)
+    class _Request:
+        binding: object
+        motion_policy: _Policy
+
+    calls = []
+
+    def bind(plan_opts, **held):
+        calls.append(held)
+        return ("bound", held["control_part"])
+
+    generator = SimpleNamespace(supports_held_objects=True, bind_held_object=bind)
+    endpoint = SimpleNamespace(
+        endpoint_id="motion",
+        task_state_key="left_eef",
+        target=SimpleNamespace(control_part="left_arm"),
+    )
+    affordance = SimpleNamespace(
+        mesh_vertices=torch.zeros(4, 3), mesh_triangles=torch.zeros(2, 3)
+    )
+    held = SimpleNamespace(
+        semantics=SimpleNamespace(entity_id="can", affordance=affordance)
+    )
+    holding = torch.tensor([True])
+    context = SimpleNamespace(
+        batch_size=1,
+        task=SimpleNamespace(
+            get_held_object=lambda key: held if key == "left_eef" else None,
+            held_object_mask=lambda key: holding,
+        ),
+        scene=SimpleNamespace(
+            entities={"can": SimpleNamespace(pose=torch.eye(4)[None])}
+        ),
+    )
+    skill = SimpleNamespace(motion_generator=generator)
+    request = _Request(
+        binding=SimpleNamespace(endpoints=(endpoint,)),
+        motion_policy=_Policy("motion_gen"),
+    )
+
+    bound = AtomicSkill._bind_held_objects(skill, request, context)
+
+    assert bound.motion_policy.plan_opts == ("bound", "left_arm")
+    assert calls[0]["object_id"] == "can"
+    assert calls[0]["object_pose"].shape == (1, 4, 4)
+    # Other strategies, empty hands and unsupported planners keep the request.
+    other = replace(request, motion_policy=_Policy("cartesian"))
+    assert AtomicSkill._bind_held_objects(skill, other, context) is other
+    holding[0] = False
+    assert AtomicSkill._bind_held_objects(skill, request, context) is request
+    holding[0] = True
+    generator.supports_held_objects = False
+    assert AtomicSkill._bind_held_objects(skill, request, context) is request
+    assert len(calls) == 1

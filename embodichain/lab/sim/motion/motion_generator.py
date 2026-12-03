@@ -551,6 +551,66 @@ class MotionGenerator:
                 )
         return bound
 
+    @property
+    def supports_held_objects(self) -> bool:
+        """Whether the planner checks an object held by the planned arm."""
+        cfg = getattr(self.planner, "cfg", None)
+        return int(getattr(cfg, "held_object_spheres", 0) or 0) > 0
+
+    def bind_held_object(
+        self,
+        plan_opts: PlanOptions | None,
+        *,
+        control_part: str,
+        object_id: str,
+        vertices: torch.Tensor,
+        triangles: torch.Tensor,
+        object_pose: torch.Tensor,
+    ) -> PlanOptions | None:
+        """Return planner options that carry an object held by ``control_part``.
+
+        Planners that do not check held objects return ``plan_opts`` unchanged.
+
+        Args:
+            plan_opts: Optional caller-owned planner options.
+            control_part: Control part whose hand holds the object.
+            object_id: Held object's identity.
+            vertices: Object-local mesh vertices ``(V, 3)``.
+            triangles: Mesh triangle indices ``(F, 3)``.
+            object_pose: World pose of the object at the plan's start ``(1, 4, 4)``.
+        """
+        if not self.supports_held_objects:
+            return plan_opts
+        from .planners.curobo.payload import CuroboHeldObject
+
+        options = (
+            deepcopy(plan_opts)
+            if plan_opts is not None
+            else self.planner.default_plan_options()
+        )
+        held = dict(getattr(options, "held_objects", None) or {})
+        held[control_part] = CuroboHeldObject(
+            object_id=object_id,
+            vertices=vertices,
+            triangles=triangles,
+            object_pose=object_pose,
+        )
+        options.held_objects = held
+        return options
+
+    def with_held_object_segments(
+        self, plan_opts: PlanOptions | None, count: int
+    ) -> PlanOptions | None:
+        """Plan only the first ``count`` segments with a bound held object.
+
+        Options without a held object are returned unchanged.
+        """
+        if plan_opts is None or not getattr(plan_opts, "held_objects", None):
+            return plan_opts
+        options = deepcopy(plan_opts)
+        options.held_object_segments = int(count)
+        return options
+
     def validate_joint_trajectory(
         self,
         trajectory: torch.Tensor,

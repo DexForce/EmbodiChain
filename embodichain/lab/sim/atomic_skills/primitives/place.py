@@ -424,6 +424,11 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             # motion generator resolves backend defaults when no explicit
             # planner options were supplied.
             motion_options.sample_count = None
+            # The held object reaches its support during the descent, so only
+            # the transport to the approach pose is planned with it.
+            motion_options.plan_opts = self.motion_generator.with_held_object_segments(
+                motion_options.plan_opts, options.cartesian_waypoint_count
+            )
         if options.cartesian_approach:
             if request.motion_policy.phase_paths:
                 raise ValueError(

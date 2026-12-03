@@ -920,6 +920,7 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         context: PlanningContext,
     ) -> ResolvedSkillRequest[GoalT, OptionsT]:
         """Bind snapshot obstacle poses without mutating the resolved request."""
+        request = self._bind_held_objects(request, context)
         if not self._uses_collision_world(request, context):
             return request
         poses = context.scene.collision_obstacle_poses(
@@ -935,6 +936,63 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
             ),
         )
         return replace(request, motion_policy=policy)
+
+    def _bind_held_objects(
+        self,
+        request: ResolvedSkillRequest[GoalT, OptionsT],
+        context: PlanningContext,
+    ) -> ResolvedSkillRequest[GoalT, OptionsT]:
+        """Let the planner check each object a motion endpoint already holds.
+
+        Applies to motion generation in one environment when the planner checks
+        held objects. The object's mesh comes from its grasp affordance and its
+        pose from the planning snapshot.
+        """
+        generator = self.motion_generator
+        if (
+            request.motion_policy.strategy != "motion_gen"
+            or getattr(generator, "supports_held_objects", False) is not True
+            or context.batch_size != 1
+        ):
+            return request
+        plan_opts = request.motion_policy.plan_opts
+        bound = False
+        for endpoint in request.binding.endpoints:
+            target = endpoint.target
+            key = endpoint.task_state_key
+            if endpoint.endpoint_id != "motion" or key is None:
+                continue
+            control_part = getattr(target, "control_part", None)
+            held = context.task.get_held_object(key)
+            if held is None or control_part is None:
+                continue
+            if not bool(context.task.held_object_mask(key).any()):
+                continue
+            affordance = held.semantics.affordance
+            vertices = getattr(affordance, "mesh_vertices", None)
+            triangles = getattr(affordance, "mesh_triangles", None)
+            entity = context.scene.entities.get(held.semantics.entity_id)
+            if (
+                not isinstance(vertices, torch.Tensor)
+                or not isinstance(triangles, torch.Tensor)
+                or entity is None
+            ):
+                continue
+            pose = entity.pose.to(dtype=torch.float32)
+            plan_opts = generator.bind_held_object(
+                plan_opts,
+                control_part=control_part,
+                object_id=held.semantics.entity_id,
+                vertices=vertices,
+                triangles=triangles,
+                object_pose=pose.reshape(-1, 4, 4)[:1],
+            )
+            bound = True
+        if not bound:
+            return request
+        return replace(
+            request, motion_policy=replace(request.motion_policy, plan_opts=plan_opts)
+        )
 
     def _uses_collision_world(
         self,

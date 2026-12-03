@@ -3277,3 +3277,143 @@ def test_self_collision_ignore_reads_a_tcp_tool_frame_from_its_parent_link(
         yaml.safe_dump({"robot_cfg": {"kinematics": {"tool_frames": ["link6"]}}})
     )
     assert CuroboPlanner._without_extra_tool_links(str(plain)) == str(plain)
+
+
+_HELD_URDF = """<robot name="arm">
+  <link name="base"/><link name="l1"/><link name="l2"/><link name="hand"/>
+  <link name="finger"/><link name="other"/>
+  <joint name="j1" type="revolute"><parent link="base"/><child link="l1"/></joint>
+  <joint name="j2" type="revolute"><parent link="l1"/><child link="l2"/></joint>
+  <joint name="j3" type="revolute"><parent link="l2"/><child link="hand"/></joint>
+  <joint name="f" type="prismatic"><parent link="hand"/><child link="finger"/></joint>
+  <joint name="o" type="revolute"><parent link="base"/><child link="other"/></joint>
+</robot>
+"""
+
+
+def _held_object_planner(spheres: int, *, self_collision: bool = False):
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        held_object_spheres=spheres, self_collision=self_collision
+    )
+    planner._resolve_sim_joint_names = lambda part: ["j1", "j2", "j3"]
+    return planner
+
+
+def test_held_object_link_is_checked_against_the_arm_but_not_its_hand(tmp_path):
+    from embodichain.lab.sim.motion.planners.curobo.payload import _PAYLOAD_LINK
+
+    urdf = tmp_path / "arm.urdf"
+    urdf.write_text(_HELD_URDF)
+    links = ["base", "l1", "l2", "hand", "finger", "other"]
+    config = {
+        "robot_cfg": {
+            "kinematics": {
+                "urdf_path": str(urdf),
+                "tool_frames": ["hand"],
+                "collision_link_names": list(links),
+                "self_collision_ignore": {},
+            }
+        }
+    }
+
+    _held_object_planner(8)._reserve_held_object_link(config, "arm")
+
+    kinematics = config["robot_cfg"]["kinematics"]
+    assert kinematics["collision_link_names"] == [*links, _PAYLOAD_LINK]
+    assert kinematics["extra_collision_spheres"] == {_PAYLOAD_LINK: 8}
+    assert kinematics["extra_links"][_PAYLOAD_LINK]["parent_link_name"] == "hand"
+    ignore = kinematics["self_collision_ignore"]
+    # Only the arm's own links other than the hand meet the held object.
+    assert sorted(ignore[_PAYLOAD_LINK]) == ["finger", "hand", "other"]
+    for link in ("base", "l1", "l2"):
+        assert _PAYLOAD_LINK not in ignore[link]
+    # The robot's own pairs stay unchecked without self-collision.
+    assert set(ignore["l1"]) >= {"base", "l2", "hand", "finger", "other"}
+
+
+def test_held_object_link_keeps_configured_self_collision_pairs(tmp_path):
+    from embodichain.lab.sim.motion.planners.curobo.payload import _PAYLOAD_LINK
+
+    urdf = tmp_path / "arm.urdf"
+    urdf.write_text(_HELD_URDF)
+    config = {
+        "robot_cfg": {
+            "kinematics": {
+                "urdf_path": str(urdf),
+                "tool_frames": ["hand"],
+                "collision_link_names": ["base", "l1", "l2", "hand"],
+                "self_collision_ignore": {"base": ["l1"], "l1": ["l2"]},
+            }
+        }
+    }
+
+    planner = _held_object_planner(4, self_collision=True)
+    planner._reserve_held_object_link(config, "arm")
+
+    ignore = config["robot_cfg"]["kinematics"]["self_collision_ignore"]
+    assert ignore["base"] == ["l1"]
+    assert ignore["l1"] == ["l2"]
+    assert ignore["hand"] == [_PAYLOAD_LINK]
+    assert ignore[_PAYLOAD_LINK] == ["hand"]
+
+
+def test_held_object_spheres_are_fitted_once_per_mesh(monkeypatch):
+    from embodichain.lab.sim.motion.planners.curobo.payload import CuroboHeldObject
+
+    planner = _held_object_planner(4)
+    fits = []
+
+    def fit(held):
+        fits.append(held.object_id)
+        return torch.tensor([[0.0, 0.0, 0.0, 0.02]] * 4)
+
+    monkeypatch.setattr(planner, "_fit_held_object_spheres", fit)
+    held = CuroboHeldObject(
+        object_id="can",
+        vertices=torch.eye(4, 3),
+        triangles=torch.tensor([[0, 1, 2], [0, 2, 3]]),
+        object_pose=torch.eye(4)[None],
+    )
+    options = CuroboPlanOptions(held_objects={"left_arm": held})
+    start = torch.zeros(1, 6)
+
+    first = planner._held_object_payload(options, "left_arm", start)
+    second = planner._held_object_payload(options, "left_arm", start)
+
+    assert fits == ["can"]
+    assert first.control_part == "left_arm" and len(first.spheres) == 4
+    assert torch.equal(first.spheres, second.spheres)
+    # Another arm's plan and a planner without reserved spheres plan empty-handed.
+    assert planner._held_object_payload(options, "right_arm", start) is None
+    assert (
+        _held_object_planner(0)._held_object_payload(options, "left_arm", start) is None
+    )
+
+
+def test_motion_generator_binds_held_objects_only_for_a_supporting_planner():
+    from embodichain.lab.sim.motion.motion_generator import MotionGenerator
+
+    mesh = dict(
+        object_id="can",
+        vertices=torch.eye(4, 3),
+        triangles=torch.tensor([[0, 1, 2], [0, 2, 3]]),
+        object_pose=torch.eye(4)[None],
+    )
+    generator = object.__new__(MotionGenerator)
+    generator.planner = SimpleNamespace(
+        cfg=SimpleNamespace(held_object_spheres=0),
+        default_plan_options=CuroboPlanOptions,
+    )
+    assert generator.supports_held_objects is False
+    assert generator.bind_held_object(None, control_part="left_arm", **mesh) is None
+
+    generator.planner.cfg.held_object_spheres = 16
+    caller = CuroboPlanOptions()
+    bound = generator.bind_held_object(caller, control_part="left_arm", **mesh)
+    assert caller.held_objects is None
+    assert bound.held_objects["left_arm"].object_id == "can"
+
+    limited = generator.with_held_object_segments(bound, 1)
+    assert limited.held_object_segments == 1 and bound.held_object_segments is None
+    assert generator.with_held_object_segments(caller, 1) is caller
