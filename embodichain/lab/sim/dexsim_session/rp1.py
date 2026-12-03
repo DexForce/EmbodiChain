@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -102,7 +104,7 @@ class RP1StepUpAdapter:
             )
         )
 
-    def bind(self, scene) -> None:
+    def bind(self, scene: Any) -> None:
         """Require the populated carrying scene: payload, step and wrist welds."""
         if (
             scene is None
