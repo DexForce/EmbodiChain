@@ -691,6 +691,51 @@ def test_labels_validated_on_the_current_resting_face_rank_first() -> None:
     )
 
 
+def test_release_clearance_skips_labels_the_open_hand_cannot_let_go_of() -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.toolkits.graspkit.pg_grasp import (
+        AntipodalGraspPoseGeneratorCfg,
+        ParallelJawGraspCollisionCfg,
+    )
+
+    cache = object.__new__(ValidatedGraspCache)
+    fields = dict(
+        hand={"max_opening_width": 0.088},
+        collision_cfg=ParallelJawGraspCollisionCfg(
+            filter_ground_collision=False, collision_threshold=0.005
+        ),
+        geometry=SimpleNamespace(
+            provenance={"grasp_from_tcp": torch.eye(4).tolist()},
+            points=torch.zeros(1, 3),
+        ),
+        qualify=None,
+        algorithm={},
+    )
+    for name, value in fields.items():
+        object.__setattr__(cache, name, value)
+    labels = {
+        "grasp_pose": torch.eye(4).repeat(3, 1, 1),
+        # The open hand keeps 5 mm from the object on each side: 78 mm at most.
+        "open_length": torch.tensor([0.05, 0.078, 0.085]),
+    }
+    object.__setattr__(
+        cache,
+        "_lookup",
+        lambda *args: (labels, "labels", AntipodalGraspPoseGeneratorCfg()),
+    )
+    args = (
+        torch.tensor([[-0.03, -0.03, -0.03], [0.03, 0.03, 0.03]]),
+        torch.tensor([[0, 1, 2]]),
+        None,
+        torch.eye(4)[None],
+        torch.tensor([0.0, 0.0, 1.0]),
+    )
+    _, everything, _ = cache._rank(*args)
+    _, releasable, _ = cache._rank(*args, release_clearance=True)
+    assert sorted(everything[0].tolist()) == [0, 1, 2]
+    assert sorted(i for i in releasable[0].tolist() if i >= 0) == [0, 1]
+
+
 def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None:
     from embodichain.lab.sim.affordance.grasp.cache import _rank_labels
     from embodichain.toolkits.graspkit.pg_grasp import (

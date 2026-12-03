@@ -5076,12 +5076,15 @@ def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
     scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
     invocation = replace(
         _invocation(action, GraspGoal(semantics=semantics)),
-        skill_options=PickUpOptions(approach_along_grasp_axis=along_axis),
+        skill_options=PickUpOptions(
+            approach_along_grasp_axis=along_axis, releasable_grasp=along_axis
+        ),
     )
     _plan_action(action, invocation, _context(scene=scene))
     assert requests
     assert all(
         request.get("prefer_validated_rest", False) is along_axis
+        and request.get("release_clearance", False) is along_axis
         for request in requests
     )
 

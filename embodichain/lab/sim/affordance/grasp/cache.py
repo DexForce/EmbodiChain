@@ -1111,6 +1111,7 @@ class ValidatedGraspCache:
         tcp_tolerance_deg: float | None = None,
         group_variants: bool = False,
         prefer_validated_rest: bool = False,
+        release_clearance: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
@@ -1124,6 +1125,9 @@ class ValidatedGraspCache:
                 object resting on its current face ahead of the others,
                 keeping the order within each group. Their approach was tested
                 with the support where it is now.
+            release_clearance: Keep only labels whose contact width leaves
+                the fully open hand its collision clearance on both sides, so
+                opening the hand lets go of the object.
         """
         labels, key, algorithm = self._lookup(
             vertices, triangles, attrs, pose_adjustment
@@ -1135,6 +1139,20 @@ class ValidatedGraspCache:
 
             def check(world: torch.Tensor) -> torch.Tensor:
                 return self.qualify(world, widths)
+
+        if release_clearance and "open_length" in labels:
+            # The candidate generator keeps the open hand this far from the
+            # object; a contact width closer to the full opening leaves the
+            # pads touching the object when the hand opens to release it.
+            limit = float(self.hand["max_opening_width"]) - 2.0 * float(
+                self.collision_cfg.collision_threshold
+            )
+            releasable = labels["open_length"].to(poses) <= limit
+            qualified = check
+
+            def check(world: torch.Tensor) -> torch.Tensor:
+                mask = releasable.to(world.device)
+                return mask if qualified is None else mask & qualified(world)
 
         order = _rank_labels(
             poses,
