@@ -58,9 +58,23 @@ Session robot controllers
 -------------------------
 
 Policy Adapters that DexSim's ``ControlHub`` runs on one robot of a Runtime
-session; see :doc:`../../guides/dexsim_session_controllers`. The Atomic Skill
-and ACT adapters are also attachable by their entry-point names
-``embodichain.atomic_skills``, ``embodichain.act`` and ``embodichain.rp1_step_up``.
+session; see :doc:`../../guides/dexsim_session_controllers`. The host imports
+each adapter by its full ``module:Class`` path; capability YAMLs declare which
+ones a deployment enables.
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.capabilities
+
+.. autosummary::
+
+   attach_capability
+   capability_controls
+   load_capability
+   run
+
+.. autofunction:: attach_capability
+.. autofunction:: capability_controls
+.. autofunction:: load_capability
+.. autofunction:: run
 
 .. currentmodule:: embodichain.lab.sim.dexsim_session.policies
 
@@ -102,6 +116,6 @@ and ACT adapters are also attachable by their entry-point names
 
 .. autosummary::
 
-   RP1StepUpAdapter
+   RP1ClipAdapter
 
-.. autoclass:: RP1StepUpAdapter
+.. autoclass:: RP1ClipAdapter

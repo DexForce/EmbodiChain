@@ -32,9 +32,8 @@ mirrors an EmbodiChain camera sensor: ``width``, ``height``, ``intrinsics``
 ``[fx, fy, cx, cy]`` and ``extrinsics`` ``{eye, target, up}`` in world
 coordinates.
 
-Adapter configuration::
+Adapter configuration (the native ACT directory is ``models["policy"]``)::
 
-    policy:  native ACT directory (or models["policy"])
     device:  inference device, e.g. "cuda:0"
     camera:  {name?, width, height, intrinsics, extrinsics: {eye, target, up}}
     gripper: {joints: [...], lower: float | [...], upper: float | [...]}
@@ -76,7 +75,7 @@ class ACTAdapter:
 
     def __init__(self, request: AdapterRequest) -> None:
         config = dict(request.config)
-        self.path = config.get("policy") or request.models["policy"]
+        self.checkpoint = request.models["policy"]
         self.device = str(config.get("device", "cpu"))
         self.camera_cfg = dict(config["camera"])
         self.gripper_cfg = dict(config.get("gripper", {}))
@@ -85,7 +84,7 @@ class ACTAdapter:
     def setup(self, context: PolicyContext) -> None:
         self.context = context
         self.observe_cameras = {"camera": _camera_spec(self.camera_cfg)}
-        self.model = load_act_policy(self.path, self.device)
+        self.model = load_act_policy(self.checkpoint, self.device)
         schema = self.model.metadata["schema"]
         if not np.isclose(context.policy_dt, schema["action"]["step_dt"]):
             raise ValueError(

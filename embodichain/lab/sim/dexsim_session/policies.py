@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import importlib
 import sys
-import warnings
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -123,13 +122,6 @@ def run(
     """
     from dexsim.kit.motion_policy.session_control import control_hub
 
-    if provider is not None or provider_path is not None:
-        warnings.warn(
-            "provider and provider_path are deprecated; install the profile "
-            "as an embodichain.motion_profiles entry point",
-            DeprecationWarning,
-            stacklevel=2,
-        )
     if provider_path is not None and provider_path not in sys.path:
         sys.path.insert(0, provider_path)
     if provider is not None and profile not in motion_profile_names():

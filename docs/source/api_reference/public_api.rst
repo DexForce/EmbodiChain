@@ -560,21 +560,23 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicState
    sparse5_window
 
-embodichain.extensions.motion_profiles.anymal_c
------------------------------------------------
+embodichain.extensions.models.policy.anymal_c
+---------------------------------------------
 
-ANYmal-C velocity Motion Profile for the public TorchScript locomotion policy,
-registered as the ``newton-anymal-c-velocity`` entry point.
+ANYmal-C velocity Policy Adapter for the public TorchScript locomotion policy.
+The example Motion Profile in ``examples/learning/policy_evaluation/anymal_c``
+builds its Policy Spec and names this adapter.
 
-.. currentmodule:: embodichain.extensions.motion_profiles.anymal_c
+.. currentmodule:: embodichain.extensions.models.policy.anymal_c
 
 .. autosummary::
 
    AnymalCVelocityAdapter
-   PROFILE_ID
-   build_profile
+   DEFAULT_POSITION
+   JOINT_NAMES
 
-.. autodata:: PROFILE_ID
+.. autodata:: DEFAULT_POSITION
+.. autodata:: JOINT_NAMES
 
 .. _simready_asset_api:
 

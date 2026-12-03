@@ -70,23 +70,14 @@ class _CommandPolicy(torch.nn.Module):
 
 
 def test_anymal_c_profile_builds_and_runs_torchscript(tmp_path, monkeypatch):
-    from importlib.metadata import EntryPoint
+    example_root = (
+        Path(__file__).resolve().parents[4] / "examples/learning/policy_evaluation"
+    )
+    monkeypatch.syspath_prepend(str(example_root))
+    from anymal_c import register
 
-    from embodichain.extensions.motion_profiles.anymal_c import (
+    from embodichain.extensions.models.policy.anymal_c import (
         AnymalCVelocityAdapter,
-    )
-    from embodichain.learning.rl.policy_evaluation import profile as profiles
-
-    # As installed: the profile comes from its entry point, not a register().
-    monkeypatch.setattr(profiles, "_PROVIDERS", {})
-    entry = EntryPoint(
-        "newton-anymal-c-velocity",
-        "embodichain.extensions.motion_profiles.anymal_c:build_profile",
-        "embodichain.motion_profiles",
-    )
-    monkeypatch.setattr(
-        "importlib.metadata.entry_points",
-        lambda group: [entry] if group == entry.group else [],
     )
 
     checkpoint = tmp_path / "mjw_anymal.pt"
@@ -102,6 +93,7 @@ def test_anymal_c_profile_builds_and_runs_torchscript(tmp_path, monkeypatch):
         device=torch.device("cpu"),
         resource_root=tmp_path,
     )
+    register()
     profile = build_motion_profile("newton-anymal-c-velocity", request)
     spec = parse_policy_spec(profile.policy_spec)
     assert spec.environment.entrypoint is None

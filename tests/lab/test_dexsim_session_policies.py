@@ -104,41 +104,19 @@ def test_run_registers_the_provider_once(fake_profile, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "path", list(sys.path))
     context = SimpleNamespace()
     for _ in range(2):
-        with pytest.warns(DeprecationWarning, match="entry point"):
-            policies.run(
-                context,
-                robot="robot_a",
-                profile="late-profile",
-                checkpoint=str(fake_profile.checkpoint),
-                provider="late_provider",
-                provider_path=str(provider_dir),
-            )
+        policies.run(
+            context,
+            robot="robot_a",
+            profile="late-profile",
+            checkpoint=str(fake_profile.checkpoint),
+            provider="late_provider",
+            provider_path=str(provider_dir),
+        )
     assert "late-profile" in motion_profile_names()
     assert sys.modules["late_provider"].CALLS == [1]
     assert sys.path.count(str(provider_dir)) == 1
     assert hub.attach.call_count == 2
     sys.modules.pop("late_provider")
-
-
-def test_installed_profiles_are_found_by_name(fake_profile, monkeypatch):
-    from importlib.metadata import EntryPoint
-
-    entry = EntryPoint(
-        "installed-profile", f"{__name__}:_installed", "embodichain.motion_profiles"
-    )
-    monkeypatch.setattr(
-        "importlib.metadata.entry_points",
-        lambda group: [entry] if group == entry.group else [],
-    )
-    assert motion_profile_names() == ("installed-profile", "test-profile")
-    built = profiles.build_motion_profile("installed-profile", Mock())
-    assert built.policy_spec == {"id": "installed-profile"}
-
-
-def _installed(request):
-    return MotionProfile(
-        profile_id="installed-profile", policy_spec={"id": "installed-profile"}
-    )
 
 
 def test_attach_keeps_the_host_drives_by_default(fake_profile):
@@ -180,21 +158,23 @@ robot.get_link_pose(robot.get_root_link_name()).tolist()
     not ANYMAL_CHECKPOINT.is_file(),
     reason="Run examples/learning/policy_evaluation/prepare_resources.py first.",
 )
-def test_anymal_profile_walks_in_a_session(monkeypatch):
-    """The Evaluator scene, driven by ControlHub inside a Runtime Session.
+def test_anymal_capability_walks_in_a_session(monkeypatch, tmp_path):
+    """The Evaluator scene, driven through the ANYmal capability YAML.
 
     With the same Evaluator scene and a 0.5 m/s command, Motion Policy
     Evaluator reports 0.84 m forward and 0.73 degrees tilt after 100 control
-    steps on the DexSim backend; the session controller must match it.
+    steps on the DexSim backend; the session controller must match it. The
+    Spec is exported to a file the capability YAML names, so nothing is found
+    by an installed name.
     """
+    import yaml
     from dexsim.runtime import Session
 
-    from embodichain.extensions.motion_profiles.anymal_c import (
-        PROFILE_ID,
-        build_profile,
-    )
-
     from embodichain.learning.rl.policy_evaluation import MotionProfileRequest
+
+    repository = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(repository / "examples/learning/policy_evaluation"))
+    from anymal_c.profile import PROFILE_ID, build_profile
 
     spec = build_profile(
         MotionProfileRequest(
@@ -203,6 +183,17 @@ def test_anymal_profile_walks_in_a_session(monkeypatch):
             resource_root=ANYMAL_CACHE,
         )
     ).policy_spec
+    (tmp_path / "anymal_c_velocity.policy.yaml").write_text(
+        yaml.safe_dump(json.loads(json.dumps(spec, default=str)))
+    )
+    capability = tmp_path / "anymal_c_velocity.yaml"
+    # The Evaluator scene does not author drives, so this attach writes the Spec's.
+    capability.write_text(
+        (repository / "examples/sim/dexsim_session/anymal_c_velocity.yaml")
+        .read_text()
+        .replace("apply_drive_control: false", "apply_drive_control: true")
+    )
+    capabilities = "embodichain.lab.sim.dexsim_session.capabilities"
     session = Session.create(backend="dexsim", headless=True)
     try:
         path = session.run(
@@ -210,23 +201,24 @@ def test_anymal_profile_walks_in_a_session(monkeypatch):
             arguments={"profile_spec": json.loads(json.dumps(spec, default=str))},
         )["result"]
         info = session.invoke(
-            "embodichain.lab.sim.dexsim_session.policies",
-            robot=path,
-            profile=PROFILE_ID,
-            checkpoint=str(ANYMAL_CHECKPOINT),
-            resource_root=str(ANYMAL_CACHE),
+            capabilities, action="attach", capability=str(capability), robot=path
         )
         assert info["policy_id"] == PROFILE_ID and info["sim_steps_per_control"] == 4
         start = session.evaluate(_ROOT_POSE.format(path=path))["result"]
-        control = "dexsim.kit.motion_policy.session_control"
         session.invoke(
-            control, action="command", robot=path, controls={"command": [0.5, 0, 0]}
+            capabilities,
+            action="command",
+            capability=str(capability),
+            robot=path,
+            command="velocity",
+            values={"vx_mps": 0.5, "vy_mps": 0.0, "yaw_rate_radps": 0.0},
         )
+        control = "dexsim.kit.motion_policy.session_control"
         stepped = session.invoke(control, action="step", dt=0.005, steps=400)
         end = session.evaluate(_ROOT_POSE.format(path=path))["result"]
     finally:
         session.shutdown()
-    assert stepped["events"] == []
+    assert stepped["events"] == [], stepped["events"]
     assert stepped["controllers"][0]["control_step"] == 100
     assert end[0][3] - start[0][3] == pytest.approx(0.84, abs=0.1)
     assert end[2][3] > 0.5

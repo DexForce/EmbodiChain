@@ -36,6 +36,7 @@ Command ``controls``::
     {"skill": "move_joints", "goal": {"target": [q1, ..., qn]}}
     {"skill": "pick_up", "goal": {"object": "<rigid body path>"}}
     {"skill": "place", "goal": {"pose": <4x4 world pose> | "offset": [...]}}
+    {"skill": "place", "goal": {"object": "<path>", "object_pose": <4x4 world pose>}}
     {"skills": [<skill>, <skill>, ...]}   # planned as one sequence
 
 ``goal.poses`` / ``goal.targets`` give waypoint lists. Each skill may also
@@ -48,16 +49,18 @@ plans. Its grasp is, in order of precedence: ``goal.grasp_pose`` (4x4 world
 end-effector pose), ``goal.grasp_offset`` (4x4 object-to-end-effector
 transform), or the object's centre with the current end-effector orientation,
 shifted by ``goal.offset`` (world). ``place`` gives the end-effector release
-pose. Grasp sampling from object meshes is not connected. The symbolic task
+pose, or the held object's target ``object_pose``, which is carried there with
+the object-to-end-effector transform the task state recorded at ``pick_up``
+(or the current one when it was not picked by this adapter). Grasp sampling from object meshes is not connected. The symbolic task
 state (which object is held) carries from one command to the next and is
 cleared on reset; it is planned, not physically verified.
 
 Adapter configuration: ``robot_cfg`` (registry ID) with optional ``variant``,
 or ``robot_cfg_factory`` (``module:function`` returning a ``RobotCfg``) with
-``robot_cfg_kwargs``, or neither: the scene robot's own URDF with
+or neither: the scene robot's own URDF with
 ``arm_joints`` (arm joint names), ``end_link`` (link the arm IK targets) and
 ``gripper.joints``; ``planner`` (``trapezoidal``, ``toppra`` or ``curobo``);
-``motion_part`` (default ``arm``); ``grasp_part`` (default ``eef``) with
+the ``arm`` motion part and ``eef`` gripper part, with
 ``gripper: {open: [...], grasp: [...]}`` joint commands, required by
 ``pick_up``/``place``; and ``device``. Every dynamic rigid body and
 single-link articulation of the Scene at bind is observable by ``object`` path.
@@ -122,6 +125,9 @@ __all__ = [
     "session_rigid_objects",
 ]
 
+# Control parts the adapter plans with: the arm and its gripper.
+_ARM, _EEF = "arm", "eef"
+
 _PLANNERS = {
     "trapezoidal": TrapezoidalPlannerCfg,
     "toppra": ToppraPlannerCfg,
@@ -134,7 +140,6 @@ def resolve_session_robot_cfg(
     *,
     variant: str | None = None,
     factory: str | None = None,
-    factory_kwargs: Mapping[str, Any] | None = None,
 ) -> RobotCfg:
     """Resolve a robot configuration from the registry or a factory.
 
@@ -143,11 +148,10 @@ def resolve_session_robot_cfg(
         variant: Optional registry variant.
         factory: ``module:function`` returning a ``RobotCfg`` (e.g. a robot with
             a mounted gripper); used instead of ``robot_cfg``.
-        factory_kwargs: Keyword arguments for ``factory``.
     """
     if factory is not None:
         module, name = factory.rsplit(":", 1)
-        return getattr(importlib.import_module(module), name)(**(factory_kwargs or {}))
+        return getattr(importlib.import_module(module), name)()
     return resolve_robot_cfg(robot_cfg, variant=variant)
 
 
@@ -244,12 +248,9 @@ class AtomicSkillAdapter:
         self.robot_cfg = config.get("robot_cfg")
         self.variant = config.get("variant")
         self.robot_cfg_factory = config.get("robot_cfg_factory")
-        self.robot_cfg_kwargs = dict(config.get("robot_cfg_kwargs", {}))
         self.arm_joints = config.get("arm_joints")
         self.end_link = config.get("end_link")
         self.planner = str(config.get("planner", "trapezoidal"))
-        self.motion_part = str(config.get("motion_part", "arm"))
-        self.grasp_part = str(config.get("grasp_part", "eef"))
         self.gripper = config.get("gripper")
         self.device = torch.device(str(config.get("device", "cpu")))
         self.default_motion_policy = dict(
@@ -263,7 +264,37 @@ class AtomicSkillAdapter:
         self.joint_names = context.robot.joint_names
 
     def bind(self, scene: Any) -> None:
-        self._bind(scene, self.context.robot.path)
+        path = self.context.robot.path
+        if self.robot_cfg is None and self.robot_cfg_factory is None:
+            cfg = self._scene_robot_cfg(path)
+        else:
+            cfg = resolve_session_robot_cfg(
+                self.robot_cfg,
+                variant=self.variant,
+                factory=self.robot_cfg_factory,
+            )
+        self.robot = bind_session_robot(scene, path, cfg, device=self.device)
+        planner_cfg = _PLANNERS[self.planner](robot_uid=self.robot.uid)
+        self.objects = session_rigid_objects(scene, self.device)
+        profiles = None
+        if self.gripper is not None:
+            profiles = {
+                _EEF: ControlPartCommandProfile.joint_positions(
+                    open=torch.as_tensor(self.gripper["open"], dtype=torch.float32),
+                    grasp=torch.as_tensor(self.gripper["grasp"], dtype=torch.float32),
+                )
+            }
+        self.engine = AtomicSkillEngine(
+            motion_generator=MotionGenerator(
+                MotionGenCfg(planner_cfg=planner_cfg), robot=self.robot
+            ),
+            control_profiles=profiles,
+            scene_provider=(
+                RigidObjectSceneProvider(self.objects) if self.objects else None
+            ),
+        )
+        names = list(self.robot.joint_names)
+        self.order = [names.index(name) for name in self.joint_names]
 
     def reset(self, frame: EvaluationFrame) -> None:
         # -1 makes a command sent before this episode start at the first infer.
@@ -313,39 +344,6 @@ class AtomicSkillAdapter:
         self.robot = None
 
     # ------------------------------------------------------------------
-    def _bind(self, scene: Any, path: str) -> None:
-        if self.robot_cfg is None and self.robot_cfg_factory is None:
-            cfg = self._scene_robot_cfg(path)
-        else:
-            cfg = resolve_session_robot_cfg(
-                self.robot_cfg,
-                variant=self.variant,
-                factory=self.robot_cfg_factory,
-                factory_kwargs=self.robot_cfg_kwargs,
-            )
-        self.robot = bind_session_robot(scene, path, cfg, device=self.device)
-        planner_cfg = _PLANNERS[self.planner](robot_uid=self.robot.uid)
-        self.objects = session_rigid_objects(scene, self.device)
-        profiles = None
-        if self.gripper is not None:
-            profiles = {
-                self.grasp_part: ControlPartCommandProfile.joint_positions(
-                    open=torch.as_tensor(self.gripper["open"], dtype=torch.float32),
-                    grasp=torch.as_tensor(self.gripper["grasp"], dtype=torch.float32),
-                )
-            }
-        self.engine = AtomicSkillEngine(
-            motion_generator=MotionGenerator(
-                MotionGenCfg(planner_cfg=planner_cfg), robot=self.robot
-            ),
-            control_profiles=profiles,
-            scene_provider=(
-                RigidObjectSceneProvider(self.objects) if self.objects else None
-            ),
-        )
-        names = list(self.robot.joint_names)
-        self.order = [names.index(name) for name in self.joint_names]
-
     def _scene_robot_cfg(self, path: str) -> RobotCfg:
         """Configure the scene's own URDF from ``arm_joints``, ``end_link`` and
         ``gripper.joints``, with a generic IK solver for the arm."""
@@ -354,14 +352,14 @@ class AtomicSkillAdapter:
 
         if not self.arm_joints or not self.end_link:
             raise ValueError("Without robot_cfg, set arm_joints and end_link")
-        parts = {self.motion_part: list(self.arm_joints)}
+        parts = {_ARM: list(self.arm_joints)}
         if self.gripper is not None and "joints" in self.gripper:
-            parts[self.grasp_part] = list(self.gripper["joints"])
+            parts[_EEF] = list(self.gripper["joints"])
         return RobotCfg(
             uid=path.rsplit("/", 1)[-1],
             control_parts=parts,
             solver_cfg={
-                self.motion_part: PytorchSolverCfg(
+                _ARM: PytorchSolverCfg(
                     end_link_name=self.end_link,
                     root_link_name=self.context.robot.root_name,
                 )
@@ -393,6 +391,7 @@ class AtomicSkillAdapter:
             positions = []
             for request in requests:
                 self.planning_qpos = context.robot.qpos
+                self.planning_task = context.task
                 compiled = self.engine.compile([self._invocation(request)], context)
                 if not bool(compiled.plan_success.all()):
                     raise RuntimeError(_failure(compiled))
@@ -417,9 +416,9 @@ class AtomicSkillAdapter:
         goal_value, skill_options = getattr(self, f"_{skill}")(
             dict(request.get("goal", {})), dict(request.get("options", {}))
         )
-        parts = {"motion": self.motion_part}
+        parts = {"motion": _ARM}
         if skill in ("pick_up", "place"):
-            parts["grasp"] = self.grasp_part
+            parts["grasp"] = _EEF
         policy = MotionPolicy(
             **{**self.default_motion_policy, **request.get("motion_policy", {})}
         )
@@ -440,7 +439,30 @@ class AtomicSkillAdapter:
         return JointPositionGoal(self._joint_goal(goal)), MoveJointsOptions(**options)
 
     def _place(self, goal, options):
-        return PlaceGoal(self._pose_goal(goal)), PlaceOptions(**options)
+        if "object_pose" not in goal:
+            return PlaceGoal(self._pose_goal(goal)), PlaceOptions(**options)
+        # Carry the held object to ``object_pose`` with the grasp the task state
+        # records for it, or the current one when no pick recorded it.
+        path = str(goal["object"])
+        held = [
+            h.object_to_eef
+            for h in self.planning_task.held_objects.values()
+            if h.semantics.entity_id == path
+        ]
+        if held:
+            object_to_eef = held[0].reshape(-1, 4, 4)[0].to(self.device)
+        else:
+            item = torch.as_tensor(
+                np.asarray(self.objects[path].pose), dtype=torch.float32
+            )
+            object_to_eef = (
+                torch.linalg.inv(item.to(self.device)) @ self._planning_pose()[0]
+            )
+        object_pose = torch.as_tensor(
+            np.asarray(goal["object_pose"]), dtype=torch.float32
+        )
+        pose = object_pose.to(self.device) @ object_to_eef
+        return PlaceGoal(pose.reshape(1, 1, 4, 4)), PlaceOptions(**options)
 
     def _pick_up(
         self, goal: Mapping[str, Any], options: dict[str, Any]
@@ -480,9 +502,9 @@ class AtomicSkillAdapter:
 
     def _planning_pose(self) -> torch.Tensor:
         """End-effector pose where the skill being planned starts."""
-        ids = self.robot.get_joint_ids(name=self.motion_part)
+        ids = self.robot.get_joint_ids(name=_ARM)
         qpos = self.planning_qpos[:, ids]
-        return self.robot.compute_fk(qpos, name=self.motion_part, to_matrix=True)
+        return self.robot.compute_fk(qpos, name=_ARM, to_matrix=True)
 
     def _pose_goal(self, goal: Mapping[str, Any]) -> torch.Tensor:
         """World-frame ``pose``/``poses``, or an ``offset`` of the current pose."""

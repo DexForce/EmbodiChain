@@ -73,11 +73,10 @@ def _adapter(monkeypatch, action, *, policy_dt=0.1):
     adapter = act.ACTAdapter(
         SimpleNamespace(
             config={
-                "policy": "/policy",
                 "camera": CAMERA,
                 "gripper": {"joints": ["finger1"], "lower": 0.0, "upper": 0.04},
             },
-            models={},
+            models={"policy": "/policy"},
         )
     )
     adapter.setup(
@@ -195,8 +194,8 @@ def run(context, urdf):
             action="attach",
             robot="franka",
             entrypoint="embodichain.lab.sim.dexsim_session.act:ACTAdapter",
+            models={"policy": _POLICY},
             config={
-                "policy": _POLICY,
                 "device": "cuda:0",
                 "camera": camera,
                 "gripper": {

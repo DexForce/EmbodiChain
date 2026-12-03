@@ -19,7 +19,11 @@ target processing.
 policy_evaluation/
 ├── README.md
 ├── prepare_resources.py
-└── eval_policy.py              # Run the installed newton-anymal-c-velocity Profile
+├── eval_policy.py              # Register the local Profile and run the example
+├── export_spec.py              # Write the Policy Spec for a DexSim capability YAML
+└── anymal_c/
+    ├── __init__.py             # Register newton-anymal-c-velocity
+    └── profile.py              # Policy Spec naming the installed AnymalCVelocityAdapter
 ```
 
 Resource preparation creates this local cache:
@@ -78,8 +82,8 @@ python examples/learning/policy_evaluation/eval_policy.py \
 ```
 
 `eval_policy.py` reads the checkpoint and robot assets from the default cache,
-and runs the `newton-anymal-c-velocity` Profile that EmbodiChain installs
-(`embodichain/extensions/motion_profiles/anymal_c.py`). Run the script directly from the repository root. To use
+imports the adjacent `anymal_c/profile.py`, and registers the Profile in the
+current process. Run the script directly from the repository root. To use
 another cache directory:
 
 ```bash
@@ -89,6 +93,19 @@ python examples/learning/policy_evaluation/prepare_resources.py \
 ANYMAL_C_EXAMPLE_CACHE=/tmp/anymal_c_velocity \
   python examples/learning/policy_evaluation/eval_policy.py --viewer
 ```
+
+The adapter itself is installed with EmbodiChain
+(`embodichain.extensions.models.policy.anymal_c`). To drive ANYmal-C in a DexSim
+Runtime session through `examples/sim/dexsim_session/anymal_c_velocity.yaml`,
+write the Spec that YAML names:
+
+```bash
+python examples/learning/policy_evaluation/export_spec.py \
+  examples/sim/dexsim_session/anymal_c_velocity.policy.yaml
+```
+
+The Spec holds absolute paths to this machine's checkpoint and robot asset, so
+generate it on each deployment instead of committing it.
 
 ## Execution pipeline
 

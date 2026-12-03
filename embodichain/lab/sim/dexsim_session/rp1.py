@@ -36,45 +36,44 @@ from embodichain.extensions.models.policy.partymimic import (
     PartyMimicState,
     sparse5_window,
 )
-from embodichain.extensions.models.policy._partymimic_reference import (
+from embodichain.extensions.models.policy._partymimic_mirror import (
     CONTROL_DT,
     PHYSICS_DT,
     SagittalMirror,
-    make_reference,
-    mirror_sparse_poses,
 )
 
-__all__ = ["RP1StepUpAdapter"]
+__all__ = ["RP1ClipAdapter"]
 
 
-class RP1StepUpAdapter:
-    """Carry the welded 1.5 kg box onto the 0.48 m step with the RP1 sparse5 policy.
+class RP1ClipAdapter:
+    """Carry a payload welded to both wrists along an RP1 sparse5 reference clip.
 
-    Supply models.actor (ONNX with adjacent deployment YAML), resources.robot_xml
-    and resources.reference_mjcf. Set config.crate and config.platform to the
-    existing rigid body paths. Start in the reference stance with both wrist
-    welds enabled, at 5 ms per physics step and four steps per policy update.
-    Advance 1600 physics steps after attaching for the full eight-second clip.
+    Supply models.actor (ONNX with adjacent deployment YAML),
+    resources.reference_clip (as written by
+    ``examples/learning/partymimic/export_clip.py``) and resources.reference_mjcf.
+    Set config.crate and config.platform to the existing rigid body paths. Start
+    in the clip's initial stance with both wrist welds enabled, at 5 ms per
+    physics step and four steps per policy update, and advance four physics
+    steps per clip frame.
     """
 
     def __init__(self, request: AdapterRequest) -> None:
         self.actor = PartyMimicPolicy.from_onnx(request.models["actor"])
-        self.reference = make_reference(
-            "step-up",
-            request.resources["robot_xml"],
-            self.actor,
-            video_step=True,
-            rp_hands=True,
-        )
+        with np.load(request.resources["reference_clip"]) as data:
+            self.clip = {name: data[name] for name in data.files}
+        if int(self.clip["version"]) != 1 or str(self.clip["frame"]) != "mirrored":
+            raise ValueError("Expected a version 1 clip in the mirrored policy frame")
+        if (
+            tuple(self.clip["keypoint_names"]) != tuple(self.actor.keypoint_names)
+            or tuple(self.clip["joint_names"]) != tuple(self.actor.joint_names)
+            or not np.isclose(self.clip["control_dt"], CONTROL_DT)
+        ):
+            raise ValueError(
+                "Reference clip does not match the actor's order or period"
+            )
+        self.poses = self.clip["poses"]
         model = mujoco.MjModel.from_xml_path(str(request.resources["reference_mjcf"]))
         self.mirror = SagittalMirror(model, self.actor.joint_names)
-        poses = self.reference.poses.copy()
-        phase = np.clip((np.arange(len(poses)) * CONTROL_DT - 0.72) / 0.90, 0, 1)
-        # The qualified DexUni two-wrist carry requires extra swing clearance.
-        poses[:, self.actor.keypoint_names.index("right_ankle_roll_link"), 2] += (
-            0.06 * np.sin(np.pi * phase) ** 2
-        )
-        self.poses = mirror_sparse_poses(poses)
         self.crate = str(request.config["crate"])
         self.platform = str(request.config["platform"])
         self.index = 0
@@ -114,7 +113,7 @@ class RP1StepUpAdapter:
         crate, platform = (
             scene.get_object(path) for path in (self.crate, self.platform)
         )
-        if not np.isclose(crate.object_desc.physics.mass, self.reference.payload_kg):
+        if not np.isclose(crate.object_desc.physics.mass, self.clip["payload_kg"]):
             raise ValueError("Unexpected payload mass")
         colliders = platform.object_desc.collisions
         if (
@@ -125,10 +124,11 @@ class RP1StepUpAdapter:
             raise ValueError("Expected a static box platform")
         pose = platform.get_world_pose() @ colliders[0].local_transform
         height = np.abs(pose[2, :3]) @ np.asarray(colliders[0].size)
-        if not np.isclose(height, 0.48, atol=0.002) or not np.isclose(
-            pose[2, 3] + height / 2, 0.48, atol=0.002
+        step = float(self.clip["platform_size"][2])
+        if not np.isclose(height, step, atol=0.002) or not np.isclose(
+            pose[2, 3] + height / 2, step, atol=0.002
         ):
-            raise ValueError("Expected the 0.48 m step")
+            raise ValueError(f"Expected the {step:.2f} m step")
         pairs = [
             (weld["body1"], weld["body2"])
             for weld in scene.get_weld_constraints()
@@ -148,9 +148,8 @@ class RP1StepUpAdapter:
         robot = frame.robot_state
         if (
             robot is None
-            or np.linalg.norm(robot.root_pose[:3, 3] - self.reference.poses[0, 0, :3])
-            > 0.05
-            or np.max(np.abs(robot.qpos[self.order] - self.reference.initial_joints))
+            or np.linalg.norm(robot.root_pose[:3, 3] - self.clip["initial_root"]) > 0.05
+            or np.max(np.abs(robot.qpos[self.order] - self.clip["initial_joints"]))
             > 0.15
         ):
             raise ValueError("RP1 must start in its carrying stance")
@@ -159,7 +158,7 @@ class RP1StepUpAdapter:
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         """Produce the next named position target on the shared World clock."""
-        if self.index >= self.reference.control_steps:
+        if self.index >= len(self.poses) - 1:
             return PolicyOutput(None, termination_reason="reference complete")
         target = self.actor.step(
             self._state(frame), sparse5_window(self.poses, self.index)

@@ -1,0 +1,24 @@
+# UR5 + DH PGI gripper picking an object and placing it, with Atomic Skills.
+# Load with embodichain.lab.sim.dexsim_session.capabilities; bind "object"
+# to the item to move, and "destination" to the support to place it on.
+schema_version: 1
+id: ur5_pgi_pick_place
+entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
+roles: {robot: articulation, object: movable_object, destination: support_surface}
+timing: {physics_dt: 0.008333333333333333, sim_steps_per_control: 4}
+config:
+  arm_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+  end_link: ee_link
+  gripper:
+    joints: [gripper_finger1_joint_1, gripper_finger2_joint_1]
+    open: [0.0, 0.0]
+    grasp: [0.024, 0.024]
+  motion_policy: {strategy: motion_gen}
+commands:
+  pick:
+    skill: pick_up
+    goal: {object: "$object", grasp_offset: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0.167], [0, 0, 0, 1]]}
+    options: {lift_height: 0.15}
+  place:
+    skill: place
+    goal: {object: "$object", support: "$destination", clearance: 0.005}

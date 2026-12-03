@@ -6,7 +6,7 @@ while every other articulation stays under manual control, and runs each
 controller before the physics steps it is due. The hub, its rules and its SDK/MCP
 calls are documented in DexSim's *Session robot controllers* tutorial.
 
-EmbodiChain supplies three controllers in `embodichain.lab.sim.dexsim_session`.
+EmbodiChain supplies four controllers in `embodichain.lab.sim.dexsim_session`.
 They run inside the session host, so the host environment needs EmbodiChain
 installed; ACT additionally needs the Python 3.12 profile with
 `lerobot[training]==0.6.1`.
@@ -16,28 +16,88 @@ installed; ACT additionally needs the Python 3.12 profile with
 | Motion Profile policy | `policies` | Policy Spec + adapter from a registered Motion Profile | the profile adapter's joint targets |
 | Atomic Skills | `skills:AtomicSkillAdapter` | skill commands sent with `command` | one planned trajectory sample per control period |
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
+| RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |
 
-Installing EmbodiChain declares the Atomic Skill and ACT adapters in DexSim's
-`dexsim.policy_adapters` entry-point group, so the host can attach them by name
-without any registration code:
-
-| Name | Adapter |
-|---|---|
-| `embodichain.atomic_skills` | `skills:AtomicSkillAdapter` |
-| `embodichain.act` | `act:ACTAdapter` |
-
-MCP clients and agents find them with `dexsim_list_controllers`, which returns
-each adapter's summary, and its full documentation (this module's docstring)
-when given the name. Motion Profile policies are not listed: their adapter comes
-from a profile's Spec, so they are attached through the SDK as shown below.
+EmbodiChain registers none of them with DexSim: the host imports an adapter by
+its full `module:Class` path, or from a Policy Spec file, when it is attached.
+`dexsim_list_controllers` therefore does not list them; the deployment tells
+clients which controllers it offers through capability YAMLs (below).
 
 All examples below assume `session` is a connected `dexsim.runtime.Session` and
 
 ```python
 CONTROL = "dexsim.kit.motion_policy.session_control"
+CAPABILITIES = "embodichain.lab.sim.dexsim_session.capabilities"
 ```
 
+## Capability YAMLs
+
+A capability YAML declares one controller a project enables: the adapter (an
+`entrypoint` or an existing Policy `spec`), the scene roles it works on, its
+timing, models and resources (paths relative to the YAML), its configuration and
+named commands. A `"$role"` string is replaced with the Scene path bound to that
+role when attaching or commanding.
+
+```yaml
+schema_version: 1
+id: ur5_pgi_pick_place
+entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
+roles: {robot: articulation, object: movable_object, destination: support_surface}
+timing: {physics_dt: 0.008333333333333333, sim_steps_per_control: 4}
+config:
+  arm_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+  end_link: ee_link
+  gripper: {joints: [gripper_finger1_joint_1, gripper_finger2_joint_1], open: [0.0, 0.0], grasp: [0.024, 0.024]}
+commands:
+  pick: {skill: pick_up, goal: {object: "$object", grasp_offset: [...]}, options: {lift_height: 0.15}}
+  place: {skill: place, goal: {object: "$object", support: "$destination", clearance: 0.005}}
+```
+
+```python
+cap = "examples/sim/dexsim_session/ur5_pgi_pick_place.yaml"
+session.invoke(CAPABILITIES, action="attach", capability=cap, robot="ur5",
+               bindings={"object": "cube"})
+session.invoke(CAPABILITIES, action="command", capability=cap, robot="ur5",
+               command="pick", bindings={"object": "cube"})
+session.invoke(CONTROL, action="step", dt=1 / 120, steps=1200, until="controllers_idle")
+# Later, once the destination is chosen:
+session.invoke(CAPABILITIES, action="command", capability=cap, robot="ur5",
+               command="place", bindings={"object": "cube", "destination": "platform"})
+```
+
+`attach` and `command` expand to the existing `ControlHub.attach` and
+`ControlHub.command`; step, status and detach stay the hub's own calls. The YAML
+is checked before anything is written: its schema version, exactly one of
+`entrypoint` and `spec`, every model and resource file, the command name and
+every role used. A command whose template declares `fields` and `control_key`
+takes named numbers, e.g. `values={"vx_mps": 0.4, "vy_mps": 0.0,
+"yaw_rate_radps": 0.0}`, and sends them in the declared order. A `place` goal
+with `support` is resolved when the command is sent: the held object's pose is
+moved onto the centre of the support's top face, keeping the object's current
+orientation, with its bottom `clearance` metres above the face.
+
+`examples/sim/dexsim_session/` holds the UR5 + PGI, ANYmal-C and RP1 examples.
+
 ## Motion Profile policies
+
+A Motion Profile builds a Policy Spec in code. To use it from a capability YAML,
+write the Spec to a file once on the deployment, then name that file:
+
+```bash
+python examples/learning/policy_evaluation/export_spec.py \
+    examples/sim/dexsim_session/anymal_c_velocity.policy.yaml
+```
+
+```python
+cap = "examples/sim/dexsim_session/anymal_c_velocity.yaml"
+session.invoke(CAPABILITIES, action="attach", capability=cap, robot="policy_robot")
+session.invoke(CAPABILITIES, action="command", capability=cap, robot="policy_robot",
+               command="velocity",
+               values={"vx_mps": 0.5, "vy_mps": 0.0, "yaw_rate_radps": 0.0})
+session.invoke(CONTROL, action="step", dt=0.005, steps=400)
+```
+
+A profile registered in the host process can also be attached by name:
 
 ```python
 session.invoke(
@@ -46,28 +106,27 @@ session.invoke(
     profile="newton-anymal-c-velocity",
     checkpoint="/path/to/mjw_anymal.pt",
     resource_root="/path/to/upstream",
+    provider="anymal_c",                      # module whose register() adds it
+    provider_path="/path/to/examples/learning/policy_evaluation",
 )
-session.invoke(CONTROL, action="command", robot="policy_robot",
-               controls={"command": [0.5, 0.0, 0.0]})
-session.invoke(CONTROL, action="step", dt=0.005, steps=400)
 ```
 
 The profile's Spec supplies timing, models, joint drives and its initial command.
 The host's own joint drives are kept unless the call passes
-`apply_drive_control=True`, which writes the Spec's drives; use it when the
-scene was not authored with the profile's drives. `attach_motion_profile(hub, ...)`
-does the same for a `ControlHub` you own. Installed profiles are found by name
-through the `embodichain.motion_profiles` entry points, so EmbodiChain must be
-installed in the host. The `provider` and `provider_path` arguments that imported
-a profile from a source directory are deprecated. In the ANYmal-C example scene, the
-session reproduces Motion Policy Evaluator's result exactly.
+`apply_drive_control=True` (`apply_drive_control: true` in a capability YAML),
+which writes the Spec's drives; use it when the scene was not authored with the
+profile's drives. `attach_motion_profile(hub, ...)` does the same for a
+`ControlHub` you own. The ANYmal-C adapter lives in
+`embodichain.extensions.models.policy.anymal_c`, so an installed EmbodiChain is
+enough to import it. In the ANYmal-C example scene, the session reproduces
+Motion Policy Evaluator's result exactly.
 
 ## Atomic Skills
 
 ```python
 session.invoke(
     CONTROL, action="attach", robot="ur5_a",
-    entrypoint="embodichain.atomic_skills",
+    entrypoint="embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter",
     config={"robot_cfg": "URRobot", "variant": "ur5", "planner": "trapezoidal"},
     physics_dt=0.005, sim_steps_per_control=4,
 )
@@ -112,7 +171,7 @@ The arm then uses a generic numerical IK solver on the scene's URDF.
 | `move_end_effector` | `pose` (4x4 world pose), `poses` (waypoints) or `offset` (world translation of the current pose) |
 | `move_joints` | `target` (joint values of the motion part), `targets` (waypoints) or a named target |
 | `pick_up` | `object` (session rigid-body path) and optionally `grasp_pose` (4x4 world), `grasp_offset` (4x4 object-to-end-effector) or `offset` (world shift of the default grasp) |
-| `place` | end-effector release `pose`, `poses` or `offset`, like `move_end_effector` |
+| `place` | end-effector release `pose`, `poses` or `offset`, like `move_end_effector`; or `object` with `object_pose` (4x4 world pose of the held object), carried with the grasp `pick_up` recorded for it |
 
 `{"skills": [...]}` plans several skills as one sequence. Each skill may carry
 `options` (e.g. `lift_height`, `pre_grasp_distance`, `hand_interp_steps`) and
@@ -151,9 +210,9 @@ cleared on reset; check the object's pose to confirm a physical grasp.
 ```python
 session.invoke(
     CONTROL, action="attach", robot="franka",
-    entrypoint="embodichain.act",
+    entrypoint="embodichain.lab.sim.dexsim_session.act:ACTAdapter",
+    models={"policy": "/path/to/pretrained_model"},
     config={
-        "policy": "/path/to/pretrained_model",
         "device": "cuda:0",
         "camera": {"name": "cam_high", "width": 224, "height": 224,
                    "intrinsics": [200.0, 200.0, 112.0, 112.0],
@@ -176,3 +235,22 @@ block. Attaching at a control period other than the manifest's `action.step_dt`
 is rejected. The policy only sees
 what the session renders: author the session scene like the training scene.
 `metrics` reports the last frame's mean intensity and the raw action.
+
+## RP1 reference carry
+
+`RP1ClipAdapter` drives RP1 with the PartyMimic sparse5 policy along a reference
+clip, carrying a payload welded to both wrists. The clip is produced by the
+example, not by the adapter:
+
+```bash
+python -m examples.learning.partymimic.export_clip step_up.npz --actor rp1_sparse5.onnx
+```
+
+It stores the poses already in the policy's mirrored frame with the swing
+clearance applied (`frame: mirrored`), the keypoint and joint order, the 20 ms
+period, the initial stance, and the payload and platform the motion was made
+for. At attach the adapter rejects a clip whose order or period differs from
+the actor; at bind it checks DexUni, the payload mass, the platform height and
+both wrist welds against the clip. At run time it only takes the current window
+and mirrors state and joint targets. See
+`examples/sim/dexsim_session/rp1_loaded_step_up.yaml`.

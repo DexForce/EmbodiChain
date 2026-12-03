@@ -346,9 +346,8 @@ from an EmbodiChain checkpoint/configuration and needs the same
 
 The repository includes a concrete ANYmal-C velocity example under
 `examples/learning/policy_evaluation/`. It prepares a public TorchScript
-checkpoint and robot assets and runs the `newton-anymal-c-velocity` Motion
-Profile that EmbodiChain installs as an `embodichain.motion_profiles` entry
-point, forwarding the remaining arguments to `eval-policy`.
+checkpoint and robot assets, registers an adjacent Motion Profile, and forwards
+the remaining arguments to `eval-policy`.
 
 ```bash
 python examples/learning/policy_evaluation/prepare_resources.py

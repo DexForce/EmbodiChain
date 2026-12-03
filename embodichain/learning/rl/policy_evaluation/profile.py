@@ -101,18 +101,8 @@ def register_motion_profile(name: str, provider: MotionProfileProvider) -> None:
     _PROVIDERS[name] = provider
 
 
-def _load_installed_profiles() -> None:
-    """Add ``embodichain.motion_profiles`` entry points not registered yet."""
-    from importlib.metadata import entry_points
-
-    for entry in entry_points(group="embodichain.motion_profiles"):
-        if entry.name not in _PROVIDERS:
-            _PROVIDERS[entry.name] = entry.load()
-
-
 def motion_profile_names() -> tuple[str, ...]:
-    """Return the registered and installed Motion Profile names, sorted."""
-    _load_installed_profiles()
+    """Return the registered Motion Profile names, sorted."""
     return tuple(sorted(_PROVIDERS))
 
 
@@ -129,8 +119,6 @@ def build_motion_profile(
     Returns:
         Provider-built Motion Profile.
     """
-    if name not in _PROVIDERS:
-        _load_installed_profiles()
     try:
         provider = _PROVIDERS[name]
     except KeyError:

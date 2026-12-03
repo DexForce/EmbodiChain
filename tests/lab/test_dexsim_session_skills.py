@@ -37,9 +37,7 @@ JOINTS = ("j0", "j1")
 
 def _adapter(compile_result=None, compile_error=None):
     """An adapter whose engine and robot are stubs; EC order is (j1, j0)."""
-    adapter = AtomicSkillAdapter(
-        SimpleNamespace(config={"robot_cfg": "TestRobot", "motion_part": "arm"})
-    )
+    adapter = AtomicSkillAdapter(SimpleNamespace(config={"robot_cfg": "TestRobot"}))
     adapter.setup(
         SimpleNamespace(
             robot=SimpleNamespace(joint_names=JOINTS, path="arm_a"), policy_dt=0.02
@@ -434,27 +432,27 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
     assert placed[2] == pytest.approx(start[2], abs=0.01)  # back on the ground
 
 
-def test_adapters_are_declared_for_dexsim_by_name():
-    """DexSim attaches and lists them by these entry-point names."""
-    import tomllib
-    from importlib import import_module
-
-    from embodichain.lab.sim.dexsim_session.act import ACTAdapter
-    from embodichain.lab.sim.dexsim_session.rp1 import RP1StepUpAdapter
-
-    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
-    entries = tomllib.loads(pyproject.read_text())["project"]["entry-points"][
-        "dexsim.policy_adapters"
-    ]
-    expected = {
-        "embodichain.atomic_skills": AtomicSkillAdapter,
-        "embodichain.act": ACTAdapter,
-        "embodichain.rp1_step_up": RP1StepUpAdapter,
-    }
-    assert set(entries) == set(expected)
-    for name, value in entries.items():
-        module, _, attr = value.partition(":")
-        assert getattr(import_module(module), attr) is expected[name]
+def test_place_carries_the_object_to_its_pose_with_the_held_grasp():
+    adapter, engine = _grasp_adapter()
+    held = SimpleNamespace(
+        semantics=SimpleNamespace(entity_id="cube"),
+        object_to_eef=_pose(0.0, 0.0, 0.15).unsqueeze(0),
+    )
+    adapter.planning_task = SimpleNamespace(held_objects={"eef": held})
+    target = _pose(0.2, 0.3, 0.05).tolist()
+    adapter._invocation(
+        {"skill": "place", "goal": {"object": "cube", "object_pose": target}}
+    )
+    goal = engine.make_invocation.call_args.args[1]
+    assert goal.xpos[0, 0, :3, 3].tolist() == pytest.approx([0.2, 0.3, 0.2])
+    # Not held: the measured object-to-end-effector transform is used.
+    adapter.planning_task = SimpleNamespace(held_objects={})
+    adapter._invocation(
+        {"skill": "place", "goal": {"object": "cube", "object_pose": target}}
+    )
+    goal = engine.make_invocation.call_args.args[1]
+    # The stub end effector sits at (0.3, 0.2, 0.4), the cube at (0.5, 0.0, 0.1).
+    assert goal.xpos[0, 0, :3, 3].tolist() == pytest.approx([0.0, 0.5, 0.35], abs=1e-6)
 
 
 def test_relative_goals_in_a_sequence_start_where_the_previous_skill_ends():

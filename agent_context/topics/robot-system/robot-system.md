@@ -59,18 +59,23 @@ session camera posed like an EmbodiChain `Camera` sensor. Session robots bind
 through `Articulation.bind_existing` (no spawn configuration applied) and reach
 planners through `MotionGenerator(robot=...)`, which sets
 `base_planner.planner_robot` for planner construction; Warp is initialized
-explicitly because no SimulationManager exists. `pyproject.toml` declares the
-skill and ACT adapters as `embodichain.atomic_skills` / `embodichain.act` in
-DexSim's `dexsim.policy_adapters` entry-point group, so `dexsim_list_controllers`
-lists them and attach accepts the names; their class docstrings' first
-paragraphs are the listed summaries and the module docstrings are the full
-usage. Motion Profiles stay SDK-attached (their adapter comes from the Spec). Guide:
+explicitly because no SimulationManager exists. No adapter is registered with
+DexSim (`pyproject.toml` declares no `dexsim.policy_adapters` or Motion Profile
+entry points): `capabilities.py` loads a project's capability YAML (adapter
+`module:Class` or Policy Spec file, roles, timing, models/resources, config,
+named commands) and expands it into `ControlHub.attach` / `command`, binding
+`$role` strings to Scene paths, resolving a `place` `support` into the held
+object's target pose and packing `fields` commands. Examples live in
+`examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
+files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
+adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
 `docs/source/guides/dexsim_session_controllers.md`; tests:
-`tests/lab/test_dexsim_session_{policies,skills,act}.py`.
+`tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
 
-The `embodichain.rp1_step_up` entry in the same group binds a loaded RP1
-step-up scene. The actor, reference MJCF and robot XML come from host resources.
-See `examples/learning/partymimic/README.md` for the command and physical checks.
+`rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
+`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
+stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+run in the adapter. See `examples/learning/partymimic/README.md`.
 
 ## Configuration resolution
 
