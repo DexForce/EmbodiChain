@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 import pytest
+from scipy.spatial import ConvexHull
 import trimesh
 import yaml
 
@@ -120,6 +121,83 @@ def test_generated_scene_is_rescaled_onto_the_calibrated_tabletop(
     assert data["rigid_object"][0]["init_pos"] == [0.5, 0.5, 0.5]
     # Deployments are written as YAML; numpy scalars must not leak into them.
     yaml.safe_dump(result)
+
+
+def _scene_of_boxes(
+    tmp_path: Path, generated: dict[str, list[float]], truth: dict[str, list[float]]
+) -> tuple[dict, Path, Path]:
+    """Write boxes generated three times too large and the masks of their truths.
+
+    ``generated`` maps uid to GLB extents (x, height, depth). ``truth`` maps
+    uid to world extents (x, y, z) of the box photographed at (0.1 * index, -0.05).
+    """
+    export, masks = tmp_path / "export", tmp_path / "masks"
+    export.mkdir()
+    masks.mkdir()
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(export / "table.glb")
+    camera = _Camera(_CALIBRATION)
+    entries = []
+    for index, (uid, extents) in enumerate(generated.items()):
+        trimesh.creation.box(extents=extents).export(export / f"{uid}.glb")
+        size = np.asarray(truth[uid])
+        corners = trimesh.creation.box(extents=size).vertices + np.array(
+            [-0.2 + 0.3 * index, -0.05, 0.74 + size[2] / 2 + 0.001]
+        )
+        pixels, _ = camera.project(corners)
+        mask = Image.new("L", (320, 240), 0)
+        ImageDraw.Draw(mask).polygon(
+            [tuple(p) for p in pixels[ConvexHull(pixels).vertices]], fill=255
+        )
+        mask.save(masks / f"{uid}_mask.png")
+        entries.append(
+            {"uid": uid, "shape": {"fpath": f"{uid}.glb"}, "init_rot": [0, 0, 180]}
+        )
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": entries,
+    }
+    return data, export, masks
+
+
+def test_an_object_generated_at_the_wrong_heading_is_turned_to_its_mask(
+    tmp_path: Path,
+) -> None:
+    # Photographed lying away from the camera, generated lying across it.
+    data, export, masks = _scene_of_boxes(
+        tmp_path, {"bar": [0.6, 0.15, 0.15]}, {"bar": [0.05, 0.2, 0.05]}
+    )
+
+    result, report = calibrate_scene(data, export, masks, _CALIBRATION)
+
+    (fit,) = report["objects"]
+    # Without the turn the wide box is squeezed into the tall mask at a
+    # fraction of its size; turned, it keeps the scene's one-third scale.
+    assert fit["heading_offset_deg"] in (90.0, 270.0)
+    assert fit["matches_mask"] is True
+    assert fit["scale"] == pytest.approx(1 / 3, rel=0.05)
+    assert abs(result["rigid_object"][0]["init_rot"][2]) == pytest.approx(90, abs=1e-6)
+    yaml.safe_dump(report)
+
+
+def test_an_object_no_heading_matches_is_reported(tmp_path: Path) -> None:
+    # The post was generated standing but photographed lying across the view:
+    # no turn about the vertical reproduces its mask.
+    data, export, masks = _scene_of_boxes(
+        tmp_path,
+        {"cube": [0.15, 0.15, 0.15], "post": [0.15, 0.6, 0.15]},
+        {"cube": [0.05, 0.05, 0.05], "post": [0.2, 0.05, 0.05]},
+    )
+
+    with pytest.warns(RuntimeWarning, match="cannot reproduce the mask of 'post'"):
+        _, report = calibrate_scene(data, export, masks, _CALIBRATION)
+
+    cube, post = report["objects"]
+    assert (cube["heading_offset_deg"], cube["matches_mask"]) == (0.0, True)
+    # The generated heading is kept and the fit is flagged, not trusted.
+    assert (post["heading_offset_deg"], post["matches_mask"]) == (0.0, False)
 
 
 def test_calibration_requires_a_mask_for_every_object(tmp_path: Path) -> None:
