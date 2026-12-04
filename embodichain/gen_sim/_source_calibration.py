@@ -20,6 +20,11 @@ A single photograph fixes object directions but not metric scale. When the
 source camera and tabletop are known, each observed object is rescaled and
 placed on the tabletop so that its projection reproduces its validated image
 mask. The generated table is resized to the calibrated tabletop.
+
+The fit trusts the generated heading as long as it can reproduce the mask. An
+object whose bounding box cannot be matched at that heading is turned about
+the vertical to the heading that overlaps its mask best; fitting a scale to a
+box the object does not resemble would otherwise return an arbitrary size.
 """
 
 from __future__ import annotations
@@ -29,10 +34,16 @@ import json
 import math
 from pathlib import Path
 from typing import Any
+import warnings
 
 __all__: list[str] = []
 
 _SCHEMA = "embodichain.gensim-source-calibration/v1"
+# A fit reproduces its mask when the projected bounding box differs from the
+# mask's by at most this fraction of the mask's width and height.
+_EXTENT_TOLERANCE = 0.1
+# Headings tried, about the vertical, for an object the generated one fails.
+_HEADING_STEP_DEG = 5
 
 
 def load_source_calibration(path: Path) -> dict[str, Any]:
@@ -123,6 +134,82 @@ def _mask_bbox(path: Path, image_size: tuple[int, int]) -> list[float]:
         (cols.max() + 1) * sx,
         (rows.max() + 1) * sy,
     ]
+
+
+def _mask_overlap(
+    points: Any, camera: _Camera, mask: Path, image_size: tuple[int, int]
+) -> float:
+    """Return the IoU of the mask and the projected convex outline of ``points``."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from scipy.spatial import ConvexHull
+
+    pixels, depth = camera.project(points)
+    if np.any(depth <= 0):
+        return 0.0
+    with Image.open(mask) as image:
+        observed = (
+            np.asarray(image.convert("L").resize(image_size, Image.NEAREST)) > 127
+        )
+    outline = pixels[ConvexHull(pixels).vertices]
+    canvas = Image.new("L", image_size, 0)
+    ImageDraw.Draw(canvas).polygon([tuple(pixel) for pixel in outline], fill=255)
+    drawn = np.asarray(canvas) > 127
+    return float((drawn & observed).sum() / max(1, (drawn | observed).sum()))
+
+
+def _fit_heading(
+    vertices: Any,
+    bbox: list[float],
+    camera: _Camera,
+    surface_z: float,
+    clearance: float,
+    mask: Path,
+    image_size: tuple[int, int],
+) -> tuple[dict[str, Any], Any]:
+    """Fit an object, turning it about the vertical when its heading fails.
+
+    The generated heading is kept while its fit reproduces the mask's bounding
+    box. Otherwise every heading on a regular grid is fitted, and among those
+    that do reproduce the box the one whose projected outline overlaps the
+    mask most is taken. A bounding box alone cannot tell a heading from its
+    mirror image or half turn; the outline can, for an object that is not
+    symmetric.
+
+    Returns:
+        The fit, with ``heading_offset_deg`` and ``matches_mask``, and the
+        rotation applied about the vertical. When no heading matches, the
+        generated heading's fit is returned with ``matches_mask`` false.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    generated = _fit_object(vertices, bbox, camera, surface_z, clearance)
+    best = (generated, np.eye(3), 0.0)
+    if generated["relative_extent_error"] > _EXTENT_TOLERANCE:
+        best_overlap = -1.0
+        for degrees in range(_HEADING_STEP_DEG, 360, _HEADING_STEP_DEG):
+            turn = Rotation.from_euler("z", degrees, degrees=True).as_matrix()
+            turned = vertices @ turn.T
+            fit = _fit_object(turned, bbox, camera, surface_z, clearance)
+            if fit["relative_extent_error"] > _EXTENT_TOLERANCE:
+                continue
+            placed = turned * fit["scale"]
+            placed = placed + np.array(
+                [*fit["position"][:2], surface_z + clearance - placed[:, 2].min()]
+            )
+            overlap = _mask_overlap(placed, camera, mask, image_size)
+            if overlap > best_overlap:
+                best_overlap, best = overlap, (fit, turn, float(degrees))
+    fit, turn, degrees = best
+    return (
+        {
+            **fit,
+            "heading_offset_deg": degrees,
+            "matches_mask": bool(fit["relative_extent_error"] <= _EXTENT_TOLERANCE),
+        },
+        turn,
+    )
 
 
 def _world_vertices(entry: dict[str, Any], export: Path, yaw: Any) -> Any:
@@ -250,13 +337,12 @@ def calibrate_scene(
         "objects": [],
     }
 
-    def oriented(entry: dict[str, Any]) -> list[float]:
+    def oriented(entry: dict[str, Any], turn: Any = None) -> list[float]:
         rotation = Rotation.from_euler(
             _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
         ).as_matrix()
-        return (
-            Rotation.from_matrix(yaw @ rotation).as_euler(_EULER, degrees=True).tolist()
-        )
+        world = yaw @ rotation if turn is None else turn @ yaw @ rotation
+        return Rotation.from_matrix(world).as_euler(_EULER, degrees=True).tolist()
 
     if result.get("articulation"):
         # Exported articulations are native USD roots with a separate proxy
@@ -317,11 +403,27 @@ def calibrate_scene(
         mask = masks / f"{entry['uid']}_mask.png"
         if not mask.is_file():
             raise ValueError(f"No image mask for calibrated object {entry['uid']!r}")
-        bbox = _mask_bbox(mask, tuple(calibration["image_size"]))
-        fit = _fit_object(
-            _world_vertices(entry, export, yaw), bbox, camera, surface_z, clearance
+        image_size = tuple(calibration["image_size"])
+        bbox = _mask_bbox(mask, image_size)
+        fit, turn = _fit_heading(
+            _world_vertices(entry, export, yaw),
+            bbox,
+            camera,
+            surface_z,
+            clearance,
+            mask,
+            image_size,
         )
-        entry["init_rot"] = oriented(entry)
+        if not fit["matches_mask"]:
+            # Its size and pose are then a compromise, not a measurement.
+            warnings.warn(
+                f"Source calibration cannot reproduce the mask of {entry['uid']!r} "
+                f"at any heading (bounding box off by "
+                f"{fit['relative_extent_error']:.0%}); its scale is unreliable.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        entry["init_rot"] = oriented(entry, turn)
         entry["init_pos"] = fit["position"]
         entry["body_scale"] = (
             np.asarray(entry.get("body_scale", [1, 1, 1])) * fit["scale"]
