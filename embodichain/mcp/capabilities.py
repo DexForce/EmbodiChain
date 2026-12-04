@@ -16,8 +16,9 @@
 
 """Serve capability YAMLs as MCP tools on an existing DexSim Runtime session.
 
-``python -m embodichain.lab.sim.dexsim_session.capabilities_mcp --session ID
---capabilities DIR`` offers every ``*.yaml`` in DIR by its ``id``. Attach and
+``python -m embodichain.mcp.capabilities --session ID --capabilities DIR``
+offers every ``*.yaml`` in DIR by its ``id``. It imports no simulation code, so
+it starts in well under a second. Attach and
 command run the capability loader in the World host through ``Session.invoke``;
 step and read results with DexSim's own tools.
 """
@@ -35,7 +36,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from embodichain.lab.sim.dexsim_session.capabilities import load_capability
+import yaml
 
 __all__ = ["create_server", "main"]
 
@@ -64,7 +65,7 @@ def create_server(session: Session, capabilities: Mapping[str, str]) -> MCPServe
     def list_capabilities() -> list[dict[str, Any]]:
         """List the capabilities: id, description, the roles to bind to Scene paths,
         and each command with the roles or numeric fields it takes."""
-        return [_summary(load_capability(path)) for path in capabilities.values()]
+        return [_summary(_read(path)) for path in capabilities.values()]
 
     @server.tool()
     def attach_capability(
@@ -141,6 +142,10 @@ def _summary(cap: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _read(path: str | Path) -> dict[str, Any]:
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+
 def _roles(value: Any) -> set[str]:
     if isinstance(value, str):
         return {value[1:]} if value.startswith("$") else set()
@@ -159,7 +164,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--capabilities", required=True, help="Directory of YAMLs")
     args = parser.parse_args(argv)
     capabilities = {
-        load_capability(path)["id"]: str(path)
+        _read(path)["id"]: str(path.resolve())
         for path in sorted(Path(args.capabilities).glob("*.yaml"))
     }
     with Session.connect(

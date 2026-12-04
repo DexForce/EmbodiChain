@@ -79,7 +79,7 @@ ones a deployment enables.
 The DexPilot plugin in ``embodichain/lab/sim/dexsim_session/dexpilot_plugin``
 serves the capability YAMLs as MCP tools through this server.
 
-.. currentmodule:: embodichain.lab.sim.dexsim_session.capabilities_mcp
+.. currentmodule:: embodichain.mcp.capabilities
 
 .. autosummary::
 
