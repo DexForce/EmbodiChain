@@ -36,7 +36,6 @@ from embodichain.lab.sim.objects import Articulation, ArticulationJointKinematic
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     JointDrivePropertiesCfg,
-    LinkPhysicsOverrideCfg,
     MassPropertiesCfg,
     physics_cfg_for_backend,
     RigidBodyPhysicsCfg,
@@ -302,12 +301,10 @@ def _write_root_pose_with_pending_gpu_selection(
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 @pytest.mark.parametrize("env_ids", [None, [0]], ids=["all", "selected"])
-@pytest.mark.parametrize("operation", ["reset", "root_pose", "qpos"])
 def test_reset_root_and_joint_pose_writes_preserve_physics_state(
     tmp_path: Path,
     device: str,
     env_ids: list[int] | None,
-    operation: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """State restoration publishes link poses without advancing any body."""
@@ -366,53 +363,63 @@ def test_reset_root_and_joint_pose_writes_preserve_physics_state(
         art.set_qpos(changed_qpos, target=False)
         art.set_qpos(changed_qpos, target=True)
         art.set_qvel(changed_qvel, target=False)
-        root_pose = art.get_local_pose().clone()
+        initial_root = art.get_local_pose().clone()
+        root_pose = initial_root.clone()
         cube_pose = cube.get_local_pose().clone()
         cube_velocity = cube.body_data.vel.clone()
-
         expected_qpos = changed_qpos.clone()
         expected_qvel = changed_qvel.clone()
         selected_rows = [0, 1] if env_ids is None else env_ids
-        if operation == "reset":
-            art.reset(env_ids=env_ids)
-            expected_qpos[selected_rows] = initial_angle
-            expected_qvel[selected_rows] = 0.0
-        elif operation == "qpos":
-            expected_qpos[selected_rows] = 0.6
-            art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
-        else:
-            # Binary fractions stay exact when arena offsets are added/subtracted.
-            root_pose[selected_rows, :3] = torch.tensor(
-                [0.25, -0.125, 1.5], device=sim.device
+
+        def assert_state() -> None:
+            torch.testing.assert_close(
+                art.get_local_pose(), root_pose, rtol=0, atol=1e-7
             )
-            if device == "cuda:0" and env_ids is not None:
-                _write_root_pose_with_pending_gpu_selection(
-                    art, root_pose[selected_rows], env_ids, monkeypatch
-                )
-            else:
-                art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
+            torch.testing.assert_close(art.get_qpos(), expected_qpos, rtol=0, atol=1e-7)
+            torch.testing.assert_close(art.get_qvel(), expected_qvel, rtol=0, atol=1e-7)
+            torch.testing.assert_close(cube.get_local_pose(), cube_pose, rtol=0, atol=0)
+            torch.testing.assert_close(
+                cube.body_data.vel, cube_velocity, rtol=0, atol=0
+            )
 
-        torch.testing.assert_close(art.get_local_pose(), root_pose, rtol=0, atol=1e-7)
-        torch.testing.assert_close(art.get_qpos(), expected_qpos, rtol=0, atol=1e-7)
-        torch.testing.assert_close(art.get_qvel(), expected_qvel, rtol=0, atol=1e-7)
-        torch.testing.assert_close(cube.get_local_pose(), cube_pose, rtol=0, atol=0)
-        torch.testing.assert_close(cube.body_data.vel, cube_velocity, rtol=0, atol=0)
+            # Link orientation must be current immediately, without a physics step.
+            angle = expected_qpos[:, 0]
+            quaternion = torch.zeros((2, 4), device=sim.device)
+            quaternion[:, 1] = torch.sin(angle / 2)
+            quaternion[:, 3] = torch.cos(angle / 2)
+            expected_link_pose = torch.eye(4, device=sim.device).repeat(2, 1, 1)
+            expected_link_pose[:, :3, :3] = matrix_from_quat(quaternion)
+            # The hinge has no origin offset, so arm and root frame origins coincide.
+            expected_link_pose[:, :3, 3] = root_pose[:, :3]
+            torch.testing.assert_close(
+                art.get_link_pose("arm", to_matrix=True),
+                expected_link_pose,
+                rtol=0,
+                atol=1e-6,
+            )
 
-        # Link orientation must be current immediately, without a physics step.
-        angle = expected_qpos[:, 0]
-        quaternion = torch.zeros((2, 4), device=sim.device)
-        quaternion[:, 1] = torch.sin(angle / 2)
-        quaternion[:, 3] = torch.cos(angle / 2)
-        expected_link_pose = torch.eye(4, device=sim.device).repeat(2, 1, 1)
-        expected_link_pose[:, :3, :3] = matrix_from_quat(quaternion)
-        # The hinge has no origin offset, so arm and root frame origins coincide.
-        expected_link_pose[:, :3, 3] = root_pose[:, :3]
-        torch.testing.assert_close(
-            art.get_link_pose("arm", to_matrix=True),
-            expected_link_pose,
-            rtol=0,
-            atol=1e-6,
+        new_qpos = torch.tensor([[0.6], [0.7]], device=sim.device)
+        expected_qpos[selected_rows] = new_qpos[selected_rows]
+        art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
+        assert_state()
+
+        # Binary fractions stay exact when arena offsets are added/subtracted.
+        root_pose[selected_rows, :3] = torch.tensor(
+            [0.25, -0.125, 1.5], device=sim.device
         )
+        if device == "cuda:0" and env_ids is not None:
+            _write_root_pose_with_pending_gpu_selection(
+                art, root_pose[selected_rows], env_ids, monkeypatch
+            )
+        else:
+            art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
+        assert_state()
+
+        art.reset(env_ids=env_ids)
+        expected_qpos[selected_rows] = initial_angle
+        expected_qvel[selected_rows] = 0.0
+        root_pose[selected_rows] = initial_root[selected_rows]
+        assert_state()
     finally:
         # Let conftest drain cleanup after this frame releases native facades.
         sim.destroy(exit_process=False)
@@ -1912,37 +1919,8 @@ class BaseArticulationLinkPhysicsTest:
         for link_name in art.link_names:
             assert abs(_link_static_friction(art, link_name) - global_friction) < 1e-3
 
-    def test_link_attrs_override_selected_links(self):
-        """link_attrs should override friction only on matched links."""
-        global_friction = 0.31
-        handle_friction = 0.87
-        cfg = ArticulationCfg(
-            uid="drawer_link_attrs",
-            fpath=self.art_path,
-            asset_physics_mode="overlay",
-            joint_drive_props=JointDrivePropertiesCfg(drive_type="force"),
-            attrs=RigidBodyPhysicsCfg.from_dict(
-                {"material_props": {"static_friction": global_friction}}
-            ),
-            link_attrs={
-                "handle": LinkPhysicsOverrideCfg(
-                    link_names_expr=["handle_xpos"],
-                    attrs=RigidBodyPhysicsCfg.from_dict(
-                        {"material_props": {"static_friction": handle_friction}}
-                    ),
-                ),
-            },
-        )
-        art: Articulation = self.sim.add_articulation(cfg=cfg)
-        self.sim.prepare()
-        assert abs(_link_static_friction(art, "handle_xpos") - handle_friction) < 1e-3
-        for link_name in art.link_names:
-            if link_name == "handle_xpos":
-                continue
-            assert abs(_link_static_friction(art, link_name) - global_friction) < 1e-3
-
-    def test_link_attrs_from_dict(self):
-        """ArticulationCfg.from_dict should parse nested link_attrs."""
+    def test_link_attrs_override_selected_links(self) -> None:
+        """A nested config overrides the handle while every other link inherits friction."""
         cfg = ArticulationCfg.from_dict(
             {
                 "uid": "drawer_link_attrs_dict",
@@ -1960,8 +1938,12 @@ class BaseArticulationLinkPhysicsTest:
         )
         art: Articulation = self.sim.add_articulation(cfg=cfg)
         self.sim.prepare()
-        assert abs(_link_static_friction(art, "handle_xpos") - 0.77) < 1e-3
-        assert abs(_link_static_friction(art, "outer_box") - 0.4) < 1e-3
+        assert {"handle_xpos", "outer_box"} <= set(art.link_names)
+        for link_name in art.link_names:
+            expected = 0.77 if link_name == "handle_xpos" else 0.4
+            assert _link_static_friction(art, link_name) == pytest.approx(
+                expected, abs=1e-3
+            )
 
     def test_set_link_physical_attr_runtime(self):
         """Runtime API should update selected links without affecting others."""

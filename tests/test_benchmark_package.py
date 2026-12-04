@@ -24,19 +24,38 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 import pytest
+from filelock import FileLock
 from packaging.requirements import Requirement
 
 pytestmark = pytest.mark.no_sim
 
 
 @pytest.fixture(scope="module")
-def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """Build from isolated sources and install without changing the Python env."""
+def installed_benchmark(
+    tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config
+) -> Path:
+    """Share a completed wheel installation among this pytest run's local workers."""
+    run_root = tmp_path_factory.getbasetemp()
+    if hasattr(pytestconfig, "workerinput"):
+        run_root = run_root.parent
+    installation = run_root / "benchmark-wheel-install"
+    with FileLock(run_root / "benchmark-wheel.lock"):
+        if not installation.exists():
+            workspace = Path(
+                tempfile.mkdtemp(prefix="installed-benchmark-", dir=run_root)
+            )
+            target = _install_benchmark(workspace)
+            # Publish only a completed venv. Its scripts retain their original shebangs.
+            installation.symlink_to(target, target_is_directory=True)
+        return installation.resolve()
+
+
+def _install_benchmark(workspace: Path) -> Path:
     root = Path(__file__).resolve().parents[1]
-    workspace = tmp_path_factory.mktemp("installed_benchmark")
     source = workspace / "source"
     source.mkdir()
     for name in (
@@ -180,15 +199,15 @@ def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
         timeout=120,
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    return target, source
+    # All probes must work after the isolated build tree has been removed.
+    shutil.rmtree(source)
+    return target
 
 
 def test_installed_suites_and_cli_work_without_source_checkout(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
-    target, source = installed_benchmark
-    # Prove resources are loaded from the wheel even when its build tree is gone.
-    shutil.rmtree(source)
+    target = installed_benchmark
     script = r"""
 import ast
 import importlib.abc
@@ -320,10 +339,10 @@ print("installed benchmark suites and CLI passed")
 
 
 def test_installed_solver_entry_point_and_core_dependency_boundary(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """Discover optional adapters without eagerly importing models or the SDK."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     script = r"""
 import importlib.abc
 from importlib import metadata
@@ -376,10 +395,10 @@ assert dexsim.get_world_num() == 0
 
 
 def test_installed_policy_components_work_without_source_or_simulator(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """The wheel supplies the composed learning API without importing native code."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     repository = Path(__file__).resolve().parents[1]
     script = r"""
 import importlib.abc
@@ -431,10 +450,10 @@ assert not any(name.startswith(('dexsim', 'embodichain.lab')) for name in sys.mo
 
 
 def test_installed_assembly_functors_and_defaults_have_task_ownership(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """Installed task components resolve their packaged defaults without a checkout."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     script = r"""
 from pathlib import Path
 from types import SimpleNamespace
@@ -462,10 +481,10 @@ torch.testing.assert_close(assembly_milestone_reward(env,None,None,{},[1.,0.,2.,
 
 
 def test_bundled_vlp16_entry_point_accepts_yaml(
-    installed_benchmark: tuple[Path, Path],
+    installed_benchmark: Path,
 ) -> None:
     """Decode the nominal firing order from a real, non-editable installation."""
-    target, source = installed_benchmark
+    target = installed_benchmark
     python = target / "bin/python"
     run_dir = target.parent
     completed = subprocess.run(

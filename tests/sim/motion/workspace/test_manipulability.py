@@ -224,7 +224,7 @@ class TestAnalyzerManipulability:
         analyzer = WorkspaceAnalyzer(robot=self.robot, config=cfg, sim_manager=self.sim)
         return analyzer.analyze(num_samples=100, force_recompute=True), analyzer
 
-    def test_scores_aligned_and_positive(self):
+    def test_default_manipulability_scores_and_statistics(self):
         results, analyzer = self._analyze()
         scores = results.get("manipulability_scores")
         assert scores is not None
@@ -233,12 +233,14 @@ class TestAnalyzerManipulability:
         assert float(scores.mean()) > 0.0
         assert analyzer.manipulability_scores is not None
 
-    def test_metrics_contain_true_aggregates(self):
-        results, _ = self._analyze()
         manip = results["metrics"].get("manipulability")
         assert manip is not None
         assert manip["mean_manipulability"] > 0.0
         assert manip["max_manipulability"] >= manip["min_manipulability"]
+        # Default ManipulabilityConfig has compute_isotropy=True; the
+        # documented condition statistics must actually be produced.
+        assert manip["mean_condition"] >= 1.0
+        assert manip["std_condition"] >= 0.0
 
     def test_disabled_metric_skips_scores(self):
         results, analyzer = self._analyze(
@@ -246,14 +248,6 @@ class TestAnalyzerManipulability:
         )
         assert "manipulability_scores" not in results
         assert analyzer.manipulability_scores is None
-
-    def test_isotropy_condition_stats_honored(self):
-        results, _ = self._analyze()
-        manip = results["metrics"]["manipulability"]
-        # Default ManipulabilityConfig has compute_isotropy=True; the
-        # documented condition statistics must actually be produced.
-        assert manip["mean_condition"] >= 1.0
-        assert manip["std_condition"] >= 0.0
 
     def test_cache_hit_repairs_entry_from_different_metric_config(self, tmp_path):
         from embodichain.lab.sim.motion.workspace.configs.cache_config import (
