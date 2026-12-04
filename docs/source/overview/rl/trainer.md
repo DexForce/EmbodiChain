@@ -15,7 +15,8 @@ This module implements the main RL training loop, logging management, and event-
     - `algorithm`: RL algorithm object.
     - `env`/`eval_env`: Training and evaluation environments.
     - `writer`: TensorBoard logger.
-    - `event_manager`/`eval_event_manager`: Event managers.
+    - `env.event_manager`/`eval_env.event_manager`: Environment-owned event managers
+      on hosts that support events.
     - `global_step`, `ret_window`, `len_window`: Training statistics.
 
 ## Main Methods
@@ -40,8 +41,11 @@ requirements differ. `train-rl` selects between them through each algorithm's
 `RolloutKind`.
 
 ## Event Management
-- Supports custom events (e.g., environment randomization, data logging) injected via EventManager.
-- Events can be executed by interval/step/trigger, enabling flexible extension.
+- Training and evaluation events are installed through each environment's
+  `add_events()` lifecycle. Enabling events requires a host that supports it.
+- The environment runs startup, reset, and interval events. Newly added startup
+  events run immediately; reset and interval events participate in subsequent
+  resets and steps.
 
 ## Logging and Monitoring
 - Supports TensorBoard and WandB logging, automatically records reward, episode length, loss, sampling speed, etc.
@@ -49,7 +53,13 @@ requirements differ. `train-rl` selects between them through each algorithm's
 
 ## Usage Example
 ```python
-trainer = Trainer(policy, env, algorithm, buffer_size, batch_size, writer, ...)
+trainer = Trainer(
+    policy=policy,
+    env=env,
+    algorithm=algorithm,
+    buffer_size=buffer_size,
+    writer=writer,
+)
 trainer.train(total_steps)
 trainer.save_checkpoint()
 ```
@@ -58,7 +68,11 @@ trainer.save_checkpoint()
 - Custom event modules can be implemented for environment reset, data collection, evaluation, etc.
 - Supports multi-environment parallelism and distributed training.
 - Training process can be flexibly adjusted via config files.
-- The current trainer uses a shared rollout `TensorDict` with uniform `[N, T + 1]` layout: collector writes policy-side fields, `EmbodiedEnv` writes environment-side step fields through `set_rollout_buffer()`, and algorithms consume the valid first `T` steps through `transition_view()`.
+- The collector owns the training rollout `TensorDict` with `[N, T + 1]` layout
+  and writes policy and environment transitions. Algorithms consume the valid
+  first `T` steps through `transition_view()`. Native environments borrow previous
+  action/done views during collection; explicitly bound environment buffers retain
+  their separate recording path. Minibatch size belongs to the algorithm config.
 
 ## Practical Tips
 - It is recommended to perform periodic evaluation and model saving to prevent loss of progress during training.

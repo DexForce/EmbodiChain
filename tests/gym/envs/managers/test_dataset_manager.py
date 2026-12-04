@@ -18,9 +18,11 @@ from __future__ import annotations
 
 from embodichain.lab.gym.envs.episode_context import EpisodeContext
 
+import json
 import threading
 from collections import deque
-from types import SimpleNamespace
+from pathlib import Path
+from types import MethodType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -28,7 +30,7 @@ import pytest
 import torch
 
 from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
-from embodichain.lab.gym.envs.managers.cfg import DatasetFunctorCfg
+from embodichain.lab.gym.envs.managers.cfg import DatasetFunctorCfg, EventCfg
 from embodichain.lab.gym.envs.managers.dataset_manager import DatasetManager
 from embodichain.lab.gym.envs.managers.record import (
     record_camera_data,
@@ -452,6 +454,80 @@ def test_discard_reset_clears_camera_frames_without_saving() -> None:
 
     recorder.save_and_clear.assert_not_called()
     assert recorder._frames_list[0] == []
+
+
+@pytest.mark.parametrize("late_attachment", [False, True])
+def test_camera_commit_rechecks_dataset_callback_eligibility(
+    tmp_path, monkeypatch, late_attachment: bool
+) -> None:
+    """Camera commits retain live eligibility and own metadata before reset."""
+    from embodichain.lab.gym.envs.managers import record
+
+    env, manager = make_env_for_episode_selection(
+        save_failed_episodes=True, successful_env_ids=[]
+    )
+    rgb = torch.arange(3, dtype=torch.uint8).reshape(3, 1, 1, 1).expand(3, 2, 2, 4)
+    camera = SimpleNamespace(
+        group_ids=(1,), update=lambda **kwargs: None, get_data=lambda: {"color": rgb}
+    )
+    env.device = torch.device("cpu")
+    env.sim = SimpleNamespace(
+        add_sensor=lambda **kwargs: camera, render_camera_group=lambda groups: None
+    )
+    env.add_camera_group_id = lambda group: None
+    env.add_events = MethodType(EmbodiedEnv.add_events, env)
+
+    def write_video(frames, directory, name, fps):
+        assert np.all(frames[0] == 0)
+        (Path(directory) / (name + ".mp4")).write_bytes(b"video")
+
+    monkeypatch.setattr(record, "images_to_video", write_video)
+
+    def attach_camera():
+        env.add_events(
+            {
+                "camera": EventCfg(
+                    func=record_camera_data,
+                    mode="interval",
+                    params={"name": "camera", "save_path": str(tmp_path)},
+                )
+            }
+        )
+        recorder = env.event_manager.get_functor_cfg("camera").func
+        recorder(env, None, name="camera")
+
+    if not late_attachment:
+        attach_camera()
+    with env.episode_context.check("initial", [1]) as finish:
+        finish(accepted=False)
+
+    def save_and_reject(mode, env_ids):
+        assert env_ids.tolist() == [2, 0]
+        if late_attachment:
+            attach_camera()
+        with env.episode_context.check("dataset", [0, 2]) as finish:
+            finish(accepted=[True, False], metadata={"receipt": "saved"})
+
+    manager.apply = save_and_reject
+    EmbodiedEnv._before_episode_reset(env, [2, 0, 1])
+    recorder = env.event_manager.get_functor_cfg("camera").func
+    assert recorder._receipts == {(0, 0, "recording"): 1}
+    assert not any(recorder._frames_list)
+    recorder.finalize()
+
+    env.episode_context._begin_episode([0, 1, 2])
+    env.episode_context._finish_initialization([0, 1, 2])
+    sidecars = list(tmp_path.rglob("*.json"))
+    assert len(sidecars) == 1
+    metadata = json.loads(sidecars[0].read_text())["episode_context"]
+    assert metadata["env_id"] == 0
+    assert metadata["episode"] == 0
+    assert metadata["recordable"] is True
+    assert metadata["sources"]["dataset"] == {
+        "accepted": True,
+        "metadata": {"receipt": "saved"},
+    }
+    assert len(list(tmp_path.rglob("*.mp4"))) == 1
 
 
 def test_pending_discard_attempts_every_camera_and_clears_trajectory() -> None:

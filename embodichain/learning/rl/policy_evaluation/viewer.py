@@ -37,6 +37,7 @@ from dexsim.kit.motion_policy import (
 from dexsim.kit.motion_policy.controls import KeyboardControls, print_controls
 from dexsim.kit.motion_policy.types import EnvironmentStep
 
+from embodichain.learning.rl._module_modes import _restore_module_modes
 from embodichain.learning.rl.evaluation import (
     _terminal_episode_outcome,
     convert_policy_action_for_env,
@@ -78,11 +79,15 @@ class EmbodiChainTaskPolicyAdapter:
     def __init__(self, policy: torch.nn.Module, device: torch.device):
         self.policy = policy
         self.device = device
-        self._previous_training = policy.training
+        self._previous_modes: list[tuple[torch.nn.Module, bool]] | None = None
 
     def setup(self, context: PolicyContext) -> None:
         """Select deterministic inference for this evaluation."""
         del context
+        if self._previous_modes is None:
+            self._previous_modes = [
+                (module, module.training) for module in self.policy.modules()
+            ]
         self.policy.eval()
 
     def reset(self, frame: EvaluationFrame) -> None:
@@ -108,8 +113,10 @@ class EmbodiChainTaskPolicyAdapter:
         return {}
 
     def close(self) -> None:
-        """Restore the Policy mode used before evaluation."""
-        self.policy.train(self._previous_training)
+        """Restore each module's mode from before evaluation, once."""
+        if self._previous_modes is not None:
+            _restore_module_modes(self._previous_modes)
+            self._previous_modes = None
 
 
 class EmbodiChainTaskEnvironment:

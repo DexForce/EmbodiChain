@@ -204,6 +204,7 @@ class NmgOnnxAdapter(PlannerAdapter):
         model_path = str(Path(str(values["onnx_model_path"])).expanduser())
         providers = values.get("onnx_providers")
         planner_cfg = NeuralPlannerCfg(
+            planner_type=self.motion_policy_planner,
             robot_uid=self.context.robot.uid,
             onnx_model_path=model_path,
             control_part=self.context.control_part,
