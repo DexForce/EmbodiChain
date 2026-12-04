@@ -173,9 +173,13 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
         "/platform": _Body((0.0, 0.5, 0.05), (0.2, 0.2, 0.1)),
     }
     hub = Mock()
+    hub.status.return_value = {"controller_id": "ctl_1"}
     monkeypatch.setattr(session_control, "control_hub", lambda context: hub)
     capabilities.run(
-        SimpleNamespace(scene=SimpleNamespace(get=bodies.__getitem__)),
+        SimpleNamespace(
+            scene=SimpleNamespace(get=bodies.__getitem__),
+            extensions={capabilities._ATTACHED_KEY: {"arm": ("ctl_1", "pick")}},
+        ),
         action="command",
         capability=str(path),
         robot="arm",
@@ -189,6 +193,42 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
     # Top face at 0.1 m, half the cube's height above it, plus the clearance.
     np.testing.assert_allclose(target[:3, 3], [0.0, 0.5, 0.1 + 0.025 + 0.01])
     np.testing.assert_allclose(target[:3, :3], np.eye(3))
+
+
+def test_commands_reach_only_the_capability_that_attached(tmp_path, monkeypatch):
+    from dexsim.kit.motion_policy import session_control
+
+    path = _write(tmp_path, _PICK, "actor.onnx")
+    hub = Mock()
+    hub.attach.return_value = {"controller_id": "ctl_1"}
+    hub.status.return_value = {"controller_id": "ctl_1"}
+    monkeypatch.setattr(session_control, "control_hub", lambda context: hub)
+    context = SimpleNamespace(scene=None, extensions={})
+    command = dict(
+        capability=str(path),
+        robot="arm",
+        command="velocity",
+        values={"vx": 0.1, "vy": 0.0},
+    )
+    with pytest.raises(ValueError, match="attached without capability 'pick'"):
+        capabilities.run(context, action="command", **command)
+    with pytest.raises(ValueError, match="action must be"):
+        capabilities.run(context, action="detach", capability=str(path), robot="arm")
+    hub.command.assert_not_called()
+
+    capabilities.run(
+        context,
+        action="attach",
+        capability=str(path),
+        robot="arm",
+        bindings={"object": "/cube"},
+    )
+    capabilities.run(context, action="command", **command)
+    hub.command.assert_called_once_with("arm", {"command": [0.1, 0.0]})
+    # A controller attached again under another id no longer matches.
+    hub.status.return_value = {"controller_id": "ctl_2"}
+    with pytest.raises(ValueError, match="runs ctl_2"):
+        capabilities.run(context, action="command", **command)
 
 
 @pytest.mark.parametrize(
