@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from dexsim.runtime import SessionContext
     from dexsim.scene import Scene
 
+_ATTACHED_KEY = "embodichain.capabilities.attached"
+
 __all__ = [
     "attach_capability",
     "capability_controls",
@@ -179,14 +181,25 @@ def run(
     """
     from dexsim.kit.motion_policy.session_control import control_hub
 
+    if action not in ("attach", "command"):
+        raise ValueError(f"action must be 'attach' or 'command', not {action!r}")
     cap = load_capability(capability)
     bindings = bindings or {}
+    hub = control_hub(context)
+    attached = context.extensions.setdefault(_ATTACHED_KEY, {})
     if action == "attach":
-        return attach_capability(control_hub(context), robot, cap, bindings)
+        info = attach_capability(hub, robot, cap, bindings)
+        attached[robot] = (info["controller_id"], cap["id"])
+        return info
+    controller_id = hub.status(robot)["controller_id"]
+    if attached.get(robot) != (controller_id, cap["id"]):
+        raise ValueError(
+            f"{robot!r} runs {controller_id} attached without capability {cap['id']!r}"
+        )
     controls = _ground_support(
         context.scene, capability_controls(cap, command, bindings, values)
     )
-    return control_hub(context).command(robot, controls)
+    return hub.command(robot, controls)
 
 
 def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:

@@ -30,7 +30,7 @@ import argparse
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -181,11 +181,22 @@ def _summary(cap: Mapping[str, Any]) -> dict[str, Any]:
 def _scan(directory: Path, data: Path) -> dict[str, Path]:
     """Capability YAMLs by id; a prepared copy in ``data`` replaces its template.
     Other YAMLs (Policy Specs) are skipped."""
+    return _capabilities(directory.glob("*.yaml")) | _capabilities(
+        data.glob("*/*.yaml")
+    )
+
+
+def _capabilities(paths: Iterable[Path]) -> dict[str, Path]:
     found = {}
-    for path in [*sorted(directory.glob("*.yaml")), *sorted(data.glob("*/*.yaml"))]:
+    for path in sorted(paths):
         cap = _read(path)
-        if isinstance(cap, dict) and ("entrypoint" in cap or "spec" in cap):
-            found[cap["id"]] = path.resolve()
+        if not (isinstance(cap, dict) and ("entrypoint" in cap or "spec" in cap)):
+            continue
+        if cap["id"] in found:
+            raise ToolError(
+                f"capability {cap['id']!r} is in both {found[cap['id']]} and {path}"
+            )
+        found[cap["id"]] = path.resolve()
     return found
 
 
@@ -212,7 +223,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--data-directory",
         default=Path(
-            os.environ.get("EMBODICHAIN_DATA_ROOT", Path.home() / ".cache/embodichain_data")
+            os.environ.get(
+                "EMBODICHAIN_DATA_ROOT", Path.home() / ".cache/embodichain_data"
+            )
         )
         / "capabilities",
         help="Where prepare_capability writes models and prepared YAMLs",
