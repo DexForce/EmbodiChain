@@ -309,7 +309,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 start_arm_qpos,
                 context.env_ids,
                 route,
-                collision_checker=self.motion_generator,
+                collision_checker=self.screening_checker,
             )
 
         hand_commands = (hand_open_qpos, hand_grasp_qpos)

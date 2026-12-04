@@ -330,6 +330,7 @@ def _canonical_value(value: object) -> object:
         from embodichain.lab.sim.atomic_skills.primitives.open_door import (
             OpenDoorOptions,
         )
+        from embodichain.lab.sim.atomic_skills.policies import MotionPolicy
 
         inactive_additions = (
             (PickUpOptions, "approach_waypoint_spacing", None),
@@ -341,6 +342,8 @@ def _canonical_value(value: object) -> object:
             (HandOverOptions, "screen_downstream_targets", False),
             (PlaceOptions, "approach_waypoint_spacing", None),
             (HandOverOptions, "downstream_object_target_poses", ()),
+            (MotionPolicy, "exclude_touched_obstacles", False),
+            (MotionPolicy, "dynamic_obstacle_fallback", False),
         )
         for option_type, name, inactive in inactive_additions:
             if isinstance(value, option_type) and getattr(value, name) == inactive:

@@ -310,6 +310,34 @@ class CompletePlanBuilder(Protocol):
         ...
 
 
+class _ScreeningWorld:
+    """Joint-sample validity against the planning world one invocation sees."""
+
+    supports_joint_trajectory_validation = True
+    dynamic_collision_entity_ids: tuple[str, ...] = ()
+
+    def __init__(
+        self,
+        generator: Any,
+        obstacle_poses: Mapping[str, torch.Tensor],
+        disabled_obstacles: tuple[str, ...],
+    ) -> None:
+        self._generator = generator
+        self._obstacle_poses = obstacle_poses
+        self._disabled_obstacles = disabled_obstacles
+
+    def validate_joint_trajectory(
+        self, trajectory: torch.Tensor, *, control_part: str
+    ) -> torch.Tensor:
+        """Check ``(B, T, D)`` joint samples against the invocation's world."""
+        return self._generator.validate_joint_trajectory(
+            trajectory,
+            control_part=control_part,
+            obstacle_poses=self._obstacle_poses,
+            disabled_obstacles=self._disabled_obstacles,
+        )
+
+
 class AtomicSkill(Generic[GoalT, OptionsT], ABC):
     """Side-effect-free planner for one semantically meaningful robot skill.
 
@@ -635,11 +663,16 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
                 )
             self._validate_segment_motion_recovery(request, context)
         prepared = self._prepare_request(request, context)
-        plan = (
-            (self._plan if planner is None else planner)(prepared, context)
-            if nominal_source is None
-            else self._plan_from_nominal(prepared, context, nominal_source)
-        )
+        # Candidate screens inside the plan check the world this plan sees.
+        self._screening_world = self._screening_checker(prepared, context)
+        try:
+            plan = (
+                (self._plan if planner is None else planner)(prepared, context)
+                if nominal_source is None
+                else self._plan_from_nominal(prepared, context, nominal_source)
+            )
+        finally:
+            self._screening_world = None
         if not isinstance(plan, SkillPlan):
             raise TypeError("AtomicSkill._plan() must return an SkillPlan.")
         return replace(
@@ -928,14 +961,90 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
             device=context.robot.qpos.device,
             dtype=context.robot.qpos.dtype,
         )
+        disabled: tuple[str, ...] = ()
+        if request.motion_policy.exclude_touched_obstacles:
+            disabled = tuple(
+                sorted(self._touched_entities(request, context).intersection(poses))
+            )
         policy = replace(
             request.motion_policy,
             plan_opts=self.motion_generator.bind_collision_world(
                 request.motion_policy.plan_opts,
                 obstacle_poses=poses,
+                **({"disabled_obstacles": disabled} if disabled else {}),
+                **(
+                    {"fallback": True}
+                    if request.motion_policy.dynamic_obstacle_fallback
+                    else {}
+                ),
             ),
         )
         return replace(request, motion_policy=policy)
+
+    @property
+    def screening_checker(self) -> Any:
+        """Joint-sample checker for candidate screens of the plan in progress."""
+        world = getattr(self, "_screening_world", None)
+        return self.motion_generator if world is None else world
+
+    def _screening_checker(
+        self,
+        request: ResolvedSkillRequest[GoalT, OptionsT],
+        context: PlanningContext,
+    ) -> Any:
+        """Return the joint-sample checker candidate screens should use.
+
+        The motion generator itself screens against a static planning world.
+        With dynamic collision entities and
+        :attr:`MotionPolicy.exclude_touched_obstacles`, screens check the same
+        world the plan will see: live obstacle poses without the entities this
+        invocation touches. Otherwise the motion generator is returned and
+        screens skip a world that contains dynamic entities, as before.
+        """
+        generator = self.motion_generator
+        if (
+            not request.motion_policy.exclude_touched_obstacles
+            or not getattr(generator, "dynamic_collision_entity_ids", ())
+            or getattr(generator, "supports_joint_trajectory_validation", False)
+            is not True
+        ):
+            return generator
+        poses = context.scene.collision_obstacle_poses(
+            batch_size=context.batch_size,
+            device=context.robot.qpos.device,
+            dtype=context.robot.qpos.dtype,
+        )
+        disabled = tuple(
+            sorted(self._touched_entities(request, context).intersection(poses))
+        )
+        return _ScreeningWorld(generator, poses, disabled)
+
+    def _touched_entities(
+        self,
+        request: ResolvedSkillRequest[GoalT, OptionsT],
+        context: PlanningContext,
+    ) -> set[str]:
+        """Return the scene entities this invocation may touch.
+
+        These are the objects its endpoints hold, the goal's object and the
+        entities its goal refers to, without those the goal must keep clear of.
+        """
+        touched = set(self._scene_dependencies(request))
+        goal_object = getattr(
+            getattr(request.goal, "semantics", None), "entity_id", None
+        )
+        if isinstance(goal_object, str):
+            touched.add(goal_object)
+        for endpoint in request.binding.endpoints:
+            key = endpoint.task_state_key
+            if key is None:
+                continue
+            held = context.task.get_held_object(key)
+            if held is not None and bool(context.task.held_object_mask(key).any()):
+                entity_id = held.semantics.entity_id
+                if entity_id is not None:
+                    touched.add(entity_id)
+        return touched.difference(getattr(request.goal, "keep_clear", ()))
 
     def _bind_held_objects(
         self,

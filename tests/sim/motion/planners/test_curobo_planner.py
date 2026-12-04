@@ -3511,3 +3511,34 @@ def test_a_held_object_that_blocks_the_motion_is_planned_without():
         None, [], torch.zeros(1, 6), backends, CuroboPlanOptions(), None
     )
     assert events == ["plan without"]
+
+
+def test_dynamic_obstacles_are_switched_per_plan():
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        world=SimpleNamespace(dynamic_obstacle_names=["can", "pot"], multi_env=False)
+    )
+    planner._dynamic_obstacle_shapes = lambda name: [(f"{name}_0", None)]
+    calls = []
+    checker = SimpleNamespace(
+        enable_obstacle=lambda name, enable, env_idx: calls.append((name, enable))
+    )
+    backend = SimpleNamespace(
+        planner=SimpleNamespace(scene_collision_checker=checker),
+        batch_size=1,
+        control_part="right_arm",
+        disabled_obstacles=frozenset(),
+    )
+
+    planner._switch_dynamic_obstacles(backend, ())
+    assert calls == []
+    planner._switch_dynamic_obstacles(backend, ("can",))
+    assert calls == [("can_0", False), ("pot_0", True)]
+    calls.clear()
+    planner._switch_dynamic_obstacles(backend, ("can",))
+    assert calls == []
+    # A later plan that leaves nothing out checks the object again.
+    planner._switch_dynamic_obstacles(backend, ())
+    assert calls == [("can_0", True), ("pot_0", True)]
+    with pytest.raises(ValueError, match="not configured"):
+        planner._switch_dynamic_obstacles(backend, ("table",))

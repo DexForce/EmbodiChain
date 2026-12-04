@@ -1901,3 +1901,67 @@ def test_held_object_is_bound_for_motion_generation_only() -> None:
     generator.supports_held_objects = False
     assert AtomicSkill._bind_held_objects(skill, request, context) is request
     assert len(calls) == 1
+
+
+def test_touched_obstacles_are_left_out_only_on_request() -> None:
+    from types import SimpleNamespace
+
+    @dataclass(frozen=True)
+    class _Policy:
+        exclude_touched_obstacles: bool
+        dynamic_obstacle_fallback: bool = False
+        plan_opts: object = None
+        strategy: str = "motion_gen"
+
+    @dataclass(frozen=True)
+    class _Request:
+        binding: object
+        motion_policy: _Policy
+        goal: object
+
+    bound = []
+
+    def bind(plan_opts, **kwargs):
+        bound.append(kwargs)
+        return "bound"
+
+    held = SimpleNamespace(semantics=SimpleNamespace(entity_id="can", affordance=None))
+    poses = {name: torch.eye(4)[None] for name in ("can", "pot", "box", "cup")}
+    context = SimpleNamespace(
+        batch_size=1,
+        robot=SimpleNamespace(qpos=torch.zeros(1, 6)),
+        task=SimpleNamespace(
+            get_held_object=lambda key: held,
+            held_object_mask=lambda key: torch.tensor([True]),
+        ),
+        scene=SimpleNamespace(collision_obstacle_poses=lambda **kwargs: poses),
+    )
+    skill = SimpleNamespace(
+        motion_generator=SimpleNamespace(
+            supports_held_objects=False, bind_collision_world=bind
+        ),
+        _uses_collision_world=lambda request, context: True,
+        _scene_dependencies=lambda request: ("pot", "box"),
+    )
+    skill._bind_held_objects = lambda request, context: request
+    skill._touched_entities = lambda request, context: AtomicSkill._touched_entities(
+        skill, request, context
+    )
+    endpoint = SimpleNamespace(task_state_key="right_eef")
+    request = _Request(
+        binding=SimpleNamespace(endpoints=(endpoint,)),
+        motion_policy=_Policy(exclude_touched_obstacles=True),
+        goal=SimpleNamespace(keep_clear=("pot",)),
+    )
+
+    AtomicSkill._prepare_request(skill, request, context)
+    # The held can and the box the goal refers to; the pot stays clear.
+    assert bound[-1]["disabled_obstacles"] == ("box", "can")
+    assert "fallback" not in bound[-1]
+
+    AtomicSkill._prepare_request(
+        skill,
+        replace(request, motion_policy=_Policy(False, dynamic_obstacle_fallback=True)),
+        context,
+    )
+    assert "disabled_obstacles" not in bound[-1] and bound[-1]["fallback"] is True

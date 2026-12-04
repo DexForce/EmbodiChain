@@ -1900,12 +1900,25 @@ def _bind_deployment(
             if cfg.binding.get("reference_obstacles", False)
             else set()
         )
+        used_obstacles = cfg.binding.get("used_object_obstacles", False)
+        if used_obstacles and not policy.get("motion", {}).get(
+            "exclude_touched_obstacles", False
+        ):
+            raise ValueError(
+                "used_object_obstacles requires the execution policy's "
+                "motion.exclude_touched_obstacles, or every call would plan "
+                "around the objects it handles"
+            )
         for declaration in semantic_scene["rigid_objects"]:
             if (
                 declaration["simulation_uid"] == "table"
                 or declaration["entity_id"] in beside_only
             ):
                 declaration["collision_role"] = "static"
+            elif used_obstacles:
+                # The objects the plan uses move, so their poses are updated
+                # for every plan; each call leaves out the ones it touches.
+                declaration["collision_role"] = "dynamic"
         for native, entry in entries.items():
             if native in used or native in articulation_uids:
                 continue

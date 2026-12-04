@@ -619,6 +619,20 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
                         if dynamic_obstacle_ids
                         else None
                     ),
+                    **(
+                        {
+                            "disabled_obstacles": tuple(
+                                sorted(
+                                    self._touched_entities(
+                                        request, context
+                                    ).intersection(dynamic_obstacle_ids)
+                                )
+                            )
+                        }
+                        if request.motion_policy.exclude_touched_obstacles
+                        and dynamic_obstacle_ids
+                        else {}
+                    ),
                 )
                 if not validity.all():
                     invalid = (~validity).nonzero()

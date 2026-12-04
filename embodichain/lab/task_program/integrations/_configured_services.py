@@ -1060,8 +1060,20 @@ class _RelativePlaceLowerer(RegisteredSemanticLowerer):
             raise ValueError(
                 "Relative Place held-object transform must match the planning batch."
             )
+        from embodichain.compute.geometry.directional import (
+            DIRECTIONAL_RELATION_AXES,
+        )
+
+        # A side relation leaves the reference where it is: the placement
+        # moves beside it without touching it.
+        keep_clear = (
+            (route.reference_entity_id,)
+            if route.relation in DIRECTIONAL_RELATION_AXES
+            else ()
+        )
         return SemanticLowering(
             goal=PlaceGoal(
+                keep_clear=keep_clear,
                 xpos=SceneEntityPose(
                     route.reference_entity_id,
                     relative_pose=object_to_eef,
@@ -1071,7 +1083,7 @@ class _RelativePlaceLowerer(RegisteredSemanticLowerer):
                         if option_template.preserve_current_object_orientation
                         else None
                     ),
-                )
+                ),
             ),
             registered_effect=RegisteredSemanticEffect(
                 effect_kind=SemanticEffectKind.RELEASE,

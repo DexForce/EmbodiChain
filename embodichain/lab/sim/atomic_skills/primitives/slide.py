@@ -376,7 +376,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                 start_arm_qpos,
                 context.env_ids,
                 route,
-                collision_checker=self.motion_generator,
+                collision_checker=self.screening_checker,
             )
 
         grasp_sample = sample_link_grasp(

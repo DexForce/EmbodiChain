@@ -782,6 +782,20 @@ class CuroboPlanOptions(PlanOptions):
     dynamic_obstacle_poses: dict[str, torch.Tensor] | None = None
     """World poses ``(B, 4, 4)`` keyed by canonical dynamic-obstacle ID."""
 
+    disabled_obstacles: tuple[str, ...] = ()
+    """Dynamic obstacles left out of this plan, such as the objects it touches.
+
+    Every other configured dynamic obstacle is checked; a later plan without
+    them checks them again.
+    """
+
+    dynamic_obstacle_fallback: bool = False
+    """Plan once more without any dynamic obstacle when the plan fails.
+
+    The retried plan records every dynamic obstacle in
+    :attr:`disabled_obstacles`, so later validation of its samples agrees.
+    """
+
     max_attempts: int | None = None
     """Per-plan override of ``CuroboPlannerCfg.max_attempts``."""
 
@@ -1217,6 +1231,7 @@ class CuroboPlanner(BasePlanner):
         *,
         control_part: str,
         obstacle_poses: Mapping[str, torch.Tensor] | None = None,
+        disabled_obstacles: tuple[str, ...] = (),
     ) -> torch.Tensor:
         """Validate every supplied joint sample with cuRobo collision models.
 
@@ -1231,6 +1246,7 @@ class CuroboPlanner(BasePlanner):
             trajectory: Joint positions with shape ``(B, T, D)``.
             control_part: Configured part whose joint order the samples use.
             obstacle_poses: Current world poses for configured dynamic obstacles.
+            disabled_obstacles: Dynamic obstacles left out of the check.
 
         Returns:
             A boolean ``(B, T)`` mask on the trajectory device.
@@ -1292,6 +1308,8 @@ class CuroboPlanner(BasePlanner):
                     backend,
                     base_pose_inv,
                 )
+        if dynamic_ids:
+            self._switch_dynamic_obstacles(backend, disabled_obstacles)
 
         if backend.collision_checker is None:
             checker_cfg = self._bindings.RobotCollisionCheckerCfg.load_from_config(
@@ -1630,7 +1648,25 @@ class CuroboPlanner(BasePlanner):
             self.update_dynamic_obstacles(
                 options.dynamic_obstacle_poses, backend, sim_base_pose_inv
             )
+            self._switch_dynamic_obstacles(backend, options.disabled_obstacles)
         held = self._held_object_payload(options, control_part, start)
+        result = self._plan_carrying(
+            held, target_states, start, backends, options, sim_base_pose_inv
+        )
+        dynamic_names = tuple(self.cfg.world.dynamic_obstacle_names)
+        if (
+            not options.dynamic_obstacle_fallback
+            or bool(torch.as_tensor(result.success).all())
+            or set(dynamic_names) <= set(options.disabled_obstacles)
+        ):
+            return result
+        logger.log_warning(
+            f"cuRobo could not plan for '{control_part}' around the dynamic "
+            "obstacles; planning without them."
+        )
+        options.disabled_obstacles = tuple(sorted(dynamic_names))
+        for backend in backends.values():
+            self._switch_dynamic_obstacles(backend, options.disabled_obstacles)
         return self._plan_carrying(
             held, target_states, start, backends, options, sim_base_pose_inv
         )
@@ -1740,6 +1776,37 @@ class CuroboPlanner(BasePlanner):
             error = self._detach_payload(carrying.pop())
             if error is not None:
                 logger.log_warning(f"cuRobo held-object release failed: {error}")
+
+    def _switch_dynamic_obstacles(
+        self, backend: _CuroboBackend, disabled: tuple[str, ...]
+    ) -> None:
+        """Check every dynamic obstacle in ``backend`` except ``disabled`` ones.
+
+        Nothing is switched while no plan on the backend has disabled any.
+        """
+        disabled_set = frozenset(disabled or ())
+        unknown = disabled_set.difference(self.cfg.world.dynamic_obstacle_names)
+        if unknown:
+            logger.log_error(
+                f"Disabled obstacles {sorted(unknown)} are not configured dynamic "
+                "obstacles.",
+                ValueError,
+            )
+        if backend.disabled_obstacles == disabled_set:
+            return
+        checker = backend.planner.scene_collision_checker
+        envs = range(backend.batch_size) if self.cfg.world.multi_env else (0,)
+        for name in self.cfg.world.dynamic_obstacle_names:
+            enable = name not in disabled_set
+            for shape_name, _ in self._dynamic_obstacle_shapes(name):
+                for env_idx in envs:
+                    checker.enable_obstacle(shape_name, enable=enable, env_idx=env_idx)
+        backend.disabled_obstacles = disabled_set
+        if disabled_set:
+            logger.log_info(
+                f"cuRobo plans without obstacles {sorted(disabled_set)} on "
+                f"'{backend.control_part}'."
+            )
 
     _NEAREST_IK_CANDIDATES = 3
     """Distinct IK solutions tried, nearest first, before the default pose plan."""
@@ -4520,3 +4587,5 @@ class _CuroboBackend:
     curobo_joint_names_sig: tuple[str, ...] | None = None
     tool_to_frame_matrix: torch.Tensor | None = None
     sim_base_to_curobo_base_matrix: torch.Tensor | None = None
+    disabled_obstacles: frozenset[str] = frozenset()
+    """Dynamic obstacles this backend's collision world currently leaves out."""

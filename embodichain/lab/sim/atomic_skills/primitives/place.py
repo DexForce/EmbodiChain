@@ -106,6 +106,13 @@ class PlaceGoal:
     x/y while preserving TCP z and translation.
     """
 
+    keep_clear: tuple[str, ...] = field(default=(), kw_only=True)
+    """Scene entities the placement must not touch, though the goal refers to them.
+
+    A release pose beside a reference is expressed relative to it, yet the
+    reference stays an obstacle; see :attr:`MotionPolicy.exclude_touched_obstacles`.
+    """
+
     def __post_init__(self) -> None:
         validate_pose_goal(self.xpos, "xpos", allow_waypoints=True)
         if self.tcp_symmetry not in ("none", "z_roll_180"):
@@ -113,6 +120,10 @@ class PlaceGoal:
                 "tcp_symmetry must be one of 'none' or 'z_roll_180', "
                 f"but got {self.tcp_symmetry!r}"
             )
+        if type(self.keep_clear) is not tuple or not all(
+            isinstance(entity_id, str) and entity_id for entity_id in self.keep_clear
+        ):
+            raise TypeError("keep_clear must be a tuple of non-empty entity IDs.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)

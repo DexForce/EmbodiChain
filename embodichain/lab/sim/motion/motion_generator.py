@@ -467,12 +467,18 @@ class MotionGenerator:
         plan_opts: PlanOptions | None,
         *,
         obstacle_poses: Mapping[str, torch.Tensor],
+        disabled_obstacles: tuple[str, ...] = (),
+        fallback: bool = False,
     ) -> PlanOptions:
         """Bind live obstacle poses to owned planner options.
 
         Args:
             plan_opts: Optional reusable caller-owned planner options.
             obstacle_poses: Batched world poses keyed by stable obstacle ID.
+            disabled_obstacles: Configured dynamic obstacles left out of the
+                plan, such as the objects it touches.
+            fallback: Plan once more without the dynamic obstacles when
+                planning with them fails.
 
         Returns:
             Backend-specific options bound to the supplied collision world.
@@ -531,6 +537,24 @@ class MotionGenerator:
             options,
             obstacle_poses=obstacle_poses,
         )
+        unknown = sorted(set(disabled_obstacles).difference(configured_ids))
+        if unknown:
+            raise ValueError(
+                f"Disabled obstacles {unknown} are not configured dynamic "
+                "collision obstacles."
+            )
+        if hasattr(bound, "disabled_obstacles"):
+            bound.disabled_obstacles = tuple(sorted(set(disabled_obstacles)))
+        elif disabled_obstacles:
+            raise TypeError(
+                f"{type(bound).__name__} cannot leave obstacles out of a plan."
+            )
+        if hasattr(bound, "dynamic_obstacle_fallback"):
+            bound.dynamic_obstacle_fallback = bool(fallback)
+        elif fallback:
+            raise TypeError(
+                f"{type(bound).__name__} cannot plan again without obstacles."
+            )
         if hasattr(bound, "dynamic_obstacle_poses"):
             bound_poses = bound.dynamic_obstacle_poses
             if bound_poses is None:
@@ -617,6 +641,7 @@ class MotionGenerator:
         *,
         control_part: str,
         obstacle_poses: Mapping[str, torch.Tensor] | None = None,
+        disabled_obstacles: tuple[str, ...] = (),
     ) -> torch.Tensor:
         """Check exact joint samples through the selected planner backend.
 
@@ -624,6 +649,7 @@ class MotionGenerator:
             trajectory: Simulator-order joint samples with shape ``(B, T, D)``.
             control_part: Robot control part whose ordered joints form ``D``.
             obstacle_poses: Optional live dynamic-obstacle poses.
+            disabled_obstacles: Dynamic obstacles left out of the check.
 
         Returns:
             Boolean validity mask with shape ``(B, T)`` on the trajectory device.
@@ -651,6 +677,9 @@ class MotionGenerator:
             trajectory,
             control_part=control_part,
             obstacle_poses=obstacle_poses,
+            **(
+                {"disabled_obstacles": disabled_obstacles} if disabled_obstacles else {}
+            ),
         )
         if not isinstance(validity, torch.Tensor):
             raise TypeError("Planner.validate_joint_trajectory() must return a tensor.")
@@ -2004,6 +2033,7 @@ class MotionGenerator:
                 obstacle_poses=getattr(
                     options.plan_opts, "dynamic_obstacle_poses", None
                 ),
+                disabled_obstacles=getattr(options.plan_opts, "disabled_obstacles", ()),
             )
             success = success & validity.all(dim=1)
 

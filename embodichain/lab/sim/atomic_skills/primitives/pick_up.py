@@ -2369,7 +2369,7 @@ class PickUp(
         Returns all-true when the planner cannot validate joint samples, or
         when its world contains obstacles that move with the scene.
         """
-        checker = self.motion_generator
+        checker = self.screening_checker
         free = torch.ones(qpos.shape[:-1], dtype=torch.bool, device=qpos.device)
         if getattr(
             checker, "supports_joint_trajectory_validation", False

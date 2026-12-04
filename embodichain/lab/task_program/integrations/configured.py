@@ -1990,6 +1990,8 @@ def _decode_motion_policy(value: object, *, path: str) -> MotionPolicy:
                 "sample_count_retries",
                 "segment_sample_count_retries",
                 "segment_continuous_ik_recovery",
+                "exclude_touched_obstacles",
+                "dynamic_obstacle_fallback",
                 "require_final_velocity",
                 "final_velocity_rejection",
             }
@@ -2040,6 +2042,14 @@ def _decode_motion_policy(value: object, *, path: str) -> MotionPolicy:
         "segment_continuous_ik_recovery": _boolean(
             config.get("segment_continuous_ik_recovery", False),
             path=f"{path}.segment_continuous_ik_recovery",
+        ),
+        "exclude_touched_obstacles": _boolean(
+            config.get("exclude_touched_obstacles", False),
+            path=f"{path}.exclude_touched_obstacles",
+        ),
+        "dynamic_obstacle_fallback": _boolean(
+            config.get("dynamic_obstacle_fallback", False),
+            path=f"{path}.dynamic_obstacle_fallback",
         ),
         "interpolation_mode": _identifier(
             config.get("interpolation_mode", "adaptive"),
