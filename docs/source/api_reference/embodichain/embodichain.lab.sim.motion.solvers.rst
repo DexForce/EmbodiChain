@@ -86,7 +86,10 @@ than one turn, set ``PytorchSolverCfg.ik_wrap_to_seed=True`` to compare and
 return each candidate at its whole-turn equivalent nearest the seed (nearest the
 previous waypoint in continuous path selection). A joint near ``+-pi`` then
 keeps its branch instead of switching to a flipped-wrist solution for nearly the
-same pose. The default ``False`` keeps the folded comparison.
+same pose. Only revolute joints are shifted; the rule is
+:func:`embodichain.compute.kinematics.nearest_periodic_equivalents`, applied
+through ``BaseSolver.nearest_periodic_equivalents``. The option is
+keyword-only, and the default ``False`` keeps the folded comparison.
 
 .. autoclass:: PytorchSolverCfg
     :members:

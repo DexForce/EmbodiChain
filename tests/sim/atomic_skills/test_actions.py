@@ -4763,8 +4763,16 @@ def test_validated_grasp_motion_cost_ranks_the_reachable_labels() -> None:
         motion_cost=travel,
         motion_candidates=2,
     )
-    # Legacy labels use the cache rank when travel scores differ only within its tie breaker.
-    flat_near_tie = select_ranked_grasp(
+    # Equal travel keeps the cache rank; a small but distinct travel still decides.
+    equal_travel = select_ranked_grasp(
+        (local, order, "physical"),
+        objects,
+        torch.arange(2),
+        "pick",
+        reachable,
+        motion_cost=lambda world: torch.zeros(world.shape[:2]),
+    )
+    small_difference = select_ranked_grasp(
         (local, order, "physical"),
         objects,
         torch.arange(2),
@@ -4772,10 +4780,52 @@ def test_validated_grasp_motion_cost_ranks_the_reachable_labels() -> None:
         reachable,
         motion_cost=lambda world: -world[..., 0, 3] * 1.0e-7,
     )
-    assert flat_near_tie.metadata["candidate_ids"] == [0, 0]
+    # Large joint weights cannot move a compared label behind the uncompared ones.
+    heavy = select_ranked_grasp(
+        (local, order, "physical"),
+        objects,
+        torch.arange(2),
+        "pick",
+        reachable,
+        check_selection=lambda poses, active: active,
+        motion_cost=lambda world: travel(world) * 1.0e8,
+        motion_candidates=1,
+    )
+    assert equal_travel.metadata["candidate_ids"] == [0, 0]
+    assert small_difference.metadata["candidate_ids"] == [3, 3]
+    assert heavy.metadata["candidate_ids"] == [0, 0]
     assert first.metadata["candidate_ids"] == [0, 0]
     assert nearest.metadata["candidate_ids"] == [2, 2]
     assert limited.metadata["candidate_ids"] == [1, 1]
+
+
+def test_validated_grasp_ranking_reuses_the_screened_travel() -> None:
+    """Travel returned by the reachability screen ranks labels without new IK."""
+    from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
+
+    local = torch.eye(4).repeat(4, 1, 1)
+    local[:, 0, 3] = torch.tensor([0.0, 0.1, 0.2, 0.3])
+    objects = torch.eye(4).repeat(2, 1, 1)
+    order = torch.arange(4).expand(2, -1)
+
+    def screened(world: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        reachable = world[..., 0, 3] < 0.25  # label 3 is unreachable
+        return reachable, (world[..., 0, 3] - 0.2).abs()
+
+    def not_called(world: torch.Tensor) -> torch.Tensor:
+        raise AssertionError("the screened travel should be reused")
+
+    sample = select_ranked_grasp(
+        (local, order, "physical"),
+        objects,
+        torch.arange(2),
+        "pick",
+        screened,
+        motion_cost=not_called,
+        tie_break_cost=not_called,
+    )
+
+    assert sample.metadata["candidate_ids"] == [2, 2]
 
 
 @pytest.mark.parametrize("least_motion", (False, True))
@@ -4852,6 +4902,119 @@ def test_pick_least_motion_takes_the_fixed_grasp_half_turn_twin(
     )
 
     assert torch.allclose(selected, mirrored if twin_feasible else grasp_xpos)
+
+
+def test_pick_least_motion_falls_back_to_the_authored_grasp() -> None:
+    """Where the half-turn twin's trajectory fails, the authored grasp is planned."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    authored = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    twin = authored.clone()
+    twin[:, :3, 0] = -twin[:, :3, 0]
+    twin[:, :3, 1] = -twin[:, :3, 1]
+    selected = twin.clone()
+    selected[0] = authored[0]  # env 0 kept the authored grasp
+    lengths = {"approach": 2, "close": 1, "lift": 1}
+    planned_twin = (
+        torch.tensor([True] + [False] * (NUM_ENVS - 1)),
+        torch.zeros(NUM_ENVS, 4, ARM_DOF),
+        lengths,
+    )
+    planned = []
+
+    def plan(poses: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, dict]:
+        planned.append(poses)
+        return (
+            torch.ones(NUM_ENVS, dtype=torch.bool),
+            torch.ones(NUM_ENVS, 4, ARM_DOF),
+            dict(lengths),
+        )
+
+    grasp, success, full, merged = action._fall_back_to_authored_grasp(
+        authored, selected, planned_twin, plan
+    )
+
+    assert len(planned) == 1 and torch.equal(planned[0], authored)
+    assert success.all()
+    assert torch.equal(grasp, authored)
+    assert merged == lengths
+    assert torch.equal(full[0], torch.zeros(4, ARM_DOF))  # env 0 keeps its plan
+    assert torch.equal(full[1:], torch.ones(NUM_ENVS - 1, 4, ARM_DOF))
+
+
+def test_pick_least_motion_keeps_unscored_reachable_grasps() -> None:
+    """Grasps beyond the compared shortlist stay reachable, after it, in cost order."""
+    costs = torch.tensor([[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]])
+    valid = torch.tensor([[True, True, True], [True, False, True]])
+    # Grasp 1 travels least, but only the first reachable grasp is compared.
+    travel = torch.tensor([[2.0, 0.5, 0.1], [2.0, 0.5, 0.1]])
+    ranked = PickUp._least_motion_costs(costs, valid, travel, limit=1)
+
+    assert torch.isfinite(ranked[valid]).all()
+    assert ranked[0].argsort().tolist() == [0, 1, 2]
+    assert ranked[1, 1] == costs[1, 1]  # unreachable keeps its cost
+    assert ranked[1, 0] < ranked[1, 2]
+    # With every grasp compared, travel decides.
+    assert PickUp._least_motion_costs(costs, valid, travel, limit=3)[
+        0
+    ].argsort().tolist() == [2, 1, 0]
+    # The order does not depend on the travel's scale (large joint weights).
+    assert PickUp._least_motion_costs(costs, valid, travel * 1.0e8, limit=1)[
+        0
+    ].argsort().tolist() == [0, 1, 2]
+    # A compared grasp whose travel is not finite goes last among the compared.
+    unmeasured = torch.tensor([[torch.inf, 0.5, 0.1], [torch.nan, 0.5, 0.1]])
+    assert PickUp._least_motion_costs(costs, valid, unmeasured, limit=3)[
+        0
+    ].argsort().tolist() == [2, 1, 0]
+    assert torch.equal(
+        PickUp._least_motion_costs(costs, valid, unmeasured, limit=3)[1],
+        torch.tensor([1.0, 0.2, 0.0]),
+    )
+
+
+@pytest.mark.parametrize("lift", (0.0, 0.1))
+def test_pick_least_motion_travel_starts_after_the_initial_lift(lift: float) -> None:
+    """With an initial lift, joint travel is measured from the clearance waypoint."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    generator.robot.compute_fk.side_effect = None
+    generator.robot.compute_fk.return_value = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    seeds: list[torch.Tensor] = []
+
+    def ik(
+        poses: torch.Tensor,
+        joint_seed: torch.Tensor,
+        manipulator: JointPositionTarget,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        del manipulator
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        if poses.shape[1:3] == (1, 1) and torch.allclose(
+            poses[..., 2, 3], torch.tensor(lift)
+        ):
+            qpos[..., 0] = 1.0  # the clearance waypoint
+        else:
+            seeds.append(joint_seed)
+            qpos[:, 0, :, 0] = 0.1  # candidate 0
+            qpos[:, 1, :, 0] = 0.9  # candidate 1
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = Mock(side_effect=ik)
+    grasps = torch.eye(4).repeat(NUM_ENVS, 2, 1, 1)
+    grasps[..., 2, 3] = 0.5
+    travel = action._joint_motion_cost(
+        grasps,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(prefer_least_joint_motion=True, initial_lift_height=lift),
+        torch.tensor((0.0, 0.0, -1.0)),
+    )
+
+    if lift:
+        assert torch.allclose(seeds[0][:, 0], torch.ones(NUM_ENVS))
+        assert torch.allclose(travel, torch.tensor([[1.9, 1.1]] * NUM_ENVS))
+    else:
+        assert torch.allclose(travel, torch.tensor([[0.1, 0.9]] * NUM_ENVS))
 
 
 def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:

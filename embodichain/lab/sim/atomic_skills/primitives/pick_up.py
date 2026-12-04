@@ -22,6 +22,7 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     pickup_adjustment,
     grasp_commands,
     merge_grasp_trajectories,
+    motion_ranked_costs,
     select_ranked_grasp,
     plan_grasp_trajectory,
 )
@@ -277,14 +278,16 @@ class PickUpOptions(SkillOptions):
     """Initial world-Z clearance (m) from the current TCP pose before approach."""
 
     prefer_least_joint_motion: bool = field(default=False, kw_only=True)
-    """Among the first ``least_motion_candidates`` reachable sampled grasps, take the one
-    whose pre-grasp and grasp IK solutions need the least weighted joint travel from the
-    current arm configuration (sum of ``|dq| * w`` from the start to the pre-grasp and on
-    to the grasp). ``False`` keeps the first reachable grasp in the cache/cost order.
+    """Rank the first ``least_motion_candidates`` reachable sampled grasps by the weighted
+    joint travel of their pre-grasp and grasp IK solutions (sum of ``|dq| * w`` from the
+    current arm configuration, or from the clearance waypoint after ``initial_lift_height``,
+    to the pre-grasp and on to the grasp), ahead of the remaining reachable grasps, which
+    keep the cache/cost order. ``False`` keeps the cache/cost order for all.
     With ``grasp_variant="closest"`` the half-turn roll variant of each grasp is also chosen
     by this joint travel instead of the TCP rotation error. A ``fixed_object_to_eef`` grasp is
     replaced by its half-turn twin about the approach axis when that needs less joint travel and
-    its pickup path is feasible. Explicit goal grasps are unaffected."""
+    its pickup path is feasible; where the twin's full trajectory then fails to plan, the
+    authored grasp is planned instead. Explicit goal grasps are unaffected."""
 
     prefer_least_joint_motion_within_pair: bool = field(default=False, kw_only=True)
     """Choose the side of a physically validated grasp pair by weighted joint travel.
@@ -924,6 +927,8 @@ class PickUp(
             # in-scope failures may drive selection of another physical label.
             return clear if scope is None else clear | ~scope
 
+        # The fixed grasp a half-turn twin replaced, to plan where the twin fails.
+        authored_grasp: torch.Tensor | None = None
         if isinstance(target, ContactGraspGoal):
             object_pose = None
             affordance_sample = None
@@ -989,6 +994,7 @@ class PickUp(
                     )
                     grasp_xpos = torch.matmul(object_pose, object_to_eef)
                     if options.prefer_least_joint_motion:
+                        authored_grasp = grasp_xpos
                         grasp_xpos = self._least_motion_fixed_grasp(
                             grasp_xpos,
                             object_pose,
@@ -1040,6 +1046,15 @@ class PickUp(
             grasp_xpos = affordance_sample.poses
         else:
             trajectory_success, full, segment_lengths = pickup_trajectory(grasp_xpos)
+            if authored_grasp is not None:
+                grasp_xpos, trajectory_success, full, segment_lengths = (
+                    self._fall_back_to_authored_grasp(
+                        authored_grasp,
+                        grasp_xpos,
+                        (trajectory_success, full, segment_lengths),
+                        pickup_trajectory,
+                    )
+                )
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
             num_envs=self.num_envs,
@@ -1390,30 +1405,22 @@ class PickUp(
             obj_longest_axis=obj_longest_axis,
             is_positive_part=is_positive_part,
         )
-        poses, ik_success = self._select_feasible_grasp_variants(
+        poses, ik_success, travel = self._select_feasible_grasp_variants(
             candidates.poses,
             start_qpos,
             object_pose,
             manipulator,
             options,
             approach_direction,
+            return_travel=True,
         )
         valid = candidates.valid & ik_success
         costs = candidates.costs
         if options.prefer_least_joint_motion and valid.any():
-            # Compare the first N reachable candidates in cost order by joint travel.
-            ranked = costs.masked_fill(~valid, torch.inf).argsort(dim=1, stable=True)
-            keep = torch.zeros_like(valid)
-            keep.scatter_(
-                1,
-                ranked[:, : options.least_motion_candidates],
-                torch.ones_like(valid[:, : options.least_motion_candidates]),
+            # The screening's own IK solutions give the joint travel.
+            costs = self._least_motion_costs(
+                costs, valid, travel, options.least_motion_candidates
             )
-            valid = valid & keep
-            travel = self._joint_motion_cost(
-                poses, start_qpos, manipulator, options, approach_direction
-            ).nan_to_num(nan=1.0e6, posinf=1.0e6)
-            costs = torch.where(valid, travel.to(costs.dtype), costs)
         feasible = AffordancePoseCandidates(
             poses=poses,
             costs=costs,
@@ -1427,6 +1434,61 @@ class PickUp(
             reference_poses=object_pose,
         )
 
+    @staticmethod
+    def _least_motion_costs(
+        costs: torch.Tensor,
+        valid: torch.Tensor,
+        travel: torch.Tensor,
+        limit: int,
+    ) -> torch.Tensor:
+        """Order reachable candidates: the first ``limit`` by joint travel, then the rest.
+
+        The first ``limit`` reachable candidates in geometric cost order are ranked by
+        their joint ``travel`` (geometric order breaks ties; a non-finite travel goes
+        last among them). Every other reachable candidate stays available after them,
+        in geometric cost order, as on the validated-label path, so other sampling
+        branches can still take it. Reachable candidates get their final position in
+        this order as cost, so the order does not depend on the travel's scale.
+        Unreachable candidates keep their cost.
+        """
+        ranked = costs.masked_fill(~valid, torch.inf).argsort(dim=1, stable=True)
+        shortlist = torch.zeros_like(valid)
+        shortlist.scatter_(1, ranked[:, :limit], True)
+        return motion_ranked_costs(costs, valid, shortlist & valid, travel)
+
+    def _motion_origin(
+        self,
+        start_qpos: torch.Tensor,
+        manipulator: JointPositionTarget,
+        options: PickUpOptions,
+    ) -> torch.Tensor:
+        """Arm joints where the approach to the pre-grasp begins.
+
+        With ``initial_lift_height`` the pickup first lifts the TCP straight up from the
+        start, so the approach begins at that clearance waypoint (IK seeded at the
+        start, as the execution is); without it, at the start. Where the waypoint's IK
+        fails, the start is used.
+        """
+        if options.initial_lift_height <= 0.0:
+            return start_qpos
+        start_xpos = self.robot.compute_fk(
+            qpos=start_qpos,
+            name=manipulator.control_part,
+            to_matrix=True,
+            **(
+                {"env_ids": self.planning_services.env_ids}
+                if self.planning_services.env_ids is not None
+                else {}
+            ),
+        )
+        lifted = translate_pose_world(
+            start_xpos, start_xpos.new_tensor([0.0, 0.0, options.initial_lift_height])
+        )
+        ok, qpos = self._compute_batch_candidate_ik(
+            lifted[:, None, None], start_qpos, manipulator
+        )
+        return torch.where(ok[:, 0, 0, None], qpos[:, 0, 0].to(start_qpos), start_qpos)
+
     def _select_feasible_grasp_variants(
         self,
         grasp_xpos: torch.Tensor,
@@ -1435,8 +1497,18 @@ class PickUp(
         manipulator: JointPositionTarget,
         options: PickUpOptions,
         approach_direction: torch.Tensor,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Choose a TCP-roll variant with a feasible pickup and transport path."""
+        *,
+        return_travel: bool = False,
+    ) -> (
+        tuple[torch.Tensor, torch.Tensor]
+        | tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]
+    ):
+        """Choose a TCP-roll variant with a feasible pickup and transport path.
+
+        With ``return_travel`` also return the weighted joint travel of each selected
+        variant from the screening's IK solutions (as :meth:`_joint_motion_cost`
+        measures it) when ``prefer_least_joint_motion`` is enabled, else ``None``.
+        """
         num_envs, n_pose = grasp_xpos.shape[:2]
         mirrored_grasp_xpos = grasp_xpos.clone()
         mirrored_grasp_xpos[..., :3, 0] = -mirrored_grasp_xpos[..., :3, 0]
@@ -1456,6 +1528,7 @@ class PickUp(
         by_travel = (
             options.prefer_least_joint_motion and options.grasp_variant == "closest"
         )
+        measure = options.prefer_least_joint_motion
         pickup_success = self._grasp_path_feasibility(
             grasp_variants,
             object_poses,
@@ -1463,9 +1536,10 @@ class PickUp(
             manipulator,
             options,
             approach_direction,
-            return_travel=by_travel,
+            return_travel=measure,
         )
-        if by_travel:
+        variant_travel = None
+        if measure:
             pickup_success, variant_travel = pickup_success
 
         start_xpos = self.robot.compute_fk(
@@ -1522,7 +1596,59 @@ class PickUp(
         pose_idx = torch.arange(n_pose, device=self.device)[None, :]
         selected_grasp_xpos = grasp_variants[env_idx, pose_idx, best_variant_idx]
         ik_success = pickup_success[env_idx, pose_idx, best_variant_idx]
-        return selected_grasp_xpos, ik_success
+        if not return_travel:
+            return selected_grasp_xpos, ik_success
+        selected_travel = None
+        if variant_travel is not None:
+            selected_travel = torch.where(
+                ik_success,
+                variant_travel[env_idx, pose_idx, best_variant_idx],
+                torch.inf,
+            )
+        return selected_grasp_xpos, ik_success, selected_travel
+
+    def _fall_back_to_authored_grasp(
+        self,
+        authored: torch.Tensor,
+        selected: torch.Tensor,
+        planned: tuple[torch.Tensor, torch.Tensor, dict[str, int]],
+        plan: Callable[
+            [torch.Tensor], tuple[torch.Tensor, torch.Tensor, dict[str, int]]
+        ],
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, int]]:
+        """Plan the authored fixed grasp where its half-turn twin's trajectory failed.
+
+        The twin is chosen from waypoint IK only; the full pickup trajectory can still
+        fail for it. Those rows are planned again with the authored ``fixed_object_to_eef``
+        grasp, and keep it where that trajectory succeeds.
+
+        Returns:
+            The grasp poses, trajectory success, trajectory and phase lengths.
+        """
+        success, full, lengths = planned
+        success = normalize_success_mask(
+            success,
+            num_envs=self.num_envs,
+            device=self.device,
+            name="Pick-up trajectory success",
+        )
+        retry = ~success & (selected != authored).flatten(1).any(1)
+        if not retry.any():
+            return selected, success, full, lengths
+        retried, retried_full, retried_lengths = plan(authored)
+        restored = retry & normalize_success_mask(
+            retried,
+            num_envs=self.num_envs,
+            device=self.device,
+            name="Pick-up trajectory success",
+        )
+        if not restored.any():
+            return selected, success, full, lengths
+        full, lengths = merge_grasp_trajectories(
+            (full, lengths), (retried_full, retried_lengths), restored
+        )
+        grasp = torch.where(restored[:, None, None], authored, selected)
+        return grasp, success | restored, full, lengths
 
     def _least_motion_fixed_grasp(
         self,
@@ -1541,7 +1667,9 @@ class PickUp(
         ``fixed_object_to_eef`` names is arbitrary, and the far one rolls the
         wrist up to half a turn on the way down. The twin is used only when its
         pickup path (pre-grasp, grasp, lift and any downstream targets) is
-        feasible and its weighted joint travel is lower.
+        feasible and its weighted joint travel is lower. The planner falls back to
+        the authored grasp where the twin's trajectory fails
+        (:meth:`_fall_back_to_authored_grasp`).
         """
         if options.approach_along_grasp_axis:
             # The pickup approaches along the grasp's TCP +Z, which the twin shares.
@@ -1590,19 +1718,38 @@ class PickUp(
                 poses, start_qpos, manipulator, options, direction
             )
 
-        return select_ranked_grasp(
-            (local, order, cache_key),
-            object_pose,
-            context.env_ids,
-            sample_key,
-            lambda poses: self._grasp_path_feasibility(
-                poses.unsqueeze(2),
+        least_motion = (
+            options.prefer_least_joint_motion
+            or options.prefer_least_joint_motion_within_pair
+        )
+
+        def feasible(
+            poses: torch.Tensor,
+        ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+            # With a least-motion option the screening's IK solutions give the
+            # joint travel, so the ranking does not solve them again.
+            variants = poses.unsqueeze(2)
+            if not least_motion:
+                return self._grasp_path_feasibility(
+                    variants, object_pose, start_qpos, manipulator, options, direction
+                ).squeeze(2)
+            ok, screened = self._grasp_path_feasibility(
+                variants,
                 object_pose,
                 start_qpos,
                 manipulator,
                 options,
                 direction,
-            ).squeeze(2),
+                return_travel=True,
+            )
+            return ok.squeeze(2), screened.squeeze(2)
+
+        return select_ranked_grasp(
+            (local, order, cache_key),
+            object_pose,
+            context.env_ids,
+            sample_key,
+            feasible,
             sampling=context.affordance_sampling,
             check_selection=check_selection,
             reference_pose=lambda: self.robot.compute_fk(
@@ -1629,9 +1776,9 @@ class PickUp(
     ) -> torch.Tensor:
         """Weighted joint travel ``(B, N)`` from the start to each pre-grasp and grasp.
 
-        IK is seeded as the pickup trajectory is (start -> pre-grasp -> grasp), so the
-        cost measures the joint solutions the arm will actually move through.
-        Unreachable candidates cost ``inf``.
+        IK is seeded as the pickup trajectory is (start -> [initial lift ->] pre-grasp
+        -> grasp), so the cost measures the joint solutions the arm will actually move
+        through. Unreachable candidates cost ``inf``.
         """
         variants = grasp_poses.unsqueeze(2)
         pre_grasp = variants.clone()
@@ -1641,13 +1788,16 @@ class PickUp(
             else approach_direction
         )
         pre_grasp[..., :3, 3] -= candidate_approach * options.pre_grasp_distance
+        origin = self._motion_origin(start_qpos, manipulator, options)
         pre_ok, pre_qpos = self._compute_batch_candidate_ik(
-            pre_grasp, start_qpos, manipulator
+            pre_grasp, origin, manipulator
         )
         grasp_ok, grasp_qpos = self._compute_batch_candidate_ik(
             variants, pre_qpos, manipulator
         )
-        travel = self._weighted_travel(start_qpos, pre_qpos, grasp_qpos, options)
+        travel = self._weighted_travel(
+            start_qpos, pre_qpos, grasp_qpos, options, origin=origin
+        )
         travel = torch.where(
             pre_ok & grasp_ok, travel, torch.full_like(travel, torch.inf)
         )
@@ -1668,7 +1818,8 @@ class PickUp(
 
         With ``return_travel`` also return the weighted joint travel from the start to
         the pre-grasp and on to the grasp of every candidate (the cost of
-        :meth:`_joint_motion_cost`, from the same IK solutions).
+        :meth:`_joint_motion_cost`, from the same IK solutions); the pre-grasp IK is
+        then seeded where the approach begins (after an ``initial_lift_height``).
         """
         num_envs = len(object_poses)
         pre_grasp_variants = grasp_variants.clone()
@@ -1687,8 +1838,13 @@ class PickUp(
             device=self.device,
         )
 
+        origin = (
+            self._motion_origin(start_qpos, manipulator, options)
+            if return_travel
+            else start_qpos
+        )
         pre_grasp_success, pre_grasp_qpos = self._compute_batch_candidate_ik(
-            pre_grasp_variants, start_qpos, manipulator
+            pre_grasp_variants, origin, manipulator
         )
         grasp_success, grasp_qpos = self._compute_batch_candidate_ik(
             grasp_variants, pre_grasp_qpos, manipulator
@@ -1743,7 +1899,7 @@ class PickUp(
 
         if return_travel:
             return pickup_success, self._weighted_travel(
-                start_qpos, pre_grasp_qpos, grasp_qpos, options
+                start_qpos, pre_grasp_qpos, grasp_qpos, options, origin=origin
             )
         return pickup_success
 
@@ -1753,8 +1909,15 @@ class PickUp(
         pre_qpos: torch.Tensor,
         grasp_qpos: torch.Tensor,
         options: PickUpOptions,
+        *,
+        origin: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Weighted joint travel start -> pre-grasp -> grasp for candidates ``(B, N, V, dof)``."""
+        """Weighted joint travel start -> [origin ->] pre-grasp -> grasp, ``(B, N, V)``.
+
+        ``origin`` is where the approach begins when it is not the start (the
+        clearance waypoint of an initial lift); its own travel from the start is
+        included.
+        """
         dof = pre_qpos.shape[-1]
         weights = torch.ones(dof, dtype=pre_qpos.dtype, device=pre_qpos.device)
         if options.joint_motion_weights:
@@ -1765,9 +1928,16 @@ class PickUp(
             )
             weights[: len(given)] = given
         start = start_qpos.to(pre_qpos)[:, None, None, :]
-        return ((pre_qpos - start).abs() * weights).sum(-1) + (
-            (grasp_qpos - pre_qpos).abs() * weights
-        ).sum(-1)
+        lift = torch.zeros_like(start[..., 0])
+        if origin is not None:
+            origin = origin.to(pre_qpos)[:, None, None, :]
+            lift = ((origin - start).abs() * weights).sum(-1)
+            start = origin
+        return (
+            lift
+            + ((pre_qpos - start).abs() * weights).sum(-1)
+            + ((grasp_qpos - pre_qpos).abs() * weights).sum(-1)
+        )
 
     def _approach_alignment_mask(
         self,

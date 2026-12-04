@@ -1240,7 +1240,8 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     minimum=0.0,
                 )
                 for index, weight in enumerate(
-                    _finite_tuple(
+                    # An empty list keeps every joint weight at 1, as in PickUpOptions.
+                    _sequence(
                         config["joint_motion_weights"],
                         path=f"{path}.joint_motion_weights",
                     )
