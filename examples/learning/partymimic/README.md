@@ -39,6 +39,11 @@ a provenance receipt with hashes to the output directory. The published files
 were generated with the pinned PartyMimic exporter and the MIT-licensed RP1
 kneeling and crawling clips. [PartyMimic MIT notice](resources/LICENSE.PartyMimic)
 
+Preparation refreshes the torso visual in existing RP1 caches as well. It
+downloads the official white shell from RoboParty and verifies its SHA-256
+using the pinned asset manifest. The shell uses the original MJCF mesh path
+and link frame. [RP1 torso asset manifest](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/1dc67f7017587ac2a97dd7330ca1068d7fc4f966/robot_assets/RP1PartyMimicTorsoV1/waist_yaw_link.json)
+
 To export a local sparse5 checkpoint, pass `--checkpoint /path/to/checkpoint.pt`
 to the preparation command. When ONNX Runtime is installed, preparation checks
 the export using the temporary `.check.npz` and records the error in its receipt.
