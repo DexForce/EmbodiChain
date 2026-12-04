@@ -1643,6 +1643,62 @@ def test_axis_align_registered_call_builds_typed_goal_and_attach_effect() -> Non
         )
 
 
+def test_axis_align_config_directs_each_declared_object() -> None:
+    """A configured direction reaches its object's goal; others use the policy."""
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    path = "integration.runtime_services.registered_semantic_lowerers[0]"
+    plain = _decode_registered_lowerer(
+        {"kind": "axis_align", "object_ids": ["can", "board"]}, path=path
+    )
+    directed = _decode_registered_lowerer(
+        {
+            "kind": "axis_align",
+            "object_ids": ["can", "board"],
+            "target_axes": [{"object_id": "board", "target_axis": [-1, 0, 0]}],
+        },
+        path=path,
+    )
+    # Undirected configurations keep their published identity.
+    assert "target_axes" not in _canonical_value(plain)["fields"]
+    assert directed.target_axes == (("board", (-1.0, 0.0, 0.0)),)
+    with pytest.raises(ValueError, match="at most once"):
+        _decode_registered_lowerer(
+            {
+                "kind": "axis_align",
+                "object_ids": ["can"],
+                "target_axes": [{"object_id": "board", "target_axis": [1, 0, 0]}],
+            },
+            path=path,
+        )
+
+    lowerer = _AxisAlignLowerer(
+        tuple(
+            ObjectSemantics(
+                affordance=AxisAlignAffordance(),
+                geometry={},
+                label=name,
+                entity_id=name,
+            )
+            for name in ("can", "board")
+        ),
+        directed.target_axes,
+    )
+    goals = {
+        name: lowerer.lower(
+            RegisteredSemanticCall(
+                call_id="simulation.axis_align", arguments={"object": name}
+            ),
+            context=None,  # type: ignore[arg-type]
+            bound=None,  # type: ignore[arg-type]
+            option_template=AxisAlignOptions(),
+        ).goal
+        for name in ("can", "board")
+    }
+    assert goals["can"].target_axis is None
+    torch.testing.assert_close(goals["board"].target_axis, torch.tensor([-1.0, 0, 0]))
+
+
 def test_relative_place_uses_fresh_reference_pose_and_verified_grasp() -> None:
     """Relative placement is grounded from the latest scene and TaskState."""
     semantics = ObjectSemantics(

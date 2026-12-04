@@ -24,7 +24,7 @@ from embodichain.lab.task_program.language.semantic_contracts import (
 )
 from .simulation.targets import _pose
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import TYPE_CHECKING, ClassVar
 
@@ -211,7 +211,11 @@ class _AxisAlignLowerer(RegisteredSemanticLowerer):
     target_descriptor: ClassVar[SkillDescriptor] = AxisAlign.descriptor()
     effect_contract_kind: ClassVar[SemanticEffectKind] = SemanticEffectKind.ATTACH
 
-    def __init__(self, semantics: tuple[ObjectSemantics, ...]) -> None:
+    def __init__(
+        self,
+        semantics: tuple[ObjectSemantics, ...],
+        target_axes: tuple[tuple[str, tuple[float, float, float]], ...] = (),
+    ) -> None:
         if type(semantics) is not tuple or not semantics:
             raise ValueError("AxisAlign semantics must be a non-empty exact tuple.")
         self._semantics = {
@@ -221,6 +225,7 @@ class _AxisAlignLowerer(RegisteredSemanticLowerer):
         }
         if len(self._semantics) != len(semantics):
             raise ValueError("AxisAlign semantics require unique scene entity IDs.")
+        self._target_axes = dict(target_axes)
 
     def lower(
         self,
@@ -252,8 +257,16 @@ class _AxisAlignLowerer(RegisteredSemanticLowerer):
         semantics = self._semantics.get(object_id)
         if semantics is None:
             raise ValueError(f"{self.call_id} does not declare object {object_id!r}.")
+        target_axis = self._target_axes.get(object_id)
         return SemanticLowering(
-            goal=AxisAlignGoal(semantics=semantics),
+            goal=AxisAlignGoal(
+                semantics=semantics,
+                target_axis=(
+                    None
+                    if target_axis is None
+                    else torch.tensor(target_axis, dtype=torch.float32)
+                ),
+            ),
             registered_effect=RegisteredSemanticEffect(
                 effect_kind=SemanticEffectKind.ATTACH,
                 held_objects=(
@@ -277,6 +290,14 @@ class _AxisAlignLowererFactory(RegisteredSemanticLowererFactory):
     target_descriptor: ClassVar[SkillDescriptor] = AxisAlign.descriptor()
 
     object_ids: tuple[str, ...]
+    target_axes: tuple[tuple[str, tuple[float, float, float]], ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    """World direction per object; other objects use the policy's target axis.
+
+    Added after published registration identities, which stay unchanged while
+    no direction is declared.
+    """
 
     def __post_init__(self) -> None:
         if type(self.object_ids) is not tuple or not self.object_ids:
@@ -288,6 +309,36 @@ class _AxisAlignLowererFactory(RegisteredSemanticLowererFactory):
         if len(set(normalized)) != len(normalized):
             raise ValueError("AxisAlign object_ids must be unique.")
         object.__setattr__(self, "object_ids", normalized)
+        if self.target_axes is None:
+            return
+        if type(self.target_axes) is not tuple:
+            raise TypeError("AxisAlign target_axes must be an exact tuple or None.")
+        directions: dict[str, tuple[float, float, float]] = {}
+        for index, row in enumerate(self.target_axes):
+            if type(row) is not tuple or len(row) != 2:
+                raise ValueError(
+                    "AxisAlign target_axes rows must be (object_id, direction)."
+                )
+            object_id = _identifier(row[0], field_name=f"target_axes[{index}]")
+            if object_id not in normalized or object_id in directions:
+                raise ValueError(
+                    "AxisAlign target_axes must name each configured object at "
+                    "most once."
+                )
+            direction = tuple(float(value) for value in row[1])
+            if (
+                len(direction) != 3
+                or not all(math.isfinite(value) for value in direction)
+                or math.hypot(*direction) <= 1.0e-6
+            ):
+                raise ValueError(
+                    "AxisAlign target_axes directions must be finite, non-zero "
+                    "XYZ triples."
+                )
+            directions[object_id] = direction  # type: ignore[assignment]
+        object.__setattr__(
+            self, "target_axes", tuple(directions.items()) if directions else None
+        )
 
     def create(
         self,
@@ -321,7 +372,7 @@ class _AxisAlignLowererFactory(RegisteredSemanticLowererFactory):
                     f"payload for {object_ref.entity_id!r}."
                 )
             semantics.append(object_semantics)
-        return _AxisAlignLowerer(tuple(semantics))
+        return _AxisAlignLowerer(tuple(semantics), self.target_axes or ())
 
 
 @dataclass(frozen=True, slots=True)

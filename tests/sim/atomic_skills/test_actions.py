@@ -3867,11 +3867,15 @@ def test_pick_grasp_axis_approach_requires_calibration() -> None:
         PickUpOptions(approach_along_grasp_axis=True)
 
 
+@pytest.mark.parametrize(
+    "requested", [False, True], ids=["policy_direction", "request_direction"]
+)
 @pytest.mark.parametrize("translated", [False, True])
 @pytest.mark.parametrize("twisted", [False, True])
 def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
     twisted: bool,
     translated: bool,
+    requested: bool,
 ) -> None:
     generator = _motion_generator()
     generator.generate = Mock(wraps=generator.generate)
@@ -3912,11 +3916,13 @@ def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
             goal=AxisAlignGoal(
                 semantics=semantics,
                 grasp_xpos=SceneEntityPose("grasp_target"),
+                # A direction in the request overrides the policy's default.
+                target_axis=torch.tensor([1.0, 0.0, 0.0]) if requested else None,
             ),
             binding=_binding(action),
             motion_policy=MotionPolicy(sample_count=20),
             skill_options=AxisAlignOptions(
-                target_axis=torch.tensor([1.0, 0.0, 0.0]),
+                target_axis=torch.tensor([0.0, 0.0, 1.0] if requested else [1.0, 0, 0]),
                 alignment_twist_rad=(
                     torch.tensor([0.0, math.pi / 2]) if twisted else 0.0
                 ),

@@ -2869,6 +2869,7 @@ def _decode_registered_lowerer(
                 "routes",
                 "stage_id",
                 "target",
+                "target_axes",
             }
         ),
     )
@@ -2878,12 +2879,37 @@ def _decode_registered_lowerer(
             value,
             path=path,
             required=frozenset({"kind", "object_ids"}),
+            optional=frozenset({"target_axes"}),
         )
+        target_axes = None
+        if "target_axes" in config:
+            rows = []
+            for index, item in enumerate(
+                _sequence(config["target_axes"], path=f"{path}.target_axes")
+            ):
+                row_path = f"{path}.target_axes[{index}]"
+                row = _mapping(
+                    item,
+                    path=row_path,
+                    required=frozenset({"object_id", "target_axis"}),
+                )
+                rows.append(
+                    (
+                        _identifier(row["object_id"], path=f"{row_path}.object_id"),
+                        _finite_tuple(
+                            row["target_axis"],
+                            path=f"{row_path}.target_axis",
+                            expected_length=3,
+                        ),
+                    )
+                )
+            target_axes = tuple(rows)
         return _AxisAlignLowererFactory(
             object_ids=_identifier_tuple(
                 config["object_ids"],
                 path=f"{path}.object_ids",
-            )
+            ),
+            target_axes=target_axes,
         )
     if kind == "move_end_effector":
         config = _mapping(value, path=path, required=frozenset({"kind", "routes"}))
