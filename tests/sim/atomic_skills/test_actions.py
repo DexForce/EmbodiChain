@@ -4240,6 +4240,26 @@ def test_axis_align_handles_opposite_axes_without_nan() -> None:
     )
 
 
+def test_axis_align_turns_a_horizontal_axis_half_way_about_the_vertical() -> None:
+    action = _bind_action(_motion_generator(), AxisAlign())
+    identity = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    # A diagonal horizontal axis turned to face the opposite way, as a board
+    # facing away is turned to face the robot.
+    source = torch.tensor([0.6, 0.8, 0.0])
+
+    _, _, axis, angle = action._axis_alignment_parameters(identity, source, -source)
+
+    assert torch.allclose(angle, torch.full((NUM_ENVS,), torch.pi))
+    assert torch.allclose(
+        axis.abs(), torch.tensor([0.0, 0.0, 1.0]).expand(NUM_ENVS, -1)
+    )
+    # An upside-down object turned upright keeps the existing fallback.
+    _, _, axis, _ = action._axis_alignment_parameters(
+        identity, torch.tensor([0.0, 0.0, -1.0]), torch.tensor([0.0, 0.0, 1.0])
+    )
+    assert torch.allclose(axis, torch.tensor([0.0, -1.0, 0.0]).expand(NUM_ENVS, -1))
+
+
 def test_pick_holds_only_environment_without_a_feasible_grasp() -> None:
     generator = _motion_generator()
     semantics = ObjectSemantics(

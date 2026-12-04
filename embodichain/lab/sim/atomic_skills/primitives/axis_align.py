@@ -650,6 +650,17 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         fallback_axis = torch.nn.functional.normalize(
             torch.linalg.cross(source, reference, dim=1), dim=1
         )
+        # A half turn of a horizontal axis is about world Z: the object turns
+        # around where it stands instead of rolling over. A vertical source
+        # keeps the basis fallback above.
+        up = basis[2].expand_as(source)
+        vertical = up - torch.sum(up * source, dim=1, keepdim=True) * source
+        upright = torch.linalg.vector_norm(vertical, dim=1) > 1.0e-3
+        fallback_axis = torch.where(
+            upright.unsqueeze(1),
+            torch.nn.functional.normalize(vertical, dim=1),
+            fallback_axis,
+        )
         degenerate = sin_angle <= 1.0e-6
         axis = torch.where(degenerate.unsqueeze(1), fallback_axis, axis)
         angle = torch.atan2(sin_angle, cos_angle)
