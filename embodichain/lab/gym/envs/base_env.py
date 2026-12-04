@@ -239,7 +239,7 @@ class BaseEnv(gym.Env):
         else:
             logger.log_info(f"No seed is set for the environment.")
 
-        self._cfg_record_episode_outcomes(self.cfg)
+        BaseEnv._cfg_record_episode_outcomes(self.cfg)
         self._configure_timing()
 
         try:
@@ -1374,7 +1374,9 @@ class BaseEnv(gym.Env):
                         self._seal_step_outcomes(
                             reset_env_ids, terminateds, truncateds, info
                         )
-                        if self._cfg_record_episode_outcomes(getattr(self, "cfg", None))
+                        if BaseEnv._cfg_record_episode_outcomes(
+                            getattr(self, "cfg", None)
+                        )
                         else None
                     )
                     sealed_rows = getattr(self, "_last_sealed_step_rows", None)
