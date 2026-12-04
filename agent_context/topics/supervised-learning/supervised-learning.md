@@ -6,6 +6,14 @@ training orchestration. Shared MLPs and feature normalization remain in
 in the bundled `embodichain.extensions.models` extension. Generic numerical state and geometry
 operations remain in `compute`; source storage belongs to data adapters.
 
+Interactive imitation learning in `embodichain.learning.il` owns DAgger action
+selection and round aggregation. A task collector supplies expert labels for
+the current observation. The fit callback receives the accumulated dataset
+handles and returns a new policy snapshot. Task qualification, persistence
+and the supervised objective belong to the respective adapters.
+Collection and ODS delivery credits remain adapter-owned rather than
+supervised-learner state.
+
 ## Entry points
 
 - `SupervisedBatch` and `LossResult` in `learning/sl/types.py` preserve structured
@@ -43,7 +51,10 @@ operations remain in `compute`; source storage belongs to data adapters.
   weights and processors with a portable task/data manifest. The runtime uses
   the official temporal ensemble and resets it per episode. `examples/learning/act/`
   owns collection, training invocation, independent checkpoint selection and
-  physical evaluation. Historical custom ACT checkpoints require retraining.
+  physical evaluation. The native runtime supports synchronously reset batches,
+  optional image area pooling and elapsed control progress. Periodic queries
+  ensemble overlapping action blocks at matching control times.
+  Historical custom ACT checkpoints require retraining.
 
 
 Objectives own loss masks, normalization, integration and multi-step graph
