@@ -64,6 +64,10 @@ Manufacturers
      - ``SharpaWaveCfg``
      - Standalone left/right hand with 22 independent source joints.
    * - :doc:`DexForce <dexforce/index>`
+     - :doc:`DexForce H1 <dexforce/h1>`
+     - ``DexforceH1Cfg``
+     - Bipedal humanoid with 31 controlled joints and numerical wrist FK/IK.
+   * - :doc:`DexForce <dexforce/index>`
      - :doc:`Dexforce W1 <dexforce/w1>`
      - ``DexforceW1Cfg``
      - Dual 7-DOF arms, versioned assets, and optional hands and grippers.
