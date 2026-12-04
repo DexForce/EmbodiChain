@@ -43,6 +43,7 @@ from .schema import (
     ObjectLiftedValidatorCfg,
     ObjectRelativePositionValidatorCfg,
     ObjectUprightValidatorCfg,
+    ObjectAxisAlignedValidatorCfg,
     ParallelCfg,
     PickCfg,
     PlaceCfg,
@@ -774,6 +775,7 @@ def _decode_validator(
             "object_lifted",
             "object_relative_position",
             "object_upright",
+            "object_axis_aligned",
             "condition",
         ),
     )
@@ -792,16 +794,21 @@ def _decode_validator(
             {"reference", "position_offset", "position_tolerance", "reference_frame"},
         ),
         "object_upright": (ObjectUprightValidatorCfg, {"maximum_tilt_degrees"}),
+        "object_axis_aligned": (
+            ObjectAxisAlignedValidatorCfg,
+            {"axis", "target_axis", "maximum_angle_degrees"},
+        ),
+    }
+    required_fields = {
+        "object_relative_position": {"reference"},
+        "object_axis_aligned": {"axis", "target_axis"},
     }
     if kind in state_validator_types:
         config_type, fields = state_validator_types[kind]
         _validate_fields(
             mapping,
             allowed=frozenset({"kind", "object"} | fields),
-            required=frozenset(
-                {"kind", "object"}
-                | ({"reference"} if kind == "object_relative_position" else set())
-            ),
+            required=frozenset({"kind", "object"} | required_fields.get(kind, set())),
             path=path,
         )
         return _construct(config_type, path=path, **mapping)  # type: ignore[return-value]
@@ -1295,6 +1302,7 @@ def validate_task_program(
                     ObjectLiftedValidatorCfg,
                     ObjectRelativePositionValidatorCfg,
                     ObjectUprightValidatorCfg,
+                    ObjectAxisAlignedValidatorCfg,
                 ):
                     _call_context(
                         context.validate_scene_reference,

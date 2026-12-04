@@ -29,6 +29,7 @@ from embodichain.compute._evaluation import (
     _measure_lift,
     _measure_relative_position,
     _measure_upright,
+    _measure_axis_aligned,
     _speeds_within,
     _within_target,
 )
@@ -284,6 +285,11 @@ def _relative_position(pose, reference, offset, tolerances, *, parent_axes):
 def _upright(pose, maximum_tilt):
     passed, valid, measured = _measure_upright(pose, maximum_tilt)
     return PredicateMeasurement(passed, valid, {"tilt_degrees": measured})
+
+
+def _axis_aligned(pose, axis, target, maximum_angle):
+    passed, valid, measured = _measure_axis_aligned(pose, axis, target, maximum_angle)
+    return PredicateMeasurement(passed, valid, {"angle_degrees": measured})
 
 
 def _xyz(value, name):

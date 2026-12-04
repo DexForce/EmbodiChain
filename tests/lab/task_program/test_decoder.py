@@ -698,6 +698,19 @@ def test_decoder_rejects_invalid_overall_instruction(instruction: object) -> Non
         },
         {"kind": "object_relative_position", "object": "cube"},
         {"kind": "object_lifted", "object": "cube", "expression": "env.object.z"},
+        {"kind": "object_axis_aligned", "object": "cube", "axis": [1.0, 0.0, 0.0]},
+        {
+            "kind": "object_axis_aligned",
+            "object": "cube",
+            "axis": [0.0, 0.0, 0.0],
+            "target_axis": [0.0, 0.0, 1.0],
+        },
+        {
+            "kind": "object_axis_aligned",
+            "object": "cube",
+            "axis": [1.0, 0.0, 0.0],
+            "target_axis": [0.0, 1.0],
+        },
     ],
 )
 def test_measured_object_validators_reject_invalid_closed_contracts(
