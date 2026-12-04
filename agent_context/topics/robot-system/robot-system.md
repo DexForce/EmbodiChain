@@ -50,6 +50,33 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
 
+The same package supplies DexSim `ControlHub` controllers for one session robot
+each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`
+(`AtomicSkillAdapter`) plans move, PickUp and Place Atomic Skills per command and
+plays them on the control grid (objects are session rigid bodies observed by
+path; grasps are fixed object-relative or explicit, not mesh-sampled), and `act.py` (`ACTAdapter`) runs a native ACT directory on a
+session camera posed like an EmbodiChain `Camera` sensor. Session robots bind
+through `Articulation.bind_existing` (no spawn configuration applied) and reach
+planners through `MotionGenerator(robot=...)`, which sets
+`base_planner.planner_robot` for planner construction; Warp is initialized
+explicitly because no SimulationManager exists. No adapter is registered with
+DexSim (`pyproject.toml` declares no `dexsim.policy_adapters` or Motion Profile
+entry points): `capabilities.py` loads a project's capability YAML (adapter
+`module:Class` or Policy Spec file, roles, timing, models/resources, config,
+named commands) and expands it into `ControlHub.attach` / `command`, binding
+`$role` strings to Scene paths, resolving a `place` `support` into the held
+object's target pose and packing `fields` commands. Examples live in
+`examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
+files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
+adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
+`docs/source/guides/dexsim_session_controllers.md`; tests:
+`tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
+
+`rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
+`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
+stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+run in the adapter. See `examples/learning/partymimic/README.md`.
+
 ## Configuration resolution
 
 The lightweight catalog is the selection boundary for Gym, preview, workspace

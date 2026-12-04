@@ -934,6 +934,31 @@ class Articulation(BatchEntity):
     def _initialize_spawn_bound_extension(self) -> None:
         """Initialize subclass state after the Scene batch becomes available."""
 
+    def bind_existing(
+        self,
+        result: Scene,
+        entities: Sequence[SpawnedArticulation],
+    ) -> None:
+        """Bind this facade to articulations another owner already finalized.
+
+        Use it for a World that no ``SimulationManager`` owns, such as a DexSim
+        Runtime session. Unlike :meth:`bind_spawn`, none of the configuration's
+        spawn-time settings (drives, root properties, initial joint state,
+        mimic compliance, materials) are applied: the articulations keep the
+        state their owner gave them. ``cfg`` supplies control parts and
+        solvers; when it names no asset file (configurations assembled at spawn
+        time), the URDF the owner loaded is used for kinematics.
+
+        Args:
+            result: Finalized Scene that owns ``entities``.
+            entities: Articulation handles, one per instance.
+        """
+        if _asset_file_path(self.cfg) is None:
+            self.cfg.fpath = entities[0].desc.urdf_path
+        self._initialize_spawn_declaration(len(entities))
+        self.attach_spawn_handles(entities)
+        self._initialize_spawn_bound(result)
+
     def bind_spawn(
         self,
         result: Scene,
