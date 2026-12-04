@@ -36,6 +36,7 @@ import numpy as np
 import warp as wp
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 from copy import deepcopy
 from datetime import datetime
@@ -130,6 +131,10 @@ from embodichain.lab.sim.cfg import (
     UsdSourceCfg,
     UsdImportCfg,
     DeformableObjectCfg,
+    DeformableAttachmentCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
+    MaterialPointModelCfg,
     SurfaceDeformableObjectCfg,
     VolumeDeformableObjectCfg,
     RigidObjectGroupCfg,
@@ -179,6 +184,10 @@ from embodichain.utils.math import (
 if TYPE_CHECKING:
     from dexsim.spawn import GeometryDesc, NewtonCollisionDesc
     from dexsim.engine import PhysicsScene
+    from dexsim.engine.newton_physics import (
+        ParticleCurveDriveControl,
+        ParticleSeamReleaseControl,
+    )
     from embodichain.lab.visualization._web_viewer import _WebViewer
     from dexsim.scene import Scene
     from dexsim.interaction import EntityGizmoConfig, EntityGizmoManipulator
@@ -694,6 +703,10 @@ class SimulationManager:
         self._gizmos: dict[str, object] = {}
         self._markers: dict[str, _AxisMarkerGroup] = {}
         self._constraints: dict[str, RigidConstraint] = {}
+        self._has_deformable_runtime_control = False
+        self._deformable_controls: dict[
+            str, tuple[ParticleCurveDriveControl | ParticleSeamReleaseControl, ...]
+        ] = {}
         self._fluid_objects: dict[str, FluidObject] = {}
         self._visual_materials: dict[str, VisualMaterial] = {}
         self._texture_cache: dict[str, torch.Tensor | list[torch.Tensor]] = {}
@@ -2003,6 +2016,7 @@ class SimulationManager:
                 already finalized, or its arena count is inconsistent.
             TypeError: If a control is not a ``RuntimeControl``.
         """
+        from dexsim.engine.newton_physics import runtime_control as native_controls
         from dexsim.engine.newton_physics.runtime_control import RuntimeControl
 
         if not self.is_newton_backend:
@@ -2036,8 +2050,15 @@ class SimulationManager:
                     "Runtime control factories must return RuntimeControl "
                     f"instances; got {type(item).__name__}."
                 )
+        connection_types = tuple(
+            cls
+            for name in ("ParticleSeamReleaseControl", "ParticleCurveDriveControl")
+            if (cls := getattr(native_controls, name, None)) is not None
+        )
         for item in controls:
             scene.builder.add_runtime_control(item)
+            if isinstance(item, connection_types):
+                self._has_deformable_runtime_control = True
         return controls
 
     def prepare(self) -> None:
@@ -2081,6 +2102,7 @@ class SimulationManager:
         scene.prepare_runtime_config(result)
         self._prepare_spawn_runtime(result)
         scene.bind()
+        self._prepare_partitioned_particle_meshes()
         if getattr(scene, "has_visual_composition", False) is True:
             scene.bind_visuals()
         if (
@@ -2126,6 +2148,27 @@ class SimulationManager:
                     raise
         finally:
             self._materializing_mounted_sensors = False
+
+    def _prepare_partitioned_particle_meshes(self) -> None:
+        cuts = getattr(self, "_material_point_cuts", {})
+        if not cuts or not self.has_native_renderer:
+            return
+        skins = getattr(self, "_partitioned_particle_meshes", None)
+        if skins is None:
+            skins = self._partitioned_particle_meshes = {}
+        first_id = sum(len(mesh.ids) for mesh in skins.values())
+        for uid, controls in cuts.items():
+            asset = self._deformable_objects[uid]
+            options = asset.cfg.model.partitioned_mesh
+            if options is None:
+                continue
+            from .objects.deformable._partitioned_mesh import _PartitionedMesh
+
+            for index in range(len(controls)):
+                if (uid, index) not in skins:
+                    mesh = _PartitionedMesh(self, asset, index, options, first_id)
+                    skins[uid, index] = mesh
+                    first_id += len(mesh.ids)
 
     def _prepare_spawn_runtime(self, result: Scene) -> None:
         """Prepare backend runtime buffers for one Spawn topology revision."""
@@ -2262,6 +2305,8 @@ class SimulationManager:
             )
         try:
             self.physics.sync_render_state(result)
+            for mesh in getattr(self, "_partitioned_particle_meshes", {}).values():
+                mesh.publish()
             if getattr(self._spawn_scene, "has_visual_composition", False) is True:
                 self._spawn_scene.sync_visuals()
             self._refresh_marker_attachments()
@@ -4004,6 +4049,73 @@ class SimulationManager:
         """Return cable UIDs in declaration order."""
         return list(getattr(self, "_cable_objects", {}))
 
+    def _require_deformable_connection_scene(self) -> None:
+        if (
+            not self.is_newton_backend
+            or self._active_newton_solver_type != "dexuni"
+            or self.device.type != "cuda"
+            or self.sim_config.physics_cfg.requires_grad
+        ):
+            raise NotImplementedError(
+                "Deformable connections require non-gradient DexUni on CUDA."
+            )
+        if self._spawn_scene.builder.is_finalized:
+            raise RuntimeError(
+                "Declare deformable connections before SimulationManager.prepare()."
+            )
+
+    def add_deformable_attachment(self, cfg: DeformableAttachmentCfg) -> None:
+        """Declare a finite body/link mount or ordered particle-pair seam.
+
+        Args:
+            cfg: Connection between already declared arena-local endpoints.
+        """
+        self._require_deformable_connection_scene()
+        cfg.validate()
+        self._spawn_scene._require_available_uid(cfg.uid)
+        if cfg.uid in self.asset_uids:
+            raise ValueError(f"Attachment UID {cfg.uid!r} is already in use.")
+        descriptor = cfg._descriptor()
+        self._spawn_scene.builder.add_attachment(descriptor)
+
+    def add_deformable_control(
+        self, cfg: ParticleCurveDriveCfg | ParticleSeamReleaseCfg
+    ) -> tuple[ParticleCurveDriveControl | ParticleSeamReleaseControl, ...]:
+        """Register a named seam-release or curve-drive control in every arena.
+
+        Args:
+            cfg: Control parameters and local endpoint or attachment UIDs.
+
+        Returns:
+            The native controls in environment order. Command them between updates.
+        """
+        self._require_deformable_connection_scene()
+        cfg.validate()
+        if not isinstance(cfg.uid, str) or not cfg.uid or "/" in cfg.uid:
+            raise ValueError("A deformable control needs an arena-local UID.")
+        if cfg.uid in self._deformable_controls:
+            raise ValueError(f"Duplicate deformable control UID {cfg.uid!r}.")
+        controls = self.add_runtime_control(lambda arena, _: cfg._control(arena))
+        self._deformable_controls[cfg.uid] = controls
+        return controls
+
+    def get_deformable_controls(
+        self, uid: str, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> tuple[ParticleCurveDriveControl | ParticleSeamReleaseControl, ...]:
+        """Look up a declared control for selected environments in caller order.
+
+        Args:
+            uid: Deformable control UID.
+            env_ids: Selected environment indices, or all environments.
+
+        Returns:
+            Independently addressable controls exposing the native set_progress method.
+        """
+        from .common import _validated_env_ids
+
+        controls = self._deformable_controls[uid]
+        return tuple(controls[i] for i in _validated_env_ids(env_ids, len(controls)))
+
     def add_deformable_object(self, cfg: DeformableObjectCfg) -> DeformableObject:
         """Declare a volume or surface deformable in the scene.
 
@@ -4112,6 +4224,22 @@ class SimulationManager:
         config_cls, object_cls, descriptor_factory, spawn_kind = (
             backend_implementations[deformable_type]
         )
+        if isinstance(cfg, VolumeDeformableObjectCfg) and isinstance(
+            cfg.model, MaterialPointModelCfg
+        ):
+            from .spawn.descriptors import material_point_desc_from_cfg
+            from dexsim.engine.newton_physics import DexUniSolverCfg
+
+            if solver_type != "dexuni":
+                raise NotImplementedError(
+                    "The material point integration requires DexUni."
+                )
+            if "particle_options" not in DexUniSolverCfg.__dataclass_fields__:
+                raise NotImplementedError(
+                    "Material-point volumes require a DexSim build with DexUni MJMPM support."
+                )
+            descriptor_factory = material_point_desc_from_cfg
+            spawn_kind = "material_points"
         if not isinstance(cfg, config_cls):
             raise TypeError(
                 f"A {deformable_type} deformable requires "
@@ -4123,6 +4251,31 @@ class SimulationManager:
             descriptor, materials = _deformable_desc_from_usd(cfg)
         else:
             descriptor, materials = descriptor_factory(cfg, per_env=True)
+        if isinstance(cfg.model, MaterialPointModelCfg):
+            surface = (cfg.model.render or {}).get("material")
+            if surface is not None and self.has_native_renderer:
+                material = self.create_visual_material(
+                    VisualMaterialCfg(uid=f"{uid}_surface", **surface)
+                )
+                descriptor.render_material = material.mat.get_inst()
+        if (
+            isinstance(cfg.model, MaterialPointModelCfg)
+            and cfg.model.cohesion is not None
+        ):
+            from .objects.deformable._cohesion import (
+                _CuttableMaterialControl,
+                _validate_cohesion,
+            )
+
+            options = _validate_cohesion(cfg.model.cohesion)
+            controls = self.add_runtime_control(
+                lambda arena, index: _CuttableMaterialControl(
+                    arena, index, descriptor, options
+                )
+            )
+            if not hasattr(self, "_material_point_cuts"):
+                self._material_point_cuts = {}
+            self._material_point_cuts[uid] = controls
         deformable = object_cls(
             cfg,
             device=self.device,
@@ -4631,12 +4784,6 @@ class SimulationManager:
                 newton_solver_type=self._active_newton_solver_type,
             )
 
-        if cfg.gripper_bindings:
-            from embodichain.lab.sim.utility.gripper_binding import (
-                prepare_robot_grippers,
-            )
-
-            prepare_robot_grippers(cfg)
         uid = cfg.uid
         source_path = _asset_file_path(cfg)
         if source_path is None:
@@ -4649,11 +4796,10 @@ class SimulationManager:
             cfg.fpath = cfg.urdf_cfg.assemble_urdf()
             source_path = cfg.fpath
 
-            if cfg.solver_cfg is not None:
-                if isinstance(cfg.solver_cfg, dict):
-                    for key, value in cfg.solver_cfg.items():
-                        if hasattr(value, "urdf_path") and value.urdf_path is None:
-                            value.urdf_path = cfg.fpath
+            if isinstance(cfg.solver_cfg, dict) and not cfg.gripper_bindings:
+                for solver in cfg.solver_cfg.values():
+                    if hasattr(solver, "urdf_path") and solver.urdf_path is None:
+                        solver.urdf_path = cfg.fpath
 
         if uid is None:
             uid = os.path.splitext(os.path.basename(source_path))[0]
@@ -4693,6 +4839,25 @@ class SimulationManager:
         prepare boundary.
         """
         cfg = deepcopy(cfg)
+        if cfg.urdf_attachments:
+            from .spawn._urdf_attachments import _compose_urdf
+
+            if cfg.source is not None or cfg.fpath is None:
+                raise ValueError("URDF attachments require a file-backed URDF.")
+            directory = TemporaryDirectory(prefix="embodichain-urdf-")
+            cfg.fpath = _compose_urdf(
+                cfg.fpath, cfg.urdf_attachments, Path(directory.name) / "robot.urdf"
+            )
+            if not hasattr(self, "_urdf_attachment_dirs"):
+                self._urdf_attachment_dirs = []
+            self._urdf_attachment_dirs.append(directory)
+        if isinstance(cfg, RobotCfg) and cfg.gripper_bindings:
+            from embodichain.lab.sim.utility.gripper_binding import (
+                prepare_robot_grippers,
+            )
+
+            # Bound grippers validate the complete assembly's joint layout.
+            prepare_robot_grippers(cfg)
         materials = {}
         constraints = []
         if _is_usd_path(_asset_file_path(cfg)):
@@ -4716,6 +4881,10 @@ class SimulationManager:
             cfg=cfg,
             device=self.device,
         )
+        if cfg.interpolate_joint_targets:
+            from ._runtime_controls import _InterpolatedJointTargets
+
+            facade._interpolated_targets = _InterpolatedJointTargets(self, cfg)
 
         self._validate_visual_config(cfg)
         self._spawn_scene.declare(
@@ -6819,10 +6988,10 @@ class SimulationManager:
     ) -> None:
         """Reset the state of the simulated assets given the environment IDs and excluded UIDs.
 
-        Cable scenes restore creation state for every physical asset in selected
-        environments through one engine episode reset, including targets, loads
-        and supported controls. Physical exclusions are unsupported in this path;
-        runtime property/topology edits are not restored. Global time is kept.
+        Cable, material-point and deformable attachment/control scenes restore each selected environment through
+        one native episode reset. This restores every physical asset in those
+        environments and the native solver history while preserving global time.
+        The scene reset rejects physical exclusions.
 
         Args:
             env_ids (Sequence[int] | None): The environment IDs to reset. If None, reset all environments.
@@ -6834,8 +7003,7 @@ class SimulationManager:
         excluded_sensor_uids = set(excluded_sensor_uids or ())
         reset_ids = self.physics._reset_scene_state(env_ids, excluded_uids)
         if reset_ids is not None:
-            # Physical assets and solver history were reset atomically by the
-            # backend; render-only assets and sensors remain manager-owned.
+            # The backend restored physical state and solver history.
             if reset_ids:
                 for uid, visual in getattr(self, "_visual_objects", {}).items():
                     if uid not in excluded_uids and visual.is_spawn_bound:
@@ -7153,6 +7321,9 @@ class SimulationManager:
         # Drop facade-owned references before collecting their wrapper cycles.
         # Otherwise those cycles can survive until a later GC, after Scene
         # has destroyed the native resources backing the views.
+        getattr(self, "_partitioned_particle_meshes", {}).clear()
+        getattr(self, "_material_point_cuts", {}).clear()
+        getattr(self, "_deformable_controls", {}).clear()
         gc.collect()
 
         if self._spawn_scene is not None:
@@ -7208,6 +7379,8 @@ class SimulationManager:
         # Explicitly clear Python references to trigger C++ object destructors
         self._env = None
         self._world = None
+        for directory in getattr(self, "_urdf_attachment_dirs", ()):
+            directory.cleanup()
         self._default_plane = None
 
         # Clear all remaining Python owners before the post-World collection.

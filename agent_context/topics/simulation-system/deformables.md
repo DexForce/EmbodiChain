@@ -9,7 +9,13 @@ binding. Return to the [simulation overview](simulation-system.md).
 `VolumeDeformableObjectCfg` and `SurfaceDeformableObjectCfg`.
 `objects/deformable/` supplies their shared `DeformableObject` and concrete
 `DeformableObjectData` contract. `SimulationManager.add_deformable_object()`
-uses one registry and backend dispatch for both topologies.
+uses one registry and backend dispatch for both families.
+
+Volume models use `TetrahedralModelCfg` or `MaterialPointModelCfg`. Surface
+models use `TriangleSurfaceModelCfg`. `deformable_type` identifies the object
+family and `model.kind` identifies the physical representation. Explicit models
+own their geometry and material settings. Older flat mesh configs use the same
+descriptor paths and accept their original fields when `model` is omitted.
 
 The supported path is Newton on CUDA, without gradient mode. Declarations
 accept the default DexUni solver or an explicit supported particle solver
@@ -26,18 +32,63 @@ mesh with the procedural meshing defaults.
 `spawn/descriptors.py` translates volume/surface configs to typed `SoftBodyDesc`
 and `ClothDesc`; volume meshing uses `SoftBodyMeshingDesc`. Runtime mutation
 uses `Scene.create_particle_set_batch()`, not renderer buffers or legacy native
-SoftBody/ClothBody objects. Consumers use `data.nodal_pos_w`, `nodal_vel_w`,
-`nodal_state_w`, `get_surface_vertices()` and `get_surface_triangles()`.
+SoftBody/ClothBody objects. Consumers use `data.nodal_pos_w`, `nodal_vel_w` and
+`nodal_state_w`. Models with `has_fixed_surface_topology` also provide
+`get_surface_vertices()` and `get_surface_triangles()`.
+
+## Deformable attachments
+
+A triangle surface or tetrahedral model can supply ordered `particle_selections`
+(local simulation nodes) and per-node `particle_masses`. Read the bound order
+through `DeformableObject.get_particle_selection()`. Declare both endpoints
+before `SimulationManager.add_deformable_attachment()`. The same
+`DeformableAttachmentCfg` describes a finite body/link mount or, with
+`target_particles`, an ordered row of pair springs for each pair of nodes.
+DexUni computes implicit body-local anchors after initial joint poses and FK.
+Dynamic MuJoCo targets require two-way coupling. Stiffness and damping are
+distributed over the attachment's rows.
+
+Before `prepare()`, register a `ParticleSeamReleaseCfg` or
+`ParticleCurveDriveCfg` with `add_deformable_control()`. Select handles by
+control UID and environment with `get_deformable_controls()`. Whole named
+seams and explicit subsets within one particle set use the native monotone
+release control. A curve drive applies force per guide to a standalone dynamic
+VBD body and its material curves. Commands are set between physics updates.
+Episode reset restores selected worlds and control history together.
+The pocket and zipper examples under `examples/sim/attachments/` exercise both.
+
+## Material-point volumes
+
+A volume with `model=MaterialPointModelCfg(...)` uses the same UID and
+`add_deformable_object()` path. The model owns a local lattice, explicit
+points, or a named array from a registered asset, and per-particle physics.
+Spawn lowers it to `MPMDesc`, and DexUni selects
+MJMPM from scene content. The installed SDK must support DexUni MJMPM before
+the declaration is admitted. The solver grid belongs to
+`solver_cfg.particle_options.mpm_options`. Read world-space nodes through
+`data.nodal_pos_w` or `data.nodal_state_w`. Viser publishes these nodes as
+point clouds. The resolved native MJMPM solver restores material history for
+the selected arenas while preserving the global clock. EmbodiChain
+then restores authored articulation poses and drive commands for those arenas.
+Partial reset follows the SDK's world-isolation constraints.
+
+The model's `render` settings select particle glyphs or a density surface.
+`cohesion` binds a uniform material lattice to the cutting edge on a
+named articulation link. A `partitioned_mesh` binds authored USD surface
+patches to the material points and chooses visible patches from the live
+fragment count. Episode reset restores the cohesion and damage buffers
+together with the particle solver state.
 
 ## Physical topology is distinct from visual topology
 
-`shape` owns the physical mesh. `particle_flags` follows simulation-particle
-order; node selection for a runtime control is not a render vertex selection.
+The tetrahedral or triangle-surface model's `shape` owns the physical mesh.
+`particle_flags` follows simulation-particle order. Runtime node selections
+address this order.
 For surfaces requiring stable authored node indices, array-backed `MeshCfg`
 preserves the supplied order; native file importers can reorder vertices.
 Volume voxelization creates tetrahedral particles whose indices do not match
 the source mesh vertices. When stable volume node ids matter (material lines,
-benchmarks), set `VolumeDeformableObjectCfg.tetrahedra` with an array-backed
+benchmarks), set `TetrahedralModelCfg.tetrahedra` with an array-backed
 `shape`: its vertices become the particles in order, meshing is skipped, and
 `shape.triangles` is the optional boundary (derived from the tets if omitted).
 `set_nodal_state()` writes world `[position, velocity]` nodes, the inverse of

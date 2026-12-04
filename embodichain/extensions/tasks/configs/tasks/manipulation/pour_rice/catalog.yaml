@@ -1,0 +1,8 @@
+task_key: pour_rice
+title: Pour Rice
+summary: Pour rice into the cooker and return the cup.
+tags: [material_point, manipulation]
+default_deployment: w1_v030
+deployments:
+  w1_v030:
+    config: task.w1_v030.yaml
