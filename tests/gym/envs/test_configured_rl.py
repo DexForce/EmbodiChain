@@ -542,6 +542,12 @@ def test_unrecorded_partial_reset_discards_only_completed_row_outcomes() -> None
     first = deepcopy(first_info["terminal_outcomes"][0])
     peer = deepcopy(env._demo_episode_metadata[1])
     assert first["acceptance"]["accepted"] is True
+    sealed = env._demo_episode_metadata[0]["episode_outcome"]
+    env._demo_episode_metadata[0]["task_outcome"]["changed"] = True
+    assert "changed" not in sealed["physical"]["conditions"]
+    first_info["terminal_outcomes"][0]["physical"]["conditions"]["external"] = True
+    assert "external" not in sealed["physical"]["conditions"]
+    del first_info["terminal_outcomes"][0]["physical"]["conditions"]["external"]
 
     env._initialize_episode(torch.tensor([0]))
     assert env._demo_episode_metadata[0] == {}
@@ -1094,3 +1100,118 @@ def test_standalone_skill_cannot_be_silently_ignored_without_reward_composition(
         raw["rl_task"]["reward_composition"] = None
     with pytest.raises(ValueError, match="skill.*reward_composition"):
         config_to_cfg(raw, source_path=_CONFIG, _register_env=False)
+
+
+def test_outcome_clone_preserves_isolation_aliasing_cycles_and_custom_types() -> None:
+    from embodichain.lab.gym.envs.embodied_env import _clone_outcome_value
+
+    # 1. Newly sealed standard outcome isolation across every nested section.
+    env = _env()
+    env.termination_manager = None
+    env.physical_objective = None
+    env.task_program_progress = None
+    env._final_acceptance_rules = ()
+    env._demo_episode_metadata = [{}, {}]
+    env._elapsed_steps = torch.tensor([12, 34], dtype=torch.long)
+    env.episode_context._begin_episode([0, 1])
+    env.episode_context._finish_initialization([0, 1])
+    info = {"success": torch.tensor([True, False])}
+    reports = env._seal_step_outcomes(
+        torch.tensor([0, 1]),
+        torch.tensor([False, True]),
+        torch.tensor([False, False]),
+        info,
+    )
+    assert reports is not None
+    sealed0 = env._demo_episode_metadata[0]["episode_outcome"]
+    report0 = reports[0]
+    assert report0 == sealed0
+    assert report0 is not sealed0
+    for section in ("identity", "execution", "physical", "acceptance", "termination"):
+        assert report0[section] is not sealed0[section]
+    assert report0["execution"]["segments"] is not sealed0["execution"]["segments"]
+    report0["identity"]["episode"] = -99
+    report0["execution"]["segments"].append({"injected": True})
+    report0["physical"]["objective"] = {"mutated": 1}
+    report0["acceptance"]["accepted"] = False
+    report0["termination"]["reason"] = "tampered"
+    report0["persistence"] = {
+        "dataset_selected": True,
+        "dataset": ["x"],
+        "trajectory": None,
+    }
+    assert sealed0["identity"]["episode"] != -99
+    assert sealed0["execution"]["segments"] == []
+    assert sealed0["physical"]["objective"] is None
+    assert sealed0["acceptance"]["accepted"] is True
+    assert sealed0["termination"]["reason"] == "success"
+    assert sealed0["persistence"] is None
+
+    # 2. Already-sealed outcome with unknown custom keys and intra-report shared references.
+    shared = {"flag": 1, "items": [10, 20]}
+    existing = {
+        "identity": {"row": 1, "custom_ref": shared},
+        "custom_section": {"alias": shared, "tuple_with_mutable": (shared, 2)},
+        "persistence": None,
+    }
+    env._demo_episode_metadata[1] = {"episode_outcome": existing}
+    already_info = {"success": torch.tensor([False, False])}
+    already_reports = env._seal_step_outcomes(
+        torch.tensor([1]),
+        torch.tensor([False, True]),
+        torch.tensor([False, False]),
+        already_info,
+    )
+    cloned1 = already_reports[1]
+    assert cloned1 == existing
+    assert cloned1["identity"]["custom_ref"] is cloned1["custom_section"]["alias"]
+    assert (
+        cloned1["identity"]["custom_ref"]
+        is cloned1["custom_section"]["tuple_with_mutable"][0]
+    )
+    assert cloned1["identity"]["custom_ref"] is not shared
+    cloned1["identity"]["custom_ref"]["flag"] = 999
+    cloned1["identity"]["custom_ref"]["items"].append(30)
+    assert shared == {"flag": 1, "items": [10, 20]}
+
+    # 3. Cyclic plain dict/list and cyclic tuple fallback.
+    cyc_dict: dict[str, object] = {"k": 1}
+    cyc_dict["self"] = cyc_dict
+    cyc_list: list[object] = []
+    cyc_list.append(cyc_list)
+    cyc_dict["list"] = cyc_list
+    cloned_cyc = _clone_outcome_value(cyc_dict)
+    assert cloned_cyc is not cyc_dict
+    assert cloned_cyc["self"] is cloned_cyc
+    assert cloned_cyc["list"] is not cyc_list
+    assert cloned_cyc["list"][0] is cloned_cyc["list"]
+
+    holder: list[object] = []
+    cyc_tuple = (holder,)
+    holder.append(cyc_tuple)
+    cloned_tuple = _clone_outcome_value(cyc_tuple)
+    assert cloned_tuple is not cyc_tuple
+    assert cloned_tuple[0] is not holder
+    assert cloned_tuple[0][0] is cloned_tuple
+
+    # 4. Non-plain container subclass / custom object / Tensor fallback keeps aliasing.
+    class CustomDict(dict):
+        pass
+
+    custom = CustomDict(a=1)
+    tensor = torch.tensor([1.0, 2.0])
+    payload = {
+        "plain": shared,
+        "plain_alias": shared,
+        "custom": custom,
+        "custom_alias": custom,
+        "t": tensor,
+    }
+    cloned_payload = _clone_outcome_value(payload)
+    assert isinstance(cloned_payload["custom"], CustomDict)
+    assert cloned_payload["custom"] is cloned_payload["custom_alias"]
+    assert cloned_payload["custom"] is not custom
+    assert cloned_payload["plain"] is cloned_payload["plain_alias"]
+    assert cloned_payload["plain"] is not shared
+    assert torch.equal(cloned_payload["t"], tensor)
+    assert cloned_payload["t"] is not tensor

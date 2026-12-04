@@ -223,6 +223,7 @@ class ContactSensor(BaseSensor):
         self._last_contact_buffer: ContactBuffer | None = None
         self._sample_ready_stream: torch.cuda.Stream | None = None
         self._num_contacts_per_env: torch.Tensor | None = None
+        self._reduce_cmd_cache: tuple[tuple[Any, ...], Any] | None = None
         """Number of contacts per environment."""
 
         super().__init__(config, device, num_instances=owner.num_envs)
@@ -529,23 +530,80 @@ class ContactSensor(BaseSensor):
         self._wait_for_sample()
         buffer = self._read_contacts()
         out.zero_()
-        wp.launch(
-            reduce_normal_impulses,
-            dim=buffer.capacity,
-            inputs=[
-                wp.from_torch(buffer.data),
-                wp.from_torch(buffer.actor_ids),
-                wp.from_torch(buffer.env_ids),
-                wp.from_torch(buffer.quantity_valid),
-                wp.from_torch(buffer.count_device),
-                wp.from_torch(actor_keys),
-                wp.from_torch(actor_rows),
-                1.0 / solver_dt,
-                wp.from_torch(out.view(-1, 3)),
-            ],
-            device=str(self.device),
-            stream=current_warp_stream(self.device),
-        )
+        stream = current_warp_stream(self.device)
+        inverse_dt = 1.0 / solver_dt
+        out_flat = out.view(-1, 3)
+        cache_key = None
+        if (
+            self.device.type == "cuda"
+            and torch.is_inference_mode_enabled()
+            and out_flat.is_contiguous()
+            and out_flat.dtype == torch.float32
+            and not out_flat.requires_grad
+            and not out_flat.is_neg()
+            and actor_keys.is_contiguous()
+            and actor_rows.is_contiguous()
+        ):
+            cache_key = (
+                buffer.capacity,
+                buffer.data.data_ptr(),
+                buffer.actor_ids.data_ptr(),
+                buffer.env_ids.data_ptr(),
+                buffer.quantity_valid.data_ptr(),
+                buffer.count_device.data_ptr(),
+                actor_keys.data_ptr(),
+                actor_keys.numel(),
+                actor_rows.data_ptr(),
+                actor_rows.numel(),
+                out_flat.data_ptr(),
+                out_flat.shape[0],
+                inverse_dt,
+            )
+        prev = getattr(self, "_reduce_cmd_cache", None)
+        if cache_key is not None and prev is not None and prev[0] == cache_key:
+            cmd = prev[1]
+            if cmd is None:
+                cmd = wp.launch(
+                    reduce_normal_impulses,
+                    dim=buffer.capacity,
+                    inputs=[
+                        wp.from_torch(buffer.data),
+                        wp.from_torch(buffer.actor_ids),
+                        wp.from_torch(buffer.env_ids),
+                        wp.from_torch(buffer.quantity_valid),
+                        wp.from_torch(buffer.count_device),
+                        wp.from_torch(actor_keys),
+                        wp.from_torch(actor_rows),
+                        inverse_dt,
+                        wp.from_torch(out_flat),
+                    ],
+                    device=str(self.device),
+                    stream=stream,
+                    record_cmd=True,
+                )
+                self._reduce_cmd_cache = (cache_key, cmd)
+            cmd.launch(stream=stream)
+        else:
+            wp.launch(
+                reduce_normal_impulses,
+                dim=buffer.capacity,
+                inputs=[
+                    wp.from_torch(buffer.data),
+                    wp.from_torch(buffer.actor_ids),
+                    wp.from_torch(buffer.env_ids),
+                    wp.from_torch(buffer.quantity_valid),
+                    wp.from_torch(buffer.count_device),
+                    wp.from_torch(actor_keys),
+                    wp.from_torch(actor_rows),
+                    inverse_dt,
+                    wp.from_torch(out_flat),
+                ],
+                device=str(self.device),
+                stream=stream,
+            )
+            self._reduce_cmd_cache = (
+                (cache_key, None) if cache_key is not None else None
+            )
         self._query_dropped_count.copy_(buffer.dropped_count_device)
         self._scatter_dropped_count.zero_()
         self._record_sample_stream()
