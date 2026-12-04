@@ -119,23 +119,19 @@ class TestLight:
         self.light = self.sim.add_light(cfg=LightCfg.from_dict(cfg_dict))
         self.sim.prepare()
 
-    def test_set_color_with_env_ids(self):
-        """Test set_color with and without env_ids."""
-        base_color = torch.tensor([0.1, 0.1, 0.1], device=self.sim.device)
+    def test_set_color_with_env_ids(self) -> None:
+        """A point light loaded from the legacy dictionary supports selected writes."""
+        assert self.light.cfg.init_pos == [0.0, 0.0, 2.0]
+        assert self.light.num_instances == 10
+        base_color = torch.tensor([0.2, 0.3, 0.4])
+        self.light.set_color(base_color)
 
-        # Set for all environments
-        try:
-            self.light.set_color(base_color)
-        except Exception as e:
-            pytest.fail(f"Failed to set color for all envs: {e}")
-
-        # Set for specific envs
         env_ids = [1, 3, 5]
-        new_color = torch.tensor([0.9, 0.8, 0.7], device=self.sim.device)
-        try:
-            self.light.set_color(new_color, env_ids=env_ids)
-        except Exception as e:
-            pytest.fail(f"Failed to set color for env_ids={env_ids}: {e}")
+        new_color = torch.tensor([0.9, 0.8, 0.7])
+        self.light.set_color(new_color, env_ids=env_ids)
+        expected = base_color.repeat(self.light.num_instances, 1)
+        expected[env_ids] = new_color
+        torch.testing.assert_close(self.light.get_color(), expected)
 
     def test_set_falloff_with_env_ids(self):
         """Test set_falloff with and without env_ids."""
@@ -269,40 +265,26 @@ class TestLightTypes:
     # Creation tests
     # ------------------------------------------------------------------
 
-    @pytest.mark.parametrize(
-        "light_type, expected_num_instances",
-        [
-            ("point", 4),
-            ("sun", 1),
-            ("direction", 1),
-            ("spot", 4),
-            ("rect", 4),
-            ("mesh", 4),
-        ],
-    )
-    def test_create_each_light_type(self, light_type, expected_num_instances):
-        """Each of the 6 light types can be created without error.
-
-        ``sun`` and ``direction`` are global scene lights with a single instance.
-        All other types are per-environment batched lights.
-        """
-        cfg = LightCfg(
-            uid=f"test_{light_type}",
-            light_type=light_type,
-            init_pos=(0.0, 0.0, 3.0),
-            direction=(0.0, -1.0, 0.0),
-            spot_angle_inner=20.0,
-            spot_angle_outer=40.0,
-            rect_width=2.0,
-            rect_height=1.5,
-            mesh_path="",
-        )
-        light = self.sim.add_light(cfg=cfg)
-        assert light is not None, f"Failed to create light of type '{light_type}'"
-        assert light.num_instances == expected_num_instances
-        assert light.cfg.light_type == light_type
-        if light_type in ("sun", "direction"):
-            assert light.is_global, f"{light_type} should be a global light"
+    def test_create_each_light_type(self) -> None:
+        """Sun and direction are global; each other light has one instance per arena."""
+        for kind in ("point", "sun", "direction", "spot", "rect", "mesh"):
+            light = self.sim.add_light(
+                LightCfg(
+                    uid=f"test_{kind}",
+                    light_type=kind,
+                    init_pos=(0.0, 0.0, 3.0),
+                    direction=(0.0, -1.0, 0.0),
+                    spot_angle_inner=20.0,
+                    spot_angle_outer=40.0,
+                    rect_width=2.0,
+                    rect_height=1.5,
+                    mesh_path="",
+                )
+            )
+            is_global = kind in ("sun", "direction")
+            assert light.cfg.light_type == kind
+            assert light.is_global == is_global
+            assert light.num_instances == (1 if is_global else 4), kind
 
     def test_unknown_light_type_errors(self):
         """Passing an invalid light_type raises ValueError."""
@@ -489,38 +471,6 @@ class TestLightTypes:
             light.enable_shadow(torch.tensor(1.0))  # enable
         except Exception as e:
             pytest.fail(f"enable_shadow failed: {e}")
-
-    # ------------------------------------------------------------------
-    # Backward compatibility
-    # ------------------------------------------------------------------
-
-    def test_point_light_backward_compat(self):
-        """Existing point-light config pattern still works."""
-        cfg_dict = {
-            "light_type": "point",
-            "color": [0.1, 0.1, 0.1],
-            "radius": 10.0,
-            "init_pos": [0.0, 0.0, 2.0],
-            "uid": "point_compat",
-        }
-        cfg = LightCfg.from_dict(cfg_dict)
-        assert cfg.init_pos == [0.0, 0.0, 2.0]
-        light = self.sim.add_light(cfg=cfg)
-        assert light is not None
-        assert light.num_instances == 4
-
-        # set_color should still work
-        base_color = torch.tensor([0.1, 0.1, 0.1])
-        try:
-            light.set_color(base_color)
-        except Exception as e:
-            pytest.fail(f"set_color failed: {e}")
-
-        # set_falloff should still work
-        try:
-            light.set_falloff(torch.tensor(100.0))
-        except Exception as e:
-            pytest.fail(f"set_falloff failed: {e}")
 
 
 @pytest.mark.gpu

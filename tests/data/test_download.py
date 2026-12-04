@@ -153,16 +153,11 @@ def test_asset_resolution_preserves_explicit_extra_modules(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "first_module",
     [
-        "embodichain.extensions.robots.arx.arx5.assets",
-        "embodichain.extensions.robots.brainco.revo1.assets",
-        "embodichain.extensions.robots.agilex.pika.assets",
-        "embodichain.extensions.robots.agibot.g1.assets",
+        # Exercise a direct dataset subclass, the shared locomotion base and
+        # an asset that depends on a sibling provider as the first import.
+        # Each subprocess then resolves every registered robot asset below.
         "embodichain.extensions.robots.franka.assets",
-        "embodichain.extensions.robots.flexiv.rizon4s._menagerie_assets",
-        "embodichain.extensions.robots.the_robot_studio.so101.assets",
         "embodichain.extensions.robots.unitree.go2.assets",
-        "embodichain.extensions.robots.anybotics.anymal_c.assets",
-        "embodichain.extensions.robots.pollen_robotics.microduck.assets",
         "embodichain.extensions.robots.roboparty.rp_hand.assets",
     ],
 )
