@@ -26,10 +26,10 @@ jq -r '.assets[] | select(has("category")) | .category' \
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
   --dextrove-root outputs/dextrove_subset --headless --resume \
-  --output outputs/benchmarks/grasp-dextrove-512
+  --output outputs/benchmarks/grasp-dextrove-256
 ```
 
-命令逐个检查 `categories/` 中的 UUID，使用 PhysX 导入带碰撞形状的单刚体。每个夹具与物体配对最多取 512 个候选抓取姿态，默认在 512 个独立 arena 中同时验证，每个 arena 验证一个候选。有多少待测候选就使用多少 arena，上限由 `--num-envs` 指定。减小该值可以降低显存占用，候选将分批执行。
+命令逐个检查 `categories/` 中的 UUID，使用 PhysX 导入带碰撞形状的单刚体。每个物体与夹具配对默认选取排名前 256 的有效抓取姿态，候选不足时按实际数量验证。每个 arena 验证一个姿态，默认最多同时使用 256 个 arena。调小 `--num-envs` 会分批验证，可降低显存占用。
 
 结果目录中的 `dextrove_inventory.json` 列出每个物体的类别、是否纳入评测以及排除原因。追加 `--preflight-only` 可以只生成清单并查看预计的组合数。更新数据集后可用新的结果目录保留两次报告。
 

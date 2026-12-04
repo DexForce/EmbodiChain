@@ -186,9 +186,12 @@ freezes ranked object-local TCPs and records one physical trial per candidate.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution
 share the hand URDF, variant, frames and open command. External candidates
-go directly to physical validation. Results are grouped by gripper and object
-category. For each configured pair, placement and seed, `run` validates up to
-512 ranked candidates in independent arenas. The default capacity is 512,
+go directly to physical validation. The leaderboard ranks by Precision@10.
+Category stage rates use measured cases for sampling, pre-budget poses for
+collision checks and observed trials for each physical stage. The final
+pre-lift frame supplies bilateral close contact independently of the lift result.
+For each configured pair, placement and seed, `run` validates up to
+256 ranked candidates in independent arenas. The default capacity is 256,
 with one arena per pending candidate up to the configured `--num-envs` cap.
 `run --dextrove-root DIR` discovers the downloaded subset's exclusive
 categories and records single-rigid eligibility for the chosen backend.

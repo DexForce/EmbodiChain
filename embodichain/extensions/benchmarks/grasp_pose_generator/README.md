@@ -5,7 +5,7 @@ From the repository root, with the simulation dependencies and CUDA available:
 ```bash
 d=embodichain/extensions/benchmarks/grasp_pose_generator
 embodichain benchmark grasp-pose-generator validate --case "$d/block.yaml" --poses "$d/candidates.jsonl" --num-envs 3 --output outputs/benchmarks/grasp-validation
-python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --headless --resume --output outputs/benchmarks/grasp-desk-512
+python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --headless --resume --output outputs/benchmarks/grasp-desk-256
 ```
 
 To benchmark the full downloaded DexTrove tabletop subset, pass the output
@@ -14,7 +14,7 @@ directory from the [subset downloader](../../../../scripts/tools/README.md).
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
   --dextrove-root outputs/dextrove_subset --headless --resume \
-  --output outputs/benchmarks/grasp-dextrove-512
+  --output outputs/benchmarks/grasp-dextrove-256
 ```
 
 The runner discovers every downloaded UUID in `categories/` and checks
@@ -29,14 +29,14 @@ grasp trials.
 ### Run candidates in parallel arenas
 
 For each gripper, object, placement, seed and algorithm, `run` freezes up to
-512 candidate poses in rank order. By default, a full set of 512 grasps runs in
-one batch of 512 independent arenas. Each arena contains the same hand and
+256 candidate poses in rank order. By default, a full set of 256 grasps runs in
+one batch of 256 independent arenas. Each arena contains the same hand and
 target and receives one candidate. If fewer candidates need testing, the
 runner sizes the validation scene to the pending count. A case with zero
 candidates completes with zero physical attempts.
 
 Set `--num-envs N` to use a smaller validation batch on a GPU with less
-memory. The candidate budget stays at 512 and the runner processes the
+memory. The candidate budget stays at 256 and the runner processes the
 remaining ranks in subsequent batches. `validate --poses FILE` processes
 every supplied rank. Use the same inputs, arena cap and output directory with
 `--resume` to reuse completed trials.
@@ -197,31 +197,60 @@ again. Each minimum-jerk leg takes 0.30 s, for 1.20 s of motion in one grasp.
 The gripper then holds still for 3 s. Setting `enable_disturbance: false`
 starts the same hold immediately after lift.
 
-The protocol and the disturbance setting are part of the checkpoint identity.
-Protocol v8 identifies the per-pair arena execution and the current candidate
-budget. Cases measured with earlier protocols are run again on resume.
-`--resume` reuses trials from the matching protocol. Changing the wait or
-target mass also selects a new checkpoint.
-Labels use collision clearance, support contact, continuous retention and
-terminal bilateral pad contact. Relative COM motion and orientation are
-diagnostics. A window records whether the target entered airborne, and whether its drop time was censored at the observation horizon.
-Missing contact evidence is retried from checkpoints. Native worker failure
-does not remove its scene from the intended population.
+### Reading the report
 
-The Markdown and JSON reports show Success@1, Hit@5, Hit@10 and Precision@10
-by gripper, by object category and by gripper/category pair. Success requires
-the candidate to pass the lift, the disturbance when enabled, and the final hold.
-Each object instance and gripper pair has equal weight after averaging its
-seeds and placements. Each group also reports the number of grasps that passed
-and the success rate over all tested ranks from complete cases. A group
-with zero observed trials has no trial success rate. Missing candidate slots count as failures for
-Precision@10. Missing observations leave the affected group's score unavailable.
-Conditional disturbance retention uses the trials that entered the combined
-X/Y motion. The JSON includes case inventory, stage diagnostics, bootstrap
-intervals over object instances and paired method differences.
+Protocol v9 records geometric filtering and same-frame contacts at the end of
+the closing dwell. Each object-instance/gripper/placement/seed/method case
+freezes its ranked poses before validation. A checkpoint includes the backend,
+asset fingerprints, settings and candidate/arena limits. Matching v9 runs can
+resume. A v8 checkpoint supports rescoring its saved ranks, but measuring
+pre-collision candidates and pre-lift contacts requires running the new protocol.
 
-Each Parquet trial in `trials/v8/` records one candidate rank, its gripper,
-object instance, category and disturbance setting. Use a
-fresh output directory when switching datasets or replacing referenced USD
-layers. Checkpoints retain user-supplied candidate metadata such as score
-and opening.
+`report.md` ranks methods by **Precision@10**. Each case scores its successful
+grasps in the first ten slots divided by ten. Missing candidate slots score zero.
+**Hit@10** records whether any of those slots passes. Seeds and placements are
+averaged within each object-instance/gripper pair, then pairs receive equal weight.
+These scores are available overall, by gripper, by category and by gripper/category.
+A completed empty case scores zero. An incomplete case suppresses the affected
+group's ranking scores. The all-rank pass rate pools successful and tested
+candidates from complete cases. Returned top-ten poses count the actual occupied
+slots across frozen cases.
+
+The category tables pool **stage-specific counts** across hands for each method.
+Each percentage shows its numerator and measured denominator.
+
+| Stage | Numerator / denominator |
+|---|---|
+| Sampling yield | Cases producing at least one materialized antipodal pose / cases with generator diagnostics. |
+| Collision yield (cases) | Cases with at least one collision-free pose / cases with generator diagnostics, including empty samples. |
+| Collision pass rate (poses) | Poses passing the combined open-hand object/ground check / deduplicated poses actually checked, before ranking and truncation. |
+| Bilateral contact at close | Both configured finger pads touching the target at the final pre-lift step / trials with valid close evidence. The target may still rest on the table. |
+| Lift | Object at least 2 cm above the table with finger contact and no support / observed lifts. The conditional column restricts both counts to trials with bilateral contact at close. |
+| Shake without drop | No loss of all pad contacts and no table contact during both X/Y round trips / observed trials that entered the disturbance. |
+| Shake protocol pass | Pass the same window with continuous 2 cm clearance and bilateral end contact / observed trials that entered the disturbance. |
+| Hold protocol pass | Pass the 3 s window with continuous clearance, retention and bilateral end contact / trials with an observed hold after entry. With disturbance disabled, the hold follows the lift directly. |
+| Final pass after collision check | Successful generator poses / selected, physically executed generator poses with collision evidence and a known final outcome. |
+
+The report shows selected poses and recorded trials alongside the geometry
+counts. An external ranked file bypasses generation and collision checks.
+Disabled stages, unavailable evidence and zero denominators have no rate.
+Trials with incomplete observations can still contribute evidence from a
+measured stage. A retry replaces the record for that rank.
+
+`report.json` also includes the protocol, case inventory, raw stage counts and
+rates, and close contact counts for left only, right only, both and neither.
+For complete cases it reports retention at 0.5/1/3 s across all trials and,
+for entered disturbance/hold windows, conditional retention, drops, and the
+50th/95th percentiles of relative COM slip (mm) and rotation (degrees). With
+at least two objects and complete scores, the report gives 95% object-bootstrap
+intervals and, for multiple methods, paired differences. Timing by hand/category/
+method covers case duration and worker RSS/Torch CUDA memory deltas (medians)
+and maximum Torch peak memory. Suite wall time measures the current invocation.
+
+`trials/v9/<case-hash>.parquet` records one row per observed rank, including
+identity, contact and lift evidence, outcome/failure stage, retention,
+drop time/censoring, motion, bilateral contact fraction and peak acceleration.
+`<case-hash>.json` stores frozen object-local TCP poses, candidate metadata
+(including opening and cost for generated poses), measured starting placement,
+generation counts, provenance and per-rank results. Use a fresh output directory
+when changing datasets or replacing referenced USD layers.

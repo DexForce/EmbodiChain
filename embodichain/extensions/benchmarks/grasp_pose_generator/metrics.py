@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from itertools import combinations
 
@@ -26,8 +26,159 @@ import numpy as np
 
 __all__ = ["summarize"]
 
-_METRICS = ("Success@1", "Hit@5", "Hit@10", "Precision@10")
+_METRICS = ("Precision@10", "Hit@10")
 _RETENTION_TIMES = ("0.5", "1.0", "3.0")
+
+
+# Stage rates are ratios of pooled measured counts within the reporting group.
+_FLOW_STAGES = {
+    "sampling_yield": ("sampled_cases", "generation_cases"),
+    "collision_case_yield": ("collision_nonempty_cases", "generation_cases"),
+    "collision_pass_rate": ("collision_passed", "collision_tested"),
+    "close_bilateral_rate": ("close_bilateral", "close_observed"),
+    "lift_success_rate": ("lift_passed", "lift_observed"),
+    "lift_after_bilateral_rate": (
+        "lift_after_bilateral_passed",
+        "lift_after_bilateral_observed",
+    ),
+    "disturbance_no_drop_rate": ("disturbance_no_drop", "disturbance_observed"),
+    "disturbance_pass_rate": ("disturbance_passed", "disturbance_observed"),
+    "hold_pass_rate": ("hold_passed", "hold_observed"),
+    "post_collision_success_rate": (
+        "post_collision_successes",
+        "post_collision_observed",
+    ),
+}
+_FLOW_FIELDS = {
+    "total_cases",
+    "generation_applicable_cases",
+    "sampled_poses",
+    "selected_cases",
+    "selected_poses",
+    "top10_returned",
+    "attempted_trials",
+    "observed_trials",
+    "close_left_only",
+    "close_right_only",
+    "close_neither",
+    "disturbance_enabled_cases",
+    "disturbance_enabled_trials",
+    "disturbance_entered",
+    "hold_entered",
+}.union(*_FLOW_STAGES.values())
+
+
+def _case_flow(case: dict) -> Counter:
+    """Count available evidence once per frozen rank, including partial cases."""
+    counts = Counter()
+    generated = case.get("candidate_source") == "antipodal"
+    generation = case.get("generation")
+    if case.get("candidate_source") is not None:
+        counts["generation_applicable_cases"] = int(generated)
+    counts["generation_cases"] = int(generated and generation is not None)
+    if counts["generation_cases"]:
+        for key in ("sampled_poses", "collision_tested", "collision_passed"):
+            counts[key] = generation[key]
+        counts["sampled_cases"] = int(generation["sampled_poses"] > 0)
+        counts["collision_nonempty_cases"] = int(generation["collision_passed"] > 0)
+
+    # A pre-generation worker error also carries count=0. Only frozen inputs
+    # or completed empty cases establish that the generator actually abstained.
+    rows = case["trials"]
+    selected = case["count"]
+    frozen = (
+        "poses" in case
+        or selected > 0
+        or (case.get("finished") is not False and not case.get("error"))
+    )
+    counts["selected_cases"] = int(frozen)
+    if frozen:
+        counts["selected_poses"] = selected
+        counts["top10_returned"] = min(10, selected)
+
+    enabled = case.get("protocol", {}).get(
+        "enable_disturbance", case.get("enable_disturbance", True)
+    )
+    counts["disturbance_enabled_cases"] = int(enabled)
+    counts["attempted_trials"] = counts["observed_trials"] = 0
+    counts["close_observed"] = counts["lift_observed"] = 0
+    counts["disturbance_enabled_trials"] = 0
+    if generated:
+        counts["post_collision_observed"] = 0
+
+    frequencies = Counter(r["rank"] for r in rows)
+    for row in rows:
+        rank = row["rank"]
+        if frequencies[rank] != 1 or not 1 <= rank <= selected:
+            continue
+        counts["attempted_trials"] += 1
+        outcome_observed = row["status"] == "ok" and row.get("success") is not None
+        counts["observed_trials"] += int(outcome_observed)
+        if counts["generation_cases"] and outcome_observed:
+            counts["post_collision_observed"] += 1
+            counts["post_collision_successes"] += int(row["success"])
+
+        _count_physical_stages(counts, row, enabled, outcome_observed)
+    return counts
+
+
+def _count_physical_stages(
+    counts: Counter, row: dict, enabled: bool, outcome_observed: bool
+) -> None:
+    """Pool only measured endpoints; a skipped window has no conditional trial."""
+    left, right = row.get("close_left_contact"), row.get("close_right_contact")
+    lifted = row.get("lift_success")
+    if "lift_success" not in row and outcome_observed:
+        # Protocol v8 encoded this gate in the final failure stage.
+        if row["success"] or row.get("failure_stage") in {"disturbance", "hold"}:
+            lifted = True
+        elif row.get("failure_stage") == "lift":
+            lifted = False
+    if left is not None and right is not None:
+        counts["close_observed"] += 1
+        counts["close_left_only"] += int(left and not right)
+        counts["close_right_only"] += int(right and not left)
+        counts["close_bilateral"] += int(left and right)
+        counts["close_neither"] += int(not left and not right)
+        counts["lift_after_bilateral_observed"] += int(
+            left and right and lifted is not None
+        )
+        if lifted is not None:
+            counts["lift_after_bilateral_passed"] += int(left and right and lifted)
+    if lifted is not None:
+        counts["lift_observed"] += 1
+        counts["lift_passed"] += int(lifted)
+
+    counts["disturbance_enabled_trials"] += int(enabled)
+    hold_entry = lifted
+    if enabled:
+        disturbance = row.get("disturbance")
+        _count_window(counts, "disturbance", disturbance, lifted)
+        # A successful disturbance ends on the first airborne hold frame.
+        # A failed disturbance or lift disqualifies the hold.
+        if disturbance is not None:
+            hold_entry = disturbance["success"]
+        elif lifted is not False:
+            hold_entry = None
+    _count_window(counts, "hold", row.get("hold"), hold_entry)
+
+
+def _count_window(
+    counts: Counter, phase: str, window: dict | None, entry: bool | None
+) -> None:
+    """Count an observed entry even when later samples in the window are missing."""
+    entered = window["entered"] if window is not None else entry
+    if entered is None:
+        return
+    counts[phase + "_entered"] += int(entered)
+    observed = entered and window is not None
+    counts[phase + "_observed"] += int(observed)
+    if observed or not entered:
+        counts[phase + "_passed"] += int(observed and window["success"])
+        if phase == "disturbance":
+            counts["disturbance_no_drop"] += int(
+                observed and window["drop_s"] is None and window["censored"]
+            )
 
 
 def _case_metrics(case):
@@ -35,7 +186,7 @@ def _case_metrics(case):
     if (
         case.get("error")
         or case.get("finished") is False
-        or any(r["status"] != "ok" for r in rows)
+        or any(r["status"] != "ok" or r.get("success") is None for r in rows)
     ):
         return None
     outcomes = {r["rank"]: r["success"] for r in rows}
@@ -43,9 +194,7 @@ def _case_metrics(case):
     if outcomes.keys() != expected or len(outcomes) != len(rows):
         return None
     ranked = [outcomes.get(i, False) for i in range(1, 11)]
-    return np.array(
-        [ranked[0], any(ranked[:5]), any(ranked), sum(ranked) / 10], dtype=float
-    )
+    return np.array([sum(ranked) / 10, any(ranked)], dtype=float)
 
 
 def _case_observations(rows):
@@ -120,18 +269,44 @@ def _group_summary(scenes, methods, repeats):
         scores = defaultdict(list)
         observed = []
         missing = 0
+        flow_counts = Counter(total_cases=len(scenes))
         for pair, observations in scenes:
             result = observations.get(method)
             if result is None:
                 missing += 1
+                continue
+            case_scores, case_observations, case_flow = result
+            flow_counts.update(case_flow)
+            if case_scores is None:
+                missing += 1
             else:
-                case_scores, case_observations = result
                 scores[pair].append(case_scores)
                 observed.append(case_observations)
 
         trials = sum(c["trials"] for c in observed)
         successes = sum(c["successful_trials"] for c in observed)
+        flow = {key: flow_counts.get(key) for key in sorted(_FLOW_FIELDS)}
+        if flow["selected_cases"] == len(scenes) and flow["selected_poses"] == 0:
+            # Empty candidate sets have known physical counts, including when
+            # every case abstained. An unexecuted phase still has no rate.
+            for key in flow:
+                if key.startswith(("close_", "lift_", "hold_")):
+                    flow[key] = 0
+                if key.startswith("disturbance_") and flow["disturbance_enabled_cases"]:
+                    if key != "disturbance_enabled_cases":
+                        flow[key] = 0
+            if flow["generation_cases"]:
+                flow["post_collision_observed"] = flow["post_collision_successes"] = 0
+        flow["rates"] = {
+            rate: (
+                flow[numerator] / flow[denominator]
+                if flow[denominator] and flow[numerator] is not None
+                else None
+            )
+            for rate, (numerator, denominator) in _FLOW_STAGES.items()
+        }
         stats = {
+            "flow": flow,
             "completed_cases": len(scenes) - missing,
             "missing_cases": missing,
             "trials": trials,
@@ -178,7 +353,9 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
     averaging its placements and seeds. Missing observations suppress the
     affected method's ranking scores in that group. Empty candidate sets score
     zero. Trial counts, success rates and diagnostics use every measured rank
-    from complete cases. A group with zero trials has no trial success rate.
+    from complete cases. Flow counts pool measured evidence at each stage from
+    every case, including partially observed trials. Missing counts and rates
+    with an empty measured denominator are reported as null.
     """
     if repeats < 1:
         raise ValueError("Cases and positive bootstrap repetitions are required")
@@ -194,7 +371,9 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
             raise ValueError(f"Duplicate benchmark case {scene} for {method}")
         scores = _case_metrics(case)
         population[scene][method] = (
-            (scores, _case_observations(case["trials"])) if scores is not None else None
+            scores,
+            _case_observations(case["trials"]) if scores is not None else None,
+            _case_flow(case),
         )
 
     if not population:

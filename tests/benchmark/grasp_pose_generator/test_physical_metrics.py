@@ -73,8 +73,6 @@ def test_ranking_missing_evidence_and_zero_padding():
         return summarize([case])["overall"]["algorithms"]["test"]["metrics"]
 
     assert scores() == {
-        "Success@1": 0,
-        "Hit@5": 1,
         "Hit@10": 1,
         "Precision@10": 0.1,
     }
@@ -83,7 +81,7 @@ def test_ranking_missing_evidence_and_zero_padding():
     assert diagnostics["disturbance"]["passed"] == 1
     assert diagnostics["hold"]["entered"] == 1
     rows[0].update(_result(_trace(), True, False))
-    assert scores()["Success@1"] == 1
+    assert scores()["Precision@10"] == 0.2
     rows.pop()
     incomplete = summarize([case])
     assert incomplete["missing_cases"] == 1
@@ -105,12 +103,160 @@ def test_all_rank_pass_rate_and_motion_percentiles():
     ]
     stats = summarize(iter(cases))["overall"]["algorithms"]["test"]
     assert stats["metrics"]["Hit@10"] == 0
+    assert stats["flow"]["top10_returned"] == 10
     assert (stats["successful_trials"], stats["trials"]) == (2, 12)
     assert stats["trial_success_rate"] == pytest.approx(2 / 12)
     assert stats["diagnostics"]["hold"]["slip_mm_p50_p95"] == pytest.approx([2.0, 2.9])
     assert (
         summarize(cases[1:])["overall"]["algorithms"]["test"]["trial_success_rate"]
         is None
+    )
+
+
+def test_flow_pools_observed_stages_with_partial_cases_and_external_candidates():
+    def trial(trace, rank, left, right):
+        return dict(
+            _result(trace, True, False),
+            rank=rank,
+            close_left_contact=left,
+            close_right_contact=right,
+        )
+
+    missed = _trace()
+    missed[0, 12] = 0
+    no_drop = _trace()
+    # One finger still holds the target, but both must touch at the end of the disturbance.
+    no_drop[120, 14] = 0
+    partial = dict(
+        rank=4,
+        status="missing",
+        close_left_contact=False,
+        close_right_contact=False,
+        lift_success=True,
+    )
+    cases = [
+        dict(
+            category="boxes",
+            object="box",
+            gripper="A",
+            algorithm="test",
+            count=6,
+            finished=False,
+            candidate_source="antipodal",
+            generation=dict(sampled_poses=24, collision_tested=16, collision_passed=9),
+            trials=[
+                trial(_trace(), 1, True, True),
+                trial(missed, 2, True, False),
+                trial(no_drop, 3, False, True),
+                partial,
+                dict(_result(_trace(), True, True, disturbance_lost=False), rank=5),
+            ],
+        ),
+        dict(
+            category="boxes",
+            object="empty",
+            gripper="A",
+            algorithm="test",
+            candidate_source="antipodal",
+            count=0,
+            trials=[],
+            finished=True,
+            generation=dict(sampled_poses=0, collision_tested=0, collision_passed=0),
+        ),
+        dict(
+            category="cups",
+            object="cup",
+            gripper="B",
+            algorithm="test",
+            count=1,
+            candidate_source="external",
+            protocol={"enable_disturbance": False},
+            trials=[dict(_result(_trace(301), False, False), rank=1)],
+        ),
+    ]
+    stats = summarize(cases)
+    overall = stats["overall"]["algorithms"]["test"]
+    assert overall["missing_cases"] == 1 and overall["metrics"] is None
+    assert (overall["successful_trials"], overall["trials"]) == (1, 1)
+    flow = overall["flow"]
+    expected_counts = dict(
+        total_cases=3,
+        selected_cases=3,
+        generation_cases=2,
+        sampled_cases=1,
+        sampled_poses=24,
+        collision_nonempty_cases=1,
+        selected_poses=7,
+        top10_returned=7,
+        attempted_trials=6,
+        observed_trials=4,
+        close_bilateral=1,
+        close_left_only=1,
+        close_right_only=1,
+        close_neither=1,
+        close_observed=4,
+        lift_passed=5,
+        lift_observed=6,
+        lift_after_bilateral_passed=1,
+        lift_after_bilateral_observed=1,
+        disturbance_entered=4,
+        disturbance_no_drop=3,
+        disturbance_passed=2,
+        disturbance_observed=3,
+        hold_entered=3,
+        hold_passed=2,
+        hold_observed=2,
+        post_collision_successes=1,
+        post_collision_observed=3,
+    )
+    assert {key: flow[key] for key in expected_counts} == expected_counts
+    assert flow["rates"] == dict(
+        sampling_yield=0.5,
+        collision_case_yield=0.5,
+        collision_pass_rate=9 / 16,
+        close_bilateral_rate=0.25,
+        lift_success_rate=5 / 6,
+        lift_after_bilateral_rate=1.0,
+        disturbance_no_drop_rate=1.0,
+        disturbance_pass_rate=2 / 3,
+        hold_pass_rate=1.0,
+        post_collision_success_rate=1 / 3,
+    )
+    external = stats["by_gripper_category"]["B"]["cups"]["algorithms"]["test"]["flow"]
+    assert (
+        external["generation_applicable_cases"]
+        == external["disturbance_enabled_cases"]
+        == 0
+    )
+    for key in (
+        "collision_pass_rate",
+        "post_collision_success_rate",
+        "disturbance_pass_rate",
+    ):
+        assert external["rates"][key] is None
+    assert external["sampled_poses"] is None and external["disturbance_entered"] is None
+    empty = summarize(cases[1:2])["overall"]["algorithms"]["test"]["flow"]
+    assert (
+        empty["close_bilateral"]
+        == empty["disturbance_passed"]
+        == empty["sampled_poses"]
+        == 0
+    )
+    assert (
+        empty["rates"]["sampling_yield"] == 0
+        and empty["rates"]["close_bilateral_rate"] is None
+    )
+    failed = cases[1] | {"finished": False, "error": "worker died"}
+    del failed["generation"]
+    unknown = summarize([failed])["overall"]["algorithms"]["test"]["flow"]
+    assert (
+        unknown["selected_poses"]
+        is unknown["sampled_poses"]
+        is unknown["close_bilateral"]
+        is None
+    )
+    assert (
+        unknown["generation_applicable_cases"] == 1 and unknown["generation_cases"] == 0
     )
 
 
@@ -143,22 +289,24 @@ def test_gripper_and_category_scores_weight_objects_equally():
                     )
     report = summarize(records)
 
-    def success_at_one(group: dict, algorithm: str = "first") -> float:
-        return group["algorithms"][algorithm]["metrics"]["Success@1"]
+    def precision_at_ten(group: dict, algorithm: str = "first") -> float:
+        return group["algorithms"][algorithm]["metrics"]["Precision@10"]
 
     assert "folds" not in report
-    assert success_at_one(report["by_gripper"]["A"]) == pytest.approx(2 / 3)
-    assert success_at_one(report["by_category"]["book"]) == 0.25
+    assert precision_at_ten(report["by_gripper"]["A"]) == pytest.approx(2 / 30)
+    assert precision_at_ten(report["by_category"]["book"]) == pytest.approx(0.025)
     books = report["by_gripper_category"]["A"]["book"]
-    assert success_at_one(books) == 0.5
-    assert books["paired_difference_ci95"]["first minus second"]["Success@1"] == [
+    assert precision_at_ten(books) == pytest.approx(0.05)
+    assert books["paired_difference_ci95"]["first minus second"]["Precision@10"] == [
         0.0,
         0.0,
     ]
     incomplete = summarize(records[:-1])
     assert not incomplete["complete"]
     assert incomplete["overall"]["algorithms"]["second"]["metrics"] is None
-    assert success_at_one(incomplete["by_category"]["book"], "second") == 0.25
+    assert precision_at_ten(
+        incomplete["by_category"]["book"], "second"
+    ) == pytest.approx(0.025)
 
 
 def test_inline_suite_reports_gripper_category_and_instance(
@@ -192,12 +340,26 @@ def test_inline_suite_reports_gripper_category_and_instance(
             assert spec["enable_disturbance"] is False
         enabled = spec.get("enable_disturbance", True)
         trials = [
-            dict(_result(_trace(421 if enabled else 301), enabled, False), rank=1)
+            dict(
+                _result(
+                    _trace(421 if enabled else 301),
+                    enabled,
+                    False,
+                    close_contacts=(True, True),
+                ),
+                rank=1,
+            )
         ]
         return dict(
             spec,
             algorithm=method,
             physics=args.physics,
+            candidate_source="antipodal" if source is None else "external",
+            generation=(
+                dict(sampled_poses=6, collision_tested=4, collision_passed=1)
+                if source is None
+                else None
+            ),
             trial_id_prefix="case1",
             protocol={"enable_disturbance": enabled},
             count=1,
@@ -221,11 +383,15 @@ def test_inline_suite_reports_gripper_category_and_instance(
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["protocol"]["close_wait_steps"] == 260
     stats = report["by_gripper_category"][hand]["boxes"]["algorithms"]["antipodal"]
-    assert stats["metrics"]["Success@1"] == 1
+    assert stats["metrics"] == {"Precision@10": 0.1, "Hit@10": 1.0}
     assert report["protocol"]["enable_disturbance"] is False
     assert stats["diagnostics"]["disturbance"]["conditional_retention"] is None
-    trials = pl.read_parquet(tmp_path / "trials" / "v8" / "case1.parquet")
+    trials = pl.read_parquet(tmp_path / "trials" / "v9" / "case1.parquet")
     assert trials["enable_disturbance"].to_list() == [False]
+    assert trials.select(
+        "candidate_source", "close_left_contact", "close_right_contact", "lift_success"
+    ).row(0) == ("antipodal", True, True, True)
+    assert report["case_inventory"][0]["generation"]["collision_passed"] == 1
     assert "condition" not in trials.columns
     assert trials.select("gripper", "category", "object").unique().rows() == [
         (hand, "boxes", "block")
@@ -233,6 +399,8 @@ def test_inline_suite_reports_gripper_category_and_instance(
     assert "object_holdout" not in trials.columns
     markdown = (tmp_path / "report.md").read_text()
     assert hand in markdown and "boxes" in markdown and "both_new" not in markdown
+    assert "Precision@10" in markdown and "Hit@10" in markdown
+    assert "Success@1" not in markdown and "Hit@5" not in markdown
     config.write_text(yaml.safe_dump(suite | {"enable_disturbance": "false"}))
     with pytest.raises(ValueError, match="enable_disturbance"):
         cli.main(["run", "--suite", str(config), "--output", str(tmp_path)])
@@ -553,7 +721,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     )
 
     def run_without_candidates(jobs, root, opts, visual):
-        assert opts.num_envs == 512
+        assert opts.num_envs == 256
         results = []
         for spec, method, source in jobs:
             assert method == "antipodal" and source is None
@@ -782,7 +950,7 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
     assert validator.call_args.kwargs["close_qpos"] == calibration["close_qpos"]
     assert validator.call_args.kwargs["variant"] == "right"
     assert generator.call_args.kwargs["collision_cfg"].collision_threshold == 0.005
-    assert generator.call_args.kwargs["algorithm_cfg"].max_candidates == 512
+    assert generator.call_args.kwargs["algorithm_cfg"].max_candidates == 256
     assert validator.call_args.kwargs["gripper_urdf"] == urdf
     np.testing.assert_allclose(validator.call_args.kwargs["root_from_tcp"], tcp)
     assert geometry.call_args.args[0]["root_link"] == "right_hand_base_link"
@@ -988,7 +1156,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
 
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
-def test_physx_suite_executes_first_512_ranked_poses_in_one_batch(
+def test_physx_suite_executes_first_256_ranked_poses_in_one_batch(
     tmp_path: Path,
 ) -> None:
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
@@ -1003,13 +1171,13 @@ def test_physx_suite_executes_first_512_ranked_poses_in_one_batch(
             }
         )
     )
-    # The first and the excluded 513th grasps are centered. Each intervening
+    # The first and the excluded 257th grasps are centered. Each intervening
     # grasp intentionally misses the block by a distinct horizontal offset.
     fixture_rows = (fixtures / "candidates.jsonl").read_text().splitlines()
     centered = fixture_rows[2]
     missed = json.loads(fixture_rows[0])
     rows = [centered]
-    for i in range(511):
+    for i in range(255):
         missed["T_object_tcp"][0][3] = 0.15 + i * 0.0001
         rows.append(json.dumps(missed))
     (tmp_path / "poses.jsonl").write_text("\n".join([*rows, centered]))
@@ -1033,10 +1201,10 @@ def test_physx_suite_executes_first_512_ranked_poses_in_one_batch(
     )
     (case_file,) = (p for p in out.glob("*.json") if p.name != "report.json")
     case = json.loads(case_file.read_text())
-    assert case["finished"] and case["count"] == 512
-    assert case["performance"]["validation_arenas"] == 512
+    assert case["finished"] and case["count"] == 256
+    assert case["performance"]["validation_arenas"] == 256
     trials = case["trials"]
-    assert [r["rank"] for r in trials] == list(range(1, 513))
+    assert [r["rank"] for r in trials] == list(range(1, 257))
     assert trials[0]["success"]
     assert all(r["failure_stage"] == "lift" and not r["success"] for r in trials[1:])
 

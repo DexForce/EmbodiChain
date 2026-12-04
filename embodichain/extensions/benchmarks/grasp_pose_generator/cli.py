@@ -57,7 +57,7 @@ from ._reporting import (
 
 __all__ = ["main"]
 
-_RUN_CANDIDATES = 512
+_RUN_CANDIDATES = 256
 _BASE_PROTOCOL = dict(
     lift_m=0.10,
     clearance_m=0.02,
@@ -308,6 +308,7 @@ def _generate(
     np.random.seed(seed)
     torch.manual_seed(seed)
     pose = v.initial
+    diagnostics = []
     poses, widths, cost = gen.get_grasp_candidates(
         mesh_vertices=vertices[0],
         mesh_triangles=faces[0],
@@ -315,16 +316,18 @@ def _generate(
         approach_direction=torch.as_tensor(
             direction, device=vertices.device, dtype=vertices.dtype
         ),
+        diagnostics=diagnostics,
     )[0]
     order = torch.argsort(cost, stable=True)
     order = order[torch.isfinite(cost[order])]
     local = (torch.linalg.inv(pose) @ poses[order]).cpu().tolist()
-    return [
+    candidates = [
         dict(T_object_tcp=pose, cost=c, opening_m=w)
         for pose, c, w in zip(
             local, cost[order].cpu().tolist(), widths[order].cpu().tolist()
         )
     ]
+    return candidates, diagnostics[0]
 
 
 def _asset_config(value, root, digests):
@@ -371,6 +374,7 @@ def _run_case(spec, method, source, root, out, args):
         meta,
         physics=args.physics,
         algorithm=method,
+        candidate_source="antipodal" if source is None else "external",
         case_config=spec,
         count=0,
         trials=[],
@@ -491,7 +495,7 @@ def _evaluate_case(case, source, options, defaults, path, args):
                 validator = GraspValidator(num_envs=1, **options)
                 if not args.headless:
                     print(f"Generating grasp candidates for {label}", flush=True)
-                candidates = _generate(
+                candidates, case["generation"] = _generate(
                     validator,
                     defaults,
                     options["root_from_tcp"],
@@ -619,7 +623,13 @@ def _run_individual(jobs, root, args, visual):
                     f"Visual check {index}/{len(jobs)}: {spec['gripper']} / {spec['category']} / {spec['object']}",
                     flush=True,
                 )
-            case = dict(spec, algorithm=method, count=0, trials=[])
+            case = dict(
+                spec,
+                algorithm=method,
+                candidate_source="antipodal" if source is None else "external",
+                count=0,
+                trials=[],
+            )
             for _ in range(1 if visual is not None else 2):
                 if pool is None:
                     pool = ProcessPoolExecutor(
