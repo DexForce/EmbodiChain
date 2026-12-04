@@ -113,6 +113,7 @@ def test_return_all_solutions_preserves_candidate_validity(monkeypatch) -> None:
     solver._num_samples = 2
     solver._is_only_position_constraint = False
     solver._seed_sampler = None
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
     solver.lower_qpos_limits = torch.tensor([-2.0])
     solver.upper_qpos_limits = torch.tensor([2.0])
     solver.set_tcp(np.eye(4))
@@ -305,6 +306,45 @@ def planar_cfg(tmp_path: Path) -> PytorchSolverCfg:
         dt=0.5,
         num_samples=1,
     )
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_prismatic_solution_beyond_pi_round_trips_through_fk(
+    tmp_path: Path, wrap: bool
+) -> None:
+    """A prismatic joint is never folded by a turn when mapped into its limits."""
+    source = tmp_path / "slide.urdf"
+    source.write_text(
+        '<robot name="slide"><link name="base"/><link name="carriage"/>'
+        '<joint name="x" type="prismatic"><parent link="base"/>'
+        '<child link="carriage"/><axis xyz="1 0 0"/>'
+        '<limit lower="-4" upper="4" effort="1" velocity="1"/></joint></robot>'
+    )
+    solver = PytorchSolverCfg(
+        urdf_path=str(source),
+        root_link_name="base",
+        end_link_name="carriage",
+        joint_names=["x"],
+        is_only_position_constraint=True,
+        pos_eps=1e-4,
+        rot_eps=1e-4,
+        max_iterations=120,
+        dt=0.5,
+        num_samples=1,
+        ik_wrap_to_seed=wrap,
+    ).init_solver(device="cpu")
+    target = torch.eye(4)[None].clone()
+    target[0, 0, 3] = 3.5
+
+    success, qpos = solver.get_ik(target, qpos_seed=torch.tensor([[3.0]]))
+
+    assert success.tolist() == [True]
+    torch.testing.assert_close(
+        qpos.reshape(1, 1), torch.tensor([[3.5]]), atol=1e-3, rtol=0
+    )
+    fk = solver.get_fk(qpos.reshape(1, 1))
+    torch.testing.assert_close(fk[0, 0, 3], torch.tensor(3.5), atol=1e-3, rtol=0)
 
 
 def _planar_fk(qpos: torch.Tensor, tcp: np.ndarray) -> torch.Tensor:

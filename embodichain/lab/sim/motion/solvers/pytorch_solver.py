@@ -417,6 +417,9 @@ class PytorchSolver(BaseSolver):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         r"""Maps a batch of joint positions to fit within joint limits and computes the distance to the seed position.
 
+        Only revolute joints are shifted by whole turns; prismatic joints keep their
+        value and are only checked against their limits.
+
         Args:
             qpos (torch.Tensor): Batch of candidate joint positions, shape (N, dof).
         Returns:
@@ -425,8 +428,11 @@ class PytorchSolver(BaseSolver):
                 - torch.Tensor: qpos that roughly mapped into joint limit, shape (N, dof).
         """
         two_pi = 2.0 * torch.pi
+        turn = torch.where(
+            self.get_periodic_joint_mask().to(qpos.device), two_pi, 0.0
+        ).to(qpos.dtype)
         k = torch.ceil((self.lower_qpos_limits - qpos) / two_pi)
-        qpos_mapped = qpos + k * two_pi
+        qpos_mapped = qpos + k * turn
         is_within_limits = (qpos_mapped >= self.lower_qpos_limits) & (
             qpos_mapped <= self.upper_qpos_limits
         )
@@ -435,7 +441,7 @@ class PytorchSolver(BaseSolver):
         k_zero = torch.ceil(
             (-torch.pi - qpos) / two_pi
         )  # [-pi, pi] is the valid range near zero
-        qpos_mapped_near_zero = qpos + k_zero * two_pi
+        qpos_mapped_near_zero = qpos + k_zero * turn
         is_within_limits_near_zero = (
             qpos_mapped_near_zero >= self.lower_qpos_limits
         ) & (qpos_mapped_near_zero <= self.upper_qpos_limits)
