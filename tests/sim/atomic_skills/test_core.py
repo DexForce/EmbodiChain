@@ -1965,3 +1965,19 @@ def test_touched_obstacles_are_left_out_only_on_request() -> None:
         context,
     )
     assert "disabled_obstacles" not in bound[-1] and bound[-1]["fallback"] is True
+
+
+def test_collision_revisions_can_ignore_entities_a_plan_left_out() -> None:
+    snapshot = SceneSnapshot(
+        timestamp=0.0,
+        version=3,
+        collision_world_revision=(5,),
+        collision_entity_revisions={"can": (4,), "pot": (1,)},
+    )
+
+    assert snapshot.collision_world_revisions(1) == (5,)
+    # The grasped can moved four times; only the pot counts for this plan.
+    assert snapshot.collision_world_revisions(1, ignoring=("can",)) == (1,)
+    assert snapshot.collision_world_revisions(1, ignoring=("can", "pot")) == (0,)
+    untracked = SceneSnapshot(timestamp=0.0, version=3, collision_world_revision=(5,))
+    assert untracked.collision_world_revisions(1, ignoring=("can",)) == (5,)

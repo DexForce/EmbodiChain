@@ -802,6 +802,14 @@ class SceneSnapshot:
     collision_entity_ids: tuple[str, ...] = ()
     """Entity IDs whose poses update a planner's dynamic collision world."""
 
+    collision_entity_revisions: Mapping[str, tuple[int, ...]] = field(
+        default_factory=dict, kw_only=True
+    )
+    """Per-environment revisions of each collision entity, when the source tracks them.
+
+    They let a plan that leaves some collision entities out ignore their motion.
+    """
+
     articulation_joints: Mapping[tuple[str, str], ObservedArticulationJointState] = (
         field(default_factory=dict)
     )
@@ -904,11 +912,15 @@ class SceneSnapshot:
                 )
         return self.articulation_joints.get((articulation_id, joint_id))
 
-    def collision_world_revisions(self, batch_size: int) -> tuple[int, ...]:
+    def collision_world_revisions(
+        self, batch_size: int, *, ignoring: tuple[str, ...] = ()
+    ) -> tuple[int, ...]:
         """Expand the collision revision to one value per environment.
 
         Args:
             batch_size: Number of environments represented by the planning context.
+            ignoring: Collision entities whose motion does not count. Without
+                per-entity revisions every collision entity counts.
 
         Returns:
             Per-environment monotonic revision tuple.
@@ -918,6 +930,17 @@ class SceneSnapshot:
         """
         if batch_size <= 0:
             raise ValueError("batch_size must be positive.")
+        if ignoring and self.collision_entity_revisions:
+            counted = [
+                revisions
+                for entity_id, revisions in self.collision_entity_revisions.items()
+                if entity_id not in ignoring
+            ]
+            if any(len(revisions) != batch_size for revisions in counted):
+                raise ValueError(
+                    "collision_entity_revisions must have one value per environment."
+                )
+            return tuple(sum(values) for values in zip(*counted)) or (0,) * batch_size
         revision = self.collision_world_revision
         if isinstance(revision, int):
             return (revision,) * batch_size

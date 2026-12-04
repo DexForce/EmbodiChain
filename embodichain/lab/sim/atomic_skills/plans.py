@@ -613,6 +613,8 @@ class SkillPlan:
     scene_dependency_monitor_until: Mapping[str, int] = field(default_factory=dict)
     scene_dependency_end_segment: str | None = None
     collision_world_sensitive: bool = False
+    collision_ignored_entities: tuple[str, ...] = field(default=(), kw_only=True)
+    """Collision entities this plan left out; their motion does not invalidate it."""
     replannable: bool = True
     expected_effects: StateDelta = field(default_factory=StateDelta)
     effect_candidates: StateDelta = field(default_factory=StateDelta)
@@ -1085,6 +1087,7 @@ class SkillPlan:
             scene_dependency_monitor_until=self.scene_dependency_monitor_until,
             scene_dependency_end_segment=self.scene_dependency_end_segment,
             collision_world_sensitive=self.collision_world_sensitive,
+            collision_ignored_entities=self.collision_ignored_entities,
             replannable=self.replannable,
             expected_effects=self.expected_effects.snapshot(),
             effect_candidates=self.effect_candidates,

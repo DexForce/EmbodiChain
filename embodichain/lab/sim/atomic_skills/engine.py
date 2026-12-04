@@ -1400,7 +1400,9 @@ class AtomicSkillEngine:
                 )
         if plan.planned_scene_version != context.scene.version:
             raise ValueError("Action plan must record the planning scene version.")
-        collision_revision = context.scene.collision_world_revisions(context.batch_size)
+        collision_revision = context.scene.collision_world_revisions(
+            context.batch_size, ignoring=plan.collision_ignored_entities
+        )
         if plan.planned_collision_world_revision != collision_revision:
             raise ValueError(
                 "Action plan must record the planning collision-world revision."

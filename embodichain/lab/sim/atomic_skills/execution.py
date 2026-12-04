@@ -2374,7 +2374,9 @@ class ExecutionSession:
         if not plan.collision_world_sensitive:
             return torch.zeros_like(self._eligible)
         current = torch.tensor(
-            self._context.scene.collision_world_revisions(self._context.batch_size),
+            self._context.scene.collision_world_revisions(
+                self._context.batch_size, ignoring=plan.collision_ignored_entities
+            ),
             dtype=torch.long,
             device=self._eligible.device,
         )

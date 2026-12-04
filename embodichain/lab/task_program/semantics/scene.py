@@ -1942,6 +1942,7 @@ class RegistrySceneProvider(SceneProvider):
         self._published_joint_validity: dict[tuple[str, str], torch.Tensor] = {}
         self._scene_version = 0
         self._collision_revisions: list[int] = []
+        self._collision_entity_revisions: dict[str, list[int]] = {}
         self._effective_collision_world_mode = (
             registry.resolve_collision_world_mode(batch_size=batch_size)
             if batch_size is not None
@@ -2007,6 +2008,9 @@ class RegistrySceneProvider(SceneProvider):
         if self._env_ids is None:
             self._env_ids = stable_ids.clone()
             self._collision_revisions = [0] * batch_size
+            self._collision_entity_revisions = {
+                entity_id: [0] * batch_size for entity_id in self.collision_entity_ids
+            }
             self._effective_collision_world_mode = effective_mode
         elif not torch.equal(stable_ids, self._env_ids):
             raise ValueError("Scene provider env_ids must remain stable and ordered.")
@@ -2045,6 +2049,16 @@ class RegistrySceneProvider(SceneProvider):
             collision_changed = torch.zeros(batch_size, dtype=torch.bool)
             for entity_id in self.collision_entity_ids:
                 collision_changed |= changed_by_entity[entity_id]
+                revisions = self._collision_entity_revisions.setdefault(
+                    entity_id, [0] * batch_size
+                )
+                for row in (
+                    changed_by_entity[entity_id]
+                    .nonzero(as_tuple=False)
+                    .flatten()
+                    .tolist()
+                ):
+                    revisions[row] += 1
             for row in collision_changed.nonzero(as_tuple=False).flatten().tolist():
                 self._collision_revisions[row] += 1
 
@@ -2074,6 +2088,10 @@ class RegistrySceneProvider(SceneProvider):
             entities=states,
             collision_world_revision=tuple(self._collision_revisions),
             collision_entity_ids=self.collision_entity_ids,
+            collision_entity_revisions={
+                entity_id: tuple(revisions)
+                for entity_id, revisions in self._collision_entity_revisions.items()
+            },
             articulation_joints=articulation_joints,
         )
 

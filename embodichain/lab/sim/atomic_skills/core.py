@@ -1597,6 +1597,10 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
                 metadata=diagnostics.metadata,
                 failure=PlanningFailure("planning_failed", retryable=True),
             )
+        # A plan that left collision entities out is not invalidated by them.
+        ignored_entities = tuple(
+            getattr(request.motion_policy.plan_opts, "disabled_obstacles", ()) or ()
+        )
         return SkillPlan(
             skill_id=self.skill_id,
             plan_success=success_mask,
@@ -1605,8 +1609,11 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
             tracking_policy=request.tracking_policy,
             planned_scene_version=context.scene.version,
             planned_collision_world_revision=(
-                context.scene.collision_world_revisions(context.batch_size)
+                context.scene.collision_world_revisions(
+                    context.batch_size, ignoring=ignored_entities
+                )
             ),
+            collision_ignored_entities=ignored_entities,
             diagnostics=diagnostics,
             tracking=tracking,
             joint_trajectory=joint_trajectory,

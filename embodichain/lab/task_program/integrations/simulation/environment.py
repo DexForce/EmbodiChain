@@ -502,6 +502,10 @@ class SharedTickSceneProvider(SceneProvider):
             entities=entities,
             collision_world_revision=tuple(revisions[row] for row in rows),
             collision_entity_ids=snapshot.collision_entity_ids,
+            collision_entity_revisions={
+                entity_id: tuple(values[row] for row in rows)
+                for entity_id, values in snapshot.collision_entity_revisions.items()
+            },
             articulation_joints=articulation_joints,
         )
 
