@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "capabilities": {
+      "command": "/usr/bin/env",
+      "args": [
+        "python", "-m", "embodichain.lab.sim.dexsim_session.capabilities_mcp",
+        "--session", "${DEXPILOT_SESSION_ID}",
+        "--session-directory", "${DEXPILOT_SESSION_DIRECTORY}",
+        "--capabilities", "${DEXPILOT_PLUGIN_ROOT}/capabilities"
+      ]
+    }
+  }
+}

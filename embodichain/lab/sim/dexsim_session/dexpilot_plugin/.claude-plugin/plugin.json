@@ -1,0 +1,5 @@
+{
+  "name": "embodichain",
+  "version": "0.1.0",
+  "description": "EmbodiChain controllers declared by capability YAMLs: attach them to a DexSim session robot and command skills such as pick and place"
+}

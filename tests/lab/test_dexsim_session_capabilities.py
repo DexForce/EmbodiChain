@@ -35,6 +35,10 @@ from embodichain.lab.sim.dexsim_session.capabilities import (
 )
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/sim/dexsim_session"
+PLUGIN = (
+    Path(__file__).resolve().parents[2]
+    / "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities"
+)
 
 _PICK = {
     "schema_version": 1,
@@ -190,12 +194,12 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
 @pytest.mark.parametrize(
     "name, adapter",
     [
-        ("ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
-        ("rp1_loaded_step_up.yaml", "rp1:RP1ClipAdapter"),
+        (PLUGIN / "ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
+        (EXAMPLES / "rp1_loaded_step_up.yaml", "rp1:RP1ClipAdapter"),
     ],
 )
 def test_example_capabilities_name_importable_adapters(name, adapter):
-    cap = yaml.safe_load((EXAMPLES / name).read_text())
+    cap = yaml.safe_load(name.read_text())
     module, _, attr = cap["entrypoint"].partition(":")
     assert cap["entrypoint"].endswith(adapter)
     assert isinstance(getattr(import_module(module), attr), type)

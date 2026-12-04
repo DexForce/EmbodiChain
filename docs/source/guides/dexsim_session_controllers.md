@@ -54,7 +54,7 @@ commands:
 ```
 
 ```python
-cap = "examples/sim/dexsim_session/ur5_pgi_pick_place.yaml"
+cap = "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities/ur5_pgi_pick_place.yaml"
 session.invoke(CAPABILITIES, action="attach", capability=cap, robot="ur5",
                bindings={"object": "cube"})
 session.invoke(CAPABILITIES, action="command", capability=cap, robot="ur5",

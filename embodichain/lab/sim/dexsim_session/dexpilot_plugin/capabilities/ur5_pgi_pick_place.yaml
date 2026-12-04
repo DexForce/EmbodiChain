@@ -3,6 +3,7 @@
 # to the item to move, and "destination" to the support to place it on.
 schema_version: 1
 id: ur5_pgi_pick_place
+description: UR5 with a DH PGI gripper picks an object and places it on a support
 entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
 roles: {robot: articulation, object: movable_object, destination: support_surface}
 timing: {physics_dt: 0.008333333333333333, sim_steps_per_control: 4}
