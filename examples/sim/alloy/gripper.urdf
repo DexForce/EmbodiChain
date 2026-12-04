@@ -1,0 +1,76 @@
+<!-- Adapted from Alloy examples/api/02_gripper_lift.py. Copyright 2026 The Alloy Authors. Apache-2.0. -->
+<robot name="alloy_gripper">
+  <link name="base" />
+  <link name="palm">
+    <inertial>
+      <mass value="0.3" />
+      <inertia ixx="0.00036999999999999994" iyy="0.00017" izz="0.00052" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <geometry>
+        <box size="0.08 0.12 0.02" />
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <box size="0.08 0.12 0.02" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="lift" type="prismatic">
+    <parent link="base" />
+    <child link="palm" />
+    <origin xyz="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.2" upper="0.5" effort="10000" velocity="100" />
+    <dynamics damping="40" />
+  </joint>
+  <link name="finger_left">
+    <inertial>
+      <mass value="0.03" />
+      <inertia ixx="6.500000000000001e-06" iyy="7.690000000000001e-06" izz="1.6900000000000001e-06" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <geometry>
+        <box size="0.024 0.01 0.05" />
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <box size="0.024 0.01 0.05" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="close_left" type="prismatic">
+    <parent link="palm" />
+    <child link="finger_left" />
+    <origin xyz="0 0.055 -0.04" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="0.05" effort="10000" velocity="100" />
+    <dynamics damping="5" />
+  </joint>
+  <link name="finger_right">
+    <inertial>
+      <mass value="0.03" />
+      <inertia ixx="6.500000000000001e-06" iyy="7.690000000000001e-06" izz="1.6900000000000001e-06" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <geometry>
+        <box size="0.024 0.01 0.05" />
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <box size="0.024 0.01 0.05" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="close_right" type="prismatic">
+    <parent link="palm" />
+    <child link="finger_right" />
+    <origin xyz="0 -0.055 -0.04" />
+    <axis xyz="0 1 0" />
+    <limit lower="0" upper="0.05" effort="10000" velocity="100" />
+    <dynamics damping="5" />
+  </joint>
+</robot>
