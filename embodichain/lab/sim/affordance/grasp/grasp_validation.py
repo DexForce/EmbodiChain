@@ -402,7 +402,7 @@ class GraspValidator:
             self.sensor = self.sim.add_sensor(
                 ContactSensorCfg(
                     uid="contacts",
-                    rigid_uid_list=[self.support.uid, self.obj.uid],
+                    rigid_uid_list=[self.support.uid, object_cfg.uid],
                     articulation_cfg_list=[
                         ArticulationContactFilterCfg(
                             articulation_uid=cfg.uid, link_name_list=list(cfg.pad_links)
@@ -712,8 +712,11 @@ class GraspValidator:
                 after each step of the trial. See :meth:`SimulationManager.update`.
 
         Returns:
-            One result per pose, with measured disturbance and hold windows
-            for the phases reached after lift.
+            One result per pose. `close_left_contact` and `close_right_contact`
+            record target contact with the two configured pads in order on the
+            final step before lifting. `lift_success` records the airborne
+            grasp at the end of lift. Unavailable stage evidence is None.
+            Disturbance and hold windows describe the phases reached after lift.
         """
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
@@ -789,6 +792,8 @@ class GraspValidator:
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
             self.sim.update(step=1, after_substep=after_substep)
+            if step == lift_start:
+                close_pads, _, close_lost = self._contacts()
             if step < lift_end - 1:
                 continue
             tcp = (
@@ -805,7 +810,12 @@ class GraspValidator:
             if step < lift_end:
                 continue
             fingers, support, lost = self._contacts()
+            if step == lift_end:
+                lift_lost = lost
             unavailable |= lost
+            if step == disturbance_end:
+                # Include the shared last disturbance / first hold observation.
+                disturbance_lost = unavailable.clone()
             history.append(
                 torch.cat(
                     [
@@ -820,9 +830,21 @@ class GraspValidator:
                 )
             )
         samples = torch.stack(history).transpose(0, 1).cpu().numpy()
+        evidence = torch.column_stack(
+            (close_pads, close_lost, lift_lost, disturbance_lost, unavailable)
+        )
         return [
-            _result(row, self.enable_disturbance, bad)
-            for row, bad in zip(samples, unavailable.cpu().tolist())
+            _result(
+                row,
+                self.enable_disturbance,
+                bad,
+                close_contacts=(None, None) if close_lost else (left, right),
+                lift_lost=lift_lost,
+                disturbance_lost=disturbance_lost,
+            )
+            for row, (left, right, close_lost, lift_lost, disturbance_lost, bad) in zip(
+                samples, evidence.tolist()
+            )
         ]
 
 
@@ -848,12 +870,39 @@ def _window(row):
     )
 
 
-def _result(row, enable_disturbance, bad):
+def _result(
+    row,
+    enable_disturbance,
+    bad,
+    *,
+    close_contacts=(None, None),
+    lift_lost=False,
+    disturbance_lost=None,
+):
     hold_start = 4 * _LEG_STEPS if enable_disturbance else 0
+    lifted = None
+    if (
+        len(row)
+        and not lift_lost
+        and np.isfinite(row[0, _CLEARANCE : _SUPPORT + 1]).all()
+    ):
+        lifted = bool(
+            row[0, _CLEARANCE] >= 0.02 and row[0, _PADS].any() and not row[0, _SUPPORT]
+        )
+    stages = {
+        "close_left_contact": close_contacts[0],
+        "close_right_contact": close_contacts[1],
+        "lift_success": lifted,
+    }
     if bad or len(row) != hold_start + _HOLD_STEPS + 1 or not np.isfinite(row).all():
-        return {"status": "missing", "reason": "incomplete physics observations"}
+        # A later loss during hold leaves a fully observed disturbance usable.
+        if enable_disturbance and lifted:
+            shake = row[: hold_start + 1]
+            lost = bad if disturbance_lost is None else disturbance_lost
+            if not lost and len(shake) == hold_start + 1 and np.isfinite(shake).all():
+                stages["disturbance"] = _window(shake)
+        return dict(stages, status="missing", reason="incomplete physics observations")
     hold_trace = row[hold_start:]
-    lifted = row[0, _CLEARANCE] >= 0.02 and row[0, _PADS].any() and not row[0, _SUPPORT]
     disturbance = None
     hold = None
     if not lifted:
@@ -882,6 +931,7 @@ def _result(row, enable_disturbance, bad):
             )
         )
     return dict(
+        stages,
         status="ok",
         success=failure_stage is None,
         failure_stage=failure_stage,
