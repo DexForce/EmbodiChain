@@ -591,7 +591,7 @@ Important `PickUpOptions` fields:
 | `lift_height`, `hand_interp_steps` | Lift distance and close-segment discretization |
 | `grasp_settle_steps` | Closed-hand hold frames before lifting |
 | `grasp_variant` | Default `closest` preserves the nearest feasible symmetric TCP roll; `original` or `mirrored` requires that side to pass screening without falling back to the other side |
-| `prefer_least_joint_motion` | Opt-in: among the first `least_motion_candidates` (32) reachable grasps take the one with the least joint travel (start to pre-grasp to grasp, `joint_motion_weights`); with `grasp_variant="closest"` the symmetric roll is also chosen by joint travel, and a `fixed_object_to_eef` grasp may be replaced by its half-turn twin |
+| `prefer_least_joint_motion` | Opt-in: rank the first `least_motion_candidates` (32) reachable grasps by joint travel (from the start, or from the clearance waypoint after `initial_lift_height`, to pre-grasp to grasp, `joint_motion_weights`) ahead of the other reachable grasps, which keep their order; with `grasp_variant="closest"` the symmetric roll is also chosen by joint travel, and a `fixed_object_to_eef` grasp may be replaced by its half-turn twin (the authored grasp is planned where the twin's trajectory fails) |
 | `grasp_frame_to_eef` | Fixed SE(3) calibration from canonical grasp frames to the robot TCP |
 | `fixed_object_to_eef` | Optional task/robot-calibrated SE(3) grasp that bypasses affordance sampling when the goal has no explicit grasp |
 | `pick_object_part` | Affordance region: currently `center`, `top`, or `bottom` |
