@@ -23,6 +23,16 @@ SimulationManagerCfg.enable_ground_plane controls the manager-owned colliding pl
 (default enabled). Whole-scene preview disables it so source physics is not
 augmented; Viser's display grid and source-authored ground are separate.
 
+## GS-World components
+
+`embodichain.lab.gs_world` owns the value-only Motion, Physics, Renderer
+and StateDecoder contracts and source frame identity. The NMG joint-waypoint
+adapter is in `extensions/models/policy/nmg_motion.py`, and the optional DexSim
+capture adapter in `lab/gs_world/gaussian.py`. The [Office catch example](../../../examples/sim/gs_world/ping_pong/README.md)
+binds separate execution and prediction Physics instances. Its predictor
+selection is example assembly, independent of a Gym environment's configured
+physics backend.
+
 ## Ownership
 
 `SimulationManager` owns a World, SpawnScene, registries and readiness per

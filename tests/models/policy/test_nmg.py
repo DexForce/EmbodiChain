@@ -591,3 +591,40 @@ def test_release_policy_vjp_matches_onnx_central_difference(
                 cpu_policy(cpu_obs), cpu_obs, grad_outputs=seed
             )
             torch.testing.assert_close(grad.cpu(), cpu_grad, rtol=5e-4, atol=3e-5)
+
+
+def test_joint_motion_has_independent_per_row_bounds_and_reset_history():
+    from embodichain.extensions.models.policy.nmg_motion import NMGJointMotion
+    from embodichain.lab.gs_world import JointFeedback
+
+    layout = _WaypointObservationLayout(3, 2, True)
+
+    class Actor:
+        observation_metadata = layout.onnx_metadata
+
+        def __init__(self):
+            self.history = []
+
+        def __call__(self, observation):
+            self.history.append(observation[:, layout.slices["last_action"]].clone())
+            return observation.new_tensor([[1.0, 0.0], [0.0, -1.0]])
+
+    actor = Actor()
+    motion = NMGJointMotion(actor, action_scale=0.2, max_delta=0.05)
+    q = torch.zeros(2, 2)
+
+    obs = JointFeedback(
+        q, torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).repeat(2, 1)
+    )
+    ref = torch.tensor([[0.01, 0.0], [0.0, -1.0]])
+    expected = torch.tensor([[0.01, 0.0], [0.0, -0.05]])
+    torch.testing.assert_close(motion.act(ref, obs, 0), expected)
+    torch.testing.assert_close(motion.act(ref, obs, 1), expected)
+    with pytest.raises(ValueError, match="ticks"):
+        motion.act(ref, obs, 1)
+    torch.testing.assert_close(
+        actor.history[1], torch.tensor([[1.0, 0.0], [0.0, -1.0]])
+    )
+    motion.reset()
+    motion.act(ref, obs, 0)
+    torch.testing.assert_close(actor.history[-1], torch.zeros_like(q))
