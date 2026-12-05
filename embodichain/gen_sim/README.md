@@ -207,6 +207,22 @@ deployment. The default remains the in-package Scene Engine; an external provide
 must be selected explicitly and never silently falls back. Simulation execution
 continues through the ordinary task runner.
 
+For an external provider, `scene_provider.profile` configures its installation and
+`scene_provider.options` supplies JSON request options (included in the request
+hash). Pin generation inputs by content. GenSim writes `scene_job_ref.json` on
+submission and polls queued/running jobs until completion or
+`scene_wait_timeout_s` (default 7200). A timeout leaves the provider job
+available for inspection, resumption or explicit cancellation. `--scene` also
+accepts a validated provider publication containing `generated_scene.json`.
+
+Set `prepare_grasps: true` to run the native affordance precomputation against
+the prepared deployment before execution. Inspect `grasp_preparation.log` for
+the number of physically validated candidates. An empty pool can still prevent
+execution.
+
+The optional [RoboHome provider](../../tools/robohome_provider/README.md)
+runs an externally installed generator and includes a native cup-on-tray example.
+
 ## Generate, bind and execute
 
 For a self-contained input fixture, see the

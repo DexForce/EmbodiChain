@@ -43,6 +43,8 @@ class _RunCfg:
     task: Path | None = None
     device: str | None = None
     headless: bool = True
+    scene_wait_timeout_s: int = 7200
+    prepare_grasps: bool = False
     planning_repairs: int = 1
     source_calibration: Path | None = None
     input_camera: dict[str, str] | None = None
@@ -112,9 +114,16 @@ class _RunCfg:
             for value in anchors.values()
         ):
             raise ValueError("resource_anchors maps resources to planar [x, y] anchors")
+        if type(self.prepare_grasps) is not bool:
+            raise TypeError("prepare_grasps must be boolean")
+        if type(self.scene_wait_timeout_s) is not int or self.scene_wait_timeout_s <= 0:
+            raise ValueError("scene_wait_timeout_s must be a positive integer")
         if (
             type(self.scene_provider) is not dict
-            or set(self.scene_provider) != {"id", "profile"}
+            or not {"id", "profile"}
+            <= set(self.scene_provider)
+            <= {"id", "profile", "options"}
+            or not isinstance(self.scene_provider.get("options", {}), dict)
             or not isinstance(self.scene_provider["id"], str)
             or not self.scene_provider["id"].strip()
             or not isinstance(self.scene_provider["profile"], dict)
@@ -172,10 +181,11 @@ def _load_run_config(args: argparse.Namespace) -> _RunCfg:
         raise ValueError("task must name a published task plan directory")
     if (
         cfg.scene is not None
+        and not (cfg.scene / "generated_scene.json").is_file()
         and not (cfg.scene / "scene_export/scene_config.json").is_file()
     ):
         raise ValueError(
-            "scene must name a workspace containing scene_export/scene_config.json"
+            "scene must name a workspace containing generated_scene.json or scene_export/scene_config.json"
         )
     # Reused inputs are copied or read while the output grows.
     for name, path in (("task", cfg.task), ("scene", cfg.scene)):
