@@ -170,6 +170,9 @@ cache
 *.png
 # Curated standalone ARX5 robot documentation illustration.
 !/docs/source/_static/robots/arx5.png
+# Curated DexForce H1 robot documentation renders.
+!/docs/source/_static/robots/dexforceh1.png
+!/docs/source/_static/robots/dexforceh1_white.png
 # Curated Franka bare-arm and explicit-tool documentation renders.
 !/docs/source/_static/robots/franka/*.png
 !/docs/source/_static/robots/eef/*.png

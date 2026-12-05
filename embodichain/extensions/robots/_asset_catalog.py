@@ -111,6 +111,10 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.universal_robots.assets:UniversalRobots",
         "category": "robot",
     },
+    "DexforceH1": {
+        "class_path": "embodichain.extensions.robots.dexforce.h1.assets:DexforceH1",
+        "category": "robot",
+    },
     "DexforceW1V021": {
         "class_path": "embodichain.extensions.robots.dexforce.w1.assets:DexforceW1V021",
         "category": "w1",
