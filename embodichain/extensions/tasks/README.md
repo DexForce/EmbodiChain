@@ -87,6 +87,7 @@ selects the registered `DexforceW1` V030 bare-body preset and mounts two
 gripper installation, drive calibration, and right-arm manipulation skill profile.
 Each task deployment owns its tools and tool-specific physics.
 The installed DexSim SDK provides the simulator and renderer.
+The workbench deployments use fixed OfflineRT on SDKs with unified rendering.
 EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.
 The bread, dough and sand tool URDFs resolve from the pinned `DexUniMpmTaskTools` demo archive.
 The rice cooker fixtures download from the DexSim asset server.

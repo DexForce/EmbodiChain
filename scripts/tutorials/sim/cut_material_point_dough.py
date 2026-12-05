@@ -150,6 +150,7 @@ def main() -> None:
         headless=args.headless,
         render_cfg=RenderCfg(
             renderer="rt" if draw else "no-render",
+            pipeline_residency="fixed" if args.headless else "lazy",
             spp=16,
             denoising=DenoisingCfg(window="off", offscreen="optix"),
         ),

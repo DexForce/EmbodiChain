@@ -175,6 +175,41 @@ def test_undeclared_camera_error_explains_how_to_reserve_rendering() -> None:
         SimulationManager._require_native_renderer(manager, "Native cameras")
 
 
+@pytest.mark.parametrize(
+    "renderer,residency",
+    [("rt", "fixed"), ("fast-rt", "fixed"), ("rt", "lazy"), ("fast-rt", "prewarm")],
+)
+def test_render_pipeline_residency_preserves_target_denoising(
+    renderer: str, residency: str
+) -> None:
+    from dexsim.types import Renderer, RTRenderMode
+
+    requested = RenderCfg.from_dict(
+        {
+            "renderer": renderer,
+            "pipeline_residency": residency,
+            "denoising": {"window": "off", "offscreen": "optix"},
+        }
+    )
+    cfg = dexsim.WorldConfig()
+    requested.apply_to_dexsim_config(cfg)
+
+    startup = Renderer.OFFLINERT if renderer == "rt" else Renderer.FASTRT
+    assert cfg.rt_pipeline_config.window.mode == RTRenderMode.RAW
+    assert cfg.rt_pipeline_config.offscreen.mode == RTRenderMode.OPTIX_DENOISE
+    if not hasattr(cfg, "set_fixed_render_pipeline"):
+        assert cfg.renderer == startup
+        return
+    assert cfg.renderer == Renderer.UNIFIED
+    assert cfg.render_pipeline.residency.name.lower() == residency
+    assert cfg.render_pipeline.window == cfg.render_pipeline.offscreen == startup
+    if residency != "fixed" or renderer == "rt":
+        assert cfg.rt_pipeline_config.window.offline_mode == RTRenderMode.RAW
+        assert (
+            cfg.rt_pipeline_config.offscreen.offline_mode == RTRenderMode.OPTIX_DENOISE
+        )
+
+
 @pytest.mark.parametrize("renderer", ["hybrid", "fast-rt", "rt", "auto"])
 @pytest.mark.parametrize("headless", [False, True])
 @pytest.mark.parametrize("denoising_mode", ["optix", "dlss"])
@@ -1470,8 +1505,11 @@ def test_constructor_starts_visualization_after_default_scene(
         lambda **_kwargs: None,
     )
     monkeypatch.setattr(
-        SimulationManager, "_convert_sim_config", lambda _self, _cfg: object()
+        SimulationManager,
+        "_convert_sim_config",
+        lambda _self, _cfg: SimpleNamespace(renderer=dexsim.types.Renderer.HYBRID),
     )
+    monkeypatch.setattr(SimulationManager, "_initialized_process_renderer", False)
     monkeypatch.setattr(
         SimulationManager,
         "enable_physics",
@@ -4841,6 +4879,39 @@ def test_process_no_render_is_detected_after_world_cleanup(monkeypatch) -> None:
         lambda: SimpleNamespace(renderer=dexsim.types.Renderer.NORENDER),
     )
     assert SimulationManager._get_process_renderer() == "no-render"
+
+
+def test_auto_reuses_unified_process_startup_request(monkeypatch, tmp_path) -> None:
+    from dexsim.types import Renderer, RTRenderMode
+    from embodichain.lab.sim import cfg
+
+    native_request = dexsim.WorldConfig()
+    if not hasattr(native_request, "set_fixed_render_pipeline"):
+        pytest.skip("Requires DexSim's unified rendering pipeline.")
+    RenderCfg(
+        renderer="rt",
+        pipeline_residency="fixed",
+        denoising=DenoisingCfg(window="off", offscreen="optix"),
+        dlss=DLSSCfg(dlss_quality=3),
+    ).apply_to_dexsim_config(native_request)
+    monkeypatch.setattr(cfg, "DEFAULT_RENDERER", "auto")
+    monkeypatch.setattr(SimulationManager, "_initialized_process_renderer", True)
+    monkeypatch.setattr(SimulationManager, "_unified_process_request", native_request)
+    monkeypatch.setattr(dexsim, "get_world_config", lambda: native_request)
+    manager = SimpleNamespace(
+        _material_cache_dir=tmp_path,
+        physics=SimpleNamespace(configure_world=lambda *_: None),
+    )
+    config = SimulationManagerCfg(headless=True)
+
+    world = SimulationManager._convert_sim_config(manager, config)
+
+    assert config.render_cfg.renderer == "rt"
+    assert world.renderer == Renderer.UNIFIED
+    assert world.render_pipeline.residency.name == "FIXED"
+    assert world.render_pipeline.offscreen == Renderer.OFFLINERT
+    assert world.rt_pipeline_config.offscreen.offline_mode == RTRenderMode.OPTIX_DENOISE
+    assert world.dlss_config.dlss_quality == 3
 
 
 @pytest.mark.parametrize("num_envs,renderer", [(1, "no-render")])

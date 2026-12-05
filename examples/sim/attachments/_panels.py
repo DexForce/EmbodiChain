@@ -86,7 +86,9 @@ def simulation(
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
-            render_cfg=RenderCfg(renderer="no-render" if headless else "rt"),
+            render_cfg=RenderCfg(
+                renderer="no-render" if headless else "rt", pipeline_residency="lazy"
+            ),
         )
     )
 

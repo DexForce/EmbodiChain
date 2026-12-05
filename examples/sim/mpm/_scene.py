@@ -116,7 +116,8 @@ class DemoScene:
                 headless=headless,
                 enable_ground_plane=self.enable_ground_plane,
                 startup_summary="off",
-                render_cfg=render_cfg or RenderCfg(renderer=renderer),
+                render_cfg=render_cfg
+                or RenderCfg(renderer=renderer, pipeline_residency="lazy"),
                 visualization=visualization,
             )
         )

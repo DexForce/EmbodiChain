@@ -73,6 +73,7 @@ def _is_usd_path(path: object | None) -> bool:
 from dexsim.types import (
     ActorType,
     Backend,
+    Renderer,
     ThreadMode,
 )
 from dexsim.core import TASK_RETURN
@@ -145,6 +146,7 @@ from embodichain.lab.sim.cfg import (
     RigidConstraintCfg,
 )
 from embodichain.lab.sim.physics import make_physics_backend
+from embodichain.lab.sim.cfg.rendering import _renderer_name
 from embodichain.lab.sim.cfg.source import _asset_file_path
 from embodichain.lab.sim.spawn.descriptors import (
     cable_desc_from_cfg,
@@ -611,6 +613,7 @@ class SimulationManager:
     _instances = {}
     # World cleanup does not reset DexSim's process-wide renderer.
     _initialized_process_renderer = False
+    _unified_process_request: dexsim.WorldConfig | None = None
     # DexSim NoRender uses the 17-bit EntityManager node allocator.
     _NO_RENDER_SCENE_NODE_CAPACITY = 131071
 
@@ -766,6 +769,12 @@ class SimulationManager:
                     break
         self._world = dexsim.World(world_config)
         SimulationManager._initialized_process_renderer = True
+        if (
+            world_config.renderer == getattr(Renderer, "UNIFIED", None)
+            and SimulationManager._unified_process_request is None
+        ):
+            # The native getter may report hardware reconstruction fallbacks.
+            SimulationManager._unified_process_request = world_config
         # The caller owns physics time, including while the scene is assembled.
         self._world.set_manual_update(True)
 
@@ -1406,19 +1415,18 @@ class SimulationManager:
     def _get_process_renderer() -> str | None:
         """Read the engine configuration, which outlives individual Worlds."""
         renderer = dexsim.get_world_config().renderer
-        # Before engine initialization get_world_config returns the default
-        # (Hybrid); NoRender therefore also identifies an externally initialized
-        # engine after all of its Worlds have been released.
+        # Before initialization DexSim reports its default (Hybrid or Unified).
+        # NoRender can also identify an externally initialized engine after its
+        # Worlds have been released.
         if not (
             SimulationManager._initialized_process_renderer
             or dexsim.get_world_num() > 0
             or renderer == dexsim.types.Renderer.NORENDER
         ):
             return None
-        for name in ("no-render", "hybrid", "fast-rt", "rt"):
-            if RenderCfg(renderer=name).to_dexsim_flags() == renderer:
-                return name
-        raise RuntimeError(f"Unsupported DexSim process renderer: {renderer}.")
+        if renderer == getattr(Renderer, "UNIFIED", None):
+            return "unified"
+        return _renderer_name(renderer)
 
     def _convert_sim_config(
         self, sim_config: SimulationManagerCfg
@@ -1460,6 +1468,12 @@ class SimulationManager:
                 world_config.webrtc_ice = sim_config.visualization.web.ice
 
         process_renderer = SimulationManager._get_process_renderer()
+        inherited_pipeline = None
+        if process_renderer == "unified":
+            inherited_pipeline = SimulationManager._unified_process_request
+            if inherited_pipeline is None:
+                inherited_pipeline = dexsim.get_world_config()
+            process_renderer = _renderer_name(inherited_pipeline.render_pipeline.window)
 
         if sim_config.render_cfg.renderer == "auto":
             from embodichain.lab.sim import cfg
@@ -1522,6 +1536,17 @@ class SimulationManager:
         if sim_config.web and sim_config.render_cfg.renderer == "no-render":
             raise ValueError("web requires a native renderer.")
         sim_config.render_cfg.apply_to_dexsim_config(world_config)
+        if (
+            inherited_pipeline is not None
+            and sim_config.render_cfg.renderer == process_renderer
+            and sim_config.render_cfg.pipeline_residency is None
+        ):
+            world_config.renderer = inherited_pipeline.renderer
+            world_config.render_pipeline = inherited_pipeline.render_pipeline
+            world_config.rt_pipeline_config = inherited_pipeline.rt_pipeline_config
+            world_config.dlss_config.dlss_quality = (
+                inherited_pipeline.dlss_config.dlss_quality
+            )
         if sim_config.render_cfg.renderer == "no-render":
             if not sim_config.headless:
                 raise ValueError("renderer='no-render' requires headless=True.")
@@ -3348,8 +3373,6 @@ class SimulationManager:
             raise NotImplementedError(
                 "USD Gaussian visuals require native camera or window rendering."
             )
-        from dexsim.types import Renderer
-
         if self.physics.name != "default":
             raise NotImplementedError(
                 "USD Gaussian visuals currently require physics='default' in EmbodiChain."
@@ -3539,7 +3562,6 @@ class SimulationManager:
         from dexsim.scene import Scene
         from dexsim.models import GaussianSplat
         from dexsim.environment import Arena
-        from dexsim.types import Renderer
 
         if (
             not hasattr(native_spawn, "GaussianSplatDesc")
