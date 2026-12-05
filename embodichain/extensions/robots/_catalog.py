@@ -261,6 +261,17 @@ ROBOT_CONFIGS = {
     for name, class_path in _CONFIG_CLASSES.items()
 }
 
+ROBOT_CONFIGS["DexforceH1"].update(
+    variants={
+        appearance: {
+            **_DEFAULT_CONTROL_INFO["DexforceH1"],
+            "defaults": {"appearance": appearance},
+        }
+        for appearance in ("yellow", "white")
+    },
+    default_variant="yellow",
+)
+
 
 _W1_VERSIONS = ("v021", "v022", "v025", "v030")
 _W1_HANDS = {

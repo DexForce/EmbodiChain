@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Self, cast
+from dataclasses import field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 import xml.etree.ElementTree as ET
 
 import torch
@@ -36,6 +38,7 @@ from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
 from embodichain.utils import configclass
 
 from ..._joint_drives import _prepare_joint_drive_overrides
+from ._appearance import _H1_APPEARANCES, _white_urdf
 
 if TYPE_CHECKING:
     from pytorch_kinematics import SerialChain
@@ -64,22 +67,54 @@ class DexforceH1Cfg(RobotCfg):
     Arm targets are defined at the native wrist links with identity TCPs.
     """
 
+    appearance: Literal["yellow", "white"] = "yellow"
+    """Shell finish selected when resolving the H1 preset."""
+
+    _appearance_source: str | None = field(default=None, repr=False)
+
     @classmethod
     def from_dict(cls, init_dict: dict[str, Any]) -> Self:
         """Build the H1 defaults and merge ordinary robot overrides.
 
         Args:
-            init_dict: RobotCfg overrides, including an optional H1 URDF path.
+            init_dict: RobotCfg overrides, including a prepared H1 URDF path
+                and the shell appearance (``yellow`` or ``white``).
 
         Returns:
             The configured H1 preset.
         """
         cfg = cls()
         cfg._build_defaults(init_dict)
-        return cast(Self, merge_robot_cfg(cfg, init_dict))
+        source = cfg.fpath
+        cfg = cast(Self, merge_robot_cfg(cfg, init_dict))
+        cfg.fpath = source
+        if cfg.appearance == "white":
+            cfg.fpath = str(_white_urdf(Path(source)))
+            cfg._appearance_source = str(init_dict.get("fpath") or _ASSET_URDF)
+        return cfg
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the selected appearance and its portable source path.
+
+        Returns:
+            Config fields from which the H1 preset can be resolved again.
+        """
+        fields = super().to_dict()
+        fields.pop("_appearance_source", None)
+        if self._appearance_source is not None:
+            fields["fpath"] = self._appearance_source
+        if self.appearance == "yellow":
+            fields.pop("appearance", None)
+        return fields
 
     def _build_defaults(self, init_dict: dict[str, Any] | None = None) -> None:
         fields = init_dict or {}
+        appearance = fields.get("appearance", self.appearance)
+        if appearance not in _H1_APPEARANCES:
+            raise ValueError(
+                f"Unknown DexforceH1 appearance {appearance!r}. Expected yellow or white."
+            )
+        self.appearance = appearance
         self.uid = "DexforceH1"
         self.fpath = get_data_path(fields.get("fpath") or _ASSET_URDF)
         self.control_parts = {
@@ -135,6 +170,8 @@ class DexforceH1Cfg(RobotCfg):
 
     @property
     def _pk_urdf_path(self) -> str:
+        if self._appearance_source is not None:
+            return get_data_path(self._appearance_source)
         return self.fpath or get_data_path(_ASSET_URDF)
 
     def build_pk_serial_chain(
