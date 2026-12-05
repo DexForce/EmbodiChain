@@ -125,6 +125,80 @@ def test_heading_commands_consume_xyzw_quaternions() -> None:
     torch.testing.assert_close(env.command, torch.zeros((1, 3)), atol=1e-6, rtol=0)
 
 
+@pytest.mark.parametrize(
+    "yaw_limits", [(-1.0, 0.7), (-4.0, 4.0), (1.0, -1.0), (float("nan"), 1.0)]
+)
+def test_cuda_heading_commands_match_torch_on_current_stream(yaw_limits) -> None:
+    import math
+    from types import SimpleNamespace
+
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    stream = torch.cuda.Stream()
+    with torch.cuda.stream(stream):
+        angles = torch.tensor(
+            [0.0, 0.0, 0.5, -0.75, 3.0, -3.0, 1.5, -1.5, 1.0, 0.0], device="cuda"
+        )
+        size = len(angles)
+        pose = torch.zeros(size, 14, device="cuda")[:, ::2]
+        pose[:, 5] = torch.sin(angles * 0.5)
+        pose[:, 6] = torch.cos(angles * 0.5)
+        # Near a vertical pitch the yaw projection has a small denominator.
+        pose[2, 3:7] = torch.tensor(
+            [-0.42497495, 0.58173221, 0.42049861, 0.55151141], device="cuda"
+        )
+        targets = torch.tensor(
+            [
+                math.pi,
+                -math.pi,
+                -3.07471013,
+                -1.0,
+                -3.0,
+                3.0,
+                0.0,
+                float("nan"),
+                1.5,
+                0.0,
+            ],
+            device="cuda",
+        )
+        heading = torch.tensor(
+            [1, 1, 1, 1, 1, 1, 0, 1, 0, 1], dtype=torch.bool, device="cuda"
+        )
+        standing = torch.tensor(
+            [0, 0, 0, 0, 0, 0, 0, 0, 1, 1], dtype=torch.bool, device="cuda"
+        )
+        bounds = torch.tensor([[-1, 1], [-1, 1], yaw_limits], device="cuda")
+        storage = torch.arange(size * 6, dtype=torch.float32, device="cuda").reshape(
+            size, 6
+        )
+        before = storage.clone()
+        env = SimpleNamespace(
+            command=storage[:, ::2],
+            robot=SimpleNamespace(body_data=SimpleNamespace(root_pose=pose)),
+            velocity_task_config=SimpleNamespace(
+                data={"commands": {"twist": {"heading_control_stiffness": 1.0}}}
+            ),
+            _heading_target=targets,
+            _heading_env=heading,
+            _standing_env=standing,
+            _active_command_ranges=lambda: bounds,
+        )
+        update = EmbodiChainVelocityEnv._update_heading_commands
+        update(env)
+        expected = storage.clone()
+        storage.copy_(before)
+        with torch.inference_mode():
+            update(env)
+        torch.testing.assert_close(
+            storage, expected, atol=5e-7, rtol=1e-6, equal_nan=True
+        )
+
+
 def test_locomotion_state_binds_new_action_term_buffers() -> None:
     """Velocity state reads current, previous, and encoder-bias buffers."""
     from types import SimpleNamespace

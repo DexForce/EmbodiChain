@@ -110,3 +110,9 @@ can replace the global ground geometry and collision descriptor. Newton
 collision configuration also accepts `preserve_mesh_transform` to retain the
 authored collision mesh pose and scale. These options do not change the default
 settings of existing tasks.
+
+The G1 Rough training preset enables `omit_unused_terrain_visual`. With DexUni,
+a NoRender World and no declared render consumers, the task skips construction
+of the native terrain render mesh. Terrain collisions and the policy's height
+scanner use the Newton heightfield. Cameras, native rendering, trajectory
+recording and resource export retain the terrain visual.

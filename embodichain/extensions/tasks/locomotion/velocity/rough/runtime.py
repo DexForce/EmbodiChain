@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+import math
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -97,7 +98,18 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             )
             contact.convert_to_heightfield = True
             contact.heightfield_resolution = float(terrain["resolution"])
-        self.sim.configure_ground_plane_collision(newton=contact, geometry=geometry)
+        self.sim.configure_ground_plane_collision(
+            newton=contact,
+            geometry=geometry,
+            omit_unused_visual=(
+                getattr(self.cfg, "omit_unused_terrain_visual", False)
+                and getattr(self.cfg, "randomization", False)
+                and self.sim.is_newton_backend
+                and self.sim.physics.solver_type == "dexuni"
+                and self.cfg.resource_export is None
+                and not self.cfg.record_trajectory
+            ),
+        )
         self._graph_motor = None
         if self.explicit_pd_effort_control and self.sim.is_newton_backend:
             self._graph_motor = self.sim._register_joint_dc_motor_control(
@@ -155,6 +167,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._contact_time = torch.zeros_like(self._air_time)
         self._last_air_time = torch.zeros_like(self._air_time)
         self._last_contact_time = torch.zeros_like(self._air_time)
+        self._contact_update_cmd_cache: dict[str, Any] = {}
         self._applied_effort = torch.zeros_like(self.locomotion_action)
         self._previous_physics_joint_velocity = torch.zeros_like(self.locomotion_action)
         self._position_target = self._applied_effort.clone()
@@ -178,6 +191,13 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             )
         self._push_remaining = torch.empty(self.num_envs, device=self.device).uniform_(
             10.0, 15.0, generator=self._locomotion_generator
+        )
+        self._push_steps_until_check = max(1, math.floor(10.0 / self.step_dt) - 1)
+        self._push_remaining_tracked = self._push_remaining
+        self._push_remaining_version = (
+            None
+            if self._push_remaining.is_inference()
+            else self._push_remaining._version
         )
         self._height_scanner = None
         if self._reference_terrain is not None:
@@ -258,13 +278,31 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         self._position_target.copy_(self._locomotion_action_term.processed_actions)
         if not self.explicit_pd_effort_control:
             self.robot.body_data.articulation_view.apply_state(
-                None, self.policy_joint_ids, target_qpos=self._position_target
+                None,
+                self._policy_joint_ids_for_write(),
+                target_qpos=self._position_target,
             )
         self._last_action_trace = self.action_manager.action_trace()
         return action
 
+    @property
+    def _sample_contacts_per_physics_step(self) -> bool:
+        """Return whether contact histories update after every physics step.
+
+        Implicit-drive tasks step Python decimation at ``physics_dt`` and match
+        reference contact sensors that update at ``physics_dt`` (5 ms). Explicit
+        PD / graph-motor tasks update once per ``step_dt`` control block (20 ms).
+        """
+        override = getattr(self.cfg, "sample_contacts_per_physics_step", None)
+        if override is not None:
+            return bool(override)
+        return (
+            not self.explicit_pd_effort_control
+            and getattr(self, "_graph_motor", None) is None
+        )
+
     def _advance_physics(self) -> None:
-        """Update actuator effort at 200 Hz and sample lazy contacts at 50 Hz."""
+        """Advance physics steps, actuator effort, and reference contact histories."""
         sensors = [
             sensor
             for sensor in self.sensors.values()
@@ -279,6 +317,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                 sensor.update_physics_step(dt)
 
         after_substep = sample_substep if sensors else None
+        per_step_contacts = self._sample_contacts_per_physics_step
         if getattr(self, "_graph_motor", None) is not None:
             for _ in range(self.cfg.sim_steps_per_control):
                 self.sim.update(
@@ -287,7 +326,10 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     after_substep=after_substep,
                     render_final_step=False,
                 )
-            self._sample_reference_contacts()
+                if per_step_contacts:
+                    self._sample_reference_contacts(self.physics_dt)
+            if not per_step_contacts:
+                self._sample_reference_contacts()
             return
         for step in range(self.cfg.sim_steps_per_control):
             if (
@@ -302,6 +344,8 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                     after_substep=after_substep,
                     render_final_step=False,
                 )
+                if per_step_contacts:
+                    self._sample_reference_contacts(self.physics_dt)
                 continue
             state = self.robot.body_data.fetch_state()
             velocity = state["qvel"][:, self.policy_joint_ids]
@@ -327,10 +371,14 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self.sim.update(
                 self.physics_dt, 1, after_substep=after_substep, render_final_step=False
             )
-        self._sample_reference_contacts()
+            if per_step_contacts:
+                self._sample_reference_contacts(self.physics_dt)
+        if not per_step_contacts:
+            self._sample_reference_contacts()
 
-    def _sample_reference_contacts(self) -> None:
+    def _sample_reference_contacts(self, elapsed: float | None = None) -> None:
         """Reduce all counterpart normal impulses to tracked body net forces."""
+        elapsed_dt = self.step_dt if elapsed is None else elapsed
         if getattr(self, "_reference_defer_observations", False) and not (
             self._reference_sensor.requires_substep_update
         ):
@@ -358,11 +406,49 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self._normal_force.view(-1, 3).index_add_(
                 0, self._sorted_rows[index], torch.where(match[:, None], forces, 0.0)
             )
+        if (
+            self.device.type == "cuda"
+            and self._normal_force.dtype == torch.float32
+            and self._normal_history.dtype == torch.float32
+            and self._normal_force.is_contiguous()
+            and self._normal_history.is_contiguous()
+            and self._air_time.is_contiguous()
+            and self._contact_time.is_contiguous()
+            and self._last_air_time.is_contiguous()
+            and self._last_contact_time.is_contiguous()
+            and not any(
+                t.requires_grad
+                for t in (
+                    self._normal_force,
+                    self._normal_history,
+                    self._air_time,
+                    self._contact_time,
+                    self._last_air_time,
+                    self._last_contact_time,
+                )
+            )
+        ):
+            from ._frame import _update_reference_contact_history_and_times
+
+            cache = getattr(self, "_contact_update_cmd_cache", None)
+            if cache is None:
+                cache = self._contact_update_cmd_cache = {}
+            _update_reference_contact_history_and_times(
+                self._normal_force,
+                self._normal_history,
+                elapsed_dt,
+                self._air_time,
+                self._contact_time,
+                self._last_air_time,
+                self._last_contact_time,
+                cache=cache,
+            )
+            return
         self._normal_history[:, 1:] = self._normal_history[:, :-1].clone()
         self._normal_history[:, 0].copy_(self._normal_force)
         update_contact_times(
             self._normal_force,
-            self.step_dt,
+            elapsed_dt,
             self._air_time,
             self._contact_time,
             self._last_air_time,
@@ -390,25 +476,87 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         if not getattr(self, "_reference_events_deferred", False):
             super()._update_heading_commands()
 
+    def _state_after_velocity_push(
+        self,
+        state: RoughVelocityState | None,
+        ids: torch.Tensor,
+        velocity: torch.Tensor,
+    ) -> RoughVelocityState | None:
+        """Refresh the two velocity projections affected by a horizontal root push."""
+        if (
+            state is None
+            or not self._reference_policy_observations_only
+            or self.device.type != "cuda"
+            or not self.robot.body_data.is_newton_backend
+            or self.robot.root_link_name in self.foot_link_names
+        ):
+            return None
+        quat = self.robot.body_data.root_pose[ids, 3:7]
+        if quat.requires_grad or velocity.requires_grad:
+            return None
+        from ._frame import _reference_frame_vectors
+
+        linear, _, _, yaw = _reference_frame_vectors(
+            quat, velocity[:, :3].contiguous(), velocity[:, 3:].contiguous()
+        )
+        return replace(
+            state,
+            base_lin_vel_b=state.base_lin_vel_b.index_copy(0, ids, linear),
+            base_lin_vel_yaw=state.base_lin_vel_yaw.index_copy(0, ids, yaw),
+        )
+
     def _apply_reference_interval_events(self) -> None:
         """Apply velocity pushes after rewards and episode resets."""
         if getattr(self.cfg, "randomization", False):
-            self._push_remaining.sub_(self.step_dt)
-            ids = (self._push_remaining <= 0.0).nonzero().flatten()
+            remaining = self._push_remaining
+            tracked = getattr(self, "_push_remaining_tracked", None)
+            tracked_version = getattr(self, "_push_remaining_version", None)
+            countdown = getattr(self, "_push_steps_until_check", 0)
+            valid_bound = (
+                tracked is remaining
+                and tracked_version is not None
+                and not remaining.is_inference()
+                and remaining._version == tracked_version
+            )
+            remaining.sub_(self.step_dt)
+            if valid_bound and countdown > 1:
+                self._push_steps_until_check = countdown - 1
+                self._push_remaining_version = remaining._version
+                return
+            ids = (remaining <= 0.0).nonzero().flatten()
             if ids.numel():
                 velocity = self.robot.body_data.root_vel[ids].clone()
                 velocity[:, :2].uniform_(
                     -0.5, 0.5, generator=self._locomotion_generator
                 )
-                heights = self.get_velocity_locomotion_state().height_scan
+                state = self._state_cache
                 self.robot.set_state(env_ids=ids, root_velocity=velocity)
                 # Velocity writes preserve the ray origins and terrain geometry.
-                self._state_cache = None
-                self._reference_scan_reuse = heights
+                self._state_cache = self._state_after_velocity_push(
+                    state, ids, velocity
+                )
+                self._reference_scan_reuse = (
+                    state.height_scan
+                    if self._state_cache is None
+                    and state is not None
+                    and state.height_scan.shape[-1]
+                    else None
+                )
                 self._observation_cache = None
-                self._push_remaining[ids] = torch.empty(
-                    ids.numel(), device=self.device
-                ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+                remaining[ids] = torch.empty(ids.numel(), device=self.device).uniform_(
+                    10.0, 15.0, generator=self._locomotion_generator
+                )
+            if remaining.numel() > 0 and not remaining.is_inference():
+                min_remaining = float(remaining.min().item())
+                self._push_steps_until_check = max(
+                    1, math.floor(min_remaining / self.step_dt) - 1
+                )
+                self._push_remaining_tracked = remaining
+                self._push_remaining_version = remaining._version
+            else:
+                self._push_steps_until_check = 0
+                self._push_remaining_tracked = None
+                self._push_remaining_version = None
 
     def step(
         self,
@@ -480,6 +628,17 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             return self._extend_obs(obs, **kwargs)
         return super().get_obs(**kwargs)
 
+    def _terminal_observation(
+        self, obs: EnvObs, env_ids: torch.Tensor, **kwargs: Any
+    ) -> EnvObs:
+        if getattr(self, "_reference_defer_observations", False):
+            self._reference_defer_observations = False
+            try:
+                obs = self.get_obs(**kwargs)
+            finally:
+                self._reference_defer_observations = True
+        return super()._terminal_observation(obs, env_ids, **kwargs)
+
     def get_training_state(self) -> dict[str, Any]:
         """Return curriculum state for continuation from fresh episodes."""
         course = self._reference_terrain_course
@@ -516,11 +675,13 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                 self.num_envs, dtype=torch.bool, device=self.device
             )
 
-    def _before_episode_reset(self, env_ids: torch.Tensor, **kwargs: Any) -> None:
-        super()._before_episode_reset(env_ids, **kwargs)
+    def _before_episode_reset(
+        self, env_ids: torch.Tensor, **kwargs: Any
+    ) -> dict[int, dict[str, Any]] | None:
+        outcomes = super()._before_episode_reset(env_ids, **kwargs)
         course = self._reference_terrain_course
         if course is None:
-            return
+            return outcomes
         eligible = self._elapsed_steps[env_ids] > 0
         resume_reset = getattr(self, "_reference_resume_reset", None)
         if resume_reset is not None:
@@ -531,6 +692,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             course.update(
                 update_ids, self.robot.body_data.root_pose[:, :3], self.reward_command
             )
+        return outcomes
 
     def _initialize_episode(
         self, env_ids: Sequence[int] | None = None, **kwargs: Any
@@ -596,7 +758,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             joint_velocity = self._reference_initial_states["qvel"][selected]
         self.robot.set_state(
             env_ids=ids,
-            joint_ids=self.policy_joint_ids,
+            joint_ids=self._policy_joint_ids_for_write(),
             root_pose=pose,
             qpos=joint,
             qvel=joint_velocity,
@@ -616,9 +778,24 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             self._previous_physics_joint_velocity,
         ):
             buffer.index_fill_(0, ids, 0.0)
-        self._push_remaining[ids] = torch.empty(
-            ids.numel(), device=self.device
-        ).uniform_(10.0, 15.0, generator=self._locomotion_generator)
+        remaining = self._push_remaining
+        tracked = getattr(self, "_push_remaining_tracked", None)
+        tracked_version = getattr(self, "_push_remaining_version", None)
+        was_valid = (
+            tracked is remaining
+            and tracked_version is not None
+            and not remaining.is_inference()
+            and remaining._version == tracked_version
+        )
+        remaining[ids] = torch.empty(ids.numel(), device=self.device).uniform_(
+            10.0, 15.0, generator=self._locomotion_generator
+        )
+        if was_valid:
+            self._push_steps_until_check = min(
+                getattr(self, "_push_steps_until_check", 0),
+                max(1, math.floor(10.0 / self.step_dt) - 1),
+            )
+            self._push_remaining_version = remaining._version
         self._observation_cache = None
         self._invalidate_task_cache()
 
@@ -693,7 +870,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             applied_torque=self._applied_effort,
             action=self.locomotion_action,
             previous_action=self.last_locomotion_action,
-            foot_vel_w=self.robot.body_data.body_link_vel[:, self.foot_link_ids, :3],
+            foot_vel_w=self.robot.body_data.body_link_lin_vel[:, self.foot_link_ids],
             foot_force_history=self._normal_history[:, :, :count],
             current_air_time=self._air_time[:, :count],
             current_contact_time=self._contact_time[:, :count],
@@ -723,9 +900,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
         if self._observation_cache is None:
             state = replace(self.get_velocity_locomotion_state(), command=self.command)
             noise = {}
-            if enable_corruption and not getattr(
-                self, "_reference_events_deferred", False
-            ):
+            if enable_corruption:
                 for name, term in observation_terms(
                     self.velocity_task_config,
                     state,

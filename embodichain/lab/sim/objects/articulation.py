@@ -457,6 +457,14 @@ class ArticulationData:
         return self.articulation_view.fetch_link_pose(self._body_link_pose)
 
     @property
+    def body_link_lin_vel(self) -> torch.Tensor:
+        """Read world linear velocities with shape (num_instances, num_links, 3)."""
+        fetch = getattr(self.articulation_view, "fetch_link_linear_velocity", None)
+        if fetch is None:
+            return self.body_link_vel[..., :3]
+        return fetch(self._body_link_lin_vel)
+
+    @property
     def body_link_vel(self) -> torch.Tensor:
         """Get the velocities of all links in the articulation.
 
