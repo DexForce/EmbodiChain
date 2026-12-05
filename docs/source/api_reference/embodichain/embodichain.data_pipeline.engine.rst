@@ -12,6 +12,7 @@ Online data streaming engine: a process-safe shared buffer for trajectory data.
 
    .. autosummary::
 
+      LabelledGroup
       OnlineDataEngine
       OnlineDataEngineCfg
 
@@ -87,3 +88,15 @@ its methods are indexed under the language module.
 
 .. automodule:: embodichain.data_pipeline.engine.language
    :members:
+
+
+Labelled fragment publication
+-----------------------------
+
+With grouped manual refill, an application can supply a
+``labelled_group_runner`` that receives the environment, reserved row buffer,
+generation and stop callback. Write pre-action observations and expert targets
+at their original control indices. Mark the contiguous supervised interval in
+each row valid and return a ``LabelledGroup`` with its exclusive ends, physical
+outcomes and instruction. The worker stamps provenance at publication. Keep
+the collection policy and request identity in the corresponding group receipt.
