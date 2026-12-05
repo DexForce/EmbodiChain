@@ -27,6 +27,7 @@ import trimesh
 from embodichain.data import get_data_path
 from embodichain.extensions.robots import DexforceH1Cfg
 from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
+from embodichain.extensions.robots.dexforce.h1 import _appearance
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.robot_registry import resolve_robot_cfg
 
@@ -37,6 +38,7 @@ def test_dexforce_h1_preset_matches_asset() -> None:
     """Exercise catalog resolution, source limits, ordered chains and round trips."""
     cfg = resolve_robot_cfg("DexforceH1")
     assert isinstance(cfg, DexforceH1Cfg)
+    assert cfg.appearance == "yellow"
     cfg.validate()
     urdf = Path(cfg.fpath)
     model = ET.parse(urdf)
@@ -88,15 +90,28 @@ def test_dexforce_h1_preset_matches_asset() -> None:
 
 @pytest.mark.no_sim
 @pytest.mark.slow
-def test_dexforce_h1_plastics_use_w1_palette() -> None:
-    """Read the installed mesh with a GLB reader independent of the packager."""
+@pytest.mark.parametrize(
+    ("appearance", "shell_rgb"),
+    [("yellow", (248, 195, 73)), ("white", (232, 231, 225))],
+)
+def test_dexforce_h1_plastics_use_catalog_palette(
+    appearance: str,
+    shell_rgb: tuple[int, int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read each shell finish and its trim with an independent GLB reader."""
+    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    cfg = resolve_robot_cfg("DexforceH1", variant=appearance)
+    if appearance == "white":
+        assert cfg.to_dict()["fpath"] == "DexforceH1/h1.urdf"
     scene = trimesh.load_scene(
-        get_data_path("DexforceH1/glb/head_y_link.glb"), process=False
+        Path(cfg.fpath).parent / "glb/head_y_link.glb", process=False
     )
     visuals = {
         mesh.visual.material.name: mesh.visual for mesh in scene.geometry.values()
     }
-    for name, rgb in (("塑胶 (2)", (248, 195, 73)), ("塑胶", (46, 46, 46))):
+    for name, rgb in (("塑胶 (2)", shell_rgb), ("塑胶", (46, 46, 46))):
         visual = visuals[name]
         material = visual.material
         assert material.baseColorTexture.getpixel((0, 0)) == rgb
@@ -110,6 +125,30 @@ def test_dexforce_h1_plastics_use_w1_palette() -> None:
     assert visor.roughnessFactor == pytest.approx(0.15)
 
 
+@pytest.mark.no_sim
+@pytest.mark.slow
+def test_dexforce_h1_white_appearance_round_trips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check the white cache, the canonical URDF and selection after serialization."""
+    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    source = Path(get_data_path("DexforceH1/h1.urdf"))
+    cfg = resolve_robot_cfg("DexforceH1", {"appearance": "white", "fpath": str(source)})
+    assert cfg.appearance == "white"
+    assert Path(cfg.fpath).read_bytes() == source.read_bytes()
+    fields = cfg.copy().to_dict()
+    assert fields["fpath"] == str(source)
+    assert DexforceH1Cfg.from_dict(fields).fpath == cfg.fpath
+    assert DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"}).fpath == str(
+        source
+    )
+
+
+@pytest.mark.no_sim
+def test_dexforce_h1_rejects_unknown_appearance() -> None:
+    with pytest.raises(ValueError, match="DexforceH1 appearance 'blue'"):
+        DexforceH1Cfg.from_dict({"appearance": "blue"})
+
+
 if __name__ == "__main__":
-    test_dexforce_h1_preset_matches_asset()
-    test_dexforce_h1_plastics_use_w1_palette()
+    raise SystemExit(pytest.main([__file__, "-m", "no_sim"]))
