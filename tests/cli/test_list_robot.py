@@ -124,6 +124,7 @@ def test_list_robot_dispatch_reads_installed_catalogs(
         "ARX5",
         "AlohaMini",
         "TianjiMarvin",
+        "DexforceH1",
         "DexforceW1",
         "CobotMagic",
         "AgilexPiperX",

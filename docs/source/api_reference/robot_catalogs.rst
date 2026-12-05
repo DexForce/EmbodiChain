@@ -100,6 +100,12 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+.. py:class:: embodichain.extensions.robots.DexforceH1Cfg
+
+   Configure the 31-joint H1 with native joint control and numerical wrist FK/IK.
+   Construct the preset with ``from_dict()``. See the
+   :doc:`model page <../resources/robot/dexforce/h1>` for asset setup and control parts.
+
 .. py:class:: embodichain.extensions.robots.DexforceW1Cfg
 
    DexforceW1 specific configuration, inherits from RobotCfg and allows custom parameters.
@@ -239,6 +245,25 @@ embodichain.extensions.robots.brainco.revo1.cfg
 .. automethod:: embodichain.extensions.robots.brainco.revo1.cfg.BrainCoRevo1Cfg.from_dict
 
 .. automethod:: embodichain.extensions.robots.brainco.revo1.cfg.BrainCoRevo1Cfg.build_pk_serial_chain
+
+
+embodichain.extensions.robots.dexforce.h1
+-----------------------------------------
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.DexforceH1Cfg
+   :no-index:
+
+   Model package export of :class:`embodichain.extensions.robots.DexforceH1Cfg`.
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.cfg.DexforceH1Cfg
+   :no-index:
+
+   Source of the H1 joint groups, simulation drives and wrist kinematic chains.
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.assets.DexforceH1(data_root=None)
+
+   Resolve the H1 URDF and its GLB dependencies through the registered asset cache.
+   Set ``data_root`` to place the download and extracted files in a custom cache.
 
 
 embodichain.extensions.robots.dexforce.w1

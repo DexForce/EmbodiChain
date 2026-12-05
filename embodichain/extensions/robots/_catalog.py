@@ -36,6 +36,7 @@ _CONFIG_CLASSES = {
     "ARX5": "embodichain.extensions.robots.arx.arx5:ARX5Cfg",
     "AlohaMini": "embodichain.extensions.robots.alohamini.aloha_mini:AlohaMiniCfg",
     "TianjiMarvin": "embodichain.extensions.robots.tianji.marvin:TianjiMarvinCfg",
+    "DexforceH1": "embodichain.extensions.robots.dexforce.h1:DexforceH1Cfg",
     "DexforceW1": "embodichain.extensions.robots.dexforce.w1:DexforceW1Cfg",
     "CobotMagic": "embodichain.extensions.robots.agilex.cobotmagic:CobotMagicCfg",
     "AgilexPiperX": "embodichain.extensions.robots.agilex.piper_x:AgilexPiperXCfg",
@@ -105,6 +106,17 @@ _DEFAULT_CONTROL_INFO = {
             "right_arm": 7,
             "left_eef": 2,
             "right_eef": 2,
+        },
+    },
+    "DexforceH1": {
+        "dof": 31,
+        "control_parts": {
+            "waist": 3,
+            "left_leg": 6,
+            "right_leg": 6,
+            "left_arm": 7,
+            "right_arm": 7,
+            "head": 2,
         },
     },
     "DexforceW1": {
@@ -223,6 +235,7 @@ _CLASSIFICATION = {
     "ARX5": ("arx", "fixed_manipulator", 1),
     "AlohaMini": (None, "wheeled_manipulator", 2),
     "TianjiMarvin": ("tianji", "fixed_manipulator", 2),
+    "DexforceH1": ("dexforce", "bipedal_humanoid", 2),
     "DexforceW1": ("dexforce", "wheeled_humanoid", 2),
     "CobotMagic": ("agilex", "fixed_manipulator", 2),
     "AgilexPiperX": ("agilex", "fixed_manipulator", 1),
@@ -247,6 +260,17 @@ ROBOT_CONFIGS = {
     }
     for name, class_path in _CONFIG_CLASSES.items()
 }
+
+ROBOT_CONFIGS["DexforceH1"].update(
+    variants={
+        appearance: {
+            **_DEFAULT_CONTROL_INFO["DexforceH1"],
+            "defaults": {"appearance": appearance},
+        }
+        for appearance in ("yellow", "white")
+    },
+    default_variant="yellow",
+)
 
 
 _W1_VERSIONS = ("v021", "v022", "v025", "v030")
