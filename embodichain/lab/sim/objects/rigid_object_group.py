@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 import torch
 from dexsim.scene import Scene
+from dexsim.types import Renderer
 
 from embodichain.lab.sim import BatchEntity
 from embodichain.lab.sim.cfg import RigidObjectGroupCfg
@@ -362,7 +363,8 @@ class RigidObjectGroup(BatchEntity):
         )
 
         super().__init__(cfg, rows, self.device)
-        self._apply_spawn_visual_uv()
+        if result.world.get_renderer_type() != Renderer.NORENDER:
+            self._apply_spawn_visual_uv()
         self._capture_default_physical_properties()
         self.reset()
 

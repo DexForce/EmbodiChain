@@ -1,0 +1,67 @@
+integration_id: pour_rice_w1_v030
+program_id: pour_rice
+requires:
+  scene_contract: pour_rice_mpm_v1
+  embodiment_contract: dexforce_w1_030_mpm
+scene_binding:
+  contract_id: pour_rice_mpm_v1
+  registry_id: pour_rice
+  rigid_objects:
+  - entity_id: cup
+    simulation_uid: cup
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_grasp
+      kind: antipodal_grasp
+      internal_axis: [1, 0, 0]
+  - entity_id: cooker
+    simulation_uid: rice_cooker_body
+    dynamics: static
+profile:
+  defaults:
+    pick_up:
+      primary: right
+    move_held_object:
+      primary: right
+    pour:
+      primary: right
+    place:
+      primary: right
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+        position: [-0.04200277, 6.5e-07, 0.05000675]
+        quaternion_xyzw: [0.70710742, 2.5e-06, 0.70710614, 2.6e-06]
+      approach_along_grasp_axis: true
+      cartesian_lift: true
+      pre_grasp_distance: 0.07
+      lift_height: 0.275
+      hand_interp_steps: 36
+      grasp_settle_steps: 18
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.pour:
+      kind: pour
+      rotate_angle: -2.35619449
+      dwell_duration: 1.0
+      rotation_duration: 1.5
+    place:
+      kind: place
+      hand_interp_steps: 28
+      release_settle_steps: 20
+      approach_lift_height: 0.23
+      lift_height: 0.08
+      cartesian_waypoint_count: 2
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    target_id: cooker_staging
+    reference_entity_id: cooker
+    relative_pose:
+      position: [0, -0.0754, 0.275]
+      quaternion_xyzw: [0, 0, 0, 1]
+  - kind: pour
+    object_id: cup

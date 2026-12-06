@@ -236,16 +236,24 @@ def _material_desc_from_cfg(
     ior = _material_scalar(cfg.ior, "ior")
     if ior == 0:
         raise ValueError("Visual material ior must be positive.")
+
+    def texture_path(path: str | None) -> str | None:
+        if isinstance(path, str) and path.startswith("asset://"):
+            from embodichain.data import get_data_path
+
+            return get_data_path(path.removeprefix("asset://"))
+        return path
+
     return MaterialDesc(
         name=uid,
         base_color=color,
-        base_color_map=cfg.base_color_texture,
+        base_color_map=texture_path(cfg.base_color_texture),
         metallic=_material_scalar(cfg.metallic, "metallic", upper=1.0),
-        metallic_map=cfg.metallic_texture,
+        metallic_map=texture_path(cfg.metallic_texture),
         roughness=_material_scalar(cfg.roughness, "roughness", upper=1.0),
-        roughness_map=cfg.roughness_texture,
-        normal_map=cfg.normal_texture,
-        ao_map=cfg.ao_texture,
+        roughness_map=texture_path(cfg.roughness_texture),
+        normal_map=texture_path(cfg.normal_texture),
+        ao_map=texture_path(cfg.ao_texture),
         emissive=(
             *(_material_scalar(v * intensity, "emissive") for v in emissive),
             1.0,

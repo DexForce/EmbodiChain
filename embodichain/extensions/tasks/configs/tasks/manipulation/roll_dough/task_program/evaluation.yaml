@@ -1,0 +1,50 @@
+graph:
+  roots:
+  - first_pass
+  - passive_rotation
+  - rolling_complete
+  rules:
+    first_pass:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/thickness
+      params:
+        minimum: 0
+        maximum: 0.024
+    finished_thickness:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/thickness
+      params:
+        minimum: 0.008
+        maximum: 0.012
+    target_footprint:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/footprint
+      params:
+        minimum: 0.75
+        maximum: 1
+    passive_rotation:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/axle
+      params:
+        minimum: 0.2
+        maximum: 100.0
+    conserved_mass:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/mass
+      params:
+        minimum: 0.08209369238582455
+        maximum: 0.08209533427609117
+    rolling_complete:
+      kind: all
+      refs:
+      - finished_thickness
+      - target_footprint
+      - passive_rotation
+      - conserved_mass
+final_acceptance:
+- rolling_complete

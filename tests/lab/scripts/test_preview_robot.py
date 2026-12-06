@@ -556,6 +556,7 @@ def test_constructor_failure_releases_only_the_preview_world(
     monkeypatch: pytest.MonkeyPatch, robot_asset: Path, stage: str
 ) -> None:
     """The real constructor queues its partial state before unwinding."""
+    from dexsim.types import Renderer
     from embodichain.lab.sim import sim_manager
     from embodichain.lab.sim.cfg import RobotCfg
     from embodichain.lab import visualization
@@ -607,7 +608,11 @@ def test_constructor_failure_releases_only_the_preview_world(
 
         monkeypatch.setattr(manager, "_convert_sim_config", fail_config)
     else:
-        monkeypatch.setattr(manager, "_convert_sim_config", lambda *args: object())
+        monkeypatch.setattr(
+            manager,
+            "_convert_sim_config",
+            lambda *args: SimpleNamespace(renderer=Renderer.NORENDER),
+        )
     if stage == "manual_update":
         world.set_manual_update.side_effect = fail
     elif stage == "activate":

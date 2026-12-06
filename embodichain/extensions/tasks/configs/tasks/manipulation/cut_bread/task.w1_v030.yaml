@@ -1,0 +1,67 @@
+id: CutBread-DexforceW1V030-DexUni-v1
+environment:
+  component: env.yaml
+embodiment:
+  component: ../../../components/embodiments/dexforce_w1_030_cobotmagic_v100.yaml
+  overrides:
+    init_qpos_joint_names: [ANKLE, KNEE, BUTTOCK, WAIST, RIGHT_J1, RIGHT_J2, RIGHT_J3, RIGHT_J4, RIGHT_J5, RIGHT_J6, RIGHT_J7, RIGHT_JOINT7, RIGHT_JOINT8, LEFT_J1, LEFT_J2, LEFT_J3, LEFT_J4, LEFT_J5, LEFT_J6, LEFT_J7, LEFT_JOINT7, LEFT_JOINT8, NECK1, NECK2]
+    init_qpos: [0, 0, 0, 0, 0.107984714, 1.115543604, -0.178675503, 1.085384488, -0.524548113, 0.457499862, 0.396322519, 0.045000002, 0.045000002, 0.321564227, -1.357857466, 0.040746219, -1.670523763, -0.193825617, -0.232099757, 0.062372319, 0.045000002, 0.045000002, 0, 0]
+    urdf_attachments:
+    - file_path: DexUniMpmTaskTools/cut_bread/tool.urdf
+    joint_drive_props:
+      stiffness:
+        (?:LEFT|RIGHT)_JOINT[78]: 2500.0
+    link_attrs:
+      knife_handle:
+        link_names_expr: [knife_handle]
+        attrs:
+          collision_props:
+            backend: newton
+            gap: 0.002
+            margin: 0.0
+            has_particle_collision: true
+          material_props:
+            backend: newton
+            ke: 100000.0
+            kd: 100.0
+            dynamic_friction: 2.0
+          mass_props:
+            mass: 0.029030399999999998
+            inertia:
+            - [2.1772800664621172e-06, 0.0, 0.0]
+            - [0.0, 2.3688806322752498e-05, 0.0]
+            - [0.0, 0.0, 2.3079168386175297e-05]
+            com_position: [0.0, 0.0, 0.0]
+      knife_blade:
+        link_names_expr: [knife_blade]
+        attrs:
+          collision_props:
+            backend: newton
+            gap: 0.002
+            margin: 0.0015
+            has_particle_collision: true
+          material_props:
+            backend: newton
+            ke: 100000.0
+            kd: 100.0
+            dynamic_friction: 0.03
+          mass_props:
+            mass: 0.17488333110803905
+            inertia:
+            - [4.5628155930899084e-05, -2.6465871900316783e-22, -1.4157075383991469e-05]
+            - [-5.541719333967275e-22, 0.00041357715963386, 8.632201332157203e-23]
+            - [-1.4157075383991469e-05, -2.224544365373466e-23, 0.00037007962237112224]
+            com_position: [0.1340801864862442, -3.7523872341034627e-20, -0.007639526389539242]
+device: cuda:0
+startup_summary: 'off'
+collection:
+  target_episodes: 1
+  max_attempts: 1
+enable_entity_gizmo: false
+robot_ik_gizmo: null
+task_program:
+  program: task_program/program.yaml
+  integration: task_program/integration.yaml
+  execution_policy: task_program/execution_policy.yaml
+evaluation:
+  component: task_program/evaluation.yaml
