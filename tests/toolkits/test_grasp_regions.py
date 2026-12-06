@@ -244,6 +244,43 @@ def test_region_selector_sees_only_collision_qualified_candidates_before_top_k()
     assert len(observed) == 1
 
 
+def test_candidate_counts_cover_nms_collision_and_ranking_for_each_object_pose():
+    # Three body pairs plus two identical pairs above the collision boundary.
+    prepared = backend(body=[0.3, 0.5, 0.7])
+    prepared._approach_direction_samples = 1
+    prepared._max_candidates = 1
+    generator = AntipodalGraspPoseGenerator(
+        model_id="parallel_jaw",
+        min_opening_width=0.001,
+        max_opening_width=0.1,
+        collision_geometry=FixedGripperCollisionGeometry(
+            torch.zeros(1, 3), {"grasp_from_tcp": torch.eye(4).tolist()}
+        ),
+    )
+    generator._backend = Mock(return_value=prepared)
+    placements = torch.eye(4).repeat(3, 1, 1)
+    placements[1, 2, 3] = 1.0  # All four NMS representatives collide.
+    placements[2, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+    inputs = dict(
+        mesh_vertices=prepared.vertices,
+        mesh_triangles=torch.tensor([[0, 1, 2]]),
+        obj_poses=placements,
+        approach_direction=torch.tensor([0.0, 0.0, -1.0]),
+    )
+    baseline = generator.get_grasp_candidates(**inputs)
+    counts = []
+    rows = generator.get_grasp_candidates(**inputs, diagnostics=counts)
+    assert counts == [
+        dict(sampled_poses=5, collision_tested=4, collision_passed=3, eligible_poses=3),
+        dict(sampled_poses=5, collision_tested=4, collision_passed=0, eligible_poses=0),
+        dict(sampled_poses=0, collision_tested=0, collision_passed=0, eligible_poses=0),
+    ]
+    # Only one pose fits the return budget. Failure sentinels do not add a pose.
+    assert [costs.isfinite().sum().item() for _, _, costs in rows] == [1, 0, 0]
+    for before, after in zip(baseline, rows, strict=True):
+        torch.testing.assert_close(before, after)
+
+
 def test_hard_alignment_preserves_contact_pair_identity_for_region_selection(
     monkeypatch,
 ):

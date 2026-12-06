@@ -148,34 +148,50 @@ For stale obstacles inspect identity/capabilities; for duration or acceleration
 changes inspect normalization and the destination clock before tuning limits.
 Tests target production owners rather than importing tutorial implementations.
 
-For parallel-jaw grasp validation, `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
-owns the gripper, dynamic object and support in replicated physics arenas. Supply one
-object-from-TCP pose per arena to `validate()`. The validator closes the hand, lifts,
-optionally translates 3 cm out and back along world X and Y, and measures retention
-during a three-second hold. `drop_objects()` and `restore_placement()` support replay
-from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
-drives, contact settings, physics backend and resolved open/grasp commands. Rows
-with different commands use their own labels. At planning time, cached labels are
-filtered by the live approach direction and the calibrated closing axis before
-ranking and batch IK.
+## Physical grasp validation
 
-For offline labels, `embodichain affordance label-grasps` samples settled placements and
-world-space approaches, then saves validated object-relative TCP poses under
-`grasp_pose`. Use `--save-evidence` for opening widths, placements and trial measurements.
+`embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
+one object-from-TCP pose per replicated arena. The hand closes, lifts, optionally
+moves 3 cm out and back along world +X and then +Y, and holds for three seconds.
+`drop_objects()` and `restore_placement()` support replay from measured resting
+poses, including a different pose in each arena.
+
+For offline labels, `embodichain affordance label-grasps` samples settled placements
+and world-space approaches, then saves validated object-relative TCP poses under
+`grasp_pose`. Sampling parameters live in `embodichain/lab/sim/affordance/grasp/config.py`.
+Use `--save-evidence` for opening widths, placements and trial measurements.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
-representative. Both deployment labeling commands discover the mounted hands
-and targets from the Task Program's sampled-grasp calls. Resolved hand
-commands and final TCP adjustments enter the physical cache key.
-`affordance label-grasps --gym-config` writes one object-relative pose file
-per key to `--output-dir` and reuses existing keyed pose files. Adding
-`--record-video` passes the resolved mesh,
-mounted hand settings and completed label paths from NoRender to a fresh
-FastRT process, which saves one 8 × 8 MP4 per hand, target and key under
-`<output-dir>/videos/`. It filters by the calls' approach directions in the
-actual replay placement before selecting the batch. `run-task --grasp-labels`
-finds the matching key in the supplied directories or files.
-`affordance precompute-grasp-cache` prepares full
-evidence in the default cache. Planning reports missing keys before starting
-a grasp trajectory.
+representative.
+
+Both deployment labeling commands discover mounted hands and targets from the
+Task Program's sampled-grasp calls. The physical cache key includes hand drives,
+contact settings, the physics backend, resolved open/grasp commands and final
+TCP adjustments. `affordance label-grasps --gym-config` writes one object-relative
+pose file per key to `--output-dir` and reuses existing matching files.
+With `--record-video`, the NoRender labeling process passes the resolved mesh,
+mounted hand settings and label paths to a fresh FastRT process. The recorder
+filters poses by the calls' approach directions in the replay placement, then
+writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
+
+`run-task --grasp-labels` finds the matching key in the supplied directories
+or files. `affordance precompute-grasp-cache`
+prepares full evidence in the default cache. Planning reports missing keys before
+starting a grasp trajectory and filters available poses by the live approach
+direction and calibrated closing axis before ranking and batch IK.
+
+The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
+freezes ranked object-local TCPs and records one physical trial per candidate.
+Its suite configures the hand, drives, open/closed commands, pre-lift wait,
+disturbance, object placements and attempt budgets. Generation and execution
+share the hand URDF, variant, frames and open command. External candidates
+go directly to physical validation. The leaderboard ranks by Precision@10.
+Category stage rates use measured cases for sampling, pre-budget poses for
+collision checks and observed trials for each physical stage. The final
+pre-lift frame supplies bilateral close contact independently of the lift result.
+For each configured pair, placement and seed, `run` validates up to
+256 ranked candidates in independent arenas. The default capacity is 256,
+with one arena per pending candidate up to the configured `--num-envs` cap.
+`run --dextrove-root DIR` discovers the downloaded subset's exclusive
+categories and records single-rigid eligibility for the chosen backend.
