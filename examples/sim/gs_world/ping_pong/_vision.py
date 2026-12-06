@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -28,11 +28,17 @@ if TYPE_CHECKING:
 import cv2
 import numpy as np
 import torch
-from dexsim.gaussian import GaussianAppearanceOverride
 from dexsim.spawn import GaussianSplatDesc
 
 from embodichain.lab.gs_world import PinholeViews, Renderer, StateFrame
 from embodichain.lab.gs_world.gaussian import GaussianRenderer
+from embodichain.lab.gs_world.gaussian_types import (
+    GaussianImages,
+    GaussianPointValues,
+    GaussianRenderState,
+    GaussianViews,
+    GaussianVisual,
+)
 
 
 def bind_sphere_fit(scene: Scene, out: Path) -> SphereFit:
@@ -63,20 +69,16 @@ def bind_sphere_fit(scene: Scene, out: Path) -> SphereFit:
     sphere = scene.add_gaussian_splat(
         GaussianSplatDesc("tracked_sphere", str(path), pose=m)
     )
-    binding = scene.bind_gaussian_poses([sphere])
-    appearances = [
-        GaussianAppearanceOverride(
-            sphere,
-            sh=torch.full((n, 1, 3), (v - 0.5) / 0.28209479, device="cuda"),
+    renderer = GaussianRenderer(
+        scene.bind_gaussian_capture([sphere]), arena_names=(sphere.arena_name,)
+    )
+    appearances = tuple(
+        GaussianPointValues(
+            sh=torch.full((n, 1, 3), (v - 0.5) / 0.28209479, device="cuda")
         )
         for v in (0.85, 0.15)
-    ]
-    renderers = [
-        GaussianRenderer(binding, (sphere.arena_name,) * 2, appearance_overrides=(sh,))
-        for sh in appearances
-    ]
-
-    return SphereFit(renderers)
+    )
+    return SphereFit(renderer, renderer.layout.visuals[0], appearances)
 
 
 class Detection(NamedTuple):
@@ -127,11 +129,13 @@ class SphereFit:
 
     def __init__(
         self,
-        renderers: Sequence[
-            Renderer[torch.Tensor, PinholeViews, Mapping[str, torch.Tensor]]
-        ],
+        renderer: Renderer[GaussianRenderState, GaussianViews, GaussianImages],
+        visual: GaussianVisual,
+        appearances: Sequence[GaussianPointValues],
     ) -> None:
-        self.renderers = tuple(renderers)
+        self.renderer = renderer
+        self.visual = visual
+        self.appearances = tuple(appearances)
 
     def measure(
         self,
@@ -187,7 +191,10 @@ class SphereFit:
             ]
         )
         W = mat([np.diag([1, -1, -1, 1]) @ np.linalg.inv(m) for m in poses])
-        cam = PinholeViews(K, W, 80, 80, near=0.01, far=30.0)
+        cam = GaussianViews(
+            PinholeViews(K, W, 80, 80, near=0.01, far=30.0, view_ids=("main", "wrist")),
+            (0, 0),
+        )
         target = mat([a.mask, b.mask])
         seed = mat(point)
         var = torch.zeros_like(seed, requires_grad=True)
@@ -201,7 +208,14 @@ class SphereFit:
             T[:3, 3] = seed + 0.008 * var.tanh()
             view = StateFrame("sensor-fit", frame_id, control_tick / 60, T[None])
             bright, dark = [
-                r.render(view, cam, ("rgb",)).value["rgb"] for r in self.renderers
+                self.renderer.render(
+                    view.with_value(
+                        GaussianRenderState(view.value, {self.visual: attrs})
+                    ),
+                    cam,
+                    ("rgb",),
+                ).value["rgb"]
+                for attrs in self.appearances
             ]
             masks = (bright[:, :, :, 0] - dark[:, :, :, 0]) / 0.7
             loss = ((masks - target).square().sum((1, 2)) / target.sum((1, 2))).mean()

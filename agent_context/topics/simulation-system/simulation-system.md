@@ -28,7 +28,12 @@ augmented; Viser's display grid and source-authored ground are separate.
 `embodichain.lab.gs_world` owns the value-only Motion, Physics, Renderer
 and StateDecoder contracts and source frame identity. The NMG joint-waypoint
 adapter is in `extensions/models/policy/nmg_motion.py`, and the optional DexSim
-capture adapter in `lab/gs_world/gaussian.py`. The [Office catch example](../../../examples/sim/gs_world/ping_pong/README.md)
+capture adapter in `lab/gs_world/gaussian.py`. After prepare, use
+`SimulationManager.create_gaussian_renderer` with ordered GaussianTarget roots.
+GaussianRenderState provides per-call transforms and source-row attributes,
+GaussianViews routes camera rows to environments, and GaussianImages preserves
+channel lookup and view identities. Numeric SH color is asset-defined.
+Each render preserves the source clock and owns a distinct graph. The [Office catch example](../../../examples/sim/gs_world/ping_pong/README.md)
 binds separate execution and prediction Physics instances. Its predictor
 selection is example assembly, independent of a Gym environment's configured
 physics backend.

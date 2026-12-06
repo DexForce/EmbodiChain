@@ -56,7 +56,7 @@ def test_gaussian_render_preserves_input_gradients_and_frame_identity(monkeypatc
             self.arenas = arenas
 
     monkeypatch.setitem(
-        sys.modules, "dexsim.gaussian", SimpleNamespace(GaussianCameras=Cameras)
+        sys.modules, "dexsim.render.gaussian", SimpleNamespace(GaussianCameras=Cameras)
     )
 
     class Binding:
@@ -77,3 +77,98 @@ def test_gaussian_render_preserves_input_gradients_and_frame_identity(monkeypatc
     assert root.grad[0, 0, 3].item() == 2.0
     with pytest.raises(ValueError, match="rgb and alpha"):
         renderer.render(frame, cameras, ["depth"])
+
+
+def test_dynamic_gaussian_inputs_keep_view_order_and_both_graphs(monkeypatch):
+    from embodichain.lab.gs_world.gaussian_types import (
+        GaussianPointValues,
+        GaussianRenderState,
+        GaussianViews,
+    )
+    from dataclasses import dataclass
+
+    @dataclass
+    class Cameras:
+        K: torch.Tensor
+        W: torch.Tensor
+        width: int
+        height: int
+        arenas: tuple
+        near: float
+        far: float
+        view_ids: tuple
+
+    monkeypatch.setitem(
+        sys.modules,
+        "dexsim.render.gaussian",
+        SimpleNamespace(
+            GaussianCameras=Cameras,
+            GaussianCaptureInputs=lambda cameras, poses, attributes: (
+                cameras,
+                poses,
+                attributes,
+            ),
+            GaussianAttributeOverride=lambda path, index, **values: SimpleNamespace(
+                **values
+            ),
+        ),
+    )
+
+    class Binding:
+        layout = SimpleNamespace(
+            paths=("ball",),
+            visuals=(
+                SimpleNamespace(
+                    root_index=0, visual_index=0, point_count=1, sh_degree=0
+                ),
+            ),
+            differentiable_fields=("sh",),
+            channels=("rgb", "alpha"),
+        )
+
+        def capture(self, inputs):
+            cameras, poses, attrs = inputs
+            assert cameras.arenas == ("right", "left", "right")
+            return SimpleNamespace(
+                rgb=cameras.K[:, 0, 0] * attrs[0].sh.sum() * poses[0, 0, 3]
+            )
+
+    renderer = GaussianRenderer(Binding(), arena_names=("left", "right"))
+    (visual,) = renderer.layout.visuals
+    K = torch.eye(3).repeat(2, 1, 1).requires_grad_()
+    views = GaussianViews(
+        PinholeViews(K, torch.eye(4).repeat(2, 1, 1), 64, 64, view_ids=("a", "b")),
+        (0, 1),
+    ).select([1, 0, 1])
+    pose = torch.eye(4)[None]
+    pose[0, 0, 3] = 2
+    pose.requires_grad_()
+    frame = StateFrame("fit", 7, 0.2, pose)
+
+    def evaluate(sh):
+        state = GaussianRenderState(pose, {visual: GaussianPointValues(sh=sh)})
+        return renderer.render(frame.with_value(state), views, ["rgb"])
+
+    bright = torch.ones(1, 1, 3, requires_grad=True)
+    dark = torch.zeros_like(bright, requires_grad=True)
+    a, b = evaluate(bright), evaluate(dark)
+    assert (a.stream, a.step, a.time_s) == ("fit", 7, 0.2)
+    assert a.value.view_ids == ("b", "a", "b") and a.value.env_ids == (1, 0, 1)
+    assert tuple(a.value) == ("rgb",)
+    (a.value["rgb"] - b.value["rgb"]).sum().backward()
+    torch.testing.assert_close(K.grad[:, 0, 0], torch.tensor([6.0, 12.0]))
+    torch.testing.assert_close(bright.grad, torch.full_like(bright, 6.0))
+    torch.testing.assert_close(dark.grad, -bright.grad)
+    assert pose.grad[0, 0, 3].item() == 9
+    with pytest.raises(IndexError):
+        views.select([-1])
+
+    other = GaussianRenderer(Binding(), arena_names=("left", "right"))
+    with pytest.raises(ValueError, match="belong"):
+        other.render(
+            frame.with_value(
+                GaussianRenderState(visuals={visual: GaussianPointValues(sh=bright)})
+            ),
+            views,
+            ["rgb"],
+        )

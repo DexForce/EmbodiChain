@@ -67,4 +67,42 @@ ordinary scene camera and preserves the autograd graph of its returned tensors.
    :members: act, reset
 
 .. autoclass:: embodichain.lab.gs_world.gaussian.GaussianRenderer
-   :members: render
+   :members: render, initial_object_to_world, initial_attributes
+
+Gaussian render values
+----------------------
+
+After simulation preparation, use ``sim.create_gaussian_renderer(targets)``
+to bind ordered visual roots. Empty targets support camera-only derivatives.
+Look up a visual with ``renderer.layout.visual(target, element_id)`` and supply
+per-call values in a ``GaussianRenderState``. Shared tensors accumulate gradients.
+Omitted fields read published Scene values. Hold those values fixed when
+comparing candidates. RGB is premultiplied in the asset SH numeric domain.
+
+.. currentmodule:: embodichain.lab.gs_world.gaussian_types
+
+.. autosummary::
+
+   GaussianTarget
+   GaussianVisual
+   GaussianRenderLayout
+   GaussianPointValues
+   GaussianRenderState
+   GaussianViews
+   GaussianImages
+
+.. autoclass:: GaussianTarget
+
+.. autoclass:: GaussianVisual
+
+.. autoclass:: GaussianRenderLayout
+   :members: visual
+
+.. autoclass:: GaussianPointValues
+
+.. autoclass:: GaussianRenderState
+
+.. autoclass:: GaussianViews
+   :members: select
+
+.. autoclass:: GaussianImages

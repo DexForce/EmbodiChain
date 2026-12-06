@@ -177,6 +177,8 @@ from embodichain.utils.math import (
 )
 
 if TYPE_CHECKING:
+    from embodichain.lab.gs_world.gaussian import GaussianRenderer
+    from embodichain.lab.gs_world.gaussian_types import GaussianTarget
     from dexsim.spawn import GeometryDesc, NewtonCollisionDesc
     from dexsim.engine import PhysicsScene
     from embodichain.lab.visualization._web_viewer import _WebViewer
@@ -3602,6 +3604,29 @@ class SimulationManager:
         if was_materialized:
             self.prepare()
         return visual
+
+    def create_gaussian_renderer(
+        self, targets: Sequence[GaussianTarget] = ()
+    ) -> GaussianRenderer:
+        """Bind render-only visual roots after prepare, or use cameras alone.
+
+        Supply one GaussianTarget per logical root. Use GaussianViews for
+        per-call environment routing. Rebind after replacing selected visuals.
+        """
+        from embodichain.lab.gs_world.gaussian import GaussianRenderer
+
+        scene = self.spawn_result
+        if scene is None:
+            raise RuntimeError("Call prepare() before creating a Gaussian renderer")
+        if not callable(getattr(scene, "bind_gaussian_capture", None)):
+            raise RuntimeError(
+                "Install DexSim with Scene.bind_gaussian_capture support"
+            )
+        roots = tuple(targets)
+        if len(set(roots)) != len(roots):
+            raise ValueError("Duplicate Gaussian root")
+        self._ensure_render_state()
+        return GaussianRenderer._from_spawn(scene, self._spawn_scene, roots)
 
     def get_visual_object(self, uid: str) -> VisualObject | None:
         """Find a registered render-only object.

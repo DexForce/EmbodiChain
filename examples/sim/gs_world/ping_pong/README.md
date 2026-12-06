@@ -17,7 +17,10 @@ positions and the fixture's rigid poses in world XYZ and quaternion XYZW
 (arm links 0–6, fingers 7–8, ball 9).
 
 Both runs need the released Franka NMG v1 ONNX actor, Office PLY, FR3 mesh
-tree and a DexSim build supporting differentiable Gaussian capture. A separate
+tree and a DexSim build providing `Scene.bind_gaussian_capture` and
+`dexsim.render.gaussian.GaussianCaptureInputs`. The stereo fit evaluates
+bright and dark SH values on a single binding. Both calls preserve the same
+source frame and their own autograd graph. A separate
 renderer environment can be selected with --render-python and --render-path.
 
 ```bash

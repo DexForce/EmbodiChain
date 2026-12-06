@@ -278,7 +278,7 @@ if __name__ == "__main__":
     s = CommonScene(out, Path(sys.argv[3]), Path(sys.argv[4]))
     try:
         with Listener(sys.argv[1], family="AF_UNIX") as l, l.accept() as c:
-            adapter = type(s.fit.renderers[0])
+            adapter = type(s.fit.renderer)
             c.send({"renderer": adapter.__module__ + "." + adapter.__qualname__})
             while True:
                 msg = c.recv()
