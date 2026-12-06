@@ -42,6 +42,11 @@ from embodichain.lab.sim.cfg import (
     TriangleSurfaceModelCfg,
 )
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
+from embodichain.lab.visualization import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
+
 from ._panels import DT, frame_view, grid, ramp, simulation
 
 
@@ -100,9 +105,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--no-cuda-graph", action="store_true")
+    add_viser_args_to_parser(parser)
     args = parser.parse_args()
     sim = simulation(
         headless=args.headless,
+        visualization=visualization_cfg_from_args(args),
         graph=not args.no_cuda_graph,
         articulation="hanger",
         substeps=16,
@@ -191,7 +198,7 @@ def main() -> None:
             )
         )
         sim.prepare()
-        frame_view(sim, args.headless)
+        frame_view(sim)
         groups = {
             name: cloth.get_particle_selection(name)
             for name in ("top", "front", "back")

@@ -148,7 +148,8 @@ bottom with 53 ordered pairs. A free payload drops into the open pocket. The
 zipper uses four material guides on a free slider. Its measured position releases
 32 pairs while the bottom stop stays closed. Both examples check physical motion
 and report distances in metres. Run with a CUDA build providing DexSim's deformable
-attachments. Omit `--headless` for the native window.
+attachments. Omit `--headless` for the native window or use `--viser` for
+browser visualization.
 
 ```bash
 python -m embodichain data download --name DexUniAttachmentFixtures

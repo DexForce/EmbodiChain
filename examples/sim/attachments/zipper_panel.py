@@ -46,6 +46,11 @@ from embodichain.lab.sim.cfg import (
     VolumeDeformablePhysicsCfg,
 )
 from embodichain.lab.sim.shapes import CompoundShapeCfg, CubeCfg, MeshCfg, ShapePartCfg
+from embodichain.lab.visualization import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
+
 from ._panels import DT, frame_view, grid, ramp, simulation
 
 BOTTOM, TOP = 0.32, 0.75
@@ -147,9 +152,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--no-cuda-graph", action="store_true")
+    add_viser_args_to_parser(parser)
     args = parser.parse_args()
     sim = simulation(
         headless=args.headless,
+        visualization=visualization_cfg_from_args(args),
         graph=not args.no_cuda_graph,
         articulation="fixture",
         substeps=32,
@@ -283,7 +290,7 @@ def main() -> None:
             )
         )
         sim.prepare()
-        frame_view(sim, args.headless)
+        frame_view(sim)
         left = fabric.get_particle_selection("left_rail")
         right = fabric.get_particle_selection("right_rail")
         initial = fabric.data.nodal_pos_w[0].cpu().numpy().copy()

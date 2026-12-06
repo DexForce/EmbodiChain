@@ -22,6 +22,7 @@ import numpy as np
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 DT = 1.0 / 120.0
 
@@ -43,6 +44,7 @@ def grid(x: np.ndarray, z: np.ndarray, y: float = 0.0) -> tuple[np.ndarray, np.n
 def simulation(
     *,
     headless: bool,
+    visualization: VisualizationCfg,
     graph: bool,
     articulation: str,
     substeps: int,
@@ -52,6 +54,8 @@ def simulation(
     buffer_size: int,
 ) -> SimulationManager:
     """Create the shared two-way CUDA world with the example-specific contact settings."""
+    headless = headless or visualization.backend != "none"
+    renderer = "no-render" if headless and visualization.backend == "none" else "rt"
     physics = NewtonPhysicsCfg(
         device="cuda:0",
         physics_dt=DT,
@@ -82,13 +86,12 @@ def simulation(
     return SimulationManager(
         SimulationManagerCfg(
             headless=headless,
+            visualization=visualization,
             physics_cfg=physics,
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
-            render_cfg=RenderCfg(
-                renderer="no-render" if headless else "rt", pipeline_residency="lazy"
-            ),
+            render_cfg=RenderCfg(renderer=renderer, pipeline_residency="lazy"),
         )
     )
 
@@ -99,9 +102,9 @@ def ramp(time: float, start: float, end: float) -> float:
     return fraction**2 * (3.0 - 2.0 * fraction)
 
 
-def frame_view(sim: SimulationManager, headless: bool) -> None:
+def frame_view(sim: SimulationManager) -> None:
     """Frame the full hanging panel in the native viewer."""
-    if not headless:
+    if not sim.sim_config.headless:
         sim.open_window()
         sim.viewer.set_look_at(
             eye=np.array([0.32, -1.0, 0.74]),
