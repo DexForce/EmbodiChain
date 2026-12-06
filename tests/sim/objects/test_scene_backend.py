@@ -24,6 +24,7 @@ from unittest.mock import Mock
 import pytest
 import torch
 from dexsim.scene import ArticulationBatch, RigidBodyBatch, Scene
+from dexsim.types import Renderer
 
 import embodichain.lab.sim.objects.backends as backends
 import embodichain.lab.sim.objects.backends.newton as newton_backend
@@ -1385,7 +1386,7 @@ def test_spawn_static_friction_uses_live_batch_and_selected_rows(monkeypatch):
     from embodichain.lab.sim.common import BatchEntity
 
     class RebuiltScene:
-        world = object()
+        world = SimpleNamespace(get_renderer_type=lambda: Renderer.HYBRID)
         backend = "newton"
 
     monkeypatch.setattr(rigid_module, "Scene", RebuiltScene)
