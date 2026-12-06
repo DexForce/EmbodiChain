@@ -693,13 +693,16 @@ def _safe_usd_material_export() -> Any:
 
 
 def _export_material_without_texture(
-    source_material: object, stage: object, source_path: object
+    source_material: object,
+    stage: object,
+    source_path: object,
+    generated_name: str | None = None,
 ) -> object:
     """Export safe scalar material values; texture links are authored later."""
     from pxr import Gf, Sdf, UsdShade
 
     original_name = source_material.get_name().replace(".filamat", "")
-    material_name = original_name
+    material_name = original_name or generated_name or ""
     create_name = not Sdf.Path.IsValidIdentifier(material_name)
     if create_name:
         material_name = material_name or "material"
