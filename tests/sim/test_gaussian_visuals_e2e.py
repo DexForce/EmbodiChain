@@ -885,3 +885,145 @@ finally:
         timeout=60,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+@pytest.mark.skipif(
+    not hasattr(Scene, "bind_gaussian_capture"),
+    reason="Requires the DexSim structured Gaussian capture SDK",
+)
+@pytest.mark.parametrize("native_usd", [False, True])
+def test_gaussian_renderer_shared_root_matches_published_scene(tmp_path, native_usd):
+    from embodichain.lab.gs_world import PinholeViews, StateFrame
+    from embodichain.lab.gs_world.gaussian_types import (
+        GaussianInstanceValues,
+        GaussianRenderState,
+        GaussianTarget,
+        GaussianViews,
+    )
+
+    path = tmp_path / "scan.ply"
+    _write_splat(path)
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=1,
+            device="cpu",
+            physics_cfg=DefaultPhysicsCfg(),
+            enable_entity_gizmo=False,
+            startup_summary="off",
+            render_cfg=RenderCfg.for_gaussian(renderer="hybrid", spp=1),
+        )
+    )
+    try:
+        if native_usd:
+            source = UsdSourceCfg(
+                file_path=str(_write_usd_splat(tmp_path)), source_prim_path="/Asset"
+            )
+            sim.add_visual_object(
+                VisualObjectCfg(
+                    uid="scan",
+                    source=source,
+                    source_pose_mode="config",
+                    init_pos=(0, 0, 2),
+                )
+            )
+        else:
+            local = np.eye(4, dtype=np.float32)
+            local[0, 3] = 0.35
+            sim.add_visual_object(
+                VisualObjectCfg(
+                    uid="scan",
+                    init_pos=(0, 0, 2),
+                    visuals=[
+                        VisualElementCfg(
+                            id="right",
+                            local_pose=local,
+                            representation=GaussianSplatCfg(file_path=str(path)),
+                        ),
+                        VisualElementCfg(
+                            id="center",
+                            representation=GaussianSplatCfg(file_path=str(path)),
+                        ),
+                    ],
+                )
+            )
+        sim.prepare()
+        target = GaussianTarget("scan")
+        renderer = sim.create_gaussian_renderer([target])
+        right = renderer.layout.visual(
+            target, "/Asset/Visual" if native_usd else "right"
+        )
+        frozen = renderer.snapshot()
+        assert renderer.capabilities.state_mode == "live"
+        assert frozen.capabilities.state_mode == "snapshot"
+        frozen.require(
+            gradients=(
+                "intrinsics",
+                "object_scale",
+                "visual_to_object",
+                "color_gain",
+                "opacity_gain",
+            ),
+            outputs=("rgb", "alpha"),
+        )
+        with pytest.raises(ValueError, match="means_local"):
+            renderer.require(gradients=("means_local",))
+        attrs = renderer.initial_attributes(right, device="cuda")
+        attrs.sh.requires_grad_()
+        attrs.opacities.requires_grad_()
+        pose = renderer.initial_object_to_world(device="cuda").requires_grad_()
+        assert pose.shape == (1, 4, 4)
+        torch.testing.assert_close(pose[0, :3, 3], pose.new_tensor([0, 0, 2]))
+        K = pose.new_tensor(
+            [[[60.0, 0, 32], [0, 60.0, 32], [0, 0, 1]]]
+        ).requires_grad_()
+        W = torch.eye(4, device="cuda")[None].requires_grad_()
+        cameras = GaussianViews(PinholeViews(K, W, 64, 64), (0,))
+        frame = StateFrame("fit", 0, 0.0, GaussianRenderState())
+        camera_only = sim.create_gaussian_renderer(state_mode="snapshot")
+        assert camera_only.capabilities.differentiable_fields == (
+            "intrinsics",
+            "world_to_optical",
+        )
+        with torch.no_grad():
+            expected = camera_only.render(frame, cameras, ("rgb", "alpha")).value
+        state = GaussianRenderState(pose, {right: attrs})
+        result = renderer.render(
+            frame.with_value(state), cameras, ("rgb", "alpha")
+        ).value
+        for name in ("rgb", "alpha"):
+            torch.testing.assert_close(
+                result[name], expected[name], atol=1e-4, rtol=2e-3
+            )
+        assert result["alpha"].max() > 0
+        (result["rgb"].square().sum() + result["alpha"].square().sum()).backward()
+        for tensor in (pose, K, W, attrs.sh, attrs.opacities):
+            assert torch.isfinite(tensor.grad).all() and tensor.grad.abs().sum() > 0
+
+        local = frozen.initial_visual_to_object(right, device="cuda")
+        scale = pose.new_tensor([1.15], requires_grad=True)
+        gains = pose.new_tensor([0.8, 0.9, 1.0], requires_grad=True)
+        opacity = pose.new_tensor(0.7, requires_grad=True)
+        instance = GaussianInstanceValues(local.requires_grad_(), gains, opacity)
+        request = GaussianRenderState(
+            pose, object_scale=scale, instances={right: instance}
+        )
+        candidate = frozen.render(
+            frame.with_value(request), cameras, ("rgb", "alpha")
+        ).value
+        assert not torch.allclose(candidate["alpha"], expected["alpha"])
+        sim.get_visual_object("scan").set_visible(False)
+        sim.sync_render_state()
+        with torch.no_grad():
+            hidden = renderer.render(frame, cameras, ("alpha",)).value
+            assert torch.count_nonzero(hidden["alpha"]) == 0
+            for fixed in (frozen, camera_only):
+                replay = fixed.render(frame, cameras, ("alpha",)).value
+                torch.testing.assert_close(replay["alpha"], expected["alpha"])
+        loss = candidate["rgb"].square().sum() + candidate["alpha"].square().sum()
+        grads = torch.autograd.grad(loss, (local, scale, gains, opacity))
+        for grad in grads:
+            assert torch.isfinite(grad).all() and grad.abs().sum() > 0
+    finally:
+        sim.destroy(exit_process=False)
+        sim.flush_cleanup_queue()

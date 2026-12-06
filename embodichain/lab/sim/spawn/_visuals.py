@@ -453,8 +453,7 @@ class _VisualBinding:
             poses[link] = value.detach().cpu().numpy()
         transformed = []
         for element in self.elements:
-            local = element.config.local_pose.copy()
-            local[:3, 3] *= self.body_scale
+            local = self._visual_local_pose(element)
             transformed.append(
                 roots @ poses[element.link] @ local
                 if element.gaussian
@@ -762,6 +761,25 @@ class _VisualBinding:
                 )
                 if update_default:
                     self.default_materials[i][env] = list(self.materials[i][env])
+
+    def _visual_local_pose(self, element: _Element) -> np.ndarray:
+        local = element.config.local_pose.copy()
+        local[:3, 3] *= self.body_scale
+        return local
+
+    def gaussian_render_targets(
+        self, env_id: int
+    ) -> list[tuple[Any, tuple[str, ...], np.ndarray]]:
+        """Map companion splats to their shared owner root and fixed local offsets."""
+        rows = []
+        for element, handles in zip(self.elements, self.handles, strict=True):
+            if not element.gaussian or element.link is not None:
+                raise ValueError("Capture targets require Gaussian-only root visuals")
+            local = self._visual_local_pose(element)
+            rows.append((handles[env_id], (element.config.id,), local))
+        if not rows:
+            raise ValueError("No bound Gaussian visuals")
+        return rows
 
     def describe(self) -> tuple[dict[str, Any], ...]:
         return tuple(
