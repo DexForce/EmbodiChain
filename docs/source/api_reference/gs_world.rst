@@ -67,7 +67,7 @@ ordinary scene camera and preserves the autograd graph of its returned tensors.
    :members: act, reset
 
 .. autoclass:: embodichain.lab.gs_world.gaussian.GaussianRenderer
-   :members: render, initial_object_to_world, initial_attributes
+   :members: render, initial_object_to_world, initial_attributes, initial_visual_to_object, capabilities, require, snapshot
 
 Gaussian render values
 ----------------------
@@ -76,8 +76,41 @@ After simulation preparation, use ``sim.create_gaussian_renderer(targets)``
 to bind ordered visual roots. Empty targets support camera-only derivatives.
 Look up a visual with ``renderer.layout.visual(target, element_id)`` and supply
 per-call values in a ``GaussianRenderState``. Shared tensors accumulate gradients.
-Omitted fields read published Scene values. Hold those values fixed when
-comparing candidates. RGB is premultiplied in the asset SH numeric domain.
+Omitted fields read published Scene values by default. For repeated candidate
+evaluations call ``frozen = renderer.snapshot()``, or supply
+``state_mode="snapshot"`` at creation. This freezes transforms, visibility and
+gains of participating Gaussian instances, including unbound occluders. Rebind
+after Gaussian topology or fixed relationship changes. Cameras and explicit
+tensors remain caller-owned. Initial-value helpers read the original binding,
+even when a snapshot is taken later. RGB is premultiplied in the asset SH
+numeric domain. Snapshots and instance overrides require a DexSim binding
+with Gaussian capture capabilities. Earlier structured bindings still accept
+rigid poses and point attributes.
+
+.. code-block:: python
+
+   import torch
+   from embodichain.lab.gs_world.gaussian_types import (
+       GaussianInstanceValues, GaussianRenderState,
+   )
+
+   frozen = renderer.snapshot()
+   frozen.require(gradients=("object_scale", "color_gain", "intrinsics"))
+   roots = frozen.initial_object_to_world(device="cuda")
+   visual = frozen.layout.visual(target, "surface")
+   gain = torch.ones(3, device="cuda", requires_grad=True)
+   scale = torch.ones(len(roots), device="cuda", requires_grad=True)
+   state = GaussianRenderState(
+       object_to_world=roots,
+       object_scale=scale,
+       instances={visual: GaussianInstanceValues(color_gain=gain)},
+   )
+   image = frozen.render(frame.with_value(state), views, ("rgb", "alpha")).value
+
+Scale multiplies the complete object about its root, including local translations.
+An explicit rigid visual offset replaces the fixed offset. Both transform edits
+require explicit root matrices. RGB and opacity gains multiply the base gains.
+The intrinsics and extrinsics of each view remain explicit in GaussianViews.
 
 .. currentmodule:: embodichain.lab.gs_world.gaussian_types
 
@@ -87,6 +120,8 @@ comparing candidates. RGB is premultiplied in the asset SH numeric domain.
    GaussianVisual
    GaussianRenderLayout
    GaussianPointValues
+   GaussianInstanceValues
+   GaussianRenderCapabilities
    GaussianRenderState
    GaussianViews
    GaussianImages
@@ -99,6 +134,10 @@ comparing candidates. RGB is premultiplied in the asset SH numeric domain.
    :members: visual
 
 .. autoclass:: GaussianPointValues
+
+.. autoclass:: GaussianInstanceValues
+
+.. autoclass:: GaussianRenderCapabilities
 
 .. autoclass:: GaussianRenderState
 

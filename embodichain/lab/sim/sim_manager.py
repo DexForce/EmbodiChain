@@ -3606,12 +3606,23 @@ class SimulationManager:
         return visual
 
     def create_gaussian_renderer(
-        self, targets: Sequence[GaussianTarget] = ()
+        self,
+        targets: Sequence[GaussianTarget] = (),
+        *,
+        state_mode: Literal["live", "snapshot"] = "live",
     ) -> GaussianRenderer:
         """Bind render-only visual roots after prepare, or use cameras alone.
 
-        Supply one GaussianTarget per logical root. Use GaussianViews for
-        per-call environment routing. Rebind after replacing selected visuals.
+        Use GaussianViews for per-call environment routing. Rebind after
+        replacing Gaussian visuals or changing their fixed relationships.
+
+        Args:
+            targets: Ordered logical roots. Leave empty for camera-only capture.
+            state_mode: "live" reads published values on every render. "snapshot"
+                freezes Gaussian instance poses, visibility and gains at creation.
+
+        Returns:
+            A Gaussian renderer bound to the prepared Scene.
         """
         from embodichain.lab.gs_world.gaussian import GaussianRenderer
 
@@ -3622,11 +3633,14 @@ class SimulationManager:
             raise RuntimeError(
                 "Install DexSim with Scene.bind_gaussian_capture support"
             )
+        if state_mode not in ("live", "snapshot"):
+            raise ValueError("state_mode must be live or snapshot")
         roots = tuple(targets)
         if len(set(roots)) != len(roots):
             raise ValueError("Duplicate Gaussian root")
         self._ensure_render_state()
-        return GaussianRenderer._from_spawn(scene, self._spawn_scene, roots)
+        renderer = GaussianRenderer._from_spawn(scene, self._spawn_scene, roots)
+        return renderer.snapshot() if state_mode == "snapshot" else renderer
 
     def get_visual_object(self, uid: str) -> VisualObject | None:
         """Find a registered render-only object.

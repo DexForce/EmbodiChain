@@ -19,12 +19,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy
 from typing import TYPE_CHECKING
 
 from . import PinholeViews, StateFrame
 from .gaussian_types import (
     GaussianImages,
+    GaussianInstanceValues,
     GaussianPointValues,
+    GaussianRenderCapabilities,
     GaussianRenderLayout,
     GaussianRenderState,
     GaussianTarget,
@@ -60,6 +63,7 @@ class GaussianRenderer:
         self._arena_names = tuple(arena_names) or tuple(dict.fromkeys(arenas))
         self._overrides = tuple(appearance_overrides)
         self._root_transforms = ()
+        self._companion_offsets = {}
         self._sources = {}
         self.layout = GaussianRenderLayout((), (), (), ("rgb", "alpha"))
         if hasattr(binding, "layout"):
@@ -82,9 +86,11 @@ class GaussianRenderer:
             v: (native.paths[info.root_index], info.visual_index)
             for v, info in zip(visuals, native.visuals)
         }
-        self.layout = GaussianRenderLayout(
-            roots, visuals, native.differentiable_fields, native.channels
+        fields = tuple(
+            "intrinsics" if field == "K" else field
+            for field in native.differentiable_fields
         )
+        self.layout = GaussianRenderLayout(roots, visuals, fields, native.channels)
 
     @classmethod
     def _from_spawn(cls, scene, spawn, targets):
@@ -103,7 +109,88 @@ class GaussianRenderer:
         renderer._set_layout(targets, rows, element_ids)
         if any(local is not None for local in local_poses):
             renderer._root_transforms = tuple(zip(rows, local_poses))
+            renderer._companion_offsets = {
+                visual: local_poses[info.root_index]
+                for visual, info in zip(
+                    renderer.layout.visuals,
+                    renderer._binding.layout.visuals,
+                    strict=True,
+                )
+                if local_poses[info.root_index] is not None
+            }
         return renderer
+
+    @property
+    def capabilities(self) -> GaussianRenderCapabilities:
+        """Describe available gradients, outputs, device constraints and base mode."""
+        caps = getattr(self._binding, "capabilities", None)
+        if caps is None:
+            raise RuntimeError("Install DexSim with Gaussian capture capabilities")
+        return GaussianRenderCapabilities(
+            self.layout.differentiable_fields,
+            caps.outputs,
+            caps.state_mode,
+            caps.gradient_order,
+            caps.device_type,
+            caps.supported_dtypes,
+            caps.supports_mesh_occlusion,
+            caps.supports_geometry_gradients,
+        )
+
+    def require(
+        self, *, gradients: Sequence[str] = (), outputs: Sequence[str] = ()
+    ) -> None:
+        """Check GS-World fields and channels before running a training loop.
+
+        Args:
+            gradients: Requested differentiable fields, such as "intrinsics".
+            outputs: Requested image channels, such as "alpha".
+
+        Raises:
+            ValueError: The binding does not provide every requested field or channel.
+        """
+        missing = set(gradients).difference(self.layout.differentiable_fields)
+        unknown = set(outputs).difference(self.layout.channels)
+        if missing or unknown:
+            raise ValueError(
+                f"Unsupported Gaussian gradients {sorted(missing)} or outputs {sorted(unknown)}"
+            )
+
+    def snapshot(self) -> GaussianRenderer:
+        """Freeze the published Gaussian base and keep the existing visual keys.
+
+        Camera and per-call tensors remain caller-owned. Recreate the binding
+        after a Gaussian topology change. Each render retains its own graph.
+
+        Returns:
+            A renderer that replays the same base until its binding expires.
+        """
+        if not hasattr(self._binding, "snapshot"):
+            raise RuntimeError("Install DexSim with Gaussian snapshot support")
+        frozen = copy(self)
+        frozen._binding = self._binding.snapshot()
+        return frozen
+
+    def initial_visual_to_object(
+        self, visual: GaussianVisual, *, device: str = "cpu"
+    ) -> torch.Tensor:
+        """Read one fixed rigid visual offset without its asset scale.
+
+        Args:
+            visual: Key from this renderer's layout.
+            device: Torch device for the returned tensor.
+
+        Returns:
+            A [4,4] FP32 transform from the visual frame to the object frame.
+        """
+        path, index = self._sources[visual]
+        if visual in self._companion_offsets:
+            import torch
+
+            return torch.tensor(
+                self._companion_offsets[visual], device=device, dtype=torch.float32
+            )
+        return self._binding.initial_visual_to_object(path, index, device=device)
 
     def initial_object_to_world(self, *, device: str = "cpu") -> torch.Tensor:
         """Return independent world transforms in logical root order."""
@@ -136,6 +223,82 @@ class GaussianRenderer:
         )
         return GaussianPointValues(values.sh, values.opacities)
 
+    def _capture_state(self, state: GaussianRenderState, cameras):
+        from dexsim.render.gaussian import (
+            GaussianAttributeOverride,
+            GaussianCaptureInputs,
+        )
+
+        keys = dict.fromkeys((*state.visuals, *state.instances))
+        if any(key not in self._sources for key in keys):
+            raise ValueError("Visual does not belong to this renderer")
+        poses, scales = state.object_to_world, state.object_scale
+        instance_inputs = bool(state.instances) or scales is not None
+        if instance_inputs and not hasattr(self._binding, "capabilities"):
+            raise RuntimeError("Install DexSim with Gaussian instance overrides")
+        if self._root_transforms and poses is not None:
+            if poses.shape != (len(self.layout.roots), 4, 4):
+                raise ValueError("Expected one rigid pose per logical root")
+            if instance_inputs:
+                # Gather one logical root for each standalone splat. DexSim
+                # applies the scale before the local translation.
+                rows = [row for row, _ in self._root_transforms]
+                poses = poses[rows]
+                if scales is not None:
+                    if scales.shape != (len(self.layout.roots),):
+                        raise ValueError("Expected one scale per logical root")
+                    scales = scales[rows]
+                keys.update(self._companion_offsets)
+            else:
+                # The original structured SDK accepts world transforms only.
+                import torch
+
+                poses = torch.stack(
+                    [
+                        (
+                            poses[row]
+                            if local is None
+                            else poses[row] @ poses.new_tensor(local)
+                        )
+                        for row, local in self._root_transforms
+                    ]
+                )
+
+        if keys and self._overrides:
+            raise ValueError("Choose per-frame or constructor appearance overrides")
+        overrides = []
+        for key in keys:
+            points = state.visuals.get(key, GaussianPointValues())
+            values = {}
+            if instance_inputs:
+                instance = state.instances.get(key, GaussianInstanceValues())
+                offset = instance.visual_to_object
+                if (
+                    offset is None
+                    and poses is not None
+                    and key in self._companion_offsets
+                ):
+                    offset = poses.new_tensor(self._companion_offsets[key])
+                values = dict(
+                    color_gain=instance.color_gain,
+                    opacity_gain=instance.opacity_gain,
+                    visual_to_object=offset,
+                )
+            overrides.append(
+                GaussianAttributeOverride(
+                    *self._sources[key],
+                    sh=points.sh,
+                    opacities=points.opacities,
+                    **values,
+                )
+            )
+        extra = {} if scales is None else {"object_scale": scales}
+        return self._binding.capture(
+            GaussianCaptureInputs(
+                cameras, poses, tuple(overrides) or self._overrides, **extra
+            )
+        )
+
     def render(
         self,
         view: StateFrame[GaussianRenderState | torch.Tensor],
@@ -145,7 +308,7 @@ class GaussianRenderer:
         """Render one state from multiple cameras with first-order autograd."""
         from dexsim.render.gaussian import GaussianCameras
 
-        if not channels or set(channels) - {"rgb", "alpha"}:
+        if not channels or set(channels).difference(self.layout.channels):
             raise ValueError("Gaussian capture supports rgb and alpha")
         if isinstance(cameras, GaussianViews):
             env_ids = cameras.env_ids
@@ -174,46 +337,13 @@ class GaussianRenderer:
             view_ids=ids,
         )
         state = view.value
-        structured = isinstance(state, GaussianRenderState)
-        poses = state.object_to_world if structured else state
-        if poses is not None and self._root_transforms:
-            import torch
-
-            if poses.shape != (len(self.layout.roots), 4, 4):
-                raise ValueError("Expected one rigid pose per logical root")
-            poses = torch.stack(
-                [
-                    (
-                        poses[row]
-                        if local is None
-                        else poses[row] @ poses.new_tensor(local)
-                    )
-                    for row, local in self._root_transforms
-                ]
-            )
-
-        if structured:
-            from dexsim.render.gaussian import (
-                GaussianAttributeOverride,
-                GaussianCaptureInputs,
-            )
-
-            if state.visuals and self._overrides:
-                raise ValueError("Choose per-frame or constructor appearance overrides")
-            if any(key not in self._sources for key in state.visuals):
-                raise ValueError("Visual does not belong to this renderer")
-            attributes = tuple(
-                GaussianAttributeOverride(
-                    *self._sources[key], sh=value.sh, opacities=value.opacities
-                )
-                for key, value in state.visuals.items()
-            )
-            result = self._binding.capture(
-                GaussianCaptureInputs(cam, poses, attributes or self._overrides)
-            )
+        if isinstance(state, GaussianRenderState):
+            result = self._capture_state(state, cam)
+        elif self._root_transforms:
+            result = self._capture_state(GaussianRenderState(state), cam)
         else:
             result = self._binding.capture(
-                object_to_world=poses, cameras=cam, appearance_overrides=self._overrides
+                object_to_world=state, cameras=cam, appearance_overrides=self._overrides
             )
         return view.with_value(
             GaussianImages(

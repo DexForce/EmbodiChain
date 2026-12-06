@@ -108,8 +108,8 @@ def test_dynamic_gaussian_inputs_keep_view_order_and_both_graphs(monkeypatch):
                 poses,
                 attributes,
             ),
-            GaussianAttributeOverride=lambda path, index, **values: SimpleNamespace(
-                **values
+            GaussianAttributeOverride=lambda path, index, *, sh, opacities: SimpleNamespace(
+                sh=sh, opacities=opacities
             ),
         ),
     )
@@ -129,6 +129,7 @@ def test_dynamic_gaussian_inputs_keep_view_order_and_both_graphs(monkeypatch):
         def capture(self, inputs):
             cameras, poses, attrs = inputs
             assert cameras.arenas == ("right", "left", "right")
+            assert cameras.near == (0.2, 0.1, 0.2) and cameras.far == (20.0, 10.0, 20.0)
             return SimpleNamespace(
                 rgb=cameras.K[:, 0, 0] * attrs[0].sh.sum() * poses[0, 0, 3]
             )
@@ -137,7 +138,15 @@ def test_dynamic_gaussian_inputs_keep_view_order_and_both_graphs(monkeypatch):
     (visual,) = renderer.layout.visuals
     K = torch.eye(3).repeat(2, 1, 1).requires_grad_()
     views = GaussianViews(
-        PinholeViews(K, torch.eye(4).repeat(2, 1, 1), 64, 64, view_ids=("a", "b")),
+        PinholeViews(
+            K,
+            torch.eye(4).repeat(2, 1, 1),
+            64,
+            64,
+            near=(0.1, 0.2),
+            far=(10.0, 20.0),
+            view_ids=("a", "b"),
+        ),
         (0, 1),
     ).select([1, 0, 1])
     pose = torch.eye(4)[None]
@@ -163,6 +172,14 @@ def test_dynamic_gaussian_inputs_keep_view_order_and_both_graphs(monkeypatch):
     with pytest.raises(IndexError):
         views.select([-1])
 
+    with pytest.raises(RuntimeError, match="snapshot support"):
+        renderer.snapshot()
+    with pytest.raises(RuntimeError, match="instance overrides"):
+        renderer.render(
+            frame.with_value(GaussianRenderState(pose, object_scale=torch.ones(1))),
+            views,
+            ["rgb"],
+        )
     other = GaussianRenderer(Binding(), arena_names=("left", "right"))
     with pytest.raises(ValueError, match="belong"):
         other.render(

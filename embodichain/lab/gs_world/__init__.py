@@ -67,16 +67,16 @@ class PinholeViews:
 
     Intrinsics have shape [V,3,3] in pixels. The [V,4,4] extrinsics map
     world points into right/down/forward optical coordinates. Near and far
-    are in metres. Explicit view identities, when supplied, follow the rows
-    of both tensors.
+    are in metres, as scalars or one value per row. Explicit view identities,
+    when supplied, follow the rows of both tensors.
     """
 
     intrinsics: torch.Tensor
     world_to_optical: torch.Tensor
     width: int
     height: int
-    near: float = 0.01
-    far: float = 1000.0
+    near: float | tuple[float, ...] = 0.01
+    far: float | tuple[float, ...] = 1000.0
     view_ids: tuple[str | int, ...] | None = None
 
 

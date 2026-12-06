@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from . import PinholeViews
 
@@ -33,6 +33,8 @@ __all__ = [
     "GaussianVisual",
     "GaussianRenderLayout",
     "GaussianPointValues",
+    "GaussianInstanceValues",
+    "GaussianRenderCapabilities",
     "GaussianRenderState",
     "GaussianViews",
     "GaussianImages",
@@ -96,17 +98,53 @@ class GaussianPointValues:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class GaussianInstanceValues:
+    """Per-visual rigid offset and gain multipliers for this evaluation.
+
+    Supply a rigid [4,4] visual_to_object with explicit root poses. Gains
+    multiply the base appearance after SH evaluation and before alpha tests.
+    color_gain has shape [3], opacity_gain is a scalar tensor.
+    """
+
+    visual_to_object: torch.Tensor | None = None
+    color_gain: torch.Tensor | None = None
+    opacity_gain: torch.Tensor | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GaussianRenderCapabilities:
+    """Backend support for this binding, expressed in GS-World field names."""
+
+    differentiable_fields: tuple[str, ...]
+    outputs: tuple[str, ...]
+    state_mode: str
+    gradient_order: int
+    device_type: str
+    supported_dtypes: tuple[str, ...]
+    supports_mesh_occlusion: bool
+    supports_geometry_gradients: bool
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class GaussianRenderState:
     """Per-call rigid root matrices [M,4,4] and optional point attributes.
 
     Keep the supplied tensors unchanged while retained for backward. Shared
     tensors accumulate gradients from all participating rows and visuals.
+    object_scale [M] is a positive uniform multiplier about each explicit
+    root origin. The scale affects the distances of all visual offsets.
     """
 
     object_to_world: torch.Tensor | None = None
     visuals: Mapping[GaussianVisual, GaussianPointValues] = field(default_factory=dict)
 
+    object_scale: torch.Tensor | None = None
+    instances: Mapping[GaussianVisual, GaussianInstanceValues] = field(
+        default_factory=dict
+    )
+
     def __post_init__(self) -> None:
+        object.__setattr__(self, "instances", MappingProxyType(dict(self.instances)))
         object.__setattr__(self, "visuals", MappingProxyType(dict(self.visuals)))
 
 
@@ -123,6 +161,9 @@ class GaussianViews:
         c = self.cameras
         if not n or any(type(i) is not int or i < 0 for i in self.env_ids):
             raise ValueError("Expected nonnegative environment indices")
+        for clip in (c.near, c.far):
+            if isinstance(clip, tuple) and len(clip) != n:
+                raise ValueError("Per-view clipping distances must match camera rows")
         if (
             c.intrinsics.shape != (n, 3, 3)
             or c.world_to_optical.shape != (n, 4, 4)
@@ -145,6 +186,14 @@ class GaussianViews:
                 intrinsics=c.intrinsics[rows],
                 world_to_optical=c.world_to_optical[rows],
                 view_ids=tuple(ids[i] for i in rows),
+                near=(
+                    tuple(c.near[i] for i in rows)
+                    if isinstance(c.near, tuple)
+                    else c.near
+                ),
+                far=(
+                    tuple(c.far[i] for i in rows) if isinstance(c.far, tuple) else c.far
+                ),
             ),
             tuple(self.env_ids[i] for i in rows),
         )
@@ -157,6 +206,8 @@ class GaussianImages(Mapping[str, "torch.Tensor"]):
     RGB is premultiplied in the numeric domain of the authored SH values.
     """
 
+    premultiplied: ClassVar[bool] = True
+    color_domain: ClassVar[str] = "asset_sh"
     channels: Mapping[str, torch.Tensor]
     view_ids: tuple[str | int, ...]
     env_ids: tuple[int, ...]
