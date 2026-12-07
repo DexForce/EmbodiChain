@@ -575,6 +575,10 @@ def calibrate_scene(
         entry["body_scale"] = (
             np.asarray(entry.get("body_scale", [1, 1, 1])) * fit["scale"]
         ).tolist()
+        # A mass set at the generated size keeps its density at the new size.
+        mass_props = (entry.get("attrs") or {}).get("mass_props") or {}
+        if mass_props.get("mass") is not None:
+            mass_props["mass"] = float(mass_props["mass"]) * fit["scale"] ** 3
         report["objects"].append({"uid": entry["uid"], **fit})
     # The exporter writes a null height when it detected no tabletop.
     generated_surface_z = next(

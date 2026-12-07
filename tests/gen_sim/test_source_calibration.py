@@ -96,6 +96,7 @@ def test_generated_scene_is_rescaled_onto_the_calibrated_tabletop(
                 "shape": {"fpath": "cube.glb"},
                 "init_pos": [0.5, 0.5, 0.5],
                 "init_rot": [0, 0, 180],
+                "attrs": {"mass_props": {"mass": 2.7}},
             }
         ],
     }
@@ -108,6 +109,10 @@ def test_generated_scene_is_rescaled_onto_the_calibrated_tabletop(
     cube = result["rigid_object"][0]
     assert cube["init_pos"] == pytest.approx([0.1, -0.05, 0.766], abs=0.01)
     assert cube["init_rot"] == pytest.approx([0, 0, 0], abs=1e-6)
+    # The mass was estimated for the generated cube; a third of the size keeps
+    # its density at a twenty-seventh of the mass.
+    assert cube["attrs"]["mass_props"]["mass"] == pytest.approx(2.7 * fit["scale"] ** 3)
+    assert data["rigid_object"][0]["attrs"]["mass_props"]["mass"] == 2.7
     table = result["background"][0]
     # Z-up (x, y, z) extents (2.0, 1.6, 0.1) become (1.2, 0.7, 0.05); body_scale
     # is authored in the Y-up axes (x, height, depth).
