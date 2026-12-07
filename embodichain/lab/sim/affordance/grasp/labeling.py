@@ -65,7 +65,11 @@ from embodichain.toolkits.graspkit.pg_grasp import (
     ParallelJawGraspCollisionCfg,
 )
 from embodichain.utils.nms import pose_nms_indices
-from .config import VALIDATION_REVISION, GraspSamplingCfg
+from .config import (
+    VALIDATION_REVISION,
+    GraspSamplingCfg,
+    _normalize_validation_directions,
+)
 
 __all__ = ["label_grasps"]
 
@@ -190,24 +194,7 @@ def _generator(v, urdf, sampling, clearance, *, generator_settings=None):
 
 def _directions(rng, count, requested: object = None) -> torch.Tensor:
     if requested is not None:
-        directions = np.asarray(requested, dtype=np.float64)
-        if (
-            directions.ndim != 2
-            or directions.shape[1] != 3
-            or not len(directions)
-            or not np.isfinite(directions).all()
-        ):
-            raise ValueError(
-                "Validation approach directions require finite 3D vectors."
-            )
-        scale = np.abs(directions).max(axis=1, keepdims=True)
-        if (scale == 0).any():
-            raise ValueError("Validation approach directions must be nonzero.")
-        directions = directions / scale
-        return torch.as_tensor(
-            directions / np.linalg.norm(directions, axis=1, keepdims=True),
-            dtype=torch.float32,
-        )
+        return torch.from_numpy(_normalize_validation_directions(requested))
     # u points from the grasp towards the upper hemisphere; -u is hand travel.
     z = rng.uniform(0, 1, count)
     phi = rng.uniform(0, 2 * np.pi, count)

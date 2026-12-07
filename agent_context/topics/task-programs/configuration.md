@@ -193,8 +193,9 @@ Ownership is explicit rather than a generic deep merge:
 `{component, overrides}` selector. Deployment overrides can tune the pose
 values of existing named targets and the numeric thresholds of existing
 validators. Validator overrides select a unique authored segment name and
-validator kind within that segment. The resolved declaration goes through the
-ordinary Task Program decoder and catalog preflight.
+validator kind within that segment. The deployment normalizes the declaration
+once and retains authored diagnostic paths for strict decoding and catalog
+preflight when the program is loaded.
 
 `task_program.integration` also accepts a closed `{component, overrides}`
 selector. It loads the referenced integration relative to the deployment and
@@ -416,9 +417,9 @@ and collision policy retain toolkit defaults and the task allowlist. Duplicate
 explicit service ownership is rejected. See the [robot binding owner](../robot-system/robot-system.md)
 for assembly, source identity and TCP validation.
 Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_directions`
-when physical labels must cover specific task approaches. The vectors are
-world-frame directions of tool travel during validation and enter the label
-cache key. Runtime selection still checks the live object pose and arm IK.
+when physical labels must cover specific task approaches. The label trials and
+cache key use the same normalized world-frame directions of tool travel.
+Runtime selection still checks the live object pose and arm IK.
 `validation_physics_config` can select the label trial's solver substeps and
 Newton solver settings. These settings enter the same cache key.
 Capability compatibility does not establish task-geometry compatibility. The

@@ -296,6 +296,20 @@ def _cache_key(
     urdf: Path, vertices: torch.Tensor, triangles: torch.Tensor, signature: dict
 ) -> str:
     """Hash canonical little-endian float32 vertices, int32 indices and policy JSON."""
+    config = signature.get("config", {})
+    directions = config.get("validation_approach_directions")
+    if directions is not None:
+        from .config import _normalize_validation_directions
+
+        signature = {
+            **signature,
+            "config": {
+                **config,
+                "validation_approach_directions": _normalize_validation_directions(
+                    directions
+                ).tolist(),
+            },
+        }
     with urdf.open("rb") as stream:
         hand = hashlib.file_digest(stream, "md5").hexdigest()
     mesh = hashlib.md5()

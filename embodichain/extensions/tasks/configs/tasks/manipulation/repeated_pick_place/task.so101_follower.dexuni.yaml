@@ -156,28 +156,4 @@ task_program:
               # Label trials run at 10 ms and use the same 0.5 ms solver step.
               num_substeps: 20
               solver_cfg: *dexuni_solver
-  execution_policy:
-    inline:
-      policy_id: repeated_pick_place_so101_dexuni_verified
-      preset_id: so101_trajectory
-      requires:
-        embodiment_contract: single_arm_parallel_gripper
-      motion:
-        strategy: ik_interp
-        sample_count: 72
-        velocity_limit: 0.76
-        acceleration_limit: 3.8
-        ik_seed_mode: sequential
-        dynamic_collision_mode: "off"
-      tracking: {kind: timed}
-      recovery:
-        skill_timeout: 16.0
-        max_replans: 0
-        max_skill_retries: 0
-      workflow_recovery: {max_recovery_attempts: 0}
-      runner:
-        minimum_cycle_time: 0.020
-        hold_on_completion: false
-        # Keep the closing target applied while evidence is sampled.
-        hold_during_effect_verification: false
-      effect_assurance: verified
+  execution_policy: task_program/execution_policy.so101.yaml

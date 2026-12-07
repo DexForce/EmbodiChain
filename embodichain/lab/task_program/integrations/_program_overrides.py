@@ -19,15 +19,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from embodichain.lab.task_program.language.authoring import normalize_task_program
-from embodichain.lab.task_program.language.decoder import (
-    ConfigPath,
-    _clone_untrusted_value,
+from embodichain.lab.task_program.language.authoring import (
+    NormalizedTaskProgram,
+    normalize_task_program,
 )
 from embodichain.lab.task_program.language.loader import _read_task_program_data
 
@@ -53,37 +51,36 @@ class _ProgramComponentOverrides:
     path: Path
     overrides: Mapping[str, object]
 
-    def load(self, *, demo_skills: Mapping[str, str]) -> dict[str, object]:
-        """Read the selected declaration and apply the deployment patch."""
+    def load(self, *, demo_skills: Mapping[str, str]) -> NormalizedTaskProgram:
+        """Read the selected declaration and apply the patch with authored locations."""
         return _apply_program_overrides(
             _read_task_program_data(self.path), self.overrides, demo_skills=demo_skills
         )
 
 
-def _segments(
-    node: object, path: ConfigPath
-) -> Iterator[tuple[ConfigPath, dict[str, Any]]]:
+def _segments(node: object) -> Iterator[dict[str, Any]]:
     """Walk only the child paths of canonical program nodes."""
     if type(node) is not dict:
         return
     kind = node.get("kind")
     if kind == "segment":
-        yield path, node
-        yield from _segments(node.get("steps"), (*path, "steps"))
+        yield node
+        yield from _segments(node.get("steps"))
     elif kind == "repeat":
-        yield from _segments(node.get("body"), (*path, "body"))
+        yield from _segments(node.get("body"))
     elif kind in ("sequence", "parallel"):
         field = "items" if kind == "sequence" else "branches"
         children = node.get(field)
         if type(children) is list:
-            for index, child in enumerate(children):
-                yield from _segments(child, (*path, field, index))
+            for child in children:
+                yield from _segments(child)
 
 
 def _apply_target_overrides(program: dict[str, Any], overrides: object) -> None:
     targets = program.get("targets", {})
     if type(targets) is not dict:
         raise TypeError("Program targets must be a mapping.")
+    targets = dict(targets)
     path = f"{_OVERRIDE_PATH}.targets"
     for name, value in _mapping(
         overrides, path=path, required=frozenset(), optional=frozenset(targets)
@@ -102,30 +99,24 @@ def _apply_target_overrides(program: dict[str, Any], overrides: object) -> None:
             required=frozenset(),
             optional=frozenset(fields),
         )
-        target.update(deepcopy(dict(patch)))
+        targets[name] = {**target, **patch}
+    if "targets" in program:
+        program["targets"] = targets
 
 
-def _apply_validator_overrides(
-    program: dict[str, Any],
-    overrides: object,
-    *,
-    demo_skills: Mapping[str, str],
-) -> None:
-    normalized = normalize_task_program(program, demo_skills=demo_skills)
-    segments: dict[str, list[tuple[ConfigPath, dict[str, Any]]]] = {}
-    for segment_path, segment in _segments(
-        normalized.declaration.get("program"), ("program",)
-    ):
+def _apply_validator_overrides(program: dict[str, Any], overrides: object) -> None:
+    segments: dict[str, list[dict[str, Any]]] = {}
+    for segment in _segments(program.get("program")):
         name = segment.get("name")
         if type(name) is str:
-            segments.setdefault(name, []).append((segment_path, segment))
+            segments.setdefault(name, []).append(segment)
     path = f"{_OVERRIDE_PATH}.validators"
     for name, value in _mapping(
         overrides, path=path, required=frozenset(), optional=frozenset(segments)
     ).items():
         if len(segments[name]) != 1:
             raise ValueError(f"{path}.{name} must identify a unique program segment.")
-        segment_path, segment = segments[name][0]
+        segment = segments[name][0]
         validators = segment.get("validators", [])
         if type(validators) is not list:
             raise TypeError(f"Program segment {name!r} validators must be a list.")
@@ -136,8 +127,8 @@ def _apply_validator_overrides(
             optional=frozenset(_VALIDATOR_THRESHOLDS),
         ).items():
             matches = [
-                index
-                for index, validator in enumerate(validators)
+                validator
+                for validator in validators
                 if type(validator) is dict and validator.get("kind") == kind
             ]
             validator_path = f"{path}.{name}.{kind}"
@@ -151,24 +142,19 @@ def _apply_validator_overrides(
                 required=frozenset(),
                 optional=_VALIDATOR_THRESHOLDS[kind],
             )
-            # Patch the authored mapping to preserve shorthand and diagnostic paths.
-            authored = program
-            for part in normalized.original_path(
-                (*segment_path, "validators", matches[0])
-            ):
-                authored = authored[part]
-            authored.update(deepcopy(dict(patch)))
+            for threshold, value in patch.items():
+                if value is not None and type(value) not in (int, float):
+                    raise TypeError(f"{validator_path}.{threshold} must be a number.")
+                matches[0][threshold] = value
 
 
 def _apply_program_overrides(
     source: object, overrides: object, *, demo_skills: Mapping[str, str]
-) -> dict[str, object]:
-    """Apply closed deployment tuning before the ordinary program decoder."""
-    program = _clone_untrusted_value(
-        source, path=(), active=set(), budget=[100_000], depth=0
-    )
-    if type(program) is not dict:
+) -> NormalizedTaskProgram:
+    """Apply closed deployment tuning around a single normalization pass."""
+    if type(source) is not dict:
         raise TypeError("Program component must be a mapping.")
+    program = dict(source)
     patch = _mapping(
         overrides,
         path=_OVERRIDE_PATH,
@@ -177,8 +163,7 @@ def _apply_program_overrides(
     )
     if "targets" in patch:
         _apply_target_overrides(program, patch["targets"])
+    normalized = normalize_task_program(program, demo_skills=demo_skills)
     if "validators" in patch:
-        _apply_validator_overrides(
-            program, patch["validators"], demo_skills=demo_skills
-        )
-    return program
+        _apply_validator_overrides(normalized.declaration, patch["validators"])
+    return normalized

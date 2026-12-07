@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from embodichain.lab.task_program.language.schema import TaskProgramCfg
     from .catalog import TaskProgramIntegrationCatalog
 
+from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
@@ -931,19 +932,23 @@ def _load_configured_task_program_deployment(
             _ConfiguredTaskProgramNominalSources(
                 compiled, factory.nominal_motion_sources
             )
+    normalized_program = None
+    program_declaration = None
+    if isinstance(program_source, NormalizedTaskProgram):
+        normalized_program = program_source
+        program_declaration = program_source.declaration
+    elif isinstance(program_source, Mapping):
+        program_declaration = deepcopy(dict(program_source))
     return _ConfiguredTaskProgramDeployment(
         integration_id=integration_id,
         program_id=program_id,
         program_path=program_source if isinstance(program_source, Path) else None,
-        program_declaration=(
-            deepcopy(dict(program_source))
-            if isinstance(program_source, Mapping)
-            else None
-        ),
+        program_declaration=program_declaration,
         selection=selection,
         integration=integration,
         scene_binding=deepcopy(dict(scene_binding)),
         planner_config=planner_config,
+        _normalized_program=normalized_program,
         _composed_declarations={
             "integration": deepcopy(task),
             "execution_policy": deepcopy(policy),
@@ -959,17 +964,29 @@ def _inline_component(value: object, *, path: str) -> dict[str, object]:
 
 
 def _load_deployment_program(
-    source: Path | Mapping[str, object],
+    source: Path | Mapping[str, object] | NormalizedTaskProgram,
     *,
     selection: TaskProgramIntegrationCfg,
     catalog: TaskProgramIntegrationCatalog,
 ) -> TaskProgramCfg:
-    """Use the same strict decoder for inline and file-backed programs."""
+    """Use the same strict decoder for authored and calibrated programs."""
     from embodichain.lab.task_program import decode_task_program, load_task_program
     from embodichain.lab.task_program.language.loader import (
         _bind_task_program_integration,
     )
 
+    if isinstance(source, NormalizedTaskProgram):
+        from embodichain.lab.task_program.language.decoder import (
+            _decode_normalized_task_program,
+        )
+
+        return _decode_normalized_task_program(
+            NormalizedTaskProgram(
+                _bind_task_program_integration(source.declaration, selection),
+                source.source_map,
+            ),
+            validation_context=catalog,
+        )
     if isinstance(source, Mapping):
         return decode_task_program(
             _bind_task_program_integration(dict(source), selection),

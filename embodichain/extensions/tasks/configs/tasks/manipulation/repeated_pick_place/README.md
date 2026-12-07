@@ -31,6 +31,8 @@ backend.
 | ur5 | ur5_dh_pgi_140_80 | default or newton | `task.ur5.yaml` |
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
+| so101_follower | so101_follower | default | `task.so101_follower.yaml` |
+| so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140 | dual_ur10_robotiq_arg2f_140 | default | `task.dual_ur10_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140_gensim | dual_ur10_robotiq_arg2f_140_gensim | default | `task.dual_ur10_robotiq_arg2f_140_gensim.yaml` |
@@ -108,8 +110,9 @@ All these options reuse the same paired labels.
 
 ## SO101 grasp generation
 
-Both SO101 deployments use `task_program/program.workbench.yaml` with
-deployment-specific placement poses and validator thresholds.
+Both SO101 deployments share `task_program/program.workbench.yaml` and
+`task_program/execution_policy.so101.yaml`. Each deployment sets its placement
+poses and validator thresholds in `task_program.program.overrides`.
 
 The SO101 deployments use the integrated fixed and rotating fingers, with an
 independent contact frame and the source `gripper_frame_link` TCP. GraspKit

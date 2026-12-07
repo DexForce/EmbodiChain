@@ -356,6 +356,24 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
     torch.testing.assert_close(requested, torch.tensor([[0.0, 0.0, -1.0]]))
 
 
+def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import _cache_key
+
+    hand = tmp_path / "hand.urdf"
+    hand.write_text('<robot name="hand"><link name="jaw"/></robot>', encoding="utf-8")
+    mesh = torch.eye(3), torch.tensor([[0, 1, 2]])
+    keys = [
+        _cache_key(
+            hand,
+            *mesh,
+            {"config": {"validation_approach_directions": [direction]}},
+        )
+        for direction in ([0.0, 0.0, -1.0], [-0.0, 0.0, -2.0], [0.0, 0.0, 1.0])
+    ]
+    assert keys[0] == keys[1]
+    assert keys[0] != keys[2]
+
+
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:
     poses = torch.eye(4).repeat(5, 1, 1)
     poses[1, :2, :2] *= -1  # Same upright support under a different yaw.

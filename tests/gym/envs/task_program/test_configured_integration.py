@@ -1000,8 +1000,10 @@ def test_execution_policy_overrides_are_closed_and_use_existing_value_validation
 def test_configured_workbench_program_overrides(filename: str) -> None:
     """Both SO101 deployments calibrate the workbench's three-round program."""
     path = _CONFIG_DIRECTORY / "repeated_pick_place" / filename
-    selector = load_config(path)["task_program"]["program"]
+    config = load_config(path)["task_program"]
+    selector = config["program"]
     assert selector["component"] == "task_program/program.workbench.yaml"
+    assert config["execution_policy"] == "task_program/execution_policy.so101.yaml"
     deployment = _deployment_from_path(path)
     program = deployment.load_program()
     workbench = load_task_program(
@@ -1051,7 +1053,7 @@ def test_configured_workbench_program_overrides(filename: str) -> None:
         ),
         (
             {"validators": {"pick_cube": {"object_lifted": {"minimum_lift": -0.01}}}},
-            "minimum_lift must be positive",
+            r"program\.repeat\.body\[0\]\.validators\[0\]: minimum_lift must be positive",
         ),
     ),
 )
@@ -1068,7 +1070,7 @@ def test_configured_program_overrides_validate_fields_and_values(
             task_program=physical.config["task_program"],
             skill_profile=physical.embodiment_skill_profile,
             base_dir=path.parent,
-        )
+        ).load_program()
 
 
 def test_planner_policy_decoder_validates_backend_and_options() -> None:

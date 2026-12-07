@@ -435,15 +435,16 @@ def materialize_asset_deployment(
         .items()
     }
     if isinstance(program_source, _ProgramComponentOverrides):
-        program_source = program_source.load(demo_skills=aliases)
-    program = normalize_task_program(
-        (
-            _read(program_source)
-            if isinstance(program_source, Path)
-            else dict(program_source)
-        ),
-        demo_skills=aliases,
-    ).declaration
+        program = program_source.load(demo_skills=aliases).declaration
+    else:
+        program = normalize_task_program(
+            (
+                _read(program_source)
+                if isinstance(program_source, Path)
+                else dict(program_source)
+            ),
+            demo_skills=aliases,
+        ).declaration
     embodiment = _read(embodiment_path)
     prepared_pour = None
     if adaptations.pour is not None:

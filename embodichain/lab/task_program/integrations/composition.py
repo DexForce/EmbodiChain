@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from embodichain.lab.evaluation import PredicateRegistry
+    from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
     from embodichain.lab.task_program.language.schema import TaskProgramCfg
 
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
@@ -86,6 +87,9 @@ class ConfiguredTaskProgramDeployment:
     scene_binding: dict[str, object]
     planner_config: dict[str, object] | None
     program_declaration: dict[str, Any] | None = None
+    _normalized_program: NormalizedTaskProgram | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
     _composed_declarations: dict[str, object] = field(
         default_factory=dict, repr=False, compare=False, kw_only=True
     )
@@ -110,12 +114,18 @@ class ConfiguredTaskProgramDeployment:
 
         registration = self.integration.registration
         registration.assert_unchanged()
+        source = (
+            deepcopy(self._normalized_program)
+            if self._normalized_program is not None
+            else self.program_source
+        )
         program = _load_deployment_program(
-            self.program_source, selection=self.selection, catalog=registration.catalog
+            source, selection=self.selection, catalog=registration.catalog
         )
         if program.program_id != self.program_id:
             raise ValueError(
-                "Configured deployment requires the integration's program_id."
+                f"Task integration expects program_id {self.program_id!r}, "
+                f"got {program.program_id!r}."
             )
         registration.catalog.preflight(program)
         return program
