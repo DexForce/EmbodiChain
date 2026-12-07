@@ -106,6 +106,24 @@ When the source already holds the object, its attachment stays fixed.
 `receive_prefer_least_joint_motion` also reranks the receiving hand's shortlist.
 All these options reuse the same paired labels.
 
+## SO101 grasp generation
+
+The SO101 deployments use the integrated fixed and rotating fingers, with an
+independent contact frame and the source `gripper_frame_link` TCP. GraspKit
+generates antipodal candidates for the task's downward approach. The labeler
+tests closure and retention before `PickUp` ranks the reachable poses. Run
+both stages on CUDA.
+
+```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym_config "$task"
+```
+
+For DexUni, set `task` to `task.so101_follower.dexuni.yaml` in the same directory.
+Prepare its labels separately so the validator uses the DexUni contact solver
+and the same 0.5 ms solver step as the task.
+
 ## Configured trajectory expansion
 
 `task.ur5.yaml` references `expansion/repeated_pick_place.yaml` through its

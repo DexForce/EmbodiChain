@@ -71,6 +71,8 @@ _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
         "sample_count",
         "max_candidates",
         "approach_direction_samples",
+        "validation_approach_directions",
+        "validation_physics_config",
         "point_spacing",
         "filter_ground_collision",
         "tcp_symmetry",

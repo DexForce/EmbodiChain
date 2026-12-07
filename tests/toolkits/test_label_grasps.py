@@ -352,6 +352,8 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
     directions = labels._directions(np.random.default_rng(8), 24)
     assert (directions[:, 2] <= 0).all()
     torch.testing.assert_close(directions.norm(dim=1), torch.ones(24))
+    requested = labels._directions(np.random.default_rng(8), 24, [[0.0, 0.0, -2.0]])
+    torch.testing.assert_close(requested, torch.tensor([[0.0, 0.0, -1.0]]))
 
 
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:

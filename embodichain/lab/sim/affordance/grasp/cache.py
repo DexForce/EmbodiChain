@@ -492,6 +492,8 @@ class ValidatedGraspCache:
     force_refresh: bool = False
     physics: str = "default"
     tcp_symmetry: str = "none"
+    validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
+    validation_physics_config: dict[str, object] | None = None
     _refreshed: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -913,6 +915,12 @@ class ValidatedGraspCache:
             "close_wait_steps": 60,
             "enable_disturbance": True,
         }
+        if self.validation_approach_directions is not None:
+            config["validation_approach_directions"] = (
+                self.validation_approach_directions
+            )
+        if self.validation_physics_config is not None:
+            config["validation_physics_config"] = self.validation_physics_config
         settings = dict(
             algorithm=algorithm.to_dict(),
             collision=self.collision_cfg.to_dict(),

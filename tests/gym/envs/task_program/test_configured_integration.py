@@ -2343,6 +2343,8 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
     ("override", "changes_identity"),
     [
         ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
+        ({"validation_approach_directions": [[0.0, 0.0, -1.0]]}, True),
+        ({"validation_physics_config": {"num_substeps": 8}}, True),
         ({"tcp_symmetry": "z_roll_180"}, True),
         ({"tcp_symmetry": "none"}, False),
     ],

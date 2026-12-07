@@ -119,6 +119,8 @@ def _label_scene_inputs(
 ) -> tuple[RigidObjectCfg, str | ParallelJawGripperCfg, dict]:
     """Build the validator's target, hand and trial settings for labeling or replay."""
     hand, options = _resolve_hand(config["gripper"], urdf)
+    if "validation_physics_config" in config:
+        options["physics_config"] = config["validation_physics_config"]
     rigid = dict(config.get("rigid", {}))
     if (
         rigid.get("body_type", "dynamic") != "dynamic"
@@ -186,7 +188,26 @@ def _generator(v, urdf, sampling, clearance, *, generator_settings=None):
     )
 
 
-def _directions(rng, count):
+def _directions(rng, count, requested: object = None) -> torch.Tensor:
+    if requested is not None:
+        directions = np.asarray(requested, dtype=np.float64)
+        if (
+            directions.ndim != 2
+            or directions.shape[1] != 3
+            or not len(directions)
+            or not np.isfinite(directions).all()
+        ):
+            raise ValueError(
+                "Validation approach directions require finite 3D vectors."
+            )
+        scale = np.abs(directions).max(axis=1, keepdims=True)
+        if (scale == 0).any():
+            raise ValueError("Validation approach directions must be nonzero.")
+        directions = directions / scale
+        return torch.as_tensor(
+            directions / np.linalg.norm(directions, axis=1, keepdims=True),
+            dtype=torch.float32,
+        )
     # u points from the grasp towards the upper hemisphere; -u is hand travel.
     z = rng.uniform(0, 1, count)
     phi = rng.uniform(0, 2 * np.pi, count)
@@ -701,7 +722,9 @@ def _validate_and_save(
             state.update(
                 fingerprint=fingerprint,
                 directions=_directions(
-                    np.random.default_rng(direction_seed), sampling.directions
+                    np.random.default_rng(direction_seed),
+                    sampling.directions,
+                    config.get("validation_approach_directions"),
                 ),
             )
             _save(manifest, state)
