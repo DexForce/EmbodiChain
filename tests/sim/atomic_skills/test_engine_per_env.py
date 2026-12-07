@@ -2011,6 +2011,47 @@ def test_collision_world_change_replans_with_latest_obstacle_pose() -> None:
     assert [attempt.replan_counts for attempt in attempts] == [(0,), (1,)]
 
 
+def test_collision_world_change_names_the_obstacles_that_moved() -> None:
+    engine, _ = _engine()
+    generator = engine.motion_generator
+    generator.supports_dynamic_collision_world = True
+    generator.bind_collision_world.side_effect = (
+        lambda options, *, obstacle_poses: options or PlanOptions()
+    )
+    qpos = torch.zeros(1, 2)
+
+    def context(timestamp: float, moved: int) -> PlanningContext:
+        base = _collision_context(timestamp, qpos, torch.tensor([0.4]), (moved,))
+        return replace(
+            base,
+            scene=SceneSnapshot(
+                timestamp=timestamp,
+                version=moved,
+                entities={
+                    **base.scene.entities,
+                    "still": EntityState(torch.eye(4).unsqueeze(0)),
+                },
+                collision_world_revision=(moved,),
+                collision_entity_ids=("obstacle", "still"),
+                collision_entity_revisions={"obstacle": (moved,), "still": (0,)},
+            ),
+        )
+
+    session = engine.start(
+        (_invocation(engine, strategy="motion_gen"),),
+        context(0.0, 0),
+    )
+    session.tick(context(0.0, 0))
+    tick = session.tick(context(0.1, 1))
+
+    event = next(
+        event
+        for event in tick.events
+        if event.kind is ExecutionEventKind.COLLISION_WORLD_CHANGED
+    )
+    assert event.message.endswith("Moved: obstacle.")
+
+
 def test_collision_world_exhaustion_only_disables_changed_environment() -> None:
     engine, _ = _engine(batch_size=2)
     generator = engine.motion_generator

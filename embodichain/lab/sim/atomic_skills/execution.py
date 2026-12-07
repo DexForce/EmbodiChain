@@ -1740,10 +1740,12 @@ class ExecutionSession:
             )
         collision_mask = execution_mask & self._collision_world_change_mask(plan)
         if collision_mask.any():
+            moved = self._moved_collision_entities(plan, collision_mask)
             return self._attempt_replan(
                 collision_mask,
                 ExecutionEventKind.COLLISION_WORLD_CHANGED,
-                "The collision world changed after this trajectory was planned.",
+                "The collision world changed after this trajectory was planned."
+                + (f" Moved: {', '.join(moved)}." if moved else ""),
             )
         in_flight = plan.tracking_policy.in_flight
         if (
@@ -2386,6 +2388,24 @@ class ExecutionSession:
             device=self._eligible.device,
         )
         return current > planned
+
+    def _moved_collision_entities(
+        self, plan: SkillPlan, mask: torch.Tensor
+    ) -> tuple[str, ...]:
+        """Name the counted collision entities that moved since planning."""
+        before = self._planned_scene.collision_entity_revisions
+        rows = mask.nonzero(as_tuple=False).flatten().tolist()
+        return tuple(
+            sorted(
+                entity_id
+                for entity_id, revisions in (
+                    self._context.scene.collision_entity_revisions.items()
+                )
+                if entity_id not in plan.collision_ignored_entities
+                and entity_id in before
+                and any(revisions[row] > before[entity_id][row] for row in rows)
+            )
+        )
 
     def _batched_entity_pose(self, state: EntityState) -> torch.Tensor:
         """Broadcast an entity pose to the session batch."""
