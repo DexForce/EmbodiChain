@@ -763,7 +763,7 @@ class SemanticIntegrationManifest:
         if descriptor.target_descriptor is not None:
             try:
                 descriptor.target_descriptor.validate_motion_policy(
-                    preset.motion_policy
+                    preset.motion_policy_for(descriptor.skill_id)
                 )
             except (TypeError, ValueError) as error:
                 raise SemanticValidationError(
@@ -1328,6 +1328,7 @@ class BoundSemanticIntegration:
                 effect_monitors=preset.effect_monitors,
                 required_planner=preset.required_planner,
                 skill_option_templates=preset.skill_option_templates,
+                skill_motion_policies=preset.skill_motion_policies,
             )
         return BoundSemanticCall._create(
             linked=linked,

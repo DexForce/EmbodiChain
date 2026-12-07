@@ -2357,7 +2357,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
                 "effect_monitors",
             }
         ),
-        optional=frozenset({"required_planner"}),
+        optional=frozenset({"required_planner", "skill_motion"}),
     )
     action_options_value = config["skill_options"]
     if not isinstance(action_options_value, Mapping):
@@ -2377,6 +2377,15 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
         required=frozenset({"max_recovery_attempts"}),
     )
     motion_policy = _decode_motion_policy(config["motion"], path=f"{path}.motion")
+    skill_motion_value = config.get("skill_motion", {})
+    if not isinstance(skill_motion_value, Mapping):
+        raise TypeError(f"{path}.skill_motion must be a mapping.")
+    skill_motion_policies = {
+        _identifier(skill_id, path=f"{path}.skill_motion keys"): _decode_motion_policy(
+            item, path=f"{path}.skill_motion.{skill_id}"
+        )
+        for skill_id, item in skill_motion_value.items()
+    }
     required_planner = _optional_identifier(
         config.get("required_planner"), path=f"{path}.required_planner"
     )
@@ -2395,6 +2404,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
             path=f"{path}.effect_assurance",
         ),
         motion_policy=motion_policy,
+        skill_motion_policies=skill_motion_policies,
         tracking_policy=_decode_tracking_policy(
             config["tracking"],
             path=f"{path}.tracking",

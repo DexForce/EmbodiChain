@@ -249,6 +249,11 @@ deployment. Reuse the base policy and declare tuning in the selector instead of
 copying a policy for each robot or sampling rate; the supported fields and
 example are in the [task package usage](../../../embodichain/extensions/tasks/README.md).
 
+An execution policy may add `skill_motion`: per skill ID, a patch of its
+`motion` that only that skill plans with, such as `press: {strategy: ik_interp}`
+in a policy whose transits use `motion_gen`. Press, OpenDoor, Slide, Twist and
+PushObject require `ik_interp`. Presets without it keep their identity.
+
 Configured `motion` policies accept optional finite, strictly positive
 `velocity_limit` and `acceleration_limit` values. Configured Pour action options
 accept a finite, non-negative `dwell_duration`; unknown timing keys still fail
