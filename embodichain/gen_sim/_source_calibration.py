@@ -214,8 +214,14 @@ def _fit_heading(
     )
 
 
-def _world_vertices(entry: dict[str, Any], export: Path, yaw: Any) -> Any:
-    """Body-frame mesh vertices rotated into the calibrated world."""
+def _world_vertices(
+    entry: dict[str, Any], export: Path, yaw: Any, *, sample: bool = True
+) -> Any:
+    """Body-frame mesh vertices rotated into the calibrated world.
+
+    With ``sample`` at most 4000 evenly spaced vertices are kept, enough for an
+    image fit but not for the exact lowest point.
+    """
     import numpy as np
     from scipy.spatial.transform import Rotation
     from ._run_binding import _EULER, _z_up_mesh
@@ -224,7 +230,7 @@ def _world_vertices(entry: dict[str, Any], export: Path, yaw: Any) -> Any:
     rotation = Rotation.from_euler(
         _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
     ).as_matrix()
-    if len(vertices) > 4000:
+    if sample and len(vertices) > 4000:
         vertices = vertices[np.linspace(0, len(vertices) - 1, 4000).astype(int)]
     return vertices @ (yaw @ rotation).T
 
@@ -528,7 +534,7 @@ def calibrate_scene(
             # A floor object is often cut off by the image border, so its mask
             # does not give its size. It keeps its generated size and its place
             # beside the table, and stands on the ground plane.
-            vertices = _world_vertices(entry, export, yaw)
+            vertices = _world_vertices(entry, export, yaw, sample=False)
             middle = (vertices.min(axis=0) + vertices.max(axis=0)) / 2
             centre = yaw @ np.asarray(entry["init_pos"], dtype=float) + middle
             position = [

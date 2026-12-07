@@ -249,6 +249,48 @@ def test_floor_object_keeps_its_size_and_place_beside_the_table(
     yaml.safe_dump(result)
 
 
+def test_floor_object_stands_on_its_lowest_vertex(tmp_path: Path) -> None:
+    from embodichain.gen_sim._source_calibration import _world_vertices
+
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
+    # A dense 40 cm bin with a 3 cm foot made of one bottom vertex that the
+    # image-fit sample of 4000 vertices skips.
+    bin_mesh = trimesh.creation.box(extents=[0.2, 0.4, 0.2])
+    while len(bin_mesh.vertices) <= 8000:
+        bin_mesh = bin_mesh.subdivide()
+    kept = set(np.linspace(0, len(bin_mesh.vertices) - 1, 4000).astype(int))
+    foot = next(
+        index
+        for index, vertex in enumerate(bin_mesh.vertices)
+        if vertex[1] == pytest.approx(-0.2) and index not in kept
+    )
+    vertices = bin_mesh.vertices.copy()
+    vertices[foot, 1] -= 0.03
+    trimesh.Trimesh(vertices, bin_mesh.faces, process=False).export(
+        tmp_path / "bin.glb"
+    )
+    entry = {
+        "uid": "dustbin",
+        "shape": {"fpath": "bin.glb"},
+        "init_pos": [1.3, 0.2, 0.2],
+        "init_rot": [0, 0, 180],
+        "placement_support": "floor",
+    }
+    sampled = _world_vertices(entry, tmp_path, np.eye(3))
+    assert sampled[:, 2].min() == pytest.approx(-0.2)
+    data = {
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": [entry],
+    }
+
+    result, _ = calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
+
+    # The foot, not the sampled bottom, rests 1 mm above the ground plane.
+    assert result["rigid_object"][0]["init_pos"][2] == pytest.approx(0.231)
+
+
 def test_calibration_rejects_off_axis_tables(tmp_path: Path) -> None:
     trimesh.creation.box(extents=[1, 0.1, 1]).export(tmp_path / "table.glb")
     data = {"background": [{"uid": "table", "shape": {"fpath": "table.glb"}}]}
