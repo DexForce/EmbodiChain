@@ -4431,6 +4431,22 @@ def test_axis_align_turns_a_horizontal_axis_half_way_about_the_vertical() -> Non
     assert torch.allclose(axis, torch.tensor([0.0, -1.0, 0.0]).expand(NUM_ENVS, -1))
 
 
+def test_axis_align_turns_nearly_opposite_level_axes_about_the_vertical() -> None:
+    action = _bind_action(_motion_generator(), AxisAlign())
+    identity = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    # A board facing away, tilted a few degrees, is turned to face the robot.
+    # The shortest rotation would follow the small tilt and roll it over.
+    source = torch.nn.functional.normalize(torch.tensor([-0.07, 1.0, -0.06]), dim=0)
+    target = torch.nn.functional.normalize(torch.tensor([0.066, -0.998, 0.0]), dim=0)
+
+    _, _, axis, angle = action._axis_alignment_parameters(identity, source, target)
+
+    rotation = axis_angle_to_rotation_matrix(axis * angle.unsqueeze(1))
+    assert torch.allclose(rotation @ source, target.expand(NUM_ENVS, -1), atol=1.0e-5)
+    # The object turns around where it stands: its vertical stays up.
+    assert (rotation[:, 2, 2] > math.cos(math.radians(5.0))).all()
+
+
 def test_pick_holds_only_environment_without_a_feasible_grasp() -> None:
     generator = _motion_generator()
     semantics = ObjectSemantics(

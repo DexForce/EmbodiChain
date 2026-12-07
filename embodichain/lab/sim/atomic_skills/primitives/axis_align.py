@@ -28,8 +28,10 @@ from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
 
 from embodichain.utils import logger
 from embodichain.utils.math import (
+    axis_angle_from_quat,
     axis_angle_to_rotation_matrix,
     pose_inv,
+    quat_from_matrix,
 )
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
@@ -187,6 +189,13 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
     _UPRIGHT_HORIZONTAL_MAX_ABS_Z: ClassVar[float] = 0.5
     _UPRIGHT_TARGET_MIN_Z: ClassVar[float] = math.cos(math.pi / 6.0)
     _UPRIGHT_GRASP_PRE_ROTATION: ClassVar[float] = math.pi / 4.0
+    _LEVEL_MIN_HORIZONTAL: ClassVar[float] = 0.5
+    """Horizontal component both axes must exceed to turn about the vertical.
+
+    Axes within 60 degrees of horizontal turn about world Z until their headings
+    agree and then tilt by the rest, so an object standing on a support turns
+    where it stands instead of rolling over.
+    """
     binding_contract: ClassVar[SkillBindingContract] = SkillBindingContract(
         slots=(
             make_manipulation_slot(
@@ -649,7 +658,12 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         internal_axis: torch.Tensor,
         target_axis: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return normalized source/target axes and the shortest rotation."""
+        """Return normalized source/target axes and the alignment rotation.
+
+        The rotation is the shortest one, except when both axes lie within 60
+        degrees of horizontal: then it turns about world Z until their headings
+        agree and tilts by the remaining angle.
+        """
         internal = internal_axis.to(device=self.device, dtype=torch.float32)
         internal = internal / torch.linalg.vector_norm(internal)
         source = torch.matmul(object_pose[:, :3, :3], internal)
@@ -688,6 +702,45 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         angle = torch.atan2(sin_angle, cos_angle)
         opposite = degenerate & (cos_angle < 0.0)
         angle = torch.where(opposite, torch.full_like(angle, torch.pi), angle)
+
+        # Axes near horizontal turn about world Z until their headings agree,
+        # then tilt by the rest. For nearly opposite headings the shortest
+        # rotation's axis follows the small vertical components and can roll
+        # the object over instead of turning it around.
+        source_heading = source[:, :2]
+        target_heading = target[:, :2]
+        level = (
+            torch.linalg.vector_norm(source_heading, dim=1) > self._LEVEL_MIN_HORIZONTAL
+        ) & (
+            torch.linalg.vector_norm(target_heading, dim=1) > self._LEVEL_MIN_HORIZONTAL
+        )
+        if level.any():
+            yaw = torch.atan2(
+                source_heading[:, 0] * target_heading[:, 1]
+                - source_heading[:, 1] * target_heading[:, 0],
+                torch.sum(source_heading * target_heading, dim=1),
+            )
+            turn = axis_angle_to_rotation_matrix(basis[2] * yaw.unsqueeze(1))
+            turned = torch.matmul(turn, source.unsqueeze(2)).squeeze(2)
+            tilt_cross = torch.linalg.cross(turned, target, dim=1)
+            tilt_sin = torch.linalg.vector_norm(tilt_cross, dim=1)
+            tilt_angle = torch.atan2(
+                tilt_sin, torch.sum(turned * target, dim=1).clamp(-1.0, 1.0)
+            )
+            tilt = axis_angle_to_rotation_matrix(
+                tilt_cross
+                / tilt_sin.clamp_min(1.0e-8).unsqueeze(1)
+                * tilt_angle.unsqueeze(1)
+            )
+            rotation = axis_angle_from_quat(quat_from_matrix(torch.bmm(tilt, turn)))
+            level_angle = torch.linalg.vector_norm(rotation, dim=1)
+            level_axis = torch.where(
+                (level_angle > 1.0e-6).unsqueeze(1),
+                rotation / level_angle.clamp_min(1.0e-6).unsqueeze(1),
+                axis,
+            )
+            axis = torch.where(level.unsqueeze(1), level_axis, axis)
+            angle = torch.where(level, level_angle, angle)
         return source, target, axis, angle
 
     def _apply_upright_grasp_pre_rotation(
