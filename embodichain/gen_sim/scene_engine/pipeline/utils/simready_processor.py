@@ -108,6 +108,17 @@ class SimReadyProcessorConfig:
     use_vlm_rest_pose: bool = False  # Bake a reviewed rest pose for a new edit asset.
 
 
+def _bounding_size(glb_path: str | None) -> list[float] | None:
+    """Return a SimReady mesh's bounding-box sides in metres, largest first."""
+    if glb_path is None:
+        return None
+    try:
+        extents = load_glb_mesh(glb_path).extents
+    except (OSError, ValueError):
+        return None
+    return [round(float(side), 4) for side in sorted(extents, reverse=True)]
+
+
 def _finite_float(value: object) -> float | None:
     """Return a finite number from a model answer, or None."""
     if isinstance(value, bool):
@@ -182,8 +193,9 @@ class SimReadyProcessor:
     def _estimate_asset_physics(self) -> None:
         """Give each rigid asset the mass and friction its description implies.
 
-        The Asset Engine's ``asset_physics`` annotation reads the description;
-        its mass, and its friction when it gives one, replace the light default.
+        The Asset Engine's ``asset_physics`` annotation reads the description
+        and the measured size; its mass, and its friction when it gives one,
+        replace the light default.
         Contact offsets, restitution and solver iterations keep the values set
         for settling. An asset without a usable mass keeps the default, and
         every outcome is recorded in ``asset_physics.json`` beside the other
@@ -207,8 +219,19 @@ class SimReadyProcessor:
             if services is None:
                 record["reason"] = "no model services"
                 continue
+            # The model estimates mass from size and material; the description
+            # alone has no size, so the generated geometry's extents join it.
+            description = asset.description
+            size = _bounding_size(asset.simready_glb_path)
+            if size is not None:
+                record["size_m"] = size
+                description += (
+                    "\nMeasured size (bounding box, largest side first): about "
+                    + " x ".join(f"{side:.2f}" for side in size)
+                    + " m."
+                )
             try:
-                estimate = infer_physics(asset.description, services=services)
+                estimate = infer_physics(description, services=services)
             except (ServiceError, ValueError, KeyError, TypeError) as error:
                 record["reason"] = f"{type(error).__name__}: {error}"[:300]
                 continue

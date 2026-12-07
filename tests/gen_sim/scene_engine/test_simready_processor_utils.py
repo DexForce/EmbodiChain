@@ -412,7 +412,11 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
     )
 
     def infer(description: str, *, services: object) -> dict[str, object]:
-        assert description == asset.description
+        # The model sees the measured size beside the description.
+        assert description == (
+            f"{asset.description}\nMeasured size (bounding box, largest side "
+            "first): about 0.25 x 0.07 x 0.07 m."
+        )
         if outcome == "failed":
             raise ServiceTransportError("model service unreachable")
         if outcome == "soft":
@@ -445,6 +449,8 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
 
     attrs = asset.physics.attrs
     record = json.loads((tmp_path / "debug/asset_physics.json").read_text())[asset.id]
+    if outcome != "no_services":
+        assert record["size_m"] == pytest.approx([0.25, 0.07, 0.07])
     if outcome == "estimated":
         assert attrs["mass_props"]["mass"] == pytest.approx(0.6)
         assert attrs["material_props"]["static_friction"] == pytest.approx(0.5)
