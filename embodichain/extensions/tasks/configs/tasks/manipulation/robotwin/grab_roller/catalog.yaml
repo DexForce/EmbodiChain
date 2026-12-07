@@ -1,0 +1,8 @@
+task_key: robotwin_grab_roller
+title: RoboTwin Grab Roller
+summary: Grasp a rolling pin with both arms, lift it, carry it a little farther away and set it down.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

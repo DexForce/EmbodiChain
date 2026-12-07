@@ -8,8 +8,8 @@ task_program:
     component: ../../../../components/execution_policies/dual_arx5_robotwin_motion_gen.yaml
     overrides:
       motion:
-        velocity_limit: 2.0
         acceleration_limit: 5.0
+        velocity_limit: 2.0
 embodiment:
   component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
 seed: 0

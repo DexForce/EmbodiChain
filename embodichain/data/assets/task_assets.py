@@ -89,7 +89,7 @@ class GenSimRoboTwinAssets(_TaskAsset):
     ``get_data_path("GenSimRoboTwinAssets/place_shoe/obj_041_shoe/obj_041_shoe.obj")``.
     """
 
-    archive_md5 = "6239821d6f9efe2f84847600ea71d9a1"
+    archive_md5 = "bf1579aa6b49528fec64b10b8c3152c8"
 
 
 class Rj45Fixture(EmbodiChainDataset):

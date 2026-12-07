@@ -8,9 +8,9 @@ task_program:
     component: ../../../../components/execution_policies/dual_arx5_robotwin_ik_interp.yaml
     overrides:
       motion:
-        velocity_limit: 2.5
         acceleration_limit: 8.0
         ik_seed_mode: sequential
+        velocity_limit: 2.5
 embodiment:
   component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
 seed: 0

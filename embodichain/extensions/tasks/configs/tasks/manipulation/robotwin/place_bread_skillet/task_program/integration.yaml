@@ -30,14 +30,18 @@ scene_binding:
     affordances:
     - entity_id: bread_grasp
       kind: antipodal_grasp
+      internal_axis: [0.0, 1.0, 0.0]
   articulations: []
 profile:
   defaults: {}
   action_options:
     pick:
       kind: pick_up
-      pre_grasp_distance: 0.08
-      lift_height: 0.1
+      pre_grasp_distance: 0.07
+      lift_height: 0.05
+      fixed_object_to_eef:
+        position: [0.0, 0.017, -0.105]
+        rotation_matrix: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]
       prefer_least_joint_motion: true
     place:
       kind: place
@@ -46,6 +50,11 @@ profile:
       lift_height: 0.06
     simulation.move_held_object:
       kind: move_held_object
+    simulation.axis_align:
+      kind: axis_align
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      target_axis: [0.0, 0.0, 1.0]
   effect_monitors:
     pick:
       monitor_id: builtin.composite_effect
@@ -62,6 +71,12 @@ profile:
       params:
         attached_translation_threshold: 0.03
         attached_rotation_threshold: 0.4
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
 runtime_services:
   registered_semantic_lowerers:
   - kind: move_held_object
@@ -71,5 +86,7 @@ runtime_services:
       preserve_current_object_orientation: false
       pose:
         kind: pose
-        position: [-0.06, -0.05, 0.8225]
-        quaternion_xyzw: [0.04728659, 0.7060475, 0.70503726, 0.04672659]
+        position: [-0.0583, -0.0337, 0.8225]
+        quaternion_xyzw: [0.242255, 0.66487, 0.664056, 0.241435]
+  - kind: axis_align
+    object_ids: [bread]

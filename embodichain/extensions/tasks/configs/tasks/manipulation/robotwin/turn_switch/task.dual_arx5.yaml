@@ -7,4 +7,6 @@ task_program:
   execution_policy: ../../../../components/execution_policies/dual_arx5_robotwin_ik_interp.yaml
 embodiment:
   component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+  overrides:
+    init_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.044, 0.044]
 seed: 0

@@ -8,7 +8,11 @@ task_program:
     component: ../../../../components/execution_policies/dual_arx5_robotwin_ik_interp_uniform_samples.yaml
     overrides:
       motion:
+        acceleration_limit: 5.0
         ik_seed_mode: sequential
+        velocity_limit: 0.5
 embodiment:
   component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+  overrides:
+    init_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.044, 0.044, 0.008, 0.008]
 seed: 0

@@ -1,7 +1,7 @@
 program_id: robotwin_handover_mic
 instruction: There is a microphone with a dark blue head and a grey handle lying on the right side of the table.
-  Use the right arm to pick up the microphone and hand it over to the left arm. The left arm keeps holding the microphone
-  at the end.
+  Use the right arm to pick up the microphone by its handle and hand it over to the left arm in the air. The left
+  arm takes the microphone by its handle and keeps holding it; at the end the right gripper is open.
 targets:
   mic_with_left:
     kind: pose

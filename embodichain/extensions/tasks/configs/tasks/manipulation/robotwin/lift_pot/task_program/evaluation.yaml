@@ -1,0 +1,51 @@
+# Checks of the coordinated transport that the end pose of the pot alone cannot show.
+# grey_pot_lifted: at one control step at least of the segment the pot was 5 cm or more above the height it had
+# when the segment started (the transport lifts it 8 cm before it carries it over the table).
+# both_hands_open: both grippers are back at their open command (0.044 m per finger, 2 mm tolerance).
+# both_hands_clear_of_pot: no finger link origin is within 0.21 m of the pot's origin.  With the open hands still
+# at the handles these origins are 0.16-0.18 m from it; after each hand has pulled back 8 cm they are 0.24-0.25 m.
+graph:
+  roots: [grey_pot_lifted, both_hands_open, both_hands_clear_of_pot]
+  rules:
+    grey_pot_above_start:
+      kind: lift
+      bindings:
+        pose: rigid_objects/grey_pot/frame
+        baseline: rigid_objects/grey_pot/segment_start_frame
+      params: {minimum_lift: 0.05}
+    grey_pot_lifted:
+      kind: milestone
+      refs: [grey_pot_above_start]
+    left_hand_open:
+      kind: command_preset_match
+      bindings: {position: robot/left/grasp/qpos}
+      params: {preset: open, tolerance: 0.002}
+    right_hand_open:
+      kind: command_preset_match
+      bindings: {position: robot/right/grasp/qpos}
+      params: {preset: open, tolerance: 0.002}
+    both_hands_open:
+      kind: all
+      refs: [left_hand_open, right_hand_open]
+    left_first_finger_near_pot:
+      kind: link_object_distance
+      bindings: {position: robot_links/left_first_grasp_finger/position, target: rigid_objects/grey_pot/pose}
+      params: {tolerance: 0.21}
+    left_second_finger_near_pot:
+      kind: link_object_distance
+      bindings: {position: robot_links/left_second_grasp_finger/position, target: rigid_objects/grey_pot/pose}
+      params: {tolerance: 0.21}
+    right_first_finger_near_pot:
+      kind: link_object_distance
+      bindings: {position: robot_links/right_first_grasp_finger/position, target: rigid_objects/grey_pot/pose}
+      params: {tolerance: 0.21}
+    right_second_finger_near_pot:
+      kind: link_object_distance
+      bindings: {position: robot_links/right_second_grasp_finger/position, target: rigid_objects/grey_pot/pose}
+      params: {tolerance: 0.21}
+    a_finger_near_pot:
+      kind: any
+      refs: [left_first_finger_near_pot, left_second_finger_near_pot, right_first_finger_near_pot, right_second_finger_near_pot]
+    both_hands_clear_of_pot:
+      kind: not
+      refs: [a_finger_near_pot]

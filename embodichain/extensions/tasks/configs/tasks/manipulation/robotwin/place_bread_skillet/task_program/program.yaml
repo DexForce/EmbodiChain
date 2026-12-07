@@ -19,8 +19,10 @@ program:
         target: table_middle
       resources:
         primary: left
-  - pick:
-      object: bread
+  - registered:
+      call_id: simulation.axis_align
+      arguments:
+        object: bread
       resources:
         primary: right
   validators:
@@ -41,5 +43,5 @@ program:
   - object_near_relative_target:
       object: bread
       reference: skillet
-      displacement: [0.0059, 0.0436, 0.013]
+      displacement: [0.0283, 0.0337, 0.0129]
       position_tolerance: 0.04

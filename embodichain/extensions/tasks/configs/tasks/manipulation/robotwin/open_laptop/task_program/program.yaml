@@ -8,7 +8,19 @@ targets: {}
 program:
   segment: open_lid
   steps:
-    registered:
+  - registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: lid_edge_approach
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: lid_edge_insert
+      resources:
+        primary: right
+  - registered:
       call_id: simulation.move_end_effector
       arguments:
         target: lid_open_arc

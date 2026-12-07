@@ -27,7 +27,7 @@ profile:
       pre_grasp_distance: 0.1
       lift_height: 0.1
       fixed_object_to_eef:
-        position: [0.0, 0.0228, -0.045]
+        position: [0.0, 0.0228, 0.055]
         rotation_matrix: [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]]
       prefer_least_joint_motion: true
     hand_over:
@@ -41,7 +41,7 @@ profile:
       hold_steps: 4
       retreat_steps: 10
       receive_pick_object_part: top
-      receive_approach_tolerance_deg: 30
+      receive_approach_tolerance_deg: 20
       receive_prefer_least_joint_motion: true
     simulation.move_held_object:
       kind: move_held_object
@@ -80,7 +80,7 @@ runtime_services:
       pose:
         kind: pose
         position: [0.0, -0.05, 0.93]
-        quaternion_xyzw: [0.696364, -0.122788, -0.664463, -0.241845]
+        quaternion_xyzw: [0.706999, 0.012341, 0.698401, -0.110616]
     - object_id: microphone_001
       target_id: mic_with_left
       preserve_current_object_orientation: true

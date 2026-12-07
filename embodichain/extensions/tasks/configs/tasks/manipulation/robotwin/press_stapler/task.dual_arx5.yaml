@@ -8,10 +8,12 @@ task_program:
     component: ../../../../components/execution_policies/dual_arx5_robotwin_ik_interp.yaml
     overrides:
       motion:
-        velocity_limit: 2.0
         acceleration_limit: 5.0
+        velocity_limit: 2.0
 embodiment:
   component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+  overrides:
+    init_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.044, 0.044]
 evaluation:
   component: task_program/evaluation.yaml
 seed: 0
