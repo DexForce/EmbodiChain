@@ -478,6 +478,17 @@ class CuroboPlannerCfg(BasePlannerCfg):
     held_object_sphere_radius: float = field(default=0.05, kw_only=True)
     """Largest held-object sphere radius (m) the world voxel grid is padded for."""
 
+    world_change_at_collision_resolution: bool = field(default=False, kw_only=True)
+    """Count a dynamic obstacle as moved only past this planner's collision resolution.
+
+    By default the scene revises the collision world when an obstacle's pose
+    changes by its material thresholds (0.1 mm), so an object settling after it
+    was set down invalidates plans that kept clear of it. With ``True`` an
+    obstacle counts as moved once some point of it may have moved farther than
+    the larger of :attr:`collision_activation_distance` and the world voxel
+    size, below which this planner does not resolve collision distances.
+    """
+
     pose_goal_configuration: str = field(default="planner", kw_only=True)
     """How the arm configuration reaching an unconstrained pose goal is chosen.
 
@@ -1215,7 +1226,12 @@ class CuroboPlanner(BasePlanner):
 
     @property
     def collision_world_info(self) -> CollisionWorldInfo:
-        """Return the configured collision-world integration contract."""
+        """Return the configured collision-world integration contract.
+
+        With :attr:`CuroboPlannerCfg.world_change_at_collision_resolution` the
+        contract reports the larger of the collision activation distance and
+        the world voxel size as its change resolution.
+        """
         return CollisionWorldInfo(
             entity_ids=tuple(
                 name for name, _ in _named_rigid_objects(self.cfg.world.rigid_objects)
@@ -1223,6 +1239,14 @@ class CuroboPlanner(BasePlanner):
             dynamic_entity_ids=tuple(self.cfg.world.dynamic_obstacle_names),
             batch_mode="per_env" if self.cfg.world.multi_env else "shared",
             supports_updates=self.supports_collision_world_updates,
+            change_resolution=(
+                max(
+                    float(self.cfg.collision_activation_distance),
+                    float(self.cfg.world.voxel_size),
+                )
+                if self.cfg.world_change_at_collision_resolution
+                else None
+            ),
         )
 
     def validate_joint_trajectory(

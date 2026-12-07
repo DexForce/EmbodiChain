@@ -1385,6 +1385,8 @@ class SceneRegistry:
         translation_threshold: float = 1.0e-4,
         rotation_threshold: float = 1.0e-3,
         batch_size: int | None = None,
+        collision_change_resolution: float | None = None,
+        collision_entity_radii: Mapping[str, float] | None = None,
     ) -> RegistrySceneProvider:
         """Create an independent provider without planner cross-validation.
 
@@ -1400,6 +1402,10 @@ class SceneRegistry:
             batch_size: Optional fixed integration batch size. Supplying it
                 validates the collision-world mode immediately and binds the
                 provider to that row count.
+            collision_change_resolution: Optional distance a collision entity
+                must move before the collision world counts as changed; see
+                :class:`RegistrySceneProvider`.
+            collision_entity_radii: Collision entity radii used with it.
 
         Returns:
             A new provider with independent revisions and published baselines.
@@ -1409,6 +1415,8 @@ class SceneRegistry:
             translation_threshold=translation_threshold,
             rotation_threshold=rotation_threshold,
             batch_size=batch_size,
+            collision_change_resolution=collision_change_resolution,
+            collision_entity_radii=collision_entity_radii,
         )
 
     def make_planning_scene_provider(
@@ -1431,11 +1439,25 @@ class SceneRegistry:
 
         Returns:
             A new independently stateful, planner-validated scene provider.
+            When the planner's collision-world contract reports a
+            ``change_resolution``, the provider counts an obstacle as moved
+            only once some point of it may have moved that far.
         """
+        planner_info = getattr(motion_generator, "collision_world_info", None)
+        resolution = getattr(planner_info, "change_resolution", None)
+        radii: dict[str, float] = {}
+        if resolution is not None:
+            geometry = self.collision_geometry_by_id()
+            for entity_id in self.dynamic_collision_entity_ids:
+                radius = _collision_geometry_radius(geometry.get(entity_id))
+                if radius is not None:
+                    radii[entity_id] = radius
         provider = self.make_scene_provider(
             translation_threshold=translation_threshold,
             rotation_threshold=rotation_threshold,
             batch_size=batch_size,
+            collision_change_resolution=resolution,
+            collision_entity_radii=radii,
         )
         self.validate_collision_integration(
             motion_generator,
@@ -1882,6 +1904,26 @@ class _SimulationArticulationJointStateProvider:
         )
 
 
+def _collision_geometry_radius(geometry: object) -> float | None:
+    """Return the largest distance of a geometry's scaled vertices from its origin.
+
+    The geometry is a live simulation entity exposing ``get_vertices``; other
+    descriptors have no radius here.
+    """
+    get_vertices = getattr(geometry, "get_vertices", None)
+    if not callable(get_vertices):
+        return None
+    try:
+        vertices = get_vertices(env_ids=[0], scale=True)
+    except (TypeError, ValueError, RuntimeError, IndexError):
+        return None
+    if not isinstance(vertices, torch.Tensor) or vertices.numel() == 0:
+        return None
+    distances = torch.linalg.vector_norm(vertices.reshape(-1, 3).float(), dim=-1)
+    radius = float(distances.max())
+    return radius if math.isfinite(radius) else None
+
+
 @dataclass(frozen=True, slots=True)
 class _SimulationEntityGeometryProvider:
     """Expose a selected live rigid object as planner geometry input."""
@@ -1906,6 +1948,15 @@ class RegistrySceneProvider(SceneProvider):
             scene change.
         batch_size: Optional fixed execution batch size. Factory-created
             planning providers bind this value before their first observation.
+        collision_change_resolution: Optional distance in metres a collision
+            entity must move before the collision world counts as changed. An
+            entity moves when some point of it may have moved this far since its
+            last counted change: its translation plus its radius times its
+            rotation. ``None`` counts collision changes at the material
+            thresholds.
+        collision_entity_radii: Largest distance of each collision entity's
+            geometry from its origin, in metres. An entity without one counts
+            a rotation past :attr:`rotation_threshold` as a change.
     """
 
     def __init__(
@@ -1915,6 +1966,8 @@ class RegistrySceneProvider(SceneProvider):
         translation_threshold: float,
         rotation_threshold: float,
         batch_size: int | None = None,
+        collision_change_resolution: float | None = None,
+        collision_entity_radii: Mapping[str, float] | None = None,
     ) -> None:
         if not isinstance(registry, SceneRegistry):
             raise TypeError("registry must be a SceneRegistry.")
@@ -1929,9 +1982,34 @@ class RegistrySceneProvider(SceneProvider):
                 or value < 0.0
             ):
                 raise ValueError(f"{name} must be finite and non-negative.")
+        if collision_change_resolution is not None and (
+            isinstance(collision_change_resolution, bool)
+            or not isinstance(collision_change_resolution, (int, float))
+            or not math.isfinite(float(collision_change_resolution))
+            or collision_change_resolution <= 0.0
+        ):
+            raise ValueError("collision_change_resolution must be positive or None.")
+        radii = dict(collision_entity_radii or {})
+        if any(
+            not isinstance(radius, (int, float))
+            or isinstance(radius, bool)
+            or not math.isfinite(float(radius))
+            or radius < 0.0
+            for radius in radii.values()
+        ):
+            raise ValueError("collision_entity_radii must be finite and non-negative.")
         self.registry = registry
         self.translation_threshold = float(translation_threshold)
         self.rotation_threshold = float(rotation_threshold)
+        self.collision_change_resolution = (
+            None
+            if collision_change_resolution is None
+            else float(collision_change_resolution)
+        )
+        self.collision_entity_radii = MappingProxyType(
+            {entity_id: float(radius) for entity_id, radius in radii.items()}
+        )
+        self._collision_baselines: dict[str, torch.Tensor] = {}
         self.collision_entity_ids = registry.dynamic_collision_entity_ids
         self._expected_batch_size = batch_size
         self._last_timestamp: float | None = None
@@ -2048,16 +2126,16 @@ class RegistrySceneProvider(SceneProvider):
                 self._scene_version += 1
             collision_changed = torch.zeros(batch_size, dtype=torch.bool)
             for entity_id in self.collision_entity_ids:
-                collision_changed |= changed_by_entity[entity_id]
+                moved = (
+                    changed_by_entity[entity_id]
+                    if self.collision_change_resolution is None
+                    else self._collision_move_mask(entity_id, poses[entity_id])
+                )
+                collision_changed |= moved
                 revisions = self._collision_entity_revisions.setdefault(
                     entity_id, [0] * batch_size
                 )
-                for row in (
-                    changed_by_entity[entity_id]
-                    .nonzero(as_tuple=False)
-                    .flatten()
-                    .tolist()
-                ):
+                for row in moved.nonzero(as_tuple=False).flatten().tolist():
                     revisions[row] += 1
             for row in collision_changed.nonzero(as_tuple=False).flatten().tolist():
                 self._collision_revisions[row] += 1
@@ -2080,6 +2158,11 @@ class RegistrySceneProvider(SceneProvider):
             }
             self._published_confidences = confidences.copy()
             self._store_joint_baseline(articulation_joints)
+            self._collision_baselines = {
+                entity_id: poses[entity_id].clone()
+                for entity_id in self.collision_entity_ids
+                if entity_id in poses
+            }
 
         self._last_timestamp = float(timestamp)
         return SceneSnapshot(
@@ -2256,6 +2339,37 @@ class RegistrySceneProvider(SceneProvider):
                 f"({batch_size}, 4, 4)."
             )
         return pose.clone()
+
+    def _collision_move_mask(
+        self, entity_id: str, current: torch.Tensor
+    ) -> torch.Tensor:
+        """Return CPU rows where a collision entity moved past the resolution.
+
+        The bound on the displacement of any point of the entity is its
+        translation plus its radius times its rotation, measured against the
+        pose at its last counted change; changed rows rebase there.
+        """
+        assert self.collision_change_resolution is not None
+        baseline = self._collision_baselines[entity_id]
+        current = current.to(device=baseline.device, dtype=baseline.dtype)
+        translation = torch.linalg.vector_norm(
+            current[:, :3, 3] - baseline[:, :3, 3], dim=1
+        )
+        relative = torch.bmm(baseline[:, :3, :3].transpose(1, 2), current[:, :3, :3])
+        rotation = torch.acos(
+            ((relative.diagonal(dim1=1, dim2=2).sum(dim=1) - 1.0) / 2.0).clamp(
+                -1.0, 1.0
+            )
+        )
+        resolution = self.collision_change_resolution
+        radius = self.collision_entity_radii.get(entity_id)
+        if radius is None:
+            moved = (translation > resolution) | (rotation > self.rotation_threshold)
+        else:
+            moved = translation + radius * rotation > resolution
+        if moved.any():
+            baseline[moved] = current[moved]
+        return moved.detach().to("cpu")
 
     def _pose_change_mask(
         self,

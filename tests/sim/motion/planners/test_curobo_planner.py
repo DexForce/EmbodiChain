@@ -249,6 +249,18 @@ def test_curobo_planner_cfg_defaults():
     assert not hasattr(cfg.world, "world_config_path")
 
 
+def test_collision_change_resolution_is_opt_in():
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = CuroboPlannerCfg(robot_uid="robot")
+    assert planner.cfg.world_change_at_collision_resolution is False
+    assert planner.collision_world_info.change_resolution is None
+
+    planner.cfg.world_change_at_collision_resolution = True
+    assert planner.collision_world_info.change_resolution == pytest.approx(0.01)
+    planner.cfg.collision_activation_distance = 0.02
+    assert planner.collision_world_info.change_resolution == pytest.approx(0.02)
+
+
 @pytest.mark.parametrize("name", ["position_tolerance", "orientation_tolerance"])
 @pytest.mark.parametrize("value", [0.0, -0.01, float("nan"), float("inf"), True])
 def test_curobo_rejects_invalid_convergence_tolerance(name, value):

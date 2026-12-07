@@ -120,12 +120,14 @@ class _MotionGenerator:
         world_entity_ids: tuple[str, ...] | None = None,
         supports_updates: bool = True,
         batch_mode: Literal["shared", "per_env"] | None = "per_env",
+        change_resolution: float | None = None,
     ) -> None:
         self.collision_world_info = CollisionWorldInfo(
             entity_ids=entity_ids if world_entity_ids is None else world_entity_ids,
             dynamic_entity_ids=entity_ids,
             supports_updates=supports_updates,
             batch_mode=batch_mode,
+            change_resolution=change_resolution,
         )
 
 
@@ -1036,6 +1038,81 @@ def test_planning_provider_factory_validates_before_returning_provider() -> None
             timestamp=0.0,
             env_ids=torch.tensor([0], dtype=torch.long),
         )
+
+
+class _VertexGeometryProvider:
+    """Expose a live-entity-like geometry with vertices at a fixed radius."""
+
+    def __init__(self, radius: float) -> None:
+        self.radius = radius
+
+    def get_geometry(self) -> object:
+        return self
+
+    def get_vertices(
+        self, env_ids: list[int] | None = None, scale: bool = False
+    ) -> torch.Tensor:
+        del env_ids, scale
+        return torch.tensor([[[self.radius, 0.0, 0.0], [0.0, -self.radius, 0.0]]])
+
+
+def _yaw(pose: torch.Tensor, row: int, angle: float) -> torch.Tensor:
+    rotated = pose.clone()
+    cos, sin = torch.cos(torch.tensor(angle)), torch.sin(torch.tensor(angle))
+    rotated[row, :2, :2] = torch.tensor([[cos, -sin], [sin, cos]])
+    return rotated
+
+
+def test_planning_provider_counts_collision_moves_at_planner_resolution() -> None:
+    pose = torch.eye(4).repeat(2, 1, 1)
+    state_provider = _MutableStateProvider(pose)
+    registry = SceneRegistry(
+        (
+            SceneEntityRegistration(
+                ref=SceneObjectRef("cube"),
+                state_provider=state_provider,
+                geometry_provider=_VertexGeometryProvider(radius=0.1),
+                collision_role=SceneCollisionRole.DYNAMIC,
+            ),
+        ),
+        collision_world_mode=SceneCollisionWorldMode.PER_ENV,
+    )
+    default = registry.make_planning_scene_provider(
+        _MotionGenerator(entity_ids=("cube",)),  # type: ignore[arg-type]
+        batch_size=2,
+    )
+    provider = registry.make_planning_scene_provider(
+        _MotionGenerator(  # type: ignore[arg-type]
+            entity_ids=("cube",), change_resolution=0.01
+        ),
+        batch_size=2,
+    )
+    env_ids = torch.tensor([0, 1], dtype=torch.long)
+    default.snapshot(timestamp=0.0, env_ids=env_ids)
+    provider.snapshot(timestamp=0.0, env_ids=env_ids)
+    assert provider.collision_entity_radii["cube"] == pytest.approx(0.1)
+
+    settled = pose.clone()
+    settled[1, 0, 3] = 0.005
+    state_provider.pose = settled
+    default_settled = default.snapshot(timestamp=1.0, env_ids=env_ids)
+    jitter = provider.snapshot(timestamp=1.0, env_ids=env_ids)
+    moved = settled.clone()
+    moved[1, 0, 3] = 0.011
+    state_provider.pose = moved
+    accumulated = provider.snapshot(timestamp=2.0, env_ids=env_ids)
+    state_provider.pose = _yaw(moved, row=0, angle=0.05)
+    small_turn = provider.snapshot(timestamp=3.0, env_ids=env_ids)
+    state_provider.pose = _yaw(moved, row=0, angle=0.15)
+    large_turn = provider.snapshot(timestamp=4.0, env_ids=env_ids)
+
+    assert default_settled.collision_world_revisions(2) == (0, 1)
+    assert jitter.version == 1
+    assert jitter.collision_world_revisions(2) == (0, 0)
+    assert accumulated.collision_world_revisions(2) == (0, 1)
+    assert small_turn.collision_world_revisions(2) == (0, 1)
+    assert large_turn.collision_world_revisions(2) == (1, 1)
+    assert large_turn.collision_entity_revisions == {"cube": (1, 1)}
 
 
 def test_collision_geometry_is_materialized_under_canonical_ids() -> None:
