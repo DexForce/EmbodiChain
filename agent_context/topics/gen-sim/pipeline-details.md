@@ -63,6 +63,10 @@
 - Editable scene state is Y-up; portable runtime output is Z-up. Export converts world
   position/rotation only. `body_scale` stays on the object instead of being baked into the
   GLB.
+- Generation turns the finished scene about world z (`scene_z_rotation_degrees`, 180 from
+  the CLI and provider) before `SceneExporter` runs, which puts the photograph's camera on
+  +Y. Export-time image comparisons, such as the articulation orientation review, must look
+  from that turned side; `generate.py` passes the turn to the exporter.
 - Every generated scene must contain a rigid table. Export gives articulated objects a runtime
   USDC plus a GLB edit proxy.
 - Export validates and writes the new scene before removing stale assets during overwrite. Do
