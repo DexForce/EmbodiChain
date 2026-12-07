@@ -4,10 +4,18 @@
 `tianyi_description` ROS 2 package. The supplied URDF models the chassis
 as a single link and the two wrists as the ends of the arms.
 
+:::{figure} ../../../_static/robots/x_humanoid/tianyi2_pro.png
+:alt: Tianyi 2.0 Pro with silver-white panels, a dark wheeled base, and a cyan indicator
+:width: 500px
+:align: center
+
+Tianyi 2.0 Pro in its default pose, rendered in DexSim OfflineRT using its embedded PBR materials.
+:::
+
 ## Usage
 
-After placing the ZIP in the [local asset source directory](index.rst), prepare
-the model and launch the preview:
+The preview fetches the published archive on first use. You can also cache
+it in advance with the data CLI. [Download the PBR asset ZIP](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/7cbd7ba246cd38f5c268da9a74417f003de3bc5b/robot_assets/XHumanoidTianyi2Pro-PBR-v1.zip)
 
 ```bash
 embodichain data download --name XHumanoidTianyi2Pro

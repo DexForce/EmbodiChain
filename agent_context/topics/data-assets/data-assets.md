@@ -84,10 +84,6 @@ the public `CATEGORY_MODULES` mapping remains a single-module compatibility view
 Catalogs are cached for the process lifetime; refresh editable metadata and restart
 after changing entry points.
 
-The `robot-local` category installs caller-supplied asset ZIPs from
-`$EMBODICHAIN_DATA_ROOT/source/` through an explicit `--name` or category
-selection. Bulk `data download --all` selects remote assets.
-
 Migrated robot assets live in `embodichain.extensions.robots`, alongside each model or at
 vendor level for shared archives. The legacy `robot_assets`, `w1_assets`,
 `so101_assets` and migrated `locomotion_assets` names forward to the same class objects.

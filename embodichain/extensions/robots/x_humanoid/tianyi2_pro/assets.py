@@ -14,22 +14,34 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Prepared PBR asset archive for the Tianyi 2.0 Pro."""
+"""Published PBR asset archive for the Tianyi 2.0 Pro."""
 
 from __future__ import annotations
 
-from .._assets import _XHumanoidAsset
+import open3d as o3d
+
+from embodichain.data.constants import (
+    EMBODICHAIN_DEFAULT_DATA_ROOT,
+    EMBODICHAIN_DOWNLOAD_PREFIX,
+)
+from embodichain.data.dataset import EmbodiChainDataset
 
 __all__ = ["XHumanoidTianyi2Pro"]
 
 
-class XHumanoidTianyi2Pro(_XHumanoidAsset):
-    """Load the Tianyi 2.0 Pro URDF with embedded PBR visuals.
+class XHumanoidTianyi2Pro(EmbodiChainDataset):
+    """Cache the Tianyi 2.0 Pro URDF and its material-bearing GLB meshes.
 
     Args:
-        data_root: Asset root containing ``source/XHumanoidTianyi2Pro-PBR-v1.zip``.
+        data_root: Optional override for the EmbodiChain asset cache root.
     """
 
     cache_prefix = "XHumanoidTianyi2ProPBRV1"
-    archive_name = "XHumanoidTianyi2Pro-PBR-v1.zip"
-    archive_md5 = "80ed3fd9365536f5b0695cab29d2fc9d"
+
+    def __init__(self, data_root: str | None = None) -> None:
+        descriptor = o3d.data.DataDescriptor(
+            f"{EMBODICHAIN_DOWNLOAD_PREFIX}robot_assets/XHumanoidTianyi2Pro-PBR-v1.zip",
+            "80ed3fd9365536f5b0695cab29d2fc9d",
+        )
+        root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
+        super().__init__(self.cache_prefix, descriptor, root)

@@ -4,10 +4,18 @@
 `tiangong3_urdf-V3.zip`. The V3 archive's main URDF retains the internal
 `tiangong3_0_V2_urdf` name. Its two hand endpoints are fixed TCP links.
 
+:::{figure} ../../../_static/robots/x_humanoid/tiangong3.png
+:alt: Tiangong 3.0 V3 with white body panels and dark joints and feet
+:width: 500px
+:align: center
+
+Tiangong 3.0 V3 in its default pose, rendered in DexSim OfflineRT using its embedded PBR materials.
+:::
+
 ## Usage
 
-After placing the ZIP in the [local asset source directory](index.rst), prepare
-the model and launch the preview:
+The preview fetches the published archive on first use. You can also cache
+it in advance with the data CLI. [Download the PBR asset ZIP](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/7cbd7ba246cd38f5c268da9a74417f003de3bc5b/robot_assets/XHumanoidTiangong3-PBR-v1.zip)
 
 ```bash
 embodichain data download --name XHumanoidTiangong3

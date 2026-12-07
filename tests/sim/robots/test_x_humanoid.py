@@ -14,22 +14,18 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Check the local-archive and kinematics contracts for X-Humanoid presets."""
+"""Check the published assets and kinematics for X-Humanoid presets."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
-from struct import pack, unpack
+from struct import unpack
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
 
 import pytest
 import torch
 
-from embodichain.data import get_data_class
-from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.robot_registry import resolve_robot_cfg
@@ -44,52 +40,7 @@ def _glb_material_data(path: Path) -> dict:
         return json.loads(stream.read(length))
 
 
-def test_local_archive_extracts_embedded_material_bundle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The regular asset loader publishes the packaged visual as-is."""
-    cls = get_data_class("XHumanoidTiangong3")
-    source = tmp_path / "source" / cls.archive_name
-    with pytest.raises(FileNotFoundError, match=str(source)):
-        cls(data_root=str(tmp_path))
-
-    source.parent.mkdir()
-    urdf = (
-        '<robot name="fixture"><link name="pelvis"><visual><geometry>'
-        '<mesh filename="visuals/pelvis.glb"/>'
-        "</geometry></visual><collision><geometry>"
-        '<mesh filename="meshes/pelvis.STL"/>'
-        "</geometry></collision></link></robot>"
-    )
-    pbr = {"baseColorFactor": [0.25, 0.5, 0.75, 1.0]}
-    gltf = json.dumps(
-        {"asset": {"version": "2.0"}, "materials": [{"pbrMetallicRoughness": pbr}]}
-    ).encode()
-    gltf += b" " * (-len(gltf) % 4)
-    glb = pack("<4sIII4s", b"glTF", 2, 20 + len(gltf), len(gltf), b"JSON") + gltf
-    with ZipFile(source, "w") as archive:
-        archive.mkdir("visuals")
-        archive.mkdir("meshes")
-        archive.writestr("tiangong3.urdf", urdf)
-        archive.writestr("visuals/pelvis.glb", glb)
-        archive.writestr("meshes/pelvis.STL", b"collision fixture")
-    monkeypatch.setattr(
-        cls, "archive_md5", hashlib.md5(source.read_bytes()).hexdigest()
-    )
-
-    directory = Path(cls(data_root=str(tmp_path)).extract_dir)
-    entry = directory / "tiangong3.urdf"
-    assert entry.read_text() == urdf
-    model = ET.parse(entry)
-    visual = directory / model.find(".//visual/geometry/mesh").attrib["filename"]
-    collision = directory / model.find(".//collision/geometry/mesh").attrib["filename"]
-    assert visual.read_bytes() == glb
-    assert _glb_material_data(visual)["materials"][0]["pbrMetallicRoughness"] == pbr
-    assert collision.read_bytes() == b"collision fixture"
-    source.unlink()
-    assert Path(cls(data_root=str(tmp_path)).extract_dir) == directory
-
-
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "robot_id,dof,arm_root,arm_tips,right_wrist",
     [
@@ -109,7 +60,7 @@ def test_local_archive_extracts_embedded_material_bundle(
         ),
     ],
 )
-def test_preset_matches_supplied_urdf(
+def test_preset_matches_published_urdf(
     robot_id: str,
     dof: int,
     arm_root: str,
@@ -117,17 +68,7 @@ def test_preset_matches_supplied_urdf(
     right_wrist: str,
 ) -> None:
     """Keep the catalog, articulated joint limits, PK chains and config in sync."""
-    try:
-        cfg = resolve_robot_cfg(robot_id)
-    except FileNotFoundError:
-        asset = get_data_class(robot_id)
-        data_root = Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
-        if (data_root / "source" / asset.archive_name).is_file() or (
-            data_root / "download" / asset.cache_prefix / asset.archive_name
-        ).is_file():
-            raise
-        pytest.skip(f"{asset.archive_name} is required for source-model validation")
-
+    cfg = resolve_robot_cfg(robot_id)
     cfg.validate()
     path = Path(cfg.fpath)
     model = ET.parse(path)

@@ -14,22 +14,34 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Prepared PBR asset archive for the Tiangong 3.0 V3."""
+"""Published PBR asset archive for the Tiangong 3.0 V3."""
 
 from __future__ import annotations
 
-from .._assets import _XHumanoidAsset
+import open3d as o3d
+
+from embodichain.data.constants import (
+    EMBODICHAIN_DEFAULT_DATA_ROOT,
+    EMBODICHAIN_DOWNLOAD_PREFIX,
+)
+from embodichain.data.dataset import EmbodiChainDataset
 
 __all__ = ["XHumanoidTiangong3"]
 
 
-class XHumanoidTiangong3(_XHumanoidAsset):
-    """Load the Tiangong 3.0 V3 URDF with embedded PBR visuals.
+class XHumanoidTiangong3(EmbodiChainDataset):
+    """Cache the Tiangong 3.0 V3 URDF and its material-bearing GLB meshes.
 
     Args:
-        data_root: Asset root containing ``source/XHumanoidTiangong3-PBR-v1.zip``.
+        data_root: Optional override for the EmbodiChain asset cache root.
     """
 
     cache_prefix = "XHumanoidTiangong3PBRV1"
-    archive_name = "XHumanoidTiangong3-PBR-v1.zip"
-    archive_md5 = "6c4109e5c8c7a4291d8657ba4539362c"
+
+    def __init__(self, data_root: str | None = None) -> None:
+        descriptor = o3d.data.DataDescriptor(
+            f"{EMBODICHAIN_DOWNLOAD_PREFIX}robot_assets/XHumanoidTiangong3-PBR-v1.zip",
+            "6c4109e5c8c7a4291d8657ba4539362c",
+        )
+        root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
+        super().__init__(self.cache_prefix, descriptor, root)

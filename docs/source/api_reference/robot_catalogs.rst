@@ -906,7 +906,7 @@ X-Humanoid
 ----------
 
 See the :doc:`X-Humanoid model pages </resources/robot/x_humanoid/index>`
-for the prepared PBR archives and default control parts.
+for the published PBR archives and default control parts.
 
 .. py:class:: embodichain.extensions.robots.XHumanoidTianyi2ProCfg
 
@@ -915,7 +915,7 @@ for the prepared PBR archives and default control parts.
 .. py:class:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.cfg.XHumanoidTianyi2ProCfg
 
    Tianyi 2.0 Pro preset with a fixed wheeled base and native wrist FK/IK.
-   Call ``from_dict({})`` to resolve the local archive and build the defaults.
+   Call ``from_dict({})`` to load the published archive and build the defaults.
 
 .. py:class:: embodichain.extensions.robots.XHumanoidTiangong3Cfg
 
