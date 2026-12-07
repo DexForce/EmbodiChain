@@ -299,6 +299,10 @@ def test_articulation_follows_its_fitted_proxy_at_its_generated_size(
     }
 
     result, report = calibrate_scene(data, export, masks, _CALIBRATION)
+    # An exported null tabletop height is no height.
+    data["background"][0]["support_surface_z"] = None
+    unknown, _ = calibrate_scene(data, export, masks, _CALIBRATION)
+    assert unknown["articulation"] == result["articulation"]
 
     # A generated tabletop height pins the root to the same height above the
     # calibrated tabletop, whatever the proxy origin is.

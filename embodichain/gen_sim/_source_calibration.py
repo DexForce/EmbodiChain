@@ -570,11 +570,12 @@ def calibrate_scene(
             np.asarray(entry.get("body_scale", [1, 1, 1])) * fit["scale"]
         ).tolist()
         report["objects"].append({"uid": entry["uid"], **fit})
+    # The exporter writes a null height when it detected no tabletop.
     generated_surface_z = next(
         (
             float(item["support_surface_z"])
             for item in data.get("background", [])
-            if item.get("uid") == "table" and "support_surface_z" in item
+            if item.get("uid") == "table" and item.get("support_surface_z") is not None
         ),
         None,
     )
