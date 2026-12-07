@@ -19,7 +19,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
+from struct import pack, unpack
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -35,37 +37,55 @@ from embodichain.robot_registry import resolve_robot_cfg
 pytestmark = pytest.mark.no_sim
 
 
-def test_local_archive_prepares_portable_urdf(
+def _glb_material_data(path: Path) -> dict:
+    with path.open("rb") as stream:
+        magic, version, _, length, chunk = unpack("<4sIII4s", stream.read(20))
+        assert (magic, version, chunk) == (b"glTF", 2, b"JSON")
+        return json.loads(stream.read(length))
+
+
+def test_local_archive_extracts_embedded_material_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exercise the registered asset's local-only path without the vendor ZIP."""
+    """The regular asset loader publishes the packaged visual as-is."""
     cls = get_data_class("XHumanoidTiangong3")
-    source = tmp_path / "source" / "tiangong3_urdf-V3.zip"
+    source = tmp_path / "source" / cls.archive_name
     with pytest.raises(FileNotFoundError, match=str(source)):
         cls(data_root=str(tmp_path))
 
     source.parent.mkdir()
     urdf = (
         '<robot name="fixture"><link name="pelvis"><visual><geometry>'
-        '<mesh filename="package://tiangong3_0_V2_urdf/meshes/pelvis.STL"/>'
-        "</geometry></visual></link></robot>"
+        '<mesh filename="visuals/pelvis.glb"/>'
+        "</geometry></visual><collision><geometry>"
+        '<mesh filename="meshes/pelvis.STL"/>'
+        "</geometry></collision></link></robot>"
     )
+    pbr = {"baseColorFactor": [0.25, 0.5, 0.75, 1.0]}
+    gltf = json.dumps(
+        {"asset": {"version": "2.0"}, "materials": [{"pbrMetallicRoughness": pbr}]}
+    ).encode()
+    gltf += b" " * (-len(gltf) % 4)
+    glb = pack("<4sIII4s", b"glTF", 2, 20 + len(gltf), len(gltf), b"JSON") + gltf
     with ZipFile(source, "w") as archive:
-        archive.mkdir("tiangong3_urdf-V3")
-        archive.mkdir("tiangong3_urdf-V3/urdf")
-        archive.mkdir("tiangong3_urdf-V3/meshes")
-        archive.writestr("tiangong3_urdf-V3/urdf/tiangong3.urdf", urdf)
-        archive.writestr("tiangong3_urdf-V3/meshes/pelvis.STL", b"fixture")
+        archive.mkdir("visuals")
+        archive.mkdir("meshes")
+        archive.writestr("tiangong3.urdf", urdf)
+        archive.writestr("visuals/pelvis.glb", glb)
+        archive.writestr("meshes/pelvis.STL", b"collision fixture")
     monkeypatch.setattr(
         cls, "archive_md5", hashlib.md5(source.read_bytes()).hexdigest()
     )
 
     directory = Path(cls(data_root=str(tmp_path)).extract_dir)
-    assert (directory / "urdf" / "tiangong3.urdf").read_text() == urdf
-    prepared = directory / "tiangong3.urdf"
-    mesh = ET.parse(prepared).find(".//mesh").attrib["filename"]
-    assert mesh == "meshes/pelvis.STL"
-    assert (directory / mesh).read_bytes() == b"fixture"
+    entry = directory / "tiangong3.urdf"
+    assert entry.read_text() == urdf
+    model = ET.parse(entry)
+    visual = directory / model.find(".//visual/geometry/mesh").attrib["filename"]
+    collision = directory / model.find(".//collision/geometry/mesh").attrib["filename"]
+    assert visual.read_bytes() == glb
+    assert _glb_material_data(visual)["materials"][0]["pbrMetallicRoughness"] == pbr
+    assert collision.read_bytes() == b"collision fixture"
     source.unlink()
     assert Path(cls(data_root=str(tmp_path)).extract_dir) == directory
 
@@ -134,6 +154,21 @@ def test_preset_matches_supplied_urdf(
     for mesh in model.findall(".//mesh"):
         path_to_mesh = (path.parent / mesh.attrib["filename"]).resolve()
         assert path_to_mesh.is_relative_to(path.parent) and path_to_mesh.is_file()
+
+    for mesh in model.findall(".//visual/geometry/mesh"):
+        visual_path = path.parent / mesh.attrib["filename"]
+        assert visual_path.suffix == ".glb"
+        gltf = _glb_material_data(visual_path)
+        assert gltf["materials"] and gltf["images"]
+        assert all(
+            "baseColorTexture" in material["pbrMetallicRoughness"]
+            for material in gltf["materials"]
+        )
+        assert all("bufferView" in image for image in gltf["images"])
+    assert all(
+        Path(mesh.attrib["filename"]).suffix.lower() == ".stl"
+        for mesh in model.findall(".//collision/geometry/mesh")
+    )
 
     arms = ("left_arm", "right_arm")
     chains = cfg.build_pk_serial_chain()

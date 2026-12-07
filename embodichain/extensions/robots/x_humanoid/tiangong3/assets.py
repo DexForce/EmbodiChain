@@ -14,25 +14,22 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Local V3 source archive for the Tiangong 3.0."""
+"""Prepared PBR asset archive for the Tiangong 3.0 V3."""
 
 from __future__ import annotations
 
-from .._assets import _XHumanoidSourceAsset
+from .._assets import _XHumanoidAsset
 
 __all__ = ["XHumanoidTiangong3"]
 
 
-class XHumanoidTiangong3(_XHumanoidSourceAsset):
-    """Prepare the Tiangong 3.0 URDF in the standard asset cache.
+class XHumanoidTiangong3(_XHumanoidAsset):
+    """Load the Tiangong 3.0 V3 URDF with embedded PBR visuals.
 
     Args:
-        data_root: Asset root containing ``source/tiangong3_urdf-V3.zip``.
+        data_root: Asset root containing ``source/XHumanoidTiangong3-PBR-v1.zip``.
     """
 
-    cache_prefix = "XHumanoidTiangong3"
-    archive_name = "tiangong3_urdf-V3.zip"
-    archive_md5 = "a1bc2299c3af5d5d608199418435ecc1"
-    source_directory = "tiangong3_urdf-V3"
-    ros_package = "tiangong3_0_V2_urdf"
-    urdf_name = "tiangong3.urdf"
+    cache_prefix = "XHumanoidTiangong3PBRV1"
+    archive_name = "XHumanoidTiangong3-PBR-v1.zip"
+    archive_md5 = "6c4109e5c8c7a4291d8657ba4539362c"

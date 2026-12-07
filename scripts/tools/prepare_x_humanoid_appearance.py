@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Prepare photo-referenced PBR visuals for the local X-Humanoid URDFs."""
+"""Bake photo-referenced PBR visuals into complete X-Humanoid robot archives."""
 
 from __future__ import annotations
 
@@ -24,22 +24,21 @@ from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 import re
-from shutil import copy2
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import numpy as np
 from PIL import Image
 import trimesh
 from trimesh.visual.material import PBRMaterial
 
-from embodichain.data import get_data_path
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 
 __all__ = ["main"]
 
-_VERSION = "reference-v1"
-_OUTPUT_ROOT = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "x_humanoid"
+_VERSION = "PBR-v1"
+_SOURCE_ROOT = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "source"
 _SURFACE_BREAK_DEGREES = 23
 
 
@@ -153,7 +152,9 @@ _TIANGONG = {
 
 @dataclass(frozen=True)
 class _Model:
-    asset: str
+    source_archive: str
+    source_urdf: str
+    ros_package: str
     source_digest: str
     references: tuple[str, ...]
     paint: dict[str, _Paint]
@@ -161,13 +162,17 @@ class _Model:
 
 _MODELS = {
     "XHumanoidTianyi2Pro": _Model(
-        "XHumanoidTianyi2Pro/tianyi_urdf.urdf",
+        "robot_description-TY2_Pro_ROS2.zip",
+        "robot_description-TY2_Pro_ROS2/tianyi_description/urdf/tianyi_urdf.urdf",
+        "tianyi_description",
         "74de216a3d4ad50b807c41139359dfde792ca6488f3e6a6158f5a279779fd7f0",
         ("https://www.x-humanoid.com/detail/tianyi.html",),
         _TIANYI,
     ),
     "XHumanoidTiangong3": _Model(
-        "XHumanoidTiangong3/tiangong3.urdf",
+        "tiangong3_urdf-V3.zip",
+        "tiangong3_urdf-V3/urdf/tiangong3.urdf",
+        "tiangong3_0_V2_urdf",
         "4a931a310b1168fafb2cc4668483863123c5ed96f4a125f49ac1572009140a8c",
         (
             "https://www.x-humanoid.com/detail/jstg.html",
@@ -224,47 +229,57 @@ def _write_glb(source: Path, paint: _Paint, target: Path) -> dict[str, int]:
     return counts
 
 
-def _verify_source(model: _Model, source: Path, tree: ET.Element) -> None:
-    digest = sha256(source.read_bytes())
-    dependencies = sorted({mesh.attrib["filename"] for mesh in tree.iter("mesh")})
-    for name in dependencies:
-        mesh = (source.parent / name).resolve()
-        if not mesh.is_relative_to(source.parent) or mesh.suffix.lower() != ".stl":
+def _read_source(model: _Model, archive: ZipFile, meshes: Path) -> ET.Element:
+    urdf = archive.read(model.source_urdf).replace(
+        f'filename="package://{model.ros_package}/meshes/'.encode(),
+        b'filename="meshes/',
+    )
+    tree = ET.fromstring(urdf)
+    digest = sha256(urdf)
+    package = model.source_urdf.rsplit("/urdf/", 1)[0]
+    for name in sorted({mesh.attrib["filename"] for mesh in tree.iter("mesh")}):
+        path = Path(name)
+        if path.parent != Path("meshes") or path.suffix.lower() != ".stl":
             raise ValueError(f"Expected a local STL in the source model: {name}")
+        content = archive.read(f"{package}/{name}")
         digest.update(name.encode() + b"\0")
-        with mesh.open("rb") as stream:
-            digest.update(file_digest(stream, "sha256").digest())
+        digest.update(sha256(content).digest())
+        (meshes / path.name).write_bytes(content)
     if digest.hexdigest() != model.source_digest:
         raise ValueError(
-            f"{source} does not match the geometry used to author the materials."
+            f"{archive.filename} does not match the geometry used to author the materials."
         )
+    return tree
 
 
-def _prepare_model(robot: str, model: _Model, output_root: Path) -> Path:
-    source = Path(get_data_path(model.asset)).resolve()
-    tree = ET.parse(source)
-    _verify_source(model, source, tree.getroot())
-    destination = output_root / robot / _VERSION
-    output_urdf = destination / source.name
-    if destination.exists():
-        raise FileExistsError(
-            f"{destination} already exists. Select another --output-root to rebuild it."
-        )
-    destination.parent.mkdir(parents=True, exist_ok=True)
+def _write_archive(bundle: Path, output: Path) -> None:
+    with ZipFile(output, "w", ZIP_DEFLATED, compresslevel=4) as archive:
+        for file in sorted(bundle.rglob("*")):
+            relative = file.relative_to(bundle).as_posix()
+            if file.is_dir():
+                entry = ZipInfo(f"{relative}/")
+                entry.external_attr = (0o40755 << 16) | 0x10
+                archive.writestr(entry, b"")
+            else:
+                archive.writestr(
+                    ZipInfo(relative), file.read_bytes(), ZIP_DEFLATED, compresslevel=4
+                )
 
-    with TemporaryDirectory(prefix=".prepare-", dir=destination.parent) as temp:
-        stage = Path(temp) / "model"
-        (stage / "visuals").mkdir(parents=True)
-        colliders = sorted(
-            {
-                mesh.attrib["filename"]
-                for mesh in tree.findall(".//collision/geometry/mesh")
-            }
-        )
-        for name in colliders:
-            target = stage / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            copy2(source.parent / name, target)
+
+def _prepare_model(
+    robot: str, model: _Model, source_root: Path, output_root: Path
+) -> Path:
+    source = source_root / model.source_archive
+    destination = output_root / f"{robot}-{_VERSION}.zip"
+    output_root.mkdir(parents=True, exist_ok=True)
+
+    with TemporaryDirectory(prefix=".prepare-", dir=output_root) as temp:
+        work = Path(temp)
+        bundle = work / "bundle"
+        (bundle / "visuals").mkdir(parents=True)
+        (bundle / "meshes").mkdir()
+        with ZipFile(source) as archive:
+            tree = _read_source(model, archive, bundle / "meshes")
 
         triangles = {}
         for link in tree.findall("link"):
@@ -274,39 +289,52 @@ def _prepare_model(robot: str, model: _Model, output_root: Path) -> Path:
             shared = re.sub(r"_[lr]_link$", "_link", name)
             paint = model.paint[name if name in model.paint else shared]
             path = f"visuals/{name}.glb"
-            counts = _write_glb(
-                source.parent / mesh.attrib["filename"], paint, stage / path
+            triangles[name] = _write_glb(
+                bundle / mesh.attrib["filename"], paint, bundle / path
             )
-            triangles[name] = counts
             mesh.set("filename", path)
             visual.remove(visual.find("material"))
 
-        tree.write(stage / source.name, encoding="utf-8", xml_declaration=True)
+        entrypoint = bundle / Path(model.source_urdf).name
+        ET.ElementTree(tree).write(entrypoint, encoding="utf-8", xml_declaration=True)
+        with source.open("rb") as stream:
+            source_digest = file_digest(stream, "sha256").hexdigest()
         manifest = {
             "robot": robot,
             "version": _VERSION,
-            "source_asset": model.asset,
+            "source_archive": source.name,
+            "source_archive_sha256": source_digest,
             "source_bundle_sha256": model.source_digest,
             "references": model.references,
             "appearance": "Photo-referenced approximation. PBR factors are artist estimates.",
             "triangles_by_link_and_material": triangles,
         }
-        (stage / "appearance.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        stage.rename(destination)
-    return output_urdf
+        (bundle / "appearance.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+        output = work / destination.name
+        _write_archive(bundle, output)
+        output.replace(destination)
+    return destination
 
 
 def main() -> None:
-    """Build and print the local, portable colored URDF bundles."""
+    """Build and print the paths of the ready-to-extract PBR robot archives."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--robot", choices=_MODELS, help="Build only the selected model."
     )
-    parser.add_argument("--output-root", type=Path, default=_OUTPUT_ROOT)
+    parser.add_argument("--source-root", type=Path, default=_SOURCE_ROOT)
+    parser.add_argument("--output-root", type=Path, default=_SOURCE_ROOT)
     args = parser.parse_args()
     for name in (args.robot,) if args.robot else _MODELS:
         print(
-            _prepare_model(name, _MODELS[name], args.output_root.expanduser().resolve())
+            _prepare_model(
+                name,
+                _MODELS[name],
+                args.source_root.expanduser().resolve(),
+                args.output_root.expanduser().resolve(),
+            )
         )
 
 

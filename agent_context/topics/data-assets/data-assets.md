@@ -84,7 +84,7 @@ the public `CATEGORY_MODULES` mapping remains a single-module compatibility view
 Catalogs are cached for the process lifetime; refresh editable metadata and restart
 after changing entry points.
 
-The `robot-local` category prepares original archives from
+The `robot-local` category installs caller-supplied asset ZIPs from
 `$EMBODICHAIN_DATA_ROOT/source/` through an explicit `--name` or category
 selection. Bulk `data download --all` selects remote assets.
 

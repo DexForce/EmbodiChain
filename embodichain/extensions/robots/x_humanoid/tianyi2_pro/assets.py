@@ -14,25 +14,22 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Local ROS 2 source archive for the Tianyi 2.0 Pro."""
+"""Prepared PBR asset archive for the Tianyi 2.0 Pro."""
 
 from __future__ import annotations
 
-from .._assets import _XHumanoidSourceAsset
+from .._assets import _XHumanoidAsset
 
 __all__ = ["XHumanoidTianyi2Pro"]
 
 
-class XHumanoidTianyi2Pro(_XHumanoidSourceAsset):
-    """Prepare the Tianyi 2.0 Pro URDF in the standard asset cache.
+class XHumanoidTianyi2Pro(_XHumanoidAsset):
+    """Load the Tianyi 2.0 Pro URDF with embedded PBR visuals.
 
     Args:
-        data_root: Asset root containing ``source/robot_description-TY2_Pro_ROS2.zip``.
+        data_root: Asset root containing ``source/XHumanoidTianyi2Pro-PBR-v1.zip``.
     """
 
-    cache_prefix = "XHumanoidTianyi2Pro"
-    archive_name = "robot_description-TY2_Pro_ROS2.zip"
-    archive_md5 = "a42ef6adafe5545806a93353d4eb0704"
-    source_directory = "robot_description-TY2_Pro_ROS2/tianyi_description"
-    ros_package = "tianyi_description"
-    urdf_name = "tianyi_urdf.urdf"
+    cache_prefix = "XHumanoidTianyi2ProPBRV1"
+    archive_name = "XHumanoidTianyi2Pro-PBR-v1.zip"
+    archive_md5 = "80ed3fd9365536f5b0695cab29d2fc9d"

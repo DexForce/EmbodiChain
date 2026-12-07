@@ -43,15 +43,14 @@ _PARTS = ("left_arm", "right_arm")
 
 @dataclass(frozen=True)
 class _Demo:
-    urdf_name: str
     output_stem: str
     camera_height: float
     camera_focal_length: float
 
 
 _ROBOTS = {
-    "XHumanoidTianyi2Pro": _Demo("tianyi_urdf.urdf", "tianyi", 0.970, 3530.0),
-    "XHumanoidTiangong3": _Demo("tiangong3.urdf", "tiangong", 1.230, 3250.0),
+    "XHumanoidTianyi2Pro": _Demo("tianyi", 0.970, 3530.0),
+    "XHumanoidTiangong3": _Demo("tiangong", 1.230, 3250.0),
 }
 
 # Left-side joint order is shoulder pitch/roll/yaw, elbow pitch/yaw,
@@ -229,11 +228,6 @@ def main() -> None:
     parser.add_argument(
         "--output-dir", type=Path, default=Path("outputs/x_humanoid_hand_motion")
     )
-    parser.add_argument(
-        "--reference-finish",
-        action="store_true",
-        help="Use the prepared photo-referenced PBR bundle.",
-    )
     args = parser.parse_args()
 
     if (encoder := shutil.which("ffmpeg")) is None:
@@ -243,27 +237,10 @@ def main() -> None:
     ):
         os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
 
-    from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
     from embodichain.robot_registry import resolve_robot_cfg
 
     demo = _ROBOTS[args.robot]
-    fields = {}
-    if args.reference_finish:
-        urdf = (
-            Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
-            / "derived"
-            / "x_humanoid"
-            / args.robot
-            / "reference-v1"
-            / demo.urdf_name
-        ).resolve()
-        if not urdf.is_file():
-            parser.error(
-                f"Missing reference finish at {urdf}. "
-                "Run python -m scripts.tools.prepare_x_humanoid_appearance first."
-            )
-        fields["fpath"] = str(urdf)
-    cfg = resolve_robot_cfg(args.robot, fields)
+    cfg = resolve_robot_cfg(args.robot)
     samples = _sample_motion()
     data = {
         "robot": args.robot,

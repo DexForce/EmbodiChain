@@ -40,8 +40,7 @@ embodichain run-example sim/motion/x_humanoid_hand_motion --robot XHumanoidTiang
 ```
 
 The default output directory is `outputs/x_humanoid_hand_motion/`.
-Add `--reference-finish` after preparing the optional PBR bundles to record
-the photo-referenced appearance.
+The example uses the materials embedded in the prepared robot assets.
 
 A directory with `__main__.py` can be selected by its directory path. All arguments
 after the path go to the script, including `--help`; an optional `--` separator is

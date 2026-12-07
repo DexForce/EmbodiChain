@@ -906,7 +906,7 @@ X-Humanoid
 ----------
 
 See the :doc:`X-Humanoid model pages </resources/robot/x_humanoid/index>`
-for the required local archives and default control parts.
+for the prepared PBR archives and default control parts.
 
 .. py:class:: embodichain.extensions.robots.XHumanoidTianyi2ProCfg
 
