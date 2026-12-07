@@ -32,8 +32,11 @@ Action/Goal inputs rather than Affordance variation.
 An Atomic Skill using the Antipodal generator requires a GraspValidator cache
 and two configured contact pads. The worker validates proposals on the scaled
 target mesh in an isolated PhysX process and caches object-local TCPs and
-opening widths by hand URDF, mesh and validation settings. An explicit refresh
-regenerates each cache key once per service instance. The standalone host prepares the resolved invocation before compiling it.
+opening widths by hand URDF, mesh and validation settings. The target is
+validated on its simulated collision representation when its binding supplies one
+(`validation_attrs["collision"]`), otherwise on the former 12-hull decomposition;
+labels prepared on that default still resolve through the compatible-key lookup.
+An explicit refresh regenerates each cache key once per service instance. The standalone host prepares the resolved invocation before compiling it.
 Deployment precomputation lowers matching program occurrences and reads the same
 resolved endpoints and final TCP options. Shared affordance queries delegate to
 the supplied geometry generator. Atomic Skills require physical labels when they
