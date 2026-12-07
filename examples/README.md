@@ -27,6 +27,22 @@ with live fluid physics. It requires CUDA and a DexSim build with DFSPH support:
 embodichain run-example sim/demo/franka_dexuni_pour_demo --help
 ```
 
+The [X-Humanoid hand-motion example](sim/motion/x_humanoid_hand_motion.py)
+records a right-hand wave, left wrist turn and two-hand reach with a fixed
+upper-body camera. It writes a 30 fps MP4 and a JSON trajectory with the joint
+names, gesture intervals and radian samples. Prepare the
+[local robot assets](../docs/source/resources/robot/x_humanoid/index.rst)
+and use a DexSim OfflineRT environment with FFmpeg and libx264.
+
+```bash
+embodichain run-example sim/motion/x_humanoid_hand_motion --robot XHumanoidTianyi2Pro
+embodichain run-example sim/motion/x_humanoid_hand_motion --robot XHumanoidTiangong3
+```
+
+The default output directory is `outputs/x_humanoid_hand_motion/`.
+Add `--reference-finish` after preparing the optional PBR bundles to record
+the photo-referenced appearance.
+
 A directory with `__main__.py` can be selected by its directory path. All arguments
 after the path go to the script, including `--help`; an optional `--` separator is
 also accepted. `--list` discovers Python files from the directory without importing

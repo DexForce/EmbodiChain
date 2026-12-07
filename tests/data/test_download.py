@@ -78,6 +78,8 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
             "FrankaRopePads",
             "RoboPartyRP1",
             "RoboPartyRPO",
+            "XHumanoidTianyi2Pro",
+            "XHumanoidTiangong3",
         }:
             assert not hasattr(import_module("embodichain.data.assets." + legacy), name)
             assert not hasattr(assets, name)
@@ -272,6 +274,34 @@ def test_download_by_name_uses_the_same_class_as_path_resolution(
     )
     download.cmd_download(Namespace(all=False, category=None, name=name.lower()))
     assert calls == [(name.lower(), get_data_class(name))]
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    "all_assets,category,expected",
+    [(True, None, "RemoteRobot"), (False, "robot-local", "LocalRobot")],
+)
+def test_download_local_assets_use_an_explicit_selector(
+    monkeypatch: pytest.MonkeyPatch,
+    all_assets: bool,
+    category: str | None,
+    expected: str,
+) -> None:
+    """Local source requirements do not prevent bulk remote downloads."""
+    monkeypatch.setattr(
+        download,
+        "get_registry",
+        lambda: {
+            "robot": [("RemoteRobot", object)],
+            "robot-local": [("LocalRobot", object)],
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        download, "download_asset", lambda name, cls: calls.append(name) or True
+    )
+    download.cmd_download(Namespace(all=all_assets, category=category, name=None))
+    assert calls == [expected]
 
 
 @pytest.mark.no_sim

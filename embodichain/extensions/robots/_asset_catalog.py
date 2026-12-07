@@ -19,6 +19,14 @@
 from __future__ import annotations
 
 ROBOT_ASSETS = {
+    "XHumanoidTianyi2Pro": {
+        "class_path": "embodichain.extensions.robots.x_humanoid.tianyi2_pro.assets:XHumanoidTianyi2Pro",
+        "category": "robot-local",
+    },
+    "XHumanoidTiangong3": {
+        "class_path": "embodichain.extensions.robots.x_humanoid.tiangong3.assets:XHumanoidTiangong3",
+        "category": "robot-local",
+    },
     "FlexivRizon4SMenagerie": {
         "class_path": "embodichain.extensions.robots.flexiv.rizon4s._menagerie_assets:FlexivRizon4SMenagerie",
         "category": "robot",

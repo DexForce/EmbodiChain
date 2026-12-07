@@ -901,3 +901,31 @@ and control groups.
 .. autoclass:: embodichain.extensions.robots.roboparty.rp1.assets.RoboPartyRP1
 
 .. autoclass:: embodichain.extensions.robots.roboparty.rp_hand.assets.RoboPartyRPHand
+
+X-Humanoid
+----------
+
+See the :doc:`X-Humanoid model pages </resources/robot/x_humanoid/index>`
+for the required local archives and default control parts.
+
+.. py:class:: embodichain.extensions.robots.XHumanoidTianyi2ProCfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.XHumanoidTianyi2ProCfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.cfg.XHumanoidTianyi2ProCfg
+
+   Tianyi 2.0 Pro preset with a fixed wheeled base and native wrist FK/IK.
+   Call ``from_dict({})`` to resolve the local archive and build the defaults.
+
+.. py:class:: embodichain.extensions.robots.XHumanoidTiangong3Cfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tiangong3.XHumanoidTiangong3Cfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tiangong3.cfg.XHumanoidTiangong3Cfg
+
+   Tiangong 3.0 V3 preset with a fixed pelvis and per-arm FK/IK at the
+   native TCP frames. Call ``from_dict({})`` to build the defaults.
+
+.. autoclass:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.assets.XHumanoidTianyi2Pro
+
+.. autoclass:: embodichain.extensions.robots.x_humanoid.tiangong3.assets.XHumanoidTiangong3

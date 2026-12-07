@@ -30,7 +30,7 @@ Usage::
     # Download all assets in a category
     embodichain data download --category robot
 
-    # Download everything
+    # Download all remote assets
     embodichain data download --all
 """
 
@@ -161,14 +161,15 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 
 def cmd_download(args: argparse.Namespace) -> None:
-    """Download assets by name, category, or everything."""
+    """Prepare selected assets or download every remote asset."""
     registry = get_registry()
 
     targets: list[tuple[str, type]] = []
 
     if args.all:
-        for assets in registry.values():
-            targets.extend(assets)
+        for category, assets in registry.items():
+            if category != "robot-local":
+                targets.extend(assets)
     elif args.category:
         assets = registry.get(args.category)
         if assets is None:
@@ -213,7 +214,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     """
     parser = argparse.ArgumentParser(
         prog="embodichain data",
-        description="Pre-download EmbodiChain data assets from HuggingFace.",
+        description="Download or prepare EmbodiChain data assets.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -235,7 +236,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Download all assets in a category.",
     )
     dl_group.add_argument(
-        "--all", action="store_true", help="Download every registered asset."
+        "--all", action="store_true", help="Download every registered remote asset."
     )
 
     args = parser.parse_args(argv)
