@@ -108,6 +108,17 @@ class SimReadyProcessorConfig:
     use_vlm_rest_pose: bool = False  # Bake a reviewed rest pose for a new edit asset.
 
 
+def _finite_float(value: object) -> float | None:
+    """Return a finite number from a model answer, or None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 class SimReadyProcessor:
     """Create SimReady GLBs and layouts for scene objects."""
 
@@ -172,10 +183,11 @@ class SimReadyProcessor:
         """Give each rigid asset the mass and friction its description implies.
 
         The Asset Engine's ``asset_physics`` annotation reads the description;
-        its mass and friction replace the light default. Contact offsets,
-        restitution and solver iterations keep the values set for settling. An
-        asset without a usable estimate keeps the default, and every outcome is
-        recorded in ``asset_physics.json`` beside the other SimReady debug data.
+        its mass, and its friction when it gives one, replace the light default.
+        Contact offsets, restitution and solver iterations keep the values set
+        for settling. An asset without a usable mass keeps the default, and
+        every outcome is recorded in ``asset_physics.json`` beside the other
+        SimReady debug data.
         """
         services = getattr(self.vlm_client, "services", None)
         records: dict[str, dict[str, object]] = {}
@@ -200,35 +212,32 @@ class SimReadyProcessor:
             except (ServiceError, ValueError, KeyError, TypeError) as error:
                 record["reason"] = f"{type(error).__name__}: {error}"[:300]
                 continue
+            # The asset is simulated as a rigid body whatever mode the model
+            # chose; a soft loaf or a lidded box still has a usable mass.
             properties = estimate["properties"]
-            values = {
-                name: properties.get(name)
-                for name in ("mass", "static_friction", "dynamic_friction")
+            mass = _finite_float(properties.get("mass"))
+            frictions = {
+                name: _finite_float(properties.get(name))
+                for name in ("static_friction", "dynamic_friction")
             }
-            if (
-                estimate["mode"] != "rigid"
-                or not all(
-                    isinstance(value, float) and math.isfinite(value) and value >= 0.0
-                    for value in values.values()
-                )
-                or values["mass"] <= 0.0
-            ):
-                record["reason"] = f"unusable {estimate['mode']} estimate {values}"
+            if mass is None or mass <= 0.0:
+                record["reason"] = f"no usable mass in the {estimate['mode']} estimate"
                 continue
             attrs = deepcopy(physics.attrs)
-            attrs["mass_props"] = {
-                **attrs.get("mass_props", {}),
-                "mass": values["mass"],
-            }
-            attrs["material_props"] = {
-                **attrs.get("material_props", {}),
-                "static_friction": values["static_friction"],
-                "dynamic_friction": values["dynamic_friction"],
-            }
-            asset.physics = replace(physics, attrs=attrs)
+            attrs["mass_props"] = {**attrs.get("mass_props", {}), "mass": mass}
             record.update(
-                source="estimated", confidence=estimate["confidence"], **values
+                source="estimated",
+                mode=estimate["mode"],
+                confidence=estimate["confidence"],
+                mass=mass,
             )
+            if all(value is not None and value >= 0.0 for value in frictions.values()):
+                attrs["material_props"] = {
+                    **attrs.get("material_props", {}),
+                    **frictions,
+                }
+                record.update(frictions)
+            asset.physics = replace(physics, attrs=attrs)
         if not records:
             return
         debug_root = (

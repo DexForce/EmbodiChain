@@ -389,7 +389,7 @@ def test_uniform_scale_uses_the_z_up_tabletop_footprint(tmp_path: Path) -> None:
     assert scale == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("outcome", ["estimated", "failed", "no_services"])
+@pytest.mark.parametrize("outcome", ["estimated", "soft", "failed", "no_services"])
 def test_simready_assets_take_the_mass_and_friction_their_description_implies(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
 ) -> None:
@@ -415,6 +415,9 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         assert description == asset.description
         if outcome == "failed":
             raise ServiceTransportError("model service unreachable")
+        if outcome == "soft":
+            # A softbody answer has a mass but no rigid friction.
+            return {"mode": "softbody", "properties": {"mass": 0.6}, "confidence": 0.5}
         return {
             "mode": "rigid",
             "properties": {
@@ -449,6 +452,11 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         # The settling restitution stays; only mass and friction change.
         assert attrs["material_props"]["restitution"] == pytest.approx(0.01)
         assert record["source"] == "estimated"
+    elif outcome == "soft":
+        # The asset is simulated as rigid: the mass is used, friction stays.
+        assert attrs["mass_props"]["mass"] == pytest.approx(0.6)
+        assert "static_friction" not in attrs["material_props"]
+        assert record["source"] == "estimated" and record["mode"] == "softbody"
     else:
         assert attrs["mass_props"]["mass"] == pytest.approx(0.01)
         assert "static_friction" not in attrs["material_props"]
