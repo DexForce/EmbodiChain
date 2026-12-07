@@ -2372,8 +2372,15 @@ class ExecutionSession:
         )
 
     def _collision_world_change_mask(self, plan: SkillPlan) -> torch.Tensor:
-        """Detect collision revisions newer than the active action plan."""
-        if not plan.collision_world_sensitive:
+        """Detect collision revisions newer than the active action plan.
+
+        A replan restarts the action at its first segment. Once a phase-effect
+        gate has released a later segment, restarting would undo the physical
+        effect the gate verified, such as reopening a closed grasp, so the
+        remaining segments are no longer replanned for a changed collision
+        world.
+        """
+        if not plan.collision_world_sensitive or self._satisfied_phase_effect_gates:
             return torch.zeros_like(self._eligible)
         current = torch.tensor(
             self._context.scene.collision_world_revisions(

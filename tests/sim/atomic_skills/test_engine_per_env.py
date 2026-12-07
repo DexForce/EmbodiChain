@@ -2104,6 +2104,50 @@ def test_collision_world_exhaustion_only_disables_changed_environment() -> None:
     assert tick.command.active_mask.tolist() == [True, False]
 
 
+def test_collision_world_change_after_a_released_gate_does_not_restart_the_action() -> (
+    None
+):
+    engine, _ = _engine()
+    generator = engine.motion_generator
+    generator.supports_dynamic_collision_world = True
+    generator.bind_collision_world.side_effect = (
+        lambda options, *, obstacle_poses: options or PlanOptions()
+    )
+    action = PhaseGateAction()
+    engine.register(action)
+    invocation = replace(
+        _invocation(engine, skill_id=PhaseGateAction.skill_id, strategy="motion_gen"),
+        phase_effect_gates=(
+            PhaseEffectGateRequirement(gate_id="physical_ready", segment_name="commit"),
+        ),
+    )
+    qpos = torch.zeros(1, 2)
+    initial = _collision_context(0.0, qpos, torch.tensor([0.4]), (0,))
+    session = engine.start((invocation,), initial)
+    session.tick(initial)
+    boundary = session.tick(_collision_context(0.1, qpos, torch.tensor([0.4]), (0,)))
+    request = boundary.pending_phase_effect_gate
+    assert request is not None
+    session.tick(
+        _collision_context(0.2, torch.full((1, 2), 0.1), torch.tensor([0.4]), (0,)),
+        phase_effect_gate_result=_phase_gate_result(
+            request,
+            success_mask=torch.tensor([True]),
+            failure_mask=torch.tensor([False]),
+        ),
+    )
+
+    moved = session.tick(
+        _collision_context(0.3, torch.full((1, 2), 0.2), torch.tensor([0.6]), (1,))
+    )
+
+    kinds = {event.kind for event in moved.events}
+    assert ExecutionEventKind.COLLISION_WORLD_CHANGED not in kinds
+    assert ExecutionEventKind.REPLANNED not in kinds
+    assert action.plan_count == 1
+    assert moved.status is ExecutionStatus.COMPLETED
+
+
 def test_dynamic_collision_off_skips_binding_and_revision_recovery() -> None:
     engine, action = _engine()
     generator = engine.motion_generator
