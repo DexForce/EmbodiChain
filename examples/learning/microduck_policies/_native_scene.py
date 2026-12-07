@@ -275,7 +275,7 @@ class NativeScene:
         self.previous_torque.fill(0.0)
         self.refresh()
 
-    def _bam_torque(self, target: np.ndarray) -> np.ndarray:
+    def _bam_torque(self, target: np.ndarray, motor_dt: float) -> np.ndarray:
         motor = self.motor
         data = self.data
         actuator = motor.actuator
@@ -288,7 +288,7 @@ class NativeScene:
         )
         try:
             scaled_vel = self.velocity_scale * qvel
-            command = actuator.compute_control(target, q, scaled_vel, self.dt)
+            command = actuator.compute_control(target, q, scaled_vel, motor_dt)
             torque = actuator.compute_torque(command, True, q, scaled_vel)
         finally:
             actuator.vin = nominal
@@ -316,15 +316,14 @@ class NativeScene:
         return torque
 
     def advance(self, target: np.ndarray, steps: int = 1) -> None:
-        """Apply direct controls before stepping the native World."""
+        """Hold one actuator command across the native physics steps."""
         if self.motor is None:
-            self.control.assign(np.asarray(target, dtype=np.float32))
-            self.sim.update(step=steps, render_final_step=False)
+            control = np.asarray(target, dtype=np.float32)
         else:
-            for _ in range(steps):
-                self._ctrl_buffer[:] = self._bam_torque(target)
-                self.control.assign(self._ctrl_buffer)
-                self.sim.update(step=1, render_final_step=False)
+            self._ctrl_buffer[:] = self._bam_torque(target, self.dt * steps)
+            control = self._ctrl_buffer
+        self.control.assign(control)
+        self.sim.update(step=steps, render_final_step=False)
 
     def refresh(self) -> None:
         """Publish a native state to source-order sensors and rendering without integrating it."""

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from examples.learning.microduck_policies import _catalog
 from examples.learning.microduck_policies._catalog import download, require_download
 
 
@@ -52,3 +53,20 @@ def test_incorrect_download_keeps_cached_file(tmp_path: Path) -> None:
         download(source.as_uri(), local, sha256(b"expected response").hexdigest())
 
     assert local.read_bytes() == b"previous bytes"
+
+
+def test_community_actors_with_shared_filenames_cache_independently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def record_digest(url: str, path: Path, digest: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(digest)
+        return path
+
+    monkeypatch.setattr(_catalog, "download", record_digest)
+    actors = [
+        _catalog.REPLAYS[name] for name in ("long-jump", "backflip", "basketball")
+    ]
+    paths = [_catalog.actor_path(tmp_path, actor, prepare=True) for actor in actors]
+
+    assert [path.read_text() for path in paths] == [actor.sha256 for actor in actors]
