@@ -2638,6 +2638,7 @@ def test_place_can_keep_observed_object_orientation_at_target() -> None:
     target = drop.to_matrix().repeat(2, 1, 1)
     target[:, :3, :3] = cube_pose[:, :3, :3]
     torch.testing.assert_close(goal.xpos, torch.bmm(target, object_to_eef))
+    assert goal.supports == ()
 
 
 def test_relation_place_composes_late_target_with_verified_transform() -> None:
@@ -2668,6 +2669,8 @@ def test_relation_place_composes_late_target_with_verified_transform() -> None:
     assert type(goal.xpos) is SceneEntityPose
     assert goal.xpos.entity_id == "table_top"
     torch.testing.assert_close(goal.xpos.relative_pose, object_to_eef)
+    # The pose refers to the support affordance; the table itself is set on.
+    assert goal.supports == ("table",)
 
 
 def test_place_rejects_wrong_or_inactive_verified_holder() -> None:

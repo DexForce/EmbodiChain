@@ -113,6 +113,13 @@ class PlaceGoal:
     reference stays an obstacle; see :attr:`MotionPolicy.exclude_touched_obstacles`.
     """
 
+    supports: tuple[str, ...] = field(default=(), kw_only=True)
+    """Scene entities the released object is set on or into.
+
+    They move as the object lands on them, so like the held object they count
+    as touched; see :attr:`MotionPolicy.exclude_touched_obstacles`.
+    """
+
     def __post_init__(self) -> None:
         validate_pose_goal(self.xpos, "xpos", allow_waypoints=True)
         if self.tcp_symmetry not in ("none", "z_roll_180"):
@@ -124,6 +131,10 @@ class PlaceGoal:
             isinstance(entity_id, str) and entity_id for entity_id in self.keep_clear
         ):
             raise TypeError("keep_clear must be a tuple of non-empty entity IDs.")
+        if type(self.supports) is not tuple or not all(
+            isinstance(entity_id, str) and entity_id for entity_id in self.supports
+        ):
+            raise TypeError("supports must be a tuple of non-empty entity IDs.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)

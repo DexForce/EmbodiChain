@@ -1026,10 +1026,12 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
     ) -> set[str]:
         """Return the scene entities this invocation may touch.
 
-        These are the objects its endpoints hold, the goal's object and the
-        entities its goal refers to, without those the goal must keep clear of.
+        These are the objects its endpoints hold, the goal's object, the
+        entities its goal refers to or sets the object on, without those the
+        goal must keep clear of.
         """
         touched = set(self._scene_dependencies(request))
+        touched.update(getattr(request.goal, "supports", ()))
         goal_object = getattr(
             getattr(request.goal, "semantics", None), "entity_id", None
         )

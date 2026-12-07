@@ -1951,12 +1951,13 @@ def test_touched_obstacles_are_left_out_only_on_request() -> None:
     request = _Request(
         binding=SimpleNamespace(endpoints=(endpoint,)),
         motion_policy=_Policy(exclude_touched_obstacles=True),
-        goal=SimpleNamespace(keep_clear=("pot",)),
+        goal=SimpleNamespace(keep_clear=("pot",), supports=("cup",)),
     )
 
     AtomicSkill._prepare_request(skill, request, context)
-    # The held can and the box the goal refers to; the pot stays clear.
-    assert bound[-1]["disabled_obstacles"] == ("box", "can")
+    # The held can, the box the goal refers to and the cup it is set on; the
+    # pot stays clear.
+    assert bound[-1]["disabled_obstacles"] == ("box", "can", "cup")
     assert "fallback" not in bound[-1]
 
     AtomicSkill._prepare_request(

@@ -2327,9 +2327,28 @@ class SemanticCallCompiler:
             context,
         )
         return SemanticLowering(
-            goal=PlaceGoal(xpos=xpos),
+            goal=PlaceGoal(xpos=xpos, supports=self._destination_owners(analyzed)),
             skill_options=option_template,
         )
+
+    def _destination_owners(self, analyzed: AnalyzedSemanticCall) -> tuple[str, ...]:
+        """Return the entities a relation placement sets its object on or into.
+
+        These are the owners of the destination affordance: the support or
+        container object, and for a link destination its articulation.
+        """
+        affordance_ref = analyzed.bound.linked.affordances.get("destination")
+        if affordance_ref is None:
+            return ()
+        registry = self._integration.scene_registry
+        owners: list[str] = []
+        parent = registry.lookup(
+            affordance_ref, expected_type=SceneAffordanceRef
+        ).parent
+        while parent is not None and parent.entity_id not in owners:
+            owners.append(parent.entity_id)
+            parent = registry.lookup(parent).parent
+        return tuple(owners)
 
     def _lower_handover(
         self,
