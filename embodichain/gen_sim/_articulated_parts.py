@@ -384,12 +384,31 @@ def _press_motion(
     return None
 
 
+def _joint_offsets(motion: dict[str, Any]) -> Any:
+    """Return joint positions reachable from the default state, relative to it.
+
+    The runtime resets a joint to zero clamped into its limits, so a part moves
+    from there toward either limit: one row per limit for a slide, 91 sampled
+    angles in radians for a hinge.
+    """
+    import numpy as np
+
+    lower, upper = motion["lower"], motion["upper"]
+    start = min(max(0.0, lower), upper)
+    if motion["prismatic"]:
+        return np.array([lower - start, upper - start])
+    return np.radians(np.linspace(lower, upper, 91) - start)
+
+
 def _press_moves(motion: dict[str, Any], points: Any, direction: Any) -> Any:
     """Return how far points move along ``direction`` through the joint range.
 
+    The motion is measured from the default joint state toward each limit, so
+    a part resting on a stop moves no distance into it.
+
     Returns:
-        An ``(angles, points)`` array: one row for a prismatic stroke, one per
-        sampled hinge angle from the default joint state.
+        An ``(offsets, points)`` array: one row per slide limit or per sampled
+        hinge angle.
     """
     import numpy as np
     from scipy.spatial.transform import Rotation
@@ -397,14 +416,11 @@ def _press_moves(motion: dict[str, Any], points: Any, direction: Any) -> Any:
     points = np.asarray(points, dtype=float)
     direction = np.asarray(direction, dtype=float)
     axis = motion["axis"]
+    offsets = _joint_offsets(motion)
     if motion["prismatic"]:
-        stroke = (
-            abs(motion["upper"] - motion["lower"])
-            * float(np.linalg.norm(motion["scale"] * axis))
-            * abs(float(axis @ direction))
-        )
-        return np.full((1, len(points)), stroke)
-    angles = np.radians(np.linspace(motion["lower"], motion["upper"], 91))
+        along = float((motion["scale"] * axis) @ direction)
+        return np.repeat((offsets * along)[:, None], len(points), axis=1)
+    angles = offsets
     rotations = Rotation.from_rotvec(angles[:, None] * axis).as_matrix()
     relative = points - motion["origin"]
     moved = np.einsum("aij,nj->ani", rotations, relative) - relative
@@ -552,7 +568,7 @@ def _press_from_side(
         if motion["prismatic"]:
             alignment = abs(float(motion["axis"] @ direction))
         else:
-            angles = np.radians(np.linspace(motion["lower"], motion["upper"], 91))
+            angles = _joint_offsets(motion)
             step = _press_moves(motion, point[None], direction)[:, 0].argmax()
             moved = Rotation.from_rotvec(angles[step] * motion["axis"]).as_matrix() @ (
                 point - motion["origin"]

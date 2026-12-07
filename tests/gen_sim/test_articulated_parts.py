@@ -210,6 +210,10 @@ def test_press_point_and_travel_follow_the_runtime_body_frame(tmp_path: Path) ->
     assert _press_travel(lid, tmp_path, "part", position, axis) == pytest.approx(down)
     _write_press_device(tmp_path / "lid.usda", "revolute", 0.0, 30.0)
     assert _press_travel(lid, tmp_path, "part", position, axis) == 0.0
+    # A button resting on its lower stop only rises: pressed down it moves no
+    # distance, although its stroke is 4 mm.
+    _write_press_device(tmp_path / "button.usda", "prismatic", 0.0, 0.004)
+    assert _press_travel(entry, tmp_path, "part", position, axis) == 0.0
 
 
 def test_press_pushes_a_part_toward_its_mount_where_it_gives_way(
@@ -348,3 +352,44 @@ def test_press_along_a_stated_direction_ignores_pushes_across_it(
     _write_press_device(tmp_path / "lid.usda", "revolute", 0.0, 30.0)
     lid = {"fpath": "lid.usda", "init_pos": [0.2, 0.0, 0.75]}
     assert _press_from_side(lid, tmp_path, "part", down) is None
+
+
+def _write_two_key_pad(path: Path) -> None:
+    """Write a 10 cm base with two 2 cm keys that each sink 4 mm along Z."""
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    root = UsdGeom.Xform.Define(stage, "/pad")
+    stage.SetDefaultPrim(root.GetPrim())
+    UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
+    for name, translation, extents, centre in (
+        ("base", [0.0, 0.0, 0.0], [0.1, 0.1, 0.04], [0.0, 0.0, 0.02]),
+        ("left_key", [-0.025, 0.0, 0.04], [0.02, 0.02, 0.01], [0.0, 0.0, 0.005]),
+        ("right_key", [0.025, 0.0, 0.04], [0.02, 0.02, 0.01], [0.0, 0.0, 0.005]),
+    ):
+        xform = UsdGeom.Xform.Define(stage, f"/pad/{name}")
+        xform.AddTranslateOp().Set(Gf.Vec3d(*translation))
+        UsdPhysics.RigidBodyAPI.Apply(xform.GetPrim())
+        shape = trimesh.creation.box(
+            extents, trimesh.transformations.translation_matrix(centre)
+        )
+        mesh = UsdGeom.Mesh.Define(stage, f"/pad/{name}/collision")
+        mesh.CreatePointsAttr([Gf.Vec3f(*point) for point in shape.vertices])
+        mesh.CreateFaceVertexCountsAttr([3] * len(shape.faces))
+        mesh.CreateFaceVertexIndicesAttr([int(i) for i in shape.faces.flatten()])
+        UsdPhysics.CollisionAPI.Apply(mesh.GetPrim()).CreateCollisionEnabledAttr(True)
+        if name == "base":
+            continue
+        joint = UsdPhysics.PrismaticJoint.Define(stage, f"/pad/{name}_joint")
+        joint.CreateAxisAttr("Z")
+        joint.CreateBody0Rel().SetTargets(["/pad/base"])
+        joint.CreateBody1Rel().SetTargets([f"/pad/{name}"])
+        joint.CreateLocalPos0Attr(Gf.Vec3f(*translation))
+        joint.CreateLocalRot0Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+        joint.CreateLocalPos1Attr(Gf.Vec3f(0.0, 0.0, 0.0))
+        joint.CreateLocalRot1Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+        joint.CreateLowerLimitAttr(-0.004)
+        joint.CreateUpperLimitAttr(0.0)
+    stage.GetRootLayer().Save()
