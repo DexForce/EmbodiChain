@@ -18,12 +18,10 @@
 
 from __future__ import annotations
 
-import importlib.util
 import math
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import ModuleType
 
 import numpy as np
 from dexsim.kit.motion_policy.types import (
@@ -34,24 +32,8 @@ from dexsim.kit.motion_policy.types import (
     RobotDescription,
 )
 
-from ._catalog import Replay
+from ._catalog import JOINTS, Replay, load_script
 
-JOINTS = (
-    "left_hip_yaw",
-    "left_hip_roll",
-    "left_hip_pitch",
-    "left_knee",
-    "left_ankle",
-    "neck_pitch",
-    "head_pitch",
-    "head_yaw",
-    "head_roll",
-    "right_hip_yaw",
-    "right_hip_roll",
-    "right_hip_pitch",
-    "right_knee",
-    "right_ankle",
-)
 HOME = np.array(
     [
         0,
@@ -215,16 +197,6 @@ class Recorder:
                 raise RuntimeError("ffmpeg failed to encode the MicroDuck replay")
 
 
-def load_script(path: Path) -> ModuleType:
-    """Load one pinned upstream rehearsal helper by its file path."""
-    spec = importlib.util.spec_from_file_location("_microduck_upstream_rehearsal", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def command_at(motion: str, seconds: float) -> tuple[np.ndarray, bool]:
     """Return the 13 command values and whether to use the gait handoff."""
     command = np.zeros(13, dtype=np.float32)
@@ -281,12 +253,16 @@ class Rehearsal:
         self.replay = replay
         self.seed = seed
         self.native = None
-        self.physics_dt = 0.005
-        self.decimation = round(1 / CONTROL_HZ / self.physics_dt)
+        # Keep the wheel contact integration finer during the crouch transition.
+        self.physics_substeps = 2 if replay.motion == "roller-crouch" else 1
+        self.physics_dt = 0.005 / self.physics_substeps
+        self.decimation = round(
+            1 / CONTROL_HZ / (self.physics_dt * self.physics_substeps)
+        )
         self.policy_context = PolicyContext(
             RobotDescription(JOINTS, ("trunk_base",), "trunk_base"),
             self.physics_dt,
-            self.decimation,
+            self.decimation * self.physics_substeps,
             1 / CONTROL_HZ,
         )
         self.scale = (
@@ -323,7 +299,7 @@ class Rehearsal:
                     helper.load_mujoco_with_bam(
                         str(scene),
                         motor,
-                        self.physics_dt,
+                        self.physics_dt * self.physics_substeps,
                         0.1,
                         helper.BAM_VIN_MIN,
                         **kwargs,
@@ -487,7 +463,7 @@ class Rehearsal:
         self.mj.mj_forward(self.model, self.data)
         if self.motor:
             self.motor.reset(self.data.qpos)
-            self.motor.last_ts = -self.physics_dt
+            self.motor.last_ts = -self.physics_dt * self.physics_substeps
         else:
             self.data.ctrl[self.indices] = HOME
         if self.delay:
@@ -518,7 +494,7 @@ class Rehearsal:
             self.step_count,
             self.step_count / CONTROL_HZ,
             float(self.data.time),
-            self.step_count * self.decimation,
+            self.step_count * self.policy_context.sim_steps_per_control,
             observation=obs,
             task_state={"fallback": fallback},
         )
@@ -538,7 +514,7 @@ class Rehearsal:
                 if self.delay:
                     self.delay.command = target
                     self.delay.apply(self.motor)
-                self.native.advance(self.motor.q_target)
+                self.native.advance(self.motor.q_target, self.physics_substeps)
         self.native.refresh()
         self.step_count += 1
         elapsed = self.step_count / CONTROL_HZ - 0.45

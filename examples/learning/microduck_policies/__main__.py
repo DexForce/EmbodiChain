@@ -28,10 +28,12 @@ import sys
 import traceback
 
 from ._catalog import (
-    POLLEN_REV,
+    SOURCE_BRANCHES,
     REPLAYS,
     actor_path,
     fallback_for,
+    fixture_path,
+    require_download,
     source_path,
 )
 
@@ -41,14 +43,33 @@ DEFAULT_CACHE = Path.home() / ".cache/embodichain/examples/microduck_policies"
 
 def _run_case(args: argparse.Namespace, name: str) -> None:
     replay = REPLAYS[name]
-    fallback = fallback_for(replay)
-    source = source_path(args.cache, "pollen", prepare=args.prepare)
+    source_name = {"community": "playground", "hd": "hd"}.get(replay.group, "pollen")
+    default_seed = {"basketball": 101, "long-jump": 43}.get(name, 28)
+    seed = default_seed if args.seed is None else args.seed
+    duration = replay.seconds if args.duration is None else args.duration
+    if replay.group == "318" and args.checkpoint is None:
+        raise ValueError(
+            "The 318 Lab jump requires an explicitly supplied --checkpoint."
+        )
+    source = source_path(args.cache, source_name, prepare=args.prepare)
     bam = source_path(args.cache, "bam", prepare=args.prepare)
-    checkpoint = actor_path(args.cache, replay, prepare=args.prepare)
+    checkpoint = (
+        require_download(args.checkpoint.expanduser(), replay.sha256)
+        if args.checkpoint is not None
+        else actor_path(args.cache, replay, prepare=args.prepare)
+    )
+    fallback = fallback_for(replay)
     standby = (
         None
         if fallback is None
         else actor_path(args.cache, fallback, prepare=args.prepare)
+    )
+    fixture = (
+        fixture_path(
+            name, source, args.cache, replay.seconds, seed, prepare=args.prepare
+        )
+        if replay.group == "community"
+        else None
     )
     if args.prepare:
         print(f"Prepared {name} in {args.cache}")
@@ -67,11 +88,19 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
         os.environ.setdefault("MUJOCO_GL", "egl")
     sys.path[:0] = [str(source / "src"), str(bam)]
 
-    seed = 28 if args.seed is None else args.seed
     actor = OnnxActor(checkpoint, standby)
-    host = Rehearsal(
-        replay, source, video, seed, position_drives=replay.motion == "sit"
-    )
+    if fixture is not None:
+        from ._fixture import NativeFixtureReplay
+
+        host = NativeFixtureReplay(name, replay, fixture, video, seed=seed)
+    else:
+        host = Rehearsal(
+            replay,
+            source,
+            video,
+            seed,
+            position_drives=replay.group == "official" and replay.motion == "sit",
+        )
     with create_motion_policy_evaluator(
         options=RunOptions(headless=True),
         adapter=actor,
@@ -83,7 +112,6 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
                 from ._scene_trace import SceneTrace
 
                 recorder = SceneTrace(host)
-            duration = replay.seconds if args.duration is None else args.duration
             result = evaluator.run(
                 round(duration * CONTROL_HZ),
                 input_provider=recorder.observe if recorder is not None else None,
@@ -95,13 +123,17 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
                 raise RuntimeError(
                     "The DexUni World clock did not match the policy rollout"
                 )
+            if not math.isclose(
+                host.native.data.time, sim.simulation_time, abs_tol=1e-7
+            ):
+                raise RuntimeError("The DexUni rigid solver reset during the rollout")
             report = {
                 "policy": name,
                 "backend": result.physics_backend,
                 "provenance": {
                     "actor_url": replay.url,
                     "actor_sha256": replay.sha256,
-                    "source_revision": POLLEN_REV,
+                    "source_revision": SOURCE_BRANCHES[source_name][1],
                     "seed": seed,
                     "solver": "dexuni",
                     "dispatch": host.native.dispatch,
@@ -114,6 +146,8 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
                 "metrics": dict(result.metrics),
                 "video": None if video is None else str(video),
             }
+            if fixture is not None:
+                report["provenance"]["scene_fixture"] = str(fixture)
             if recorder is not None:
                 recorder.observe(evaluator.current_frame)
                 trace_path = args.output / "traces" / f"{name}.npz"
@@ -133,7 +167,9 @@ def _batch(args: argparse.Namespace) -> None:
     logs.mkdir(parents=True, exist_ok=True)
     rows = []
     failed = False
-    for name in REPLAYS:
+    for name, replay in REPLAYS.items():
+        if replay.group == "318":
+            continue
         command = [
             sys.executable,
             "-m",
@@ -199,12 +235,18 @@ def main() -> None:
     )
     parser.add_argument("--duration", type=float)
     parser.add_argument("--seed", type=int)
+    parser.add_argument(
+        "--checkpoint", type=Path, help="Supply a local ONNX with the catalog digest"
+    )
     args = parser.parse_args()
     if args.duration is not None and not 0.02 <= args.duration < float("inf"):
         parser.error("--duration must be finite and contain a 20 ms control step")
+    if args.checkpoint is not None and args.policy is None:
+        parser.error("--checkpoint requires one --policy")
     if args.list:
         for name, replay in REPLAYS.items():
-            print(f"{name:24s} {replay.group:10s} {replay.motion}")
+            local = " (local ONNX)" if replay.group == "318" else ""
+            print(f"{name:24s} {replay.group:10s} {replay.motion}{local}")
         return
     args.cache, args.output = (
         args.cache.expanduser().resolve(),
@@ -213,8 +255,9 @@ def main() -> None:
     if args.policy:
         _run_case(args, args.policy)
     elif args.prepare:
-        for name in REPLAYS:
-            _run_case(args, name)
+        for name, replay in REPLAYS.items():
+            if replay.group != "318":
+                _run_case(args, name)
     else:
         _batch(args)
 
