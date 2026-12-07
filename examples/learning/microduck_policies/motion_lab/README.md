@@ -31,7 +31,8 @@ SDL_VIDEODRIVER=dummy embodichain run-example learning/microduck_policies/motion
 
 Use `--h1-assets` to supply a local texture directory and `--layout` to
 select a different venue plan. `--still 0.36 --wide` captures an establishing
-shot. The optional render step uses DexSim OfflineRT and a supported NVIDIA
+shot. For a local trace, use its policy ID and optionally pass a bay from
+the layout, such as `--policy backflip --bay air`. The optional render step uses DexSim OfflineRT and a supported NVIDIA
 GPU. The policy preparation and headless DexUni replay use the base example.
 
 The pose archive and the local geometry sidecar are distinct files. The

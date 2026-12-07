@@ -166,13 +166,24 @@ class Surface:
         )
 
 
+def _lettering_font(
+    filename: str, size: int
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for candidate in (str(FONTS / filename), "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(candidate, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
 def _lettering(path: Path, title: str, accent: str) -> None:
     """Author the wayfinding plaque texture for this bay."""
     image = Image.new("RGB", (1536, 402), "#253139")
     draw = ImageDraw.Draw(image)
     white, sub = "#f1eedf", "#b2c1bd"
-    face = ImageFont.truetype(str(FONTS / "NimbusSansNarrow-Bold.otf"), 127)
-    small = ImageFont.truetype(str(FONTS / "NimbusSans-Bold.otf"), 46)
+    face = _lettering_font("NimbusSansNarrow-Bold.otf", 127)
+    small = _lettering_font("NimbusSans-Bold.otf", 46)
     draw.rectangle((0, 0, 12, 401), fill="#" + accent)
     draw.text((73, 47), "MICRODUCK  /  MOTION LAB", font=small, fill=sub)
     draw.text((74, 125), title, font=face, fill=white)

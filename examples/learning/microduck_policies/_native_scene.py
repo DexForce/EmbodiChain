@@ -29,6 +29,7 @@ from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 
 def _solver_name(label: str) -> str:
@@ -59,6 +60,7 @@ class NativeScene:
             SimulationManagerCfg(
                 device="cpu",
                 headless=True,
+                visualization=VisualizationCfg(backend="none"),
                 enable_ground_plane=False,
                 startup_summary="off",
                 num_envs=1,

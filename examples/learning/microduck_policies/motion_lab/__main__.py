@@ -23,6 +23,7 @@ from hashlib import file_digest
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -36,6 +37,7 @@ from embodichain.lab.sim.cfg import DLSSCfg, DenoisingCfg, RenderCfg, VisualObje
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 from .._catalog import REPLAYS, require_download
 from ._assets import DEFAULT_CACHE, resources
@@ -236,8 +238,17 @@ def render(args: argparse.Namespace) -> None:
     if (textures / "cinema_assets").is_dir():
         textures = textures / "cinema_assets"
     layout = load_layout(args.layout)
-    motion = REPLAYS[args.policy].motion
-    (zone,) = (k for k, v in layout["zones"].items() if motion in v["motions"])
+    zones = layout["zones"]
+    zone = args.bay
+    if zone is None:
+        replay = REPLAYS.get(args.policy)
+        motion = replay.motion if replay is not None else args.policy
+        matches = [name for name, bay in zones.items() if motion in bay["motions"]]
+        if len(matches) != 1:
+            raise ValueError(f"Choose a --bay for {args.policy}: {', '.join(zones)}")
+        (zone,) = matches
+    elif zone not in zones:
+        raise ValueError(f"Unknown bay {zone!r}; choose from: {', '.join(zones)}")
     source = args.traces / f"{args.policy}.npz"
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -279,6 +290,7 @@ def render(args: argparse.Namespace) -> None:
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=True,
+            visualization=VisualizationCfg(backend="none"),
             device="cpu",
             startup_summary="off",
             robot_ik_gizmo=None,
@@ -291,13 +303,16 @@ def render(args: argparse.Namespace) -> None:
             scratch = Path(scratch_dir)
             add_venue(sim, layout, zone, textures, scratch)
             objects = []
+            textures_by_key = {}
             for i, row in enumerate(meta["parts"]):
                 texture = None
                 key = row.get("texture")
                 if key and key in geometry:
-                    texture = scratch / (key + ".png")
-                    if not texture.is_file():
+                    if key not in textures_by_key:
+                        texture = scratch / f"replay_texture_{i:03d}.png"
                         Image.fromarray(geometry[key]).save(texture)
+                        textures_by_key[key] = texture
+                    texture = textures_by_key[key]
                 shape, scale = _shape(row, _material(row, texture), geometry)
                 objects.append(
                     sim.add_visual_object(
@@ -463,7 +478,8 @@ def render(args: argparse.Namespace) -> None:
 def main() -> None:
     """Run one preset camera through a native policy's recorded timeline."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy", choices=REPLAYS)
+    parser.add_argument("--policy", help="Policy ID stored in the trace")
+    parser.add_argument("--bay", help="Override the bay selected for the policy")
     parser.add_argument("--traces", type=Path)
     parser.add_argument("--h1-assets", type=Path)
     parser.add_argument("--assets-cache", type=Path, default=DEFAULT_CACHE)
@@ -490,6 +506,8 @@ def main() -> None:
         return
     if args.policy is None or args.traces is None:
         parser.error("--policy and --traces are required to render")
+    if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.policy) is None:
+        parser.error("--policy must be a lowercase policy ID")
     if min(args.width, args.height, args.spp) <= 0 or args.width % 2 or args.height % 2:
         parser.error("Use positive even image dimensions and a positive sample count")
     cuts = [x for x in (args.still, args.start, args.stop) if x is not None]
