@@ -1564,8 +1564,14 @@ def _bind_deployment(
         ).as_matrix()
 
     def footprint_xy(entity: str) -> list[float]:
-        """Planar centre of an object's footprint at its scene pose."""
-        points = _world_vertices(entries[bindings["objects"][entity]], export)
+        """Planar centre of an object's footprint at its scene pose.
+
+        An articulation export carries no rigid mesh; its root position is used.
+        """
+        entry = entries[bindings["objects"][entity]]
+        if "shape" not in entry:
+            return [float(value) for value in entry["init_pos"][:2]]
+        points = _world_vertices(entry, export)
         return [
             float(value)
             for value in (points[:, :2].min(axis=0) + points[:, :2].max(axis=0)) / 2
