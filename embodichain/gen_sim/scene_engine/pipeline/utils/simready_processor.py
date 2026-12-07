@@ -19,13 +19,17 @@ from __future__ import annotations
 
 __all__: list[str] = []
 
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+import json
+import math
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 import trimesh
 
+from embodichain.gen_sim.asset_engine.parser._physics_inference import infer_physics
 from embodichain.gen_sim.scene_engine.core.scene import Scene
 from embodichain.gen_sim.scene_engine.core.scene_object import (
     ObjectPhysics,
@@ -46,6 +50,7 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.scene_layout_utils import (
     y_up_to_z_up_matrix,
 )
 from embodichain.gen_sim.services.compat import VisionClient
+from embodichain.gen_sim.services.errors import ServiceError
 from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor_utils import (
     DEFAULT_NEEDED_LAYOUT,
     compute_uniform_xy_scale_for_target,
@@ -159,8 +164,80 @@ class SimReadyProcessor:
                 raise ValueError(f"Scene assets contain duplicate id {asset.id!r}.")
             asset_ids.add(asset.id)
             processed_assets.append(self._process_object(asset))
+        self._estimate_asset_physics()
         self.simready_assets_layout = processed_assets
         return self.simready_assets_layout
+
+    def _estimate_asset_physics(self) -> None:
+        """Give each rigid asset the mass and friction its description implies.
+
+        The Asset Engine's ``asset_physics`` annotation reads the description;
+        its mass and friction replace the light default. Contact offsets,
+        restitution and solver iterations keep the values set for settling. An
+        asset without a usable estimate keeps the default, and every outcome is
+        recorded in ``asset_physics.json`` beside the other SimReady debug data.
+        """
+        services = getattr(self.vlm_client, "services", None)
+        records: dict[str, dict[str, object]] = {}
+        for asset in self.scene.assets:
+            physics = asset.physics
+            if (
+                physics is None
+                or physics.body_type != "dynamic"
+                or asset.is_articulated
+            ):
+                continue
+            record: dict[str, object] = {
+                "description": asset.description,
+                "source": "default",
+            }
+            records[asset.id] = record
+            if services is None:
+                record["reason"] = "no model services"
+                continue
+            try:
+                estimate = infer_physics(asset.description, services=services)
+            except (ServiceError, ValueError, KeyError, TypeError) as error:
+                record["reason"] = f"{type(error).__name__}: {error}"[:300]
+                continue
+            properties = estimate["properties"]
+            values = {
+                name: properties.get(name)
+                for name in ("mass", "static_friction", "dynamic_friction")
+            }
+            if (
+                estimate["mode"] != "rigid"
+                or not all(
+                    isinstance(value, float) and math.isfinite(value) and value >= 0.0
+                    for value in values.values()
+                )
+                or values["mass"] <= 0.0
+            ):
+                record["reason"] = f"unusable {estimate['mode']} estimate {values}"
+                continue
+            attrs = deepcopy(physics.attrs)
+            attrs["mass_props"] = {
+                **attrs.get("mass_props", {}),
+                "mass": values["mass"],
+            }
+            attrs["material_props"] = {
+                **attrs.get("material_props", {}),
+                "static_friction": values["static_friction"],
+                "dynamic_friction": values["dynamic_friction"],
+            }
+            asset.physics = replace(physics, attrs=attrs)
+            record.update(
+                source="estimated", confidence=estimate["confidence"], **values
+            )
+        if not records:
+            return
+        debug_root = (
+            self.debug_output_root or self.simready_geometry_root.parent / "debug"
+        )
+        debug_root.mkdir(parents=True, exist_ok=True)
+        (debug_root / "asset_physics.json").write_text(
+            json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
 
     def _process_object(
         self,

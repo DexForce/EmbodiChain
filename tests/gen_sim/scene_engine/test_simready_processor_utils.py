@@ -387,3 +387,71 @@ def test_uniform_scale_uses_the_z_up_tabletop_footprint(tmp_path: Path) -> None:
     )
 
     assert scale == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("outcome", ["estimated", "failed", "no_services"])
+def test_simready_assets_take_the_mass_and_friction_their_description_implies(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
+) -> None:
+    from types import SimpleNamespace
+
+    from embodichain.gen_sim.scene_engine.pipeline.utils import simready_processor
+    from embodichain.gen_sim.services.errors import ServiceTransportError
+
+    asset = SceneObject(
+        id="bottle_001",
+        kind="asset",
+        category="bottle",
+        name="bottle",
+        description="half-full glass bottle of water",
+    )
+    coarse_root = tmp_path / "coarse"
+    coarse_root.mkdir()
+    trimesh.creation.box(extents=[0.07, 0.25, 0.07]).export(
+        coarse_root / "bottle_001.glb"
+    )
+
+    def infer(description: str, *, services: object) -> dict[str, object]:
+        assert description == asset.description
+        if outcome == "failed":
+            raise ServiceTransportError("model service unreachable")
+        return {
+            "mode": "rigid",
+            "properties": {
+                "mass": 0.6,
+                "static_friction": 0.5,
+                "dynamic_friction": 0.4,
+            },
+            "confidence": 0.8,
+        }
+
+    monkeypatch.setattr(simready_processor, "infer_physics", infer)
+    processor = SimReadyProcessor(
+        scene=Scene(objects=[asset]),
+        coarse_layout_by_id={
+            asset.id: {"scale": [1.0] * 3, "rot": [0.0] * 3, "pos": [0.0] * 3}
+        },
+        coarse_geometry_root=coarse_root,
+        simready_geometry_root=tmp_path / "simready",
+        vlm_client=(
+            None if outcome == "no_services" else SimpleNamespace(services=object())
+        ),
+    )
+
+    processor.process_assets()
+
+    attrs = asset.physics.attrs
+    record = json.loads((tmp_path / "debug/asset_physics.json").read_text())[asset.id]
+    if outcome == "estimated":
+        assert attrs["mass_props"]["mass"] == pytest.approx(0.6)
+        assert attrs["material_props"]["static_friction"] == pytest.approx(0.5)
+        assert attrs["material_props"]["dynamic_friction"] == pytest.approx(0.4)
+        # The settling restitution stays; only mass and friction change.
+        assert attrs["material_props"]["restitution"] == pytest.approx(0.01)
+        assert record["source"] == "estimated"
+    else:
+        assert attrs["mass_props"]["mass"] == pytest.approx(0.01)
+        assert "static_friction" not in attrs["material_props"]
+        assert record["source"] == "default" and record["reason"]
+    # The shared default profile is never modified in place.
+    assert simready_processor._ASSET_PHYSICS_ATTRS["mass_props"]["mass"] == 0.01
