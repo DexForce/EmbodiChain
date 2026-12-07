@@ -1885,6 +1885,19 @@ def _bind_deployment(
                 if jointed
                 else None
             )
+            link_id = None
+            if joint is not None:
+                link_id = part if part != owner_id else f"{owner_id}_{joint['child']}"
+                links = semantic_scene.setdefault("links", [])
+                # A placement may already have added a target to the link.
+                if not any(item["entity_id"] == link_id for item in links):
+                    links.append(
+                        {
+                            "entity_id": link_id,
+                            "articulation_id": owner_id,
+                            "native_link_name": joint["child"],
+                        }
+                    )
             if cid == "simulation.press":
                 entity_pose = _entry_pose(entry)
                 if joint is not None:
@@ -1935,15 +1948,10 @@ def _bind_deployment(
                         f"{part!r} gives way to no push{stated} in the generated "
                         "asset; the press stops on its top"
                     )
-                call["arguments"]["object"] = owner_id
-                point = {
-                    "object": owner_id,
-                    "press_axis": axis,
-                    "press_position": position,
-                }
-                if point not in press_points:
-                    press_points.append(point)
+                target = owner_id
                 if joint is not None:
+                    import numpy as np
+
                     # Press as far as the part gives way, not a fixed stroke
                     # that would drive the hand into the part or the table.
                     travel = _press_travel(
@@ -1951,21 +1959,26 @@ def _bind_deployment(
                     )
                     if travel is not None:
                         press_strokes.append(travel + _PRESS_OVERTRAVEL_M)
+                    # Press through the part's own link, so two parts of one
+                    # object stay two press targets; the point moves to the
+                    # link frame.
+                    _, frame, _ = _articulation_link_mesh(entry, export, joint["child"])
+                    inverse = np.linalg.inv(frame)
+                    position = (inverse @ np.array([*position, 1.0]))[:3].tolist()
+                    axis = (inverse[:3, :3] @ np.asarray(axis, dtype=float)).tolist()
+                    target = link_id
+                call["arguments"]["object"] = target
+                point = {
+                    "object": target,
+                    "press_axis": axis,
+                    "press_position": position,
+                }
+                if point not in press_points:
+                    press_points.append(point)
             else:
                 if joint is None:
                     raise ValueError(
                         f"Generated asset {native!r} has no joint for {part!r}"
-                    )
-                link_id = part if part != owner_id else f"{owner_id}_{joint['child']}"
-                links = semantic_scene.setdefault("links", [])
-                # A placement may already have added a target to the link.
-                if not any(item["entity_id"] == link_id for item in links):
-                    links.append(
-                        {
-                            "entity_id": link_id,
-                            "articulation_id": owner_id,
-                            "native_link_name": joint["child"],
-                        }
                     )
                 if cid == "simulation.open_door":
                     call["arguments"]["object"] = link_id

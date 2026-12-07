@@ -2755,6 +2755,65 @@ def test_lowered_press_on_a_part_without_a_joint_presses_its_owner_top(
     assert "pressing 'button' is approximated" in report["binding_approximations"][0]
 
 
+def test_lowered_presses_of_two_keys_bind_two_press_targets(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each pressed key of one generated pad is pressed through its own link."""
+    from embodichain.gen_sim import _articulated_parts
+
+    from .test_articulated_parts import _write_two_key_pad
+
+    # Two keys are two candidate joints; the task model matches them by name.
+    monkeypatch.setattr(
+        _articulated_parts,
+        "_operated_joint",
+        lambda joints, mechanism, part, description, services: next(
+            joint for joint in joints if joint["child"] == part
+        ),
+    )
+    down = {"direction": "down"}
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "pad": ("object", None),
+            "left_key": ("object", "pad"),
+            "right_key": ("object", "pad"),
+            "table": ("surface", None),
+        },
+        [
+            (
+                "press",
+                [key],
+                {"effects": [_effect("actuated", key, value="pressed")], **down},
+            )
+            for key in ("left_key", "right_key")
+        ],
+        {"pad": "pad", "table": "table"},
+        articulations=(("pad", _write_two_key_pad, [0.45, 0.0, 0.32]),),
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    assert [call["arguments"]["object"] for call in calls] == ["left_key", "right_key"]
+    links = {
+        link["entity_id"]: link["native_link_name"]
+        for link in integration["scene_binding"]["links"]
+    }
+    assert links == {"left_key": "left_key", "right_key": "right_key"}
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    # Each key is pressed down on its own top, in its own link frame.
+    for point in lowerer["press_points"]:
+        assert point["press_axis"] == pytest.approx([0.0, 0.0, -1.0])
+        assert point["press_position"] == pytest.approx([0.0, 0.0, 0.01], abs=1e-6)
+    assert [point["object"] for point in lowerer["press_points"]] == [
+        "left_key",
+        "right_key",
+    ]
+    # Both keys sink 4 mm, so they share the stroke plus the overtravel.
+    options = integration["profile"]["action_options"]["simulation.press"]
+    assert options["press_distance"] == pytest.approx(0.009)
+
+
 def test_lowered_drawer_steps_bind_the_generated_drawer_link(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
