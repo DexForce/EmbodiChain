@@ -356,7 +356,15 @@ def test_articulation_follows_its_fitted_proxy_at_its_generated_size(
     data["background"][0]["support_surface_z"] = 0.99
     raised, _ = calibrate_scene(data, export, masks, _CALIBRATION)
     assert raised["articulation"][0]["init_pos"][2] == pytest.approx(0.75)
-    del data["background"][0]["support_surface_z"]
+    # The height is measured in the table's frame: a table scaled twice as tall
+    # and raised 9 cm puts the same 0.45 m reading at 0.99 m in the world.
+    data["background"][0].update(
+        support_surface_z=0.45, body_scale=[1, 2, 1], init_pos=[0, 0, 0.09]
+    )
+    scaled, _ = calibrate_scene(data, export, masks, _CALIBRATION)
+    assert scaled["articulation"][0]["init_pos"][2] == pytest.approx(0.75)
+    for key in ("support_surface_z", "body_scale", "init_pos"):
+        del data["background"][0][key]
 
     bell = result["articulation"][0]
     (fit,) = report["objects"]

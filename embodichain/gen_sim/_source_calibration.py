@@ -580,10 +580,15 @@ def calibrate_scene(
         if mass_props.get("mass") is not None:
             mass_props["mass"] = float(mass_props["mass"]) * fit["scale"] ** 3
         report["objects"].append({"uid": entry["uid"], **fit})
-    # The exporter writes a null height when it detected no tabletop.
+    # The exporter writes a null height when it detected no tabletop. A height
+    # is measured in the table's own frame: its world height applies the
+    # table's height scale (Y-up body_scale[1]) and vertical position, as the
+    # exporter does when it places articulations.
     generated_surface_z = next(
         (
             float(item["support_surface_z"])
+            * float(item.get("body_scale", [1, 1, 1])[1])
+            + float(item.get("init_pos", [0, 0, 0])[2])
             for item in data.get("background", [])
             if item.get("uid") == "table" and item.get("support_surface_z") is not None
         ),
