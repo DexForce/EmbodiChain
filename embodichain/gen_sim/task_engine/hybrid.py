@@ -18,7 +18,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 import hashlib
 from itertools import combinations
 import json
@@ -1737,6 +1737,149 @@ def _ground_frozen_roles(doc, graph, image, services, *, scene_context=None):
     return projection, packet
 
 
+# Ways a part can point in the source image, as seen from the robot's camera.
+_OBSERVED_DIRECTIONS = (
+    "toward_robot",
+    "away_from_robot",
+    "left",
+    "right",
+    "up",
+    "down",
+    "unclear",
+)
+_POINTING_VALUES = frozenset(
+    {
+        "pointing_toward",
+        "pointing_away_from",
+        "pointing_left",
+        "pointing_right",
+        "pointing_up",
+        "pointing_down",
+        "pointing_forward",
+        "pointing_backward",
+    }
+)
+
+
+def _unstated_starting_directions(intent: Mapping[str, Any]) -> list[str]:
+    """Return the pointed parts whose starting direction the plan omits.
+
+    A step that points a part fixes only where the part should point. Which
+    axis of its object the part lies along follows from where it points at
+    the start, which only an initial condition quoting the instruction states.
+    """
+    stated = {
+        subject
+        for condition in intent.get("conditions", [])
+        if condition.get("scope") == "initial"
+        and condition.get("fact", {}).get("kind") == "orientation"
+        and condition["fact"].get("value") in _POINTING_VALUES
+        for subject in condition["fact"].get("subjects", [])
+    }
+    parts: list[str] = []
+    for step in intent.get("steps", []):
+        for effect in step.get("effects", []):
+            if effect.get("kind") == "orientation" and effect.get(
+                "value"
+            ) in _POINTING_VALUES - {"pointing_up"}:
+                parts.extend(
+                    part
+                    for part in effect.get("subjects", [])
+                    if part not in stated and part not in parts
+                )
+    return parts
+
+
+def _observe_starting_directions(
+    intent: Mapping[str, Any], instruction: str, image: Path, services: Any
+) -> dict[str, Any] | None:
+    """Observe in the source image where each pointed part starts pointing.
+
+    The answers are image observations, recorded apart from the instruction's
+    quoted conditions. Intent lowering uses them to find which axis of the
+    object a part lies along when the instruction does not say.
+
+    Returns:
+        The observation artifact, or None when no pointed part lacks a stated
+        starting direction.
+    """
+    from ..services.compat import structured_call
+
+    parts = _unstated_starting_directions(intent)
+    if not parts:
+        return None
+    roles = {role["id"]: role for role in intent.get("roles", [])}
+    request = (
+        "Inspect the original image, taken by the robot's camera looking at the "
+        "table. For each listed part, say where it points now as seen in the "
+        "image: toward_robot (toward the camera), away_from_robot, left or right "
+        "in the image, up or down. Answer unclear if the part is hidden or its "
+        "direction cannot be seen. Return {parts:[{part,direction}]} with every "
+        "listed part once."
+    )
+    answer = structured_call(
+        services=services,
+        role="task_image_grounding",
+        image_path=image,
+        schema={
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["parts"],
+            "properties": {
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["part", "direction"],
+                        "properties": {
+                            "part": {"enum": parts},
+                            "direction": {"enum": list(_OBSERVED_DIRECTIONS)},
+                        },
+                    },
+                }
+            },
+        },
+        prompt=json.dumps(
+            {
+                "instruction": instruction,
+                "parts": [
+                    {
+                        "part": part,
+                        "description": roles.get(part, {}).get("description", part),
+                        "object": roles.get(part, {}).get("part_of"),
+                        "object_description": roles.get(
+                            roles.get(part, {}).get("part_of"), {}
+                        ).get("description"),
+                    }
+                    for part in parts
+                ],
+                "request": request,
+            },
+            ensure_ascii=False,
+        ),
+    )
+    rows = answer.get("parts") if isinstance(answer, Mapping) else None
+    if not isinstance(rows, list):
+        raise ValueError("Starting direction observation must list parts")
+    observed: dict[str, str] = {}
+    for row in rows:
+        if (
+            not isinstance(row, Mapping)
+            or row.get("part") not in parts
+            or row.get("direction") not in _OBSERVED_DIRECTIONS
+        ):
+            raise ValueError("Starting direction observation names an unknown value")
+        observed.setdefault(row["part"], row["direction"])
+    return {
+        "schema_version": "embodichain.task-image-observations/v1",
+        "request": request,
+        "initial_directions": [
+            {"part": part, "direction": observed.get(part, "unclear")} for part in parts
+        ],
+    }
+
+
 def publish_hybrid(
     instruction: str,
     task_id: str,
@@ -2344,6 +2487,11 @@ def publish_hybrid(
                 )
                 break
             calls = revised
+        observations = (
+            None
+            if intent is None
+            else _observe_starting_directions(intent, instruction, image, run)
+        )
     if image.read_bytes() != image_bytes:
         raise ValueError("Source image changed during authoring")
     doc = freeze_task_spec(
@@ -2386,6 +2534,8 @@ def publish_hybrid(
     )
     if context is not None:
         result["scene_context"] = context
+    if observations is not None:
+        result["image_observations"] = observations
     result["deployment_preflight"].update(
         graph_digest=canonical_hash(graph),
         spec_digest=doc["spec_digest"],
