@@ -970,9 +970,10 @@ def _load_deployment_program(
     catalog: TaskProgramIntegrationCatalog,
 ) -> TaskProgramCfg:
     """Use the same strict decoder for authored and calibrated programs."""
-    from embodichain.lab.task_program import decode_task_program, load_task_program
+    from embodichain.lab.task_program import decode_task_program
     from embodichain.lab.task_program.language.loader import (
         _bind_task_program_integration,
+        load_task_program,
     )
 
     if isinstance(source, NormalizedTaskProgram):
