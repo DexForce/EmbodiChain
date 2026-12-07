@@ -318,10 +318,10 @@ inside such a part, such as an opened drawer, lands on the part's link.
 only approximate (such as hanging an object on a hook, set down on the hook's
 owner instead, or a joint call that lets go of a part the plan keeps holding)
 and, for a step without a bindable call (pour or two-arm hold), which call is
-missing; such a plan stops before deployment. A placement keeps the region its plan states on the
-support: centred on it, near its centre, a third of it along the view's left-right
-or near-far axis, beside a located point, or farther from or closer to one than at
-the start. Pointing a part needs its starting direction, from the instruction or,
+missing; such a plan stops before deployment. A placement keeps the region its
+plan states on the support: centred on it, near its centre, a third of it along
+the view's left-right or near-far axis, beside a located point, or farther from
+or closer to one than at the start. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 
