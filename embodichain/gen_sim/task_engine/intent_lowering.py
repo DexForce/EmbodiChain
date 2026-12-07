@@ -1056,6 +1056,10 @@ def lower_authoring_plan(
                     relation=relation,
                     intent=intent,
                 )
+            elif verb == "release" and raw_subject in part_grasp:
+                # The joint call that moved the part already let go of it.
+                del part_grasp[raw_subject]
+                notes.append("the joint call already lets go of this part")
             elif verb in {"place", "release"}:
                 if subject in coordinated:
                     raise _Unsupported(_MISSING_COORDINATED_HOLD)

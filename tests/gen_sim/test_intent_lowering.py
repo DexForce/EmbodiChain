@@ -423,6 +423,32 @@ def test_operated_parts_lower_to_joint_calls_on_the_part() -> None:
     assert not lowered.unsupported
 
 
+def test_releasing_a_part_after_its_joint_call_is_absorbed() -> None:
+    door = {"kind": "articulated", "subjects": ["door"], "mechanism": "hinge"}
+    document, graph = _plan(
+        {"oven": ("object", None), "door": ("object", "oven")},
+        ["oven"],
+        [
+            ("grasp", ["door"], ["left"], [{"kind": "held", "arms": ["left"]}]),
+            ("articulate", ["door"], [], [{**door, "value": "open"}]),
+            ("release", ["door"], ["left"], [{"kind": "released"}]),
+        ],
+        articulated=("oven",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    (node,) = lowered.graph["nodes"]
+    assert node["call"]["call_id"] == "simulation.open_door"
+    assert node["call"]["resources"] == {"primary": "left"}
+    # The plan lets go as the door call does: nothing is approximated.
+    assert [row["status"] for row in lowered.report] == [
+        "absorbed",
+        "lowered",
+        "absorbed",
+    ]
+
+
 def test_turning_a_part_of_a_rigid_object_names_what_is_missing() -> None:
     document, graph = _plan(
         {"box": ("object", None), "lid": ("object", "box")},
