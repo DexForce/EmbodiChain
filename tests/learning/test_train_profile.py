@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import random
 import json
+from pathlib import Path
 from unittest.mock import Mock
 import importlib
 
@@ -217,6 +218,28 @@ def test_training_preserves_config_symlink_suffixes_and_components(
         train_from_config(str(agent_link))
 
     assert _freeze_gym_config(gym_config, gym_link)["max_episode_steps"] == 23
+
+
+def test_training_snapshot_round_trips_program_overrides(tmp_path: Path) -> None:
+    import yaml
+
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.learning.rl.train import _freeze_gym_config
+    from embodichain.utils.utility import load_config
+
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "embodichain/extensions/tasks/configs/tasks/manipulation"
+        / "repeated_pick_place/task.so101_follower.yaml"
+    )
+    snapshot = tmp_path / "gym.yaml"
+    frozen = _freeze_gym_config(load_config(source), source)
+    snapshot.write_text(yaml.safe_dump(frozen, sort_keys=False), encoding="utf-8")
+    program = config_to_cfg(
+        load_config(snapshot), source_path=snapshot, _register_env=False
+    ).task_program
+    assert program.targets["rest_pose"].values[0].position == (0.239, 0.052, 0.0925)
+    assert program.program.body.items[0].validators[0].minimum_lift == 0.025
 
 
 def test_camera_recording_defaults_to_the_run_directory(tmp_path):

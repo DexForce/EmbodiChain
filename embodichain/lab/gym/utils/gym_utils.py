@@ -863,10 +863,18 @@ def config_to_cfg(
             log_error(f"Missing required config key: {key}")
 
     configured_task_program_integration = None
-    configured_task_program_selection = None
-    configured_task_program_id: str | None = None
-    configured_task_program_path: Path | None = None
     configured_task_program_deployment = None
+    task_program_path_text = None
+    if task_program_path_override is not None:
+        if not isinstance(task_program_path_override, (str, os.PathLike)):
+            raise TypeError("task_program_path must be a string or path.")
+        task_program_path_text = os.fspath(task_program_path_override)
+        if not task_program_path_text or (
+            task_program_path_text != task_program_path_text.strip()
+        ):
+            raise ValueError(
+                "task_program_path must be a non-empty string without outer whitespace."
+            )
     if "task_program" in config:
         if not component_resolution.embodiment_selected:
             raise ValueError(
@@ -893,11 +901,9 @@ def config_to_cfg(
         )
 
         program_selectors = deepcopy(config["task_program"])
-        if task_program_path_override is not None:
-            if not isinstance(task_program_path_override, (str, os.PathLike)):
-                raise TypeError("task_program_path must be a string or path.")
+        if task_program_path_text is not None:
             program_selectors["program"] = str(
-                Path(task_program_path_override).expanduser().resolve()
+                Path(task_program_path_text).expanduser().resolve()
             )
         deployment = _load_configured_task_program_deployment(
             task_program=program_selectors,
@@ -925,9 +931,6 @@ def config_to_cfg(
         )
         configured_task_program_deployment = deployment
         configured_task_program_integration = deployment.integration
-        configured_task_program_selection = deployment.selection
-        configured_task_program_id = deployment.program_id
-        configured_task_program_path = deployment.program_path
 
     elif "robot" not in config:
         log_error("Missing required config key: robot")
@@ -961,64 +964,21 @@ def config_to_cfg(
         )
         _objective_fields(env_cfg.objective.object_uid, rule)
 
-    if (
-        task_program_path_override is not None
-        or configured_task_program_deployment is not None
-    ):
-        inline_deployment = (
-            task_program_path_override is None
-            and configured_task_program_deployment is not None
-            and configured_task_program_deployment.program_path is None
-        )
-        if inline_deployment:
-            task_program_path_text = None
-        elif task_program_path_override is not None:
-            task_program_path = task_program_path_override
-            if not isinstance(task_program_path, (str, os.PathLike)):
-                raise TypeError("task_program_path must be a string or path.")
-        else:
-            assert configured_task_program_path is not None
-            task_program_path = configured_task_program_path
-        if not inline_deployment:
-            task_program_path_text = os.fspath(task_program_path)
-            if not task_program_path_text or (
-                task_program_path_text != task_program_path_text.strip()
-            ):
-                raise ValueError(
-                    "task_program_path must be a non-empty string without outer "
-                    "whitespace."
-                )
+    if configured_task_program_deployment is not None:
+        env_cfg.task_program = configured_task_program_deployment.load_program()
+    elif task_program_path_text is not None:
+        from embodichain.lab.gym.utils.registration import get_env_spec
         from embodichain.lab.task_program.language.loader import (
             load_task_program,
         )
 
-        if configured_task_program_integration is None:
-            from embodichain.lab.gym.utils.registration import get_env_spec
-
-            registration = get_env_spec(config["id"]).task_program_registration
-        else:
-            registration = configured_task_program_integration.registration
+        registration = get_env_spec(config["id"]).task_program_registration
         if registration is not None:
             registration.assert_unchanged()
-        if inline_deployment:
-            task_program = configured_task_program_deployment.load_program()
-        else:
-            task_program = load_task_program(
-                task_program_path_text,
-                integration=configured_task_program_selection,
-                validation_context=(
-                    None if registration is None else registration.catalog
-                ),
-            )
-        if (
-            configured_task_program_id is not None
-            and task_program.program_id != configured_task_program_id
-        ):
-            raise ValueError(
-                f"Task integration expects program_id "
-                f"{configured_task_program_id!r}, got "
-                f"{task_program.program_id!r}."
-            )
+        task_program = load_task_program(
+            task_program_path_text,
+            validation_context=None if registration is None else registration.catalog,
+        )
         if registration is not None:
             registration.catalog.preflight(task_program)
         env_cfg.task_program = task_program

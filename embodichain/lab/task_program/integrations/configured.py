@@ -2520,6 +2520,8 @@ def _decode_grasp_generator(
                 "max_opening_width",
                 "approach_direction_samples",
                 "approach_deviation_angle",
+                "validation_approach_directions",
+                "validation_physics_config",
                 "max_candidates",
                 "center_mode",
                 "angle_weight",
@@ -2618,6 +2620,38 @@ def _decode_grasp_generator(
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
+    validation_directions = None
+    if "validation_approach_directions" in config:
+        direction_path = f"{path}.validation_approach_directions"
+        validation_directions = tuple(
+            _finite_tuple(value, path=f"{direction_path}[{index}]", expected_length=3)
+            for index, value in enumerate(
+                _sequence(config["validation_approach_directions"], path=direction_path)
+            )
+        )
+        if not validation_directions or any(
+            not any(row) for row in validation_directions
+        ):
+            raise ValueError(f"{direction_path} must contain nonzero directions.")
+    physics_path = f"{path}.validation_physics_config"
+    validation_physics = dict(
+        _mapping(
+            config.get("validation_physics_config", {}),
+            path=physics_path,
+            required=frozenset(),
+            optional=frozenset({"num_substeps", "solver_cfg"}),
+        )
+    )
+    if "num_substeps" in validation_physics:
+        validation_physics["num_substeps"] = _integer(
+            validation_physics["num_substeps"],
+            path=f"{physics_path}.num_substeps",
+            minimum=1,
+        )
+    if "solver_cfg" in validation_physics and not isinstance(
+        validation_physics["solver_cfg"], Mapping
+    ):
+        raise TypeError(f"{physics_path}.solver_cfg must be a mapping.")
     return _AntipodalGraspPoseGeneratorFactory(
         model_id=defaults["model_id"],
         gripper_json=json.dumps(defaults, sort_keys=True, allow_nan=False),
@@ -2668,6 +2702,8 @@ def _decode_grasp_generator(
         ),
         center_mode=center_mode,
         tcp_symmetry=tcp_symmetry,
+        validation_approach_directions=validation_directions,
+        validation_physics_config=deepcopy(validation_physics) or None,
         **ranking_weights,
         filter_ground_collision=(
             _boolean(
@@ -4034,6 +4070,8 @@ def _decode_configured_task_program_integration(
                         "center_mode",
                         "angle_weight",
                         "center_weight",
+                        "validation_approach_directions",
+                        "validation_physics_config",
                     }
                     and value is None
                 )
