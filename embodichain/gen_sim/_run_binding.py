@@ -110,6 +110,7 @@ def _ground_ids(
     profile: dict[str, Any],
     *,
     services: GenSimServices,
+    additional: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, str]]:
     from .services.compat import structured_call
 
@@ -118,7 +119,7 @@ def _ground_ids(
         for value in annotations.values()
         for name in ("object", "reference")
         if value.get(name)
-    }
+    } | set(additional)
     objects = {item["id"]: item for item in grounding["objects"]}
     if required - objects.keys():
         raise ValueError(
@@ -479,10 +480,12 @@ def _held_contact_pose(
     twist: float | None = None,
     toward: Any = None,
     lift_height_m: float | None = None,
+    held_rotation: Any = None,
 ) -> tuple[dict[str, Any], list[float]]:
     """Return a held-object transport target and its world displacement.
 
-    The object keeps its initial world orientation. With ``upright`` it takes
+    The object keeps its initial world orientation, or ``held_rotation``, the
+    world orientation an earlier call turned it to. With ``upright`` it takes
     the shortest-arc orientation that points its local +Z up, then a heading
     about world Z: ``twist`` as axis alignment applies it, or else the heading
     that turns the object's initially upward side toward ``toward``, the
@@ -512,7 +515,14 @@ def _held_contact_pose(
         ).as_matrix()
 
     points, axis, elongation = _length_axis(object_entry, export)
-    initial = rotation(object_entry)
+    # The footprint is where the object rests in the scene; the held
+    # orientation only changes the orientation it is carried in.
+    scene_rotation = rotation(object_entry)
+    initial = (
+        scene_rotation
+        if held_rotation is None
+        else np.asarray(held_rotation, dtype=float)
+    )
     orientation = initial
     if upright:
         arc = Rotation.align_vectors([[0.0, 0.0, 1.0]], [initial[:, 2]])[0]
@@ -537,7 +547,7 @@ def _held_contact_pose(
     if reference_entry is None:
         origin = np.asarray(object_entry["init_pos"])
         if lift_height_m is None:
-            footprint = points @ initial.T + origin
+            footprint = points @ scene_rotation.T + origin
             position[:2] = footprint[:, :2].mean(axis=0) - contact[:, :2].mean(axis=0)
             position[2] = footprint[:, 2].min() + 0.10 - contact[:, 2].min()
         else:
@@ -555,7 +565,7 @@ def _held_contact_pose(
     reference = np.asarray(_z_up_mesh(reference_entry, export).vertices) @ rotation(
         reference_entry
     ).T + np.asarray(reference_entry["init_pos"])
-    footprint = points @ initial.T + np.asarray(object_entry["init_pos"])
+    footprint = points @ scene_rotation.T + np.asarray(object_entry["init_pos"])
     center = footprint[:, :2].mean(axis=0)
     resting = bool(
         np.all(center >= reference[:, :2].min(axis=0))
@@ -579,6 +589,387 @@ def _held_contact_pose(
         "relative_pose": [float(x) for x in relative.flatten()],
         "world_orientation": [float(x) for x in orientation.flatten()],
     }, [float(x) for x in displacement]
+
+
+def _rests_on(footprint: Any, reference: Any) -> bool:
+    """Return whether world points ``footprint`` rest on top of ``reference``.
+
+    The footprint centre must lie inside the planar bounds of the reference
+    points and its bottom within 2 cm of their top.
+    """
+    import numpy as np
+
+    center = footprint[:, :2].mean(axis=0)
+    return bool(
+        np.all(center >= reference[:, :2].min(axis=0))
+        and np.all(center <= reference[:, :2].max(axis=0))
+        and abs(footprint[:, 2].min() - reference[:, 2].max()) < 0.02
+    )
+
+
+def _world_vertices(entry: dict[str, Any], export: Path) -> Any:
+    """Return the mesh vertices of a scene entry at its initial world pose."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    rotation = Rotation.from_euler(
+        _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
+    ).as_matrix()
+    return np.asarray(_z_up_mesh(entry, export).vertices) @ rotation.T + np.asarray(
+        entry["init_pos"]
+    )
+
+
+# A held move without a destination continues 8 cm, or 4 cm when short.
+_HELD_STEP_M = 0.08
+_HELD_SHORT_STEP_M = 0.04
+_HELD_DIRECTIONS = {
+    "left": "left_of",
+    "right": "right_of",
+    "toward": "front_of",
+    "away": "behind",
+}
+
+
+def _continued_held_pose(
+    pose: dict[str, Any],
+    previous: dict[str, Any] | None,
+    intent: dict[str, Any],
+    object_entry: dict[str, Any],
+    relation_axes: Any,
+    export: Path,
+    *,
+    approach_xy: Any = None,
+    over: tuple[Any, float] | None = None,
+) -> dict[str, Any]:
+    """Continue a free held move from where the object is already held.
+
+    ``pose`` is the default free target (held above the initial footprint). A
+    first plain lift keeps it. A later move, or one that names a direction, an
+    approach, a surface centre or an orientation, starts from ``previous`` (the
+    last target of this held object). A direction or an approach adds one step
+    of 8 cm, or 4 cm for a short extent; left, right, toward and away follow
+    the photographed view like side relations. ``over`` is a surface centre and
+    radius: the object is carried at its height to the nearest point within
+    that radius. ``horizontal`` lays the object's length axis level.
+
+    Args:
+        pose: Default world pose target of the held move.
+        previous: Last commanded world pose of the same held object, if any.
+        intent: Lowered intent of the move.
+        object_entry: Scene entry of the held object.
+        relation_axes: World axes of the photographed view's relations.
+        export: Scene export directory holding the object's mesh.
+        approach_xy: World XY of the object an approach moves toward or away.
+        over: World XY of a surface centre and the radius around it.
+
+    Returns:
+        The world pose target of the move.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    direction = intent.get("direction")
+    goal = intent.get("orientation_goal")
+    in_place = bool(intent.get("in_place"))
+    if (
+        previous is None
+        and direction in (None, "up")
+        and approach_xy is None
+        and over is None
+        and goal in (None, "upright")
+    ):
+        return pose
+    base = pose if previous is None else previous
+    position = np.asarray(base["position"], dtype=float).copy()
+    quaternion = np.asarray(
+        (pose if goal == "upright" else base)["quaternion_xyzw"], dtype=float
+    )
+    step = _HELD_SHORT_STEP_M if intent.get("extent") == "short" else _HELD_STEP_M
+    if in_place:
+        pass
+    elif over is not None:
+        center, radius = np.asarray(over[0][:2], dtype=float), float(over[1])
+        offset = position[:2] - center
+        distance = float(np.linalg.norm(offset))
+        if distance > radius:
+            position[:2] = center + offset * (radius / distance)
+    elif direction in ("up", "down"):
+        if previous is not None or direction == "down":
+            position[2] += step if direction == "up" else -step
+    elif direction in _HELD_DIRECTIONS:
+        for axis, sign in relation_axes[_HELD_DIRECTIONS[direction]]:
+            position[axis] += sign * step
+    elif approach_xy is not None:
+        offset = np.asarray(approach_xy[:2], dtype=float) - position[:2]
+        distance = float(np.linalg.norm(offset))
+        if distance > 1.0e-6:
+            travel = min(step, distance) if intent["approach"]["closer"] else -step
+            position[:2] += travel * offset / distance
+    if goal == "horizontal":
+        _, axis, _ = _length_axis(object_entry, export)
+        orientation = Rotation.from_quat(quaternion).as_matrix()
+        current = orientation @ np.asarray(axis, dtype=float)
+        planar = current[:2]
+        if np.linalg.norm(planar) < 0.3:
+            # A standing object is laid along the view's left-right axis.
+            planar = np.zeros(2)
+            lateral_axis, lateral_sign = relation_axes["right_of"][0]
+            planar[lateral_axis] = lateral_sign
+        level = np.array([*(planar / np.linalg.norm(planar)), 0.0])
+        arc = Rotation.align_vectors([level], [current])[0]
+        quaternion = Rotation.from_matrix(arc.as_matrix() @ orientation).as_quat()
+    return {
+        "kind": "pose",
+        "position": [float(x) for x in position],
+        "quaternion_xyzw": [float(x) for x in quaternion],
+    }
+
+
+# A pointed part must stay within this angle of its goal direction.
+_POINTING_MAX_ANGLE_DEG = 20.0
+# Directional pointing follows the photographed view, like side relations;
+# forward is the direction the camera, and with it the robot, looks.
+_POINTING_RELATIONS = {
+    "pointing_left": "left_of",
+    "pointing_right": "right_of",
+    "pointing_forward": "behind",
+    "pointing_backward": "front_of",
+}
+
+
+def _matrix_quaternion(rotation: Any) -> list[float]:
+    """Return the (x, y, z, w) quaternion of a rotation matrix."""
+    from scipy.spatial.transform import Rotation
+
+    return [float(x) for x in Rotation.from_matrix(rotation).as_quat()]
+
+
+def _quaternion_rotation(quaternion_xyzw: Any) -> Any:
+    """Return the rotation matrix of an (x, y, z, w) quaternion."""
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.from_quat(quaternion_xyzw).as_matrix()
+
+
+def _pointing_direction(
+    direction: dict[str, Any],
+    origin: Any,
+    *,
+    robot_xy: Any,
+    point_xy: Any,
+    relation_axes: Any,
+) -> Any:
+    """Return the unit world direction one pointing value names at ``origin``.
+
+    Pointing toward or away from the robot or a located point is level, along
+    the planar line from ``origin`` to it. Left, right, forward and backward
+    follow the photographed view; up and down are world Z. ``None`` when a
+    reference has no known place.
+    """
+    import numpy as np
+
+    value = direction["value"]
+    if value in ("pointing_toward", "pointing_away_from"):
+        point = (
+            robot_xy
+            if direction.get("reference_robot")
+            else point_xy(direction.get("point"))
+        )
+        if point is None:
+            return None
+        planar = np.asarray(point[:2], dtype=float) - np.asarray(origin[:2], float)
+        distance = float(np.linalg.norm(planar))
+        if distance < 1.0e-6:
+            return None
+        toward = np.array([*(planar / distance), 0.0])
+        return toward if value == "pointing_toward" else -toward
+    if value in ("pointing_up", "pointing_down"):
+        return np.array([0.0, 0.0, 1.0 if value == "pointing_up" else -1.0])
+    vector = np.zeros(3)
+    for axis, sign in relation_axes[_POINTING_RELATIONS[value]]:
+        vector[axis] = sign
+    return vector / np.linalg.norm(vector)
+
+
+def _pointed_rotation(rotation: Any, axis: Any, target: Any) -> Any:
+    """Turn a world rotation so its local ``axis`` points along ``target``.
+
+    The turn is the shortest arc, as AxisAlign makes it: a level axis turned
+    half round turns about world Z, so a standing object stays standing.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    source = rotation @ np.asarray(axis, dtype=float)
+    source = source / np.linalg.norm(source)
+    target = np.asarray(target, dtype=float) / np.linalg.norm(target)
+    cross = np.cross(source, target)
+    sine, cosine = float(np.linalg.norm(cross)), float(source @ target)
+    if sine > 1.0e-6:
+        turn = cross / sine * np.arctan2(sine, cosine)
+    elif cosine > 0.0:
+        return np.asarray(rotation, dtype=float)
+    else:
+        vertical = np.array([0.0, 0.0, 1.0]) - source[2] * source
+        if np.linalg.norm(vertical) <= 1.0e-3:
+            vertical = np.cross(source, [1.0, 0.0, 0.0])
+        turn = np.pi * vertical / np.linalg.norm(vertical)
+    return Rotation.from_rotvec(turn).as_matrix() @ rotation
+
+
+# A region placement lands this far inside every boundary of its region.
+_REGION_MARGIN_M = 0.03
+# Near the centre of a support: within this fraction of its smaller extent.
+_NEAR_CENTER_FRACTION = 0.25
+# Near a located point on a support.
+_NEAR_POINT_RADIUS_M = 0.15
+# A view selector picks a third of the support along the view axis, or the
+# outer sixth for an extreme side.
+_VIEW_BANDS = {
+    "left": (0.0, 1 / 3),
+    "far_left": (0.0, 1 / 6),
+    "center": (1 / 3, 2 / 3),
+    "middle": (1 / 3, 2 / 3),
+    "right": (2 / 3, 1.0),
+    "far_right": (5 / 6, 1.0),
+    "near": (0.0, 1 / 3),
+    "far": (2 / 3, 1.0),
+}
+
+
+def _view_axis(relation_axes: Any, relation: str) -> Any:
+    """Return the unit world XY direction of a view relation."""
+    import numpy as np
+
+    vector = np.zeros(2)
+    for axis, sign in relation_axes[relation]:
+        if axis < 2:
+            vector[axis] = sign
+    return vector / np.linalg.norm(vector)
+
+
+def _landing_region(
+    support_xy: Any,
+    region: list[dict[str, Any]],
+    *,
+    subject_xy: Any,
+    relation_axes: Any,
+    point_xy: Any,
+) -> tuple[Any, Any]:
+    """Return the part of a support top a placement must land in.
+
+    The support footprint is narrowed by each constraint: ``centered`` and
+    ``near_center`` keep its centre or a disc around it, ``view_location``
+    keeps a third (an outer sixth for an extreme side) along a view axis,
+    ``side`` keeps the half-plane beyond a located point, ``distance_change``
+    keeps what is farther from (or closer to) a located point than the
+    object's starting place, and ``near`` keeps a disc around a located point.
+    Constraints in the view follow ``relation_axes``.
+
+    Args:
+        support_xy: World XY points of the support, shape ``(N, 2)``.
+        region: Typed region constraints of the lowered placement.
+        subject_xy: World XY centre of the placed object at its starting place.
+        relation_axes: World axes of the photographed view's relations.
+        point_xy: Callable resolving a located point to its world XY.
+
+    Returns:
+        The region as a planar geometry and the preferred landing centre: the
+        centre for a centred placement, else the point of the region, kept a
+        margin inside its boundary where possible, nearest the starting place.
+
+    Raises:
+        ValueError: If no part of the support satisfies every constraint.
+    """
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point, Polygon
+    from shapely.ops import nearest_points
+
+    support_xy = np.asarray(support_xy, dtype=float)
+    hull = MultiPoint([tuple(point) for point in support_xy]).convex_hull
+    center = np.asarray(hull.centroid.coords[0])
+    big = 100.0
+
+    def band(direction: Any, low: float, high: float) -> Any:
+        across = np.array([-direction[1], direction[0]])
+        return Polygon(
+            [
+                tuple(low * direction + big * across),
+                tuple(high * direction + big * across),
+                tuple(high * direction - big * across),
+                tuple(low * direction - big * across),
+            ]
+        )
+
+    def extent(direction: Any) -> tuple[float, float]:
+        values = support_xy @ direction
+        return float(values.min()), float(values.max())
+
+    area = hull
+    preferred = None
+    for item in region:
+        kind = item["kind"]
+        if kind == "centered":
+            preferred = center
+            area = area.intersection(Point(center).buffer(_REGION_MARGIN_M))
+        elif kind == "near_center":
+            sizes = [
+                high - low
+                for low, high in (
+                    extent(_view_axis(relation_axes, "right_of")),
+                    extent(_view_axis(relation_axes, "behind")),
+                )
+            ]
+            area = area.intersection(
+                Point(center).buffer(_NEAR_CENTER_FRACTION * min(sizes))
+            )
+        elif kind == "view_location":
+            for name, relation in (("lateral", "right_of"), ("depth", "behind")):
+                if name not in item:
+                    continue
+                direction = _view_axis(relation_axes, relation)
+                low, high = extent(direction)
+                start, stop = _VIEW_BANDS[item[name]]
+                area = area.intersection(
+                    band(
+                        direction,
+                        low + start * (high - low),
+                        low + stop * (high - low),
+                    )
+                )
+        else:
+            point = np.asarray(point_xy(item["point"])[:2], dtype=float)
+            if kind == "side":
+                direction = _view_axis(relation_axes, item["relation"])
+                offset = float(point @ direction) + _REGION_MARGIN_M
+                area = area.intersection(band(direction, offset, offset + big))
+            elif kind == "distance_change":
+                start = float(np.linalg.norm(np.asarray(subject_xy[:2]) - point))
+                if item["comparison"] == "gt":
+                    area = area.difference(
+                        Point(point).buffer(start + _REGION_MARGIN_M)
+                    )
+                else:
+                    area = area.intersection(
+                        Point(point).buffer(max(start - _REGION_MARGIN_M, 0.01))
+                    )
+            elif kind == "near":
+                area = area.intersection(Point(point).buffer(_NEAR_POINT_RADIUS_M))
+            else:
+                raise ValueError(f"Unsupported placement region {kind!r}")
+    if area.is_empty or area.area <= 1.0e-8:
+        raise ValueError("No part of the support satisfies the placement region")
+    inner = area.buffer(-_REGION_MARGIN_M)
+    if inner.is_empty or inner.area <= 1.0e-8:
+        inner = area
+    if preferred is None:
+        preferred = np.asarray(
+            nearest_points(inner, Point(*np.asarray(subject_xy[:2], float)))[0].coords[
+                0
+            ]
+        )
+    return area, np.asarray(preferred, dtype=float)
 
 
 def _relation_axes(calibration: dict[str, Any] | None) -> Any:
@@ -690,15 +1081,53 @@ def _placement(
     export: Path,
     occupied: list[tuple[float, float, float]],
     robot_xy: Any = None,
+    *,
+    rotation: Any = None,
+    preferred_xy: Any = None,
+    region: Any = None,
+    closest_landing: list[str] | None = None,
 ) -> tuple[list[float], list[float]]:
+    """Return a placement pose on or in a reference and its world offset.
+
+    Args:
+        object_entry: Scene entry of the placed object.
+        reference_entry: Scene entry of the support or container.
+        export: Scene export directory holding both meshes.
+        occupied: Landing centres and footprint radii already used on the
+            reference, in its frame; the new landing is appended.
+        robot_xy: Centroid of configured arm anchors, used to prefer the
+            reference side nearest the robot.
+        rotation: World orientation an earlier call turned the object to; by
+            default it keeps its scene orientation.
+        preferred_xy: World XY where the object's footprint centre should
+            land, replacing the robot-side preference.
+        region: Planar world region the footprint centre must land in.
+        closest_landing: When given, a reference without a measured landing
+            region that holds the object does not reject the placement: the
+            object is set down over the preferred point on the reference top,
+            and a note saying so is appended.
+
+    Returns:
+        The flattened 4x4 object pose in the reference frame and the world
+        offset of the object origin from the reference origin.
+
+    Raises:
+        ValueError: If the reference is not level, has no measured landing
+            region (without ``closest_landing``), or the free landing falls
+            outside ``region``.
+    """
     import numpy as np
     from scipy.spatial.transform import Rotation
     from embodichain.compute.geometry.landing import select_container_landing
 
     obj, ref = _z_up_mesh(object_entry, export), _z_up_mesh(reference_entry, export)
-    source_rotation = Rotation.from_euler(
-        _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
-    ).as_matrix()
+    source_rotation = (
+        Rotation.from_euler(
+            _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
+        ).as_matrix()
+        if rotation is None
+        else np.asarray(rotation, dtype=float)
+    )
     reference_rotation = Rotation.from_euler(
         _EULER, reference_entry.get("init_rot", [0, 0, 0]), degrees=True
     ).as_matrix()
@@ -708,21 +1137,61 @@ def _placement(
         )
     relative_rotation = reference_rotation.T @ source_rotation
     vertices = np.asarray(obj.vertices) @ relative_rotation.T
+    # The landing selector places the object origin; the footprint centre is
+    # this far from it.
+    footprint_center = vertices[:, :2].mean(axis=0)
     # The robot assembly origin need not be an arm base. Prefer the measured
     # reference center, or with configured arm anchors (``robot_xy`` is their
     # centroid) the point nearest them, inset from the reference rim; the
     # ordinary live planner owns reachability checks.
     preferred = ref.bounds.mean(axis=0)
-    if robot_xy is not None:
+    if preferred_xy is not None:
+        local = reference_rotation.T @ (
+            np.array([*preferred_xy[:2], 0.0]) - np.asarray(reference_entry["init_pos"])
+        )
+        preferred[:2] = local[:2] - footprint_center
+    elif robot_xy is not None:
         local = reference_rotation.T @ (
             np.array([*robot_xy[:2], 0.0]) - np.asarray(reference_entry["init_pos"])
         )
         low, high = ref.bounds
         inset = np.minimum(0.15, 0.25 * (high - low)[:2])
         preferred[:2] = np.clip(local[:2], low[:2] + inset, high[:2] - inset)
-    landing = select_container_landing(ref, vertices, preferred, occupied=occupied)
+    try:
+        landing = select_container_landing(ref, vertices, preferred, occupied=occupied)
+        failure = "it has no measured planar landing region"
+    except ValueError as error:
+        if closest_landing is None:
+            raise
+        landing, failure = None, str(error)
     if landing is None:
-        raise ValueError("Placement reference has no measured planar landing region")
+        if closest_landing is None:
+            raise ValueError(
+                "Placement reference has no measured planar landing region"
+            )
+        # Set the object down over the preferred point, resting on the
+        # reference top, as on a support smaller than the object or one
+        # without a planar top.
+        high = ref.bounds[1]
+        landing = np.array(
+            [*preferred[:2], high[2] - vertices[:, 2].min()], dtype=float
+        )
+        closest_landing.append(
+            f"{reference_entry['uid']!r} cannot hold the object on a measured "
+            f"landing region ({failure}); it is set down over its top"
+        )
+    landing = np.asarray(landing, dtype=float)
+    if region is not None:
+        from shapely.geometry import Point
+
+        center = reference_rotation @ np.array(
+            [*(landing[:2] + footprint_center), 0.0]
+        ) + np.asarray(reference_entry["init_pos"])
+        if region.distance(Point(*center[:2])) > 0.01:
+            raise ValueError(
+                f"No free landing on {reference_entry['uid']!r} lies in the "
+                "requested placement region"
+            )
     occupied.append(
         (*landing[:2], float(np.linalg.norm(vertices[:, :2], axis=1).max()))
     )
@@ -736,17 +1205,29 @@ def _with_automatic_lowerers(
     relative_routes: list[dict[str, Any]],
     aligned_objects: list[str],
     held_routes: list[dict[str, Any]] | None = None,
+    aligned_directions: dict[str, list[float]] | None = None,
 ) -> dict[str, Any]:
-    """Add measured lowerers for kinds the run configuration does not supply."""
+    """Add measured lowerers for kinds the run configuration does not supply.
+
+    ``aligned_directions`` gives the world direction of each aligned object
+    that is pointed rather than stood upright.
+    """
     services = deepcopy(configured)
     lowerers = list(services.get("registered_semantic_lowerers", []))
     supplied = {item.get("kind") for item in lowerers if isinstance(item, dict)}
     if relative_routes and "place_relative" not in supplied:
         lowerers.append({"kind": "place_relative", "routes": relative_routes})
     if aligned_objects and "axis_align" not in supplied:
-        lowerers.append(
-            {"kind": "axis_align", "object_ids": list(dict.fromkeys(aligned_objects))}
-        )
+        lowerer: dict[str, Any] = {
+            "kind": "axis_align",
+            "object_ids": list(dict.fromkeys(aligned_objects)),
+        }
+        if aligned_directions:
+            lowerer["target_axes"] = [
+                {"object_id": name, "target_axis": direction}
+                for name, direction in aligned_directions.items()
+            ]
+        lowerers.append(lowerer)
     if held_routes and "move_held_object" not in supplied:
         lowerers.append({"kind": "move_held_object", "routes": held_routes})
     if lowerers:
@@ -830,6 +1311,21 @@ def _register_call_options(
         monitors.setdefault(call_id, deepcopy(monitors[builtin_key]))
 
 
+def _image_observations(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the part directions a plan observed in its source image.
+
+    The observations are an artifact of the plan's verified inventory; a plan
+    published without them has none.
+    """
+    if "image_observations.json" not in plan.get("artifacts", {}):
+        return []
+    value = json.loads((Path(plan["root"]) / "image_observations.json").read_text())
+    rows = value.get("initial_directions") if isinstance(value, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Image observations must list initial directions")
+    return rows
+
+
 def _bind_deployment(
     cfg: _RunCfg,
     scene: Path,
@@ -845,6 +1341,7 @@ def _bind_deployment(
     resolved_placements: dict[str, dict[str, Any]] | None = None,
 ) -> Path:
     import yaml
+    import numpy as np
     from embodichain.lab.gym.utils.composition import resolve_gym_components
     from embodichain.lab.task_program.integrations.composition import (
         load_configured_task_program_deployment,
@@ -892,31 +1389,72 @@ def _bind_deployment(
         for name in ("background", "rigid_object", "articulation")
     ):
         raise ValueError("Scene export has duplicate native UIDs")
-    validation = json.loads((task / "semantic_graph_validation.json").read_text())
     graph_path = task / "semantic_task_graph.json"
     graph = json.loads(graph_path.read_text())
     original_digest = hashlib.sha256(graph_path.read_bytes()).hexdigest()
-    annotations = validation["source"]["annotations"]
-    grounding = json.loads((task / "image_grounding.json").read_text())
+    lowered = None
+    if plan.get("schema_version") == "embodichain.hybrid-authoring/v1":
+        # An authoring-only plan names intents, not calls: map them to the
+        # closest registered calls first, then bind those like any other graph.
+        from .task_engine.intent_lowering import lower_authoring_plan
+
+        lowered = lower_authoring_plan(
+            plan["task_document"], graph, observations=_image_observations(plan)
+        )
+        write_run_json(
+            cfg.output / "intent_lowering.json",
+            {"steps": lowered.report, "hints": lowered.hints},
+        )
+        if lowered.unsupported:
+            raise ValueError(
+                "Intent steps have no bindable call: "
+                + "; ".join(
+                    f"{row['step']} {row['verb']} needs {row['missing']}"
+                    for row in lowered.unsupported
+                )
+            )
+        graph, annotations, grounding = (
+            lowered.graph,
+            lowered.annotations,
+            lowered.grounding,
+        )
+    else:
+        validation = json.loads((task / "semantic_graph_validation.json").read_text())
+        annotations = validation["source"]["annotations"]
+        grounding = json.loads((task / "image_grounding.json").read_text())
     bindings = resolved_bindings
     if bindings is None:
         if services is None:
             raise ValueError("Runtime grounding requires GenSimServices")
         bindings = _ground_ids(
-            grounding, annotations, graph, entries, profile, services=services
+            grounding,
+            annotations,
+            graph,
+            entries,
+            profile,
+            services=services,
+            additional=(
+                frozenset() if lowered is None else frozenset(lowered.referenced)
+            ),
         )
-    role_report, issues = _check_scene_roles(
-        plan,
-        bindings,
-        (
-            entries
-            if generated_scene is None
-            else {item["uid"]: item for item in generated_scene["objects"]}
-        ),
-        asset_root=export,
-        asset_sources=_deployment_asset_sources(
-            scene_data, generated_scene=generated_scene
-        ),
+    # An authoring-only plan publishes no role coverage to check against; its
+    # roles are bound by the grounding above.
+    role_report, issues = (
+        ({}, [])
+        if lowered is not None
+        else _check_scene_roles(
+            plan,
+            bindings,
+            (
+                entries
+                if generated_scene is None
+                else {item["uid"]: item for item in generated_scene["objects"]}
+            ),
+            asset_root=export,
+            asset_sources=_deployment_asset_sources(
+                scene_data, generated_scene=generated_scene
+            ),
+        )
     )
     write_run_json(
         cfg.output / "scene_role_report.json", {"roles": role_report, "issues": issues}
@@ -991,6 +1529,115 @@ def _bind_deployment(
     declared_resources = {item["resource_id"] for item in profile["resources"]}
     if set(anchors) - declared_resources:
         raise ValueError("resource_anchors must name declared profile resources")
+    # State of a lowered plan's objects as its calls leave them: the pose a
+    # held object was last moved to, the world orientation a call turned an
+    # object to, where a placed object landed, and pointed parts.
+    held_poses: dict[str, dict[str, Any]] = {}
+    held_rotations: dict[str, Any] = {}
+    placed_xy: dict[str, list[float]] = {}
+    pointed: dict[str, dict[str, Any]] = {}
+    pointing_alignments: dict[str, dict[str, Any]] = {}
+    aligned_directions: dict[str, list[float]] = {}
+    # What the binding itself only approximates, reported with the lowering.
+    binding_approximations: list[str] = []
+    # Where the robot is, for pointing toward or away from it: the centroid
+    # of its arm anchors, or else the source camera that rides on it.
+    robot_location = (
+        [
+            sum(value[axis] for value in anchors.values()) / len(anchors)
+            for axis in (0, 1)
+        ]
+        if anchors
+        else (
+            None if calibration is None else list(calibration["camera"]["position"][:2])
+        )
+    )
+
+    def scene_rotation(subject: str) -> Any:
+        from scipy.spatial.transform import Rotation
+
+        return Rotation.from_euler(
+            _EULER,
+            entries[bindings["objects"][subject]].get("init_rot", [0, 0, 0]),
+            degrees=True,
+        ).as_matrix()
+
+    def footprint_xy(entity: str) -> list[float]:
+        """Planar centre of an object's footprint at its scene pose."""
+        points = _world_vertices(entries[bindings["objects"][entity]], export)
+        return [
+            float(value)
+            for value in (points[:, :2].min(axis=0) + points[:, :2].max(axis=0)) / 2
+        ]
+
+    def current_xy(entity: str) -> list[float] | None:
+        """Where an object is as the calls before this one leave it."""
+        if entity in held_poses:
+            return held_poses[entity]["position"][:2]
+        if entity in placed_xy:
+            return placed_xy[entity]
+        return footprint_xy(entity) if entity in bindings["objects"] else None
+
+    def point_xy(point: dict[str, str] | None) -> list[float] | None:
+        """World XY of a located point of a lowered intent."""
+        if not point:
+            return None
+        if "center_of" in point:
+            return footprint_xy(point["center_of"])
+        return current_xy(point["entity"])
+
+    def pointing_alignment(
+        node_id: str, subject: str, rotation: Any, origin: Any
+    ) -> dict[str, Any] | None:
+        """Resolve the pointing intent of one node, once.
+
+        The starting direction of the part, at the object's scene pose, gives
+        the part's axis in the object frame. The goal direction at ``origin``
+        gives where it should point; ``rotation`` is the object's world
+        orientation before the turn.
+        """
+        if node_id in pointing_alignments:
+            return pointing_alignments[node_id]
+        pointing = annotations.get(node_id, {}).get("intent", {}).get("pointing")
+        if pointing is None:
+            return None
+        start = _pointing_direction(
+            pointing["initial"],
+            footprint_xy(subject),
+            robot_xy=robot_location,
+            point_xy=point_xy,
+            relation_axes=relation_axes,
+        )
+        target = _pointing_direction(
+            pointing["goal"],
+            origin,
+            robot_xy=robot_location,
+            point_xy=point_xy,
+            relation_axes=relation_axes,
+        )
+        if start is None or target is None:
+            raise ValueError(
+                f"Pointing {pointing['part']!r} needs a known place for its "
+                "reference: the robot's resource_anchors or a source calibration"
+            )
+        axis = scene_rotation(subject).T @ start
+        pointing_alignments[node_id] = {
+            "axis": [float(x) for x in axis],
+            "target": [float(x) for x in target],
+            "rotation": _pointed_rotation(rotation, axis, target),
+        }
+        return pointing_alignments[node_id]
+
+    def axis_check(subject: str) -> dict[str, Any]:
+        """Measure that a turned part still points where it was turned."""
+        return {
+            "kind": "object_axis_aligned",
+            "object": subject,
+            "axis": pointed[subject]["axis"],
+            "target_axis": pointed[subject]["target"],
+            "maximum_angle_degrees": _POINTING_MAX_ANGLE_DEG,
+        }
+
     holders: dict[str, str] = {}
     # Open above the support to avoid wedging a finger against it. The landing
     # validators below retain the original measured resting pose.
@@ -1028,7 +1675,11 @@ def _bind_deployment(
         intent = annotations.get(node["id"], {}).get("intent", {})
         if call.get("call_id") not in automatic:
             continue
-        if call["call_id"] == "simulation.axis_align" or (
+        # A pointed part keeps the object's scene frame: its axis is measured
+        # in that frame.
+        if (
+            call["call_id"] == "simulation.axis_align" and "pointing" not in intent
+        ) or (
             call["call_id"] == "simulation.move_held_object"
             and intent.get("orientation_goal") == "upright"
         ):
@@ -1158,8 +1809,20 @@ def _bind_deployment(
                 affordance = {"entity_id": grasp, "kind": "antipodal_grasp"}
                 value["affordances"].append(affordance)
             if cid == "simulation.axis_align":
-                # The aligned body frame's +Z is the object's length axis.
-                affordance["internal_axis"] = [0.0, 0.0, 1.0]
+                alignment = pointing_alignment(
+                    node["id"],
+                    grasped,
+                    scene_rotation(grasped),
+                    footprint_xy(grasped),
+                )
+                # The aligned body frame's +Z is the object's length axis; a
+                # pointing alignment turns the axis of the pointed part.
+                axis = [0.0, 0.0, 1.0] if alignment is None else alignment["axis"]
+                if affordance.get("internal_axis", axis) != axis:
+                    raise ValueError(
+                        f"{grasped!r} cannot be aligned along two different axes"
+                    )
+                affordance["internal_axis"] = axis
         post, validators = [], []
         if call["kind"] == "place" and ("on" in call or "inside" in call):
             subject, reference = call["object"], annotations[node["id"]]["reference"]
@@ -1177,6 +1840,22 @@ def _bind_deployment(
                 if resolved_placements is None
                 else resolved_placements.get(node["id"])
             )
+            region_constraints = (
+                annotations[node["id"]].get("intent", {}).get("region")
+                if lowered is not None
+                else None
+            )
+            region = preferred_xy = None
+            if region_constraints:
+                region, preferred_xy = _landing_region(
+                    _world_vertices(entries[bindings["objects"][reference]], export)[
+                        :, :2
+                    ],
+                    region_constraints,
+                    subject_xy=current_xy(subject) or footprint_xy(subject),
+                    relation_axes=relation_axes,
+                    point_xy=point_xy,
+                )
             if placement is None:
                 pose, displacement = _placement(
                     entries[bindings["objects"][subject]],
@@ -1192,10 +1871,22 @@ def _bind_deployment(
                         if anchors
                         else None
                     ),
+                    rotation=held_rotations.get(subject),
+                    preferred_xy=preferred_xy,
+                    region=region,
+                    closest_landing=(
+                        binding_approximations if lowered is not None else None
+                    ),
                 )
             else:
                 pose = placement["object_target_pose"]
                 displacement = placement["displacement"]
+            if lowered is not None:
+                held_poses.pop(subject, None)
+                origin = entries[bindings["objects"][reference]]["init_pos"]
+                placed_xy[subject] = [
+                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
+                ]
             affordance = f"gensim_destination_{node['id']}"
             rigid[reference]["affordances"].append(
                 {
@@ -1213,7 +1904,8 @@ def _bind_deployment(
                     "object": subject,
                     "reference": reference,
                     "displacement": displacement,
-                }
+                },
+                *([axis_check(subject)] if subject in pointed else []),
             ]
         elif cid == "simulation.place_relative" and cid in automatic:
             arguments = call["arguments"]
@@ -1230,6 +1922,12 @@ def _bind_deployment(
                 export,
                 axes=relation_axes,
             )
+            if lowered is not None:
+                held_poses.pop(subject, None)
+                origin = entries[bindings["objects"][reference]]["init_pos"]
+                placed_xy[subject] = [
+                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
+                ]
             relative_routes.append(
                 {
                     "object_id": subject,
@@ -1258,13 +1956,29 @@ def _bind_deployment(
         elif cid == "simulation.axis_align" and cid in automatic:
             subject = call["arguments"]["object"]
             aligned_objects.append(subject)
+            alignment = pointing_alignments.get(node["id"])
+            if alignment is not None:
+                pointed[subject] = alignment
+                aligned_directions[subject] = alignment["target"]
+                held_rotations[subject] = alignment["rotation"]
+            elif lowered is not None:
+                from scipy.spatial.transform import Rotation
+
+                # AxisAlign takes the shortest arc to local +Z up, untwisted.
+                initial = scene_rotation(subject)
+                arc = Rotation.align_vectors([[0.0, 0.0, 1.0]], [initial[:, 2]])[0]
+                held_rotations[subject] = arc.as_matrix() @ initial
             validators = [
                 {"kind": "object_lifted", "object": subject, "minimum_lift": 0.05},
-                {
-                    "kind": "object_upright",
-                    "object": subject,
-                    "maximum_tilt_degrees": 15.0,
-                },
+                (
+                    {
+                        "kind": "object_upright",
+                        "object": subject,
+                        "maximum_tilt_degrees": 15.0,
+                    }
+                    if alignment is None
+                    else axis_check(subject)
+                ),
             ]
         elif cid == "simulation.move_held_object" and cid in automatic:
             arguments = call["arguments"]
@@ -1289,8 +2003,25 @@ def _bind_deployment(
                     "Automatic held-object transport requires measured rigid "
                     "object/reference geometry"
                 )
-            aligned = subject in aligned_objects
-            upright = aligned or (intent.get("orientation_goal") == "upright")
+            # A lowered plan's object keeps the turn an earlier call made; an
+            # orient step that points a part turns it from where it is held.
+            rotation = held_rotations.get(subject)
+            alignment = None
+            if lowered is not None:
+                alignment = pointing_alignment(
+                    node["id"],
+                    subject,
+                    scene_rotation(subject) if rotation is None else rotation,
+                    current_xy(subject),
+                )
+                if alignment is not None:
+                    pointed[subject] = alignment
+                    rotation = alignment["rotation"]
+            turned = lowered is not None and subject in pointed
+            aligned = subject in aligned_objects and not turned
+            upright = not turned and (
+                aligned or intent.get("orientation_goal") == "upright"
+            )
             holder = call["resources"].get("primary")
             pose, displacement = _held_contact_pose(
                 entries[bindings["objects"][subject]],
@@ -1303,7 +2034,57 @@ def _bind_deployment(
                 twist=0.0 if aligned else None,
                 toward=anchors.get(holder),
                 lift_height_m=lift_height_m,
+                held_rotation=rotation if turned else None,
             )
+            if lowered is not None and reference is None:
+                # Continue from where the object is held: a direction, an
+                # approach, a surface centre or an orientation of a later move.
+                over = intent.get("over_center")
+                if over is not None:
+                    extent = _world_vertices(
+                        entries[bindings["objects"][over["of"]]], export
+                    )[:, :2]
+                    over = (
+                        footprint_xy(over["of"]),
+                        (
+                            0.0
+                            if over["exact"]
+                            else _NEAR_CENTER_FRACTION
+                            * float(np.min(extent.max(axis=0) - extent.min(axis=0)))
+                        ),
+                    )
+                pose = _continued_held_pose(
+                    pose,
+                    held_poses.get(subject),
+                    intent,
+                    entries[bindings["objects"][subject]],
+                    relation_axes,
+                    export,
+                    approach_xy=(
+                        current_xy(intent["approach"]["reference"])
+                        if "approach" in intent
+                        else None
+                    ),
+                    over=over,
+                )
+                if alignment is not None:
+                    pose["quaternion_xyzw"] = _matrix_quaternion(alignment["rotation"])
+                held_poses[subject] = dict(pose)
+                held_rotations[subject] = _quaternion_rotation(pose["quaternion_xyzw"])
+            elif lowered is not None:
+                orientation = np.asarray(pose["world_orientation"]).reshape(3, 3)
+                held_poses[subject] = {
+                    "kind": "pose",
+                    "position": [
+                        float(origin + offset)
+                        for origin, offset in zip(
+                            entries[bindings["objects"][reference]]["init_pos"],
+                            displacement,
+                        )
+                    ],
+                    "quaternion_xyzw": _matrix_quaternion(orientation),
+                }
+                held_rotations[subject] = orientation
             if reference is not None:
                 # The runtime resolves the logical reference, not its native UID.
                 pose["entity_id"] = reference
@@ -1344,6 +2125,8 @@ def _bind_deployment(
                         "maximum_tilt_degrees": 15.0,
                     }
                 )
+            if turned:
+                validators.append(axis_check(subject))
 
         if call["kind"] == "place" and validators:
             retained_placements[subject] = dict(
@@ -1387,6 +2170,16 @@ def _bind_deployment(
             del mapping[name]
     if set(cfg.binding.get("segments", {})) - {node["id"] for node in graph["nodes"]}:
         raise ValueError("Segment bindings must select existing graph nodes")
+    if lowered is not None:
+        # Report what the geometric binding approximates beside the lowering.
+        write_run_json(
+            cfg.output / "intent_lowering.json",
+            {
+                "steps": lowered.report,
+                "hints": lowered.hints,
+                "binding_approximations": binding_approximations,
+            },
+        )
     program = build_program_declaration(graph, scene_id, bindings=segment_bindings)
     program["instruction"] = plan["instruction"]
     integration = {
@@ -1403,6 +2196,7 @@ def _bind_deployment(
             relative_routes,
             aligned_objects,
             held_routes,
+            aligned_directions=aligned_directions,
         ),
     }
     embodiment = runtime["embodiment"]

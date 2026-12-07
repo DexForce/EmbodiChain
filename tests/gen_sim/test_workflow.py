@@ -183,14 +183,18 @@ def _services(
     )
 
 
-def _write_scene(root: Path) -> None:
+_SCENE_OBJECTS = (
+    ("table", [0.6, 0.04, 0.6], [0.45, 0.0, 0.30], "static"),
+    ("cube_native", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+)
+
+
+def _write_scene(root: Path, objects: tuple = _SCENE_OBJECTS) -> None:
+    """Write a scene export of boxes: (uid, Y-up extents, position, body type)."""
     export = root / "scene_export"
     export.mkdir(parents=True)
     entries = []
-    for uid, extents, position, body_type in (
-        ("table", [0.6, 0.04, 0.6], [0.45, 0.0, 0.30], "static"),
-        ("cube_native", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
-    ):
+    for uid, extents, position, body_type in objects:
         trimesh.creation.box(extents).export(export / (uid + ".glb"))
         entries.append(
             dict(
@@ -2305,3 +2309,376 @@ def test_repeated_coordinated_release_has_unique_routes(run_cfg, different_pose)
     assert len(routes) == (2 if different_pose else 1)
     selectors = {(r["object_id"], r["target_id"]) for r in routes}
     assert len(selectors) == len(routes)
+
+
+def _bind_authoring_plan(
+    run_cfg: _RunCfg,
+    monkeypatch: pytest.MonkeyPatch,
+    roles: dict[str, tuple[str, str | None]],
+    steps: list[tuple[str, list[str], list[dict]]],
+    objects: dict[str, str],
+    *,
+    initial: tuple[dict, ...] = (),
+    observations: list[dict] | None = None,
+    scene_objects: tuple = _SCENE_OBJECTS,
+) -> tuple[dict, dict, dict]:
+    """Bind an authoring-only plan of intent steps to a synthetic scene.
+
+    ``roles`` maps a role ID to its kind and owner; ``objects`` maps the plan's
+    scene objects to native UIDs. Publication is covered elsewhere, so the
+    plan loader returns the plan directly.
+
+    Returns:
+        The program, the integration and the lowering report.
+    """
+    from embodichain.gen_sim import workflow
+    from embodichain.gen_sim._run_binding import _bind_deployment, _load_runtime
+
+    root = run_cfg.output.parent
+    task = root / "plan"
+    task.mkdir()
+    document = {
+        "configuration": {
+            "roles": [
+                {
+                    "id": role_id,
+                    "kind": kind,
+                    "properties": {} if owner is None else {"part_of": owner},
+                }
+                for role_id, (kind, owner) in roles.items()
+            ],
+            "descriptions": {role_id: role_id for role_id in roles},
+            "requirements": [
+                {
+                    "consumer": "scene",
+                    "key": "scene_objects",
+                    "value": [
+                        {"id": role_id, "asset_kind": "rigid"}
+                        for role_id in objects
+                        if roles[role_id][0] != "target"
+                    ],
+                }
+            ],
+        },
+        "objectives": {
+            "init": [{"predicate": "semantic_goal", "arguments": f} for f in initial]
+        },
+    }
+    graph = {
+        "schema_version": "semantic_task_graph/v1",
+        "task_id": "task",
+        "instruction": run_cfg.instruction,
+        "nodes": [
+            {
+                "id": f"step_{index:02d}",
+                "call": {
+                    "kind": "registered",
+                    "call_id": f"task_engine.intent.{verb}",
+                    "arguments": {"subjects": subjects, "arms": ["auto"], **rest},
+                    "resources": {},
+                },
+            }
+            for index, (verb, subjects, rest) in enumerate(steps, 1)
+        ],
+    }
+    (task / "semantic_task_graph.json").write_text(json.dumps(graph))
+    artifacts = {"semantic_task_graph.json": "verified by the loader"}
+    if observations is not None:
+        (task / "image_observations.json").write_text(
+            json.dumps({"initial_directions": observations})
+        )
+        artifacts["image_observations.json"] = "verified by the loader"
+    plan = {
+        "schema_version": "embodichain.hybrid-authoring/v1",
+        "stage": "authoring_only",
+        "plan_digest": "digest",
+        "instruction": run_cfg.instruction,
+        "task_document": document,
+        "root": str(task),
+        "artifacts": artifacts,
+    }
+    monkeypatch.setattr(workflow, "load_task_plan", lambda path: plan)
+    scene = root / "scene"
+    _write_scene(scene, scene_objects)
+    run_cfg.output.mkdir()
+    runtime, policy, profile = _load_runtime(run_cfg)
+    try:
+        path = _bind_deployment(
+            run_cfg,
+            scene,
+            task,
+            runtime,
+            policy,
+            profile,
+            services=None,
+            expected_plan_digest="digest",
+            resolved_bindings={
+                "objects": objects,
+                "resources": {"default_primary": "primary_manipulator"},
+            },
+        )
+    finally:
+        report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
+    return (
+        json.loads((path.parent / "program.json").read_text()),
+        yaml.safe_load((path.parent / "integration.yaml").read_text()),
+        report,
+    )
+
+
+def _effect(kind: str, subject: str, **fields) -> dict:
+    return {"kind": kind, "subjects": [subject], **fields}
+
+
+def test_lowered_region_placement_lands_on_the_requested_side(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """'On the left side of the table, farther from the middle' moves the cube.
+
+    The table spans world Y in [-0.3, 0.3] around (0.45, 0); without a source
+    calibration left is world -Y. The cube starts 0.13 m from the middle.
+    """
+    program, _, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "table": ("surface", None),
+            "middle": ("target", None),
+        },
+        [
+            ("pick", ["cube"], {"effects": []}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on"),
+                        _effect(
+                            "relation", "cube", references=["middle"], value="left_of"
+                        ),
+                        _effect(
+                            "distance_change",
+                            "cube",
+                            references=["middle"],
+                            comparison="gt",
+                            epoch="initial",
+                        ),
+                        _effect("view_location", "cube", frame="table", lateral="left"),
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(
+            _effect("relation", "middle", references=["table"], value="centered_on"),
+        ),
+    )
+
+    (near,) = program["program"]["items"][1]["validators"]
+    x, y = 0.45 + near["displacement"][0], near["displacement"][1]
+    # Left third of the table, a margin inside it, and farther from the middle.
+    assert -0.3 <= y <= -0.1
+    assert np.hypot(x - 0.45, y) > np.hypot(0.40 - 0.45, -0.12) + 0.03
+    assert [row["status"] for row in report["steps"]] == ["lowered", "lowered"]
+
+
+@pytest.mark.parametrize("source", ["instruction", "image_observation"])
+def test_lowered_pointing_turns_the_part_and_the_placement_keeps_it(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """A face pointing away from the robot is turned half round to face it."""
+    run_cfg = _RunCfg(
+        **{
+            **run_cfg.to_dict(),
+            "binding": {"resource_anchors": {"primary_manipulator": [0.0, 0.0]}},
+        }
+    )
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "face": ("object", "cube"),
+            "robot": ("robot", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube"], {"effects": []}),
+            (
+                "orient",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect(
+                            "orientation",
+                            "face",
+                            value="pointing_toward",
+                            references=["robot"],
+                        )
+                    ]
+                },
+            ),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(
+            (
+                _effect(
+                    "orientation",
+                    "face",
+                    value="pointing_away_from",
+                    references=["robot"],
+                ),
+            )
+            if source == "instruction"
+            else ()
+        ),
+        observations=(
+            [{"part": "face", "direction": "away_from_robot"}]
+            if source == "image_observation"
+            else None
+        ),
+    )
+
+    away = np.array([0.40, -0.12, 0.0]) / np.hypot(0.40, 0.12)
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "axis_align"
+    ]
+    (direction,) = lowerer["target_axes"]
+    assert direction["object_id"] == "cube"
+    np.testing.assert_allclose(direction["target_axis"], -away, atol=1e-6)
+    cube = next(
+        item
+        for item in integration["scene_binding"]["rigid_objects"]
+        if item["entity_id"] == "cube"
+    )
+    (grasp,) = [a for a in cube["affordances"] if "internal_axis" in a]
+    np.testing.assert_allclose(grasp["internal_axis"], away, atol=1e-6)
+    checks = [
+        validator["kind"]
+        for item in program["program"]["items"]
+        for validator in item["validators"]
+    ]
+    assert checks.count("object_axis_aligned") == 2
+    # The placement keeps the half turn about world Z instead of undoing it.
+    destination = next(
+        a
+        for item in integration["scene_binding"]["rigid_objects"]
+        for a in item["affordances"]
+        if a["kind"] == "support_surface"
+    )
+    rotation = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, :3]
+    np.testing.assert_allclose(rotation, np.diag([-1.0, -1.0, 1.0]), atol=1e-6)
+    assert report["hints"] == {}
+    assert report["steps"][1]["status"] == "absorbed"
+
+
+def test_lowered_leaning_placement_stands_the_object_up_over_its_stand(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flat phone put on a stand to lean is stood up, then set over the stand."""
+    _, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "phone": ("object", None),
+            "stand": ("target", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["phone"], {"effects": []}),
+            (
+                "place",
+                ["phone"],
+                {
+                    "effects": [
+                        _effect("relation", "phone", references=["stand"], value="on"),
+                        _effect("orientation", "phone", value="tilted"),
+                    ]
+                },
+            ),
+        ],
+        {"phone": "phone_native", "stand": "stand_native", "table": "table"},
+        initial=(
+            _effect("relation", "stand", references=["table"], value="on"),
+            _effect("orientation", "phone", value="flat"),
+        ),
+        scene_objects=(
+            _SCENE_OBJECTS[0],
+            ("phone_native", [0.15, 0.008, 0.07], [0.40, -0.12, 0.324], "dynamic"),
+            ("stand_native", [0.08, 0.10, 0.06], [0.50, 0.12, 0.37], "dynamic"),
+        ),
+    )
+
+    statuses = [row["status"] for row in report["steps"]]
+    assert statuses == ["lowered", "approximated"]
+    assert report["steps"][0]["calls"] == ["simulation.axis_align"]
+    # The stand top is narrower than the standing phone with its margins.
+    (approximation,) = report["binding_approximations"]
+    assert "'stand_native'" in approximation
+    stand = next(
+        item
+        for item in integration["scene_binding"]["rigid_objects"]
+        if item["entity_id"] == "stand"
+    )
+    (destination,) = [a for a in stand["affordances"] if a["kind"] == "support_surface"]
+    rotation = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, :3]
+    # The aligned body frame's +Z is the phone's length axis: it stands up.
+    np.testing.assert_allclose(rotation[:, 2], [0.0, 0.0, 1.0], atol=1e-6)
+
+
+def test_lowered_held_moves_continue_from_where_the_object_is_held(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Up, down, up again: each move starts from the previous held pose."""
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], {"effects": []}),
+            ("move_held", ["cube"], {"effects": [], "direction": "up"}),
+            ("move_held", ["cube"], {"effects": [], "direction": "down"}),
+            ("move_held", ["cube"], {"effects": [], "direction": "up"}),
+        ],
+        {"cube": "cube_native", "table": "table"},
+    )
+
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    heights = [route["pose"]["position"][2] for route in lowerer["routes"]]
+    assert heights[1] == pytest.approx(heights[0] - 0.08)
+    assert heights[2] == pytest.approx(heights[0])
+    assert len({route["target_id"] for route in lowerer["routes"]}) == 3
+
+
+def test_lowered_step_without_a_bindable_call_stops_before_deployment(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValueError, match="step_01 press needs simulation.press"):
+        _bind_authoring_plan(
+            run_cfg,
+            monkeypatch,
+            {"cube": ("object", None), "table": ("surface", None)},
+            [
+                (
+                    "press",
+                    ["cube"],
+                    {"effects": [_effect("actuated", "cube", value="pressed")]},
+                )
+            ],
+            {"cube": "cube_native", "table": "table"},
+        )
+    report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
+    assert report["steps"][0]["status"] == "unsupported"
+    assert not (run_cfg.output / "deployment").exists()
