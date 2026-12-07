@@ -856,6 +856,7 @@ def _landing_region(
     subject_xy: Any,
     relation_axes: Any,
     point_xy: Any,
+    current_xy: Any = None,
 ) -> tuple[Any, Any]:
     """Return the part of a support top a placement must land in.
 
@@ -873,11 +874,13 @@ def _landing_region(
         subject_xy: World XY centre of the placed object at its starting place.
         relation_axes: World axes of the photographed view's relations.
         point_xy: Callable resolving a located point to its world XY.
+        current_xy: World XY of the object now, if it has moved since the
+            start; the preferred landing is the region point nearest it.
 
     Returns:
         The region as a planar geometry and the preferred landing centre: the
         centre for a centred placement, else the point of the region, kept a
-        margin inside its boundary where possible, nearest the starting place.
+        margin inside its boundary where possible, nearest the object.
 
     Raises:
         ValueError: If no part of the support satisfies every constraint.
@@ -964,10 +967,9 @@ def _landing_region(
     if inner.is_empty or inner.area <= 1.0e-8:
         inner = area
     if preferred is None:
+        near = np.asarray((subject_xy if current_xy is None else current_xy)[:2])
         preferred = np.asarray(
-            nearest_points(inner, Point(*np.asarray(subject_xy[:2], float)))[0].coords[
-                0
-            ]
+            nearest_points(inner, Point(*near.astype(float)))[0].coords[0]
         )
     return area, np.asarray(preferred, dtype=float)
 
@@ -1180,12 +1182,11 @@ def _placement(
             f"{reference_entry['uid']!r} cannot hold the object on a measured "
             f"landing region ({failure}); it is set down over its top"
         )
-    landing = np.asarray(landing, dtype=float)
     if region is not None:
         from shapely.geometry import Point
 
         center = reference_rotation @ np.array(
-            [*(landing[:2] + footprint_center), 0.0]
+            [*(np.asarray(landing[:2]) + footprint_center), 0.0]
         ) + np.asarray(reference_entry["init_pos"])
         if region.distance(Point(*center[:2])) > 0.01:
             raise ValueError(
@@ -1852,9 +1853,10 @@ def _bind_deployment(
                         :, :2
                     ],
                     region_constraints,
-                    subject_xy=current_xy(subject) or footprint_xy(subject),
+                    subject_xy=footprint_xy(subject),
                     relation_axes=relation_axes,
                     point_xy=point_xy,
+                    current_xy=current_xy(subject),
                 )
             if placement is None:
                 pose, displacement = _placement(
