@@ -594,3 +594,137 @@ def test_a_held_move_toward_a_surface_centre_carries_it_there() -> None:
         "exact": False,
     }
     assert lowered.referenced == ("table",)
+
+
+def test_an_inside_placement_keeps_where_in_the_container_it_lands() -> None:
+    """'Put the toy in the left side of the basket' keeps the left side."""
+    document, graph = _plan(
+        {"toy": ("object", None), "basket": ("object", None)},
+        ["toy", "basket"],
+        [
+            ("pick", ["toy"], ["left"], []),
+            (
+                "place",
+                ["toy"],
+                ["left"],
+                [
+                    _relation("toy", "inside", "basket"),
+                    {
+                        "kind": "view_location",
+                        "subjects": ["toy"],
+                        "frame": "basket",
+                        "lateral": "left",
+                    },
+                ],
+            ),
+        ],
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    place = lowered.graph["nodes"][1]
+    assert place["call"]["inside"] == "basket"
+    assert lowered.annotations[place["id"]]["intent"]["region"] == [
+        {"kind": "view_location", "lateral": "left"}
+    ]
+    assert lowered.report[1]["status"] == "lowered"
+
+
+def test_a_second_turn_toward_another_direction_is_made_while_held() -> None:
+    """One alignment direction is configured per object: turn it again held."""
+    document, graph = _plan(
+        {
+            "shoe": ("object", None),
+            "toe": ("object", "shoe"),
+            "robot": ("robot", None),
+            "mat": ("surface", None),
+        },
+        ["shoe", "mat"],
+        [
+            ("pick", ["shoe"], ["left"], []),
+            ("orient", ["shoe"], ["left"], [_orientation("toe", "pointing_left")]),
+            ("place", ["shoe"], ["left"], [_relation("shoe", "on", "mat")]),
+            ("pick", ["shoe"], ["left"], []),
+            ("orient", ["shoe"], ["left"], [_orientation("toe", "pointing_right")]),
+        ],
+        initial=[_orientation("toe", "pointing_away_from", "robot")],
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    calls = [
+        node["call"].get("call_id", node["call"]["kind"])
+        for node in lowered.graph["nodes"]
+    ]
+    assert calls == [
+        "simulation.axis_align",
+        "place",
+        "pick",
+        "simulation.move_held_object",
+    ]
+    turn = lowered.graph["nodes"][3]
+    assert lowered.annotations[turn["id"]]["intent"]["pointing"]["goal"] == {
+        "value": "pointing_right"
+    }
+    assert "turned while held" in lowered.report[3]["approximations"][0]
+
+
+def test_grasping_and_releasing_a_part_without_moving_it_is_reported() -> None:
+    document, graph = _plan(
+        {"oven": ("object", None), "door": ("object", "oven")},
+        ["oven"],
+        [
+            ("grasp", ["door"], ["left"], [{"kind": "held", "arms": ["left"]}]),
+            ("release", ["door"], ["left"], [{"kind": "released"}]),
+        ],
+        articulated=("oven",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    # No call holds a part without moving it: both steps say so.
+    assert not lowered.graph["nodes"]
+    assert [row["status"] for row in lowered.report] == [
+        "approximated",
+        "approximated",
+    ]
+    assert "no step moves this one" in lowered.report[0]["approximations"][0]
+    assert "nothing to let go of" in lowered.report[1]["approximations"][0]
+
+
+@pytest.mark.parametrize("park_arms", [None, {"left"}])
+def test_returning_the_arms_parks_each_arm_with_a_parked_posture(
+    park_arms: set[str] | None,
+) -> None:
+    document, graph = _plan(
+        {"cup": ("object", None), "table": ("surface", None)},
+        ["cup", "table"],
+        [
+            ("pick", ["cup"], ["left"], []),
+            ("place", ["cup"], ["left"], [_relation("cup", "on", "table")]),
+            ("return_arms", [], ["left", "right"], []),
+        ],
+    )
+
+    lowered = lower_authoring_plan(document, graph, park_arms=park_arms)
+
+    parks = [
+        node["call"]
+        for node in lowered.graph["nodes"]
+        if node["call"].get("call_id") == "simulation.park"
+    ]
+    arms = ["left"] if park_arms else ["left", "right"]
+    assert parks == [
+        {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {"primary": arm},
+        }
+        for arm in arms
+    ]
+    row = lowered.report[2]
+    assert row["status"] == "approximated"
+    assert "parked posture" in row["approximations"][-1]
+    if park_arms:
+        assert "'right' arm has no parked posture" in row["approximations"][0]

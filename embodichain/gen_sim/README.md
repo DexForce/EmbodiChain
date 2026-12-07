@@ -305,9 +305,12 @@ A reused hybrid plan whose stage is authoring only names intents
 rather than calls. Binding a legacy scene export lowers each intent step to the
 closest call it can bind: a pick becomes `pick`, or `simulation.axis_align` when
 the next step stands the object up or points one of its parts, or when its
-placement asks for a standing or leaning posture; a placement becomes `place` or
-`simulation.place_relative`; held moves and held orientations become
-`simulation.move_held_object`. A press becomes `simulation.press`, and opening or
+placement asks for a standing or leaning posture (an object a deployment already
+aligns toward another direction is picked plainly and turned while held); a
+placement becomes `place` or `simulation.place_relative`; held moves and held
+orientations become `simulation.move_held_object`; returning the arms becomes
+`simulation.park` for each arm whose embodiment defines a parked posture. A press
+becomes `simulation.press`, and opening or
 closing a hinged or sliding part becomes `simulation.open_door` or
 `simulation.articulation_link_slide`: the binder reads the generated asset's USD
 joints, takes the one joint of the operated mechanism (or asks the task model to
@@ -322,8 +325,8 @@ lists, per step, the calls it became, what they only approximate (such as
 hanging an object on a hook, set down on the hook's owner instead, a joint call
 that lets go of a part the plan keeps holding, a two-arm hold set back down, or
 a turn whose starting direction is unknown, left out) and, for a step with no
-call at all, why; such a plan stops before deployment. A placement keeps the region its
-plan states on the support: centred on it, near its centre, a third of it along
+call at all, why; such a plan stops before deployment. A placement on a support or
+inside a container keeps the region its plan states: centred on it, near its centre, a third of it along
 the view's left-right or near-far axis, beside a located point, or farther from
 or closer to one than at the start. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task

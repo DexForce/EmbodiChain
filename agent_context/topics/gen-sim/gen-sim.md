@@ -63,8 +63,10 @@ the command guide. An authoring-only hybrid plan is lowered first by
 `task_engine/intent_lowering.py`: each intent step becomes the closest bindable
 call, `intent_lowering.json` reports approximations and missing calls, and a
 plan with a step that has no bindable call stops before deployment. Lowered
-placements may carry a region of their support, held moves continue from the
-last held pose, and pointed parts use per-object AxisAlign target axes. Press,
+placements may carry a region of their support or container, held moves continue
+from the last held pose and orientation, and pointed parts use per-object
+AxisAlign target axes (a later turn toward another direction is made held).
+Returning the arms parks each arm whose embodiment defines a parked posture. Press,
 hinge and slide steps bind to the operated link and joint of a generated
 articulated asset (`_articulated_parts.py`); two-arm holds and pours bind through
 `simulation.coordinated_transport` and `simulation.pour` from measured geometry. Its

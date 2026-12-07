@@ -2705,6 +2705,7 @@ def test_lowering_report_lists_statements_the_plan_could_not_encode(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     statement = {"quote": "about the same distance", "reason": "no equal comparison"}
+    discarded = {"quote": "slowly", "reason": "no speed"}
     _, _, report = _bind_authoring_plan(
         run_cfg,
         monkeypatch,
@@ -2722,9 +2723,11 @@ def test_lowering_report_lists_statements_the_plan_could_not_encode(
             ),
         ],
         {"cube": "cube_native", "table": "table"},
-        # A rejected review's statements are not the accepted plan's.
+        # Neither a rejected review nor a positive reply whose citations
+        # failed, which a repaired reply replaced, speaks for the plan.
         audits=[
             {"issues": [{"quote": "x", "reason": "y"}], "unencodable": [statement]},
+            {"issues": [], "unencodable": [discarded], "checks": []},
             {"issues": [], "unencodable": [statement], "checks": []},
         ],
     )
@@ -3027,3 +3030,175 @@ def test_lowered_drawer_steps_bind_the_generated_drawer_link(
     ]
     assert validator["reference"] == "drawer"
     assert report["steps"][1]["status"] == "approximated"
+
+
+def test_lowered_held_move_keeps_an_earlier_level_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then carry it above the plate: it stays flat."""
+    from scipy.spatial.transform import Rotation
+
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "plate": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "move_held",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect("relation", "bar", references=["plate"], value="above")
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "plate": "plate_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("plate_native", [0.12, 0.02, 0.12], [0.50, 0.12, 0.33], "static"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    flat, above = (route["pose"] for route in lowerer["routes"])
+    turned = Rotation.from_quat(flat["quaternion_xyzw"]).as_matrix()
+    # The flat turn lays the bar's length axis level ...
+    assert abs(turned[2, 2]) < 0.05
+    # ... and the carry above the plate keeps it.
+    assert np.asarray(above["world_orientation"]).reshape(3, 3) == pytest.approx(
+        turned, abs=1e-6
+    )
+
+
+def test_closest_landing_keeps_clear_of_earlier_landings(tmp_path: Path) -> None:
+    """Two cubes set down over a strip narrower than either do not overlap."""
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("strip", [0.03, 0.01, 0.2], [0.45, 0.0, 0.325], "static"),
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    entries = {
+        entry["uid"]: entry
+        for entry in json.loads((export / "scene_config.json").read_text())[
+            "rigid_object"
+        ]
+    }
+    occupied: list[tuple[float, float, float]] = []
+    notes: list[str] = []
+
+    first, _ = _placement(
+        entries["cube_a"], entries["strip"], export, occupied, closest_landing=notes
+    )
+    second, _ = _placement(
+        entries["cube_b"], entries["strip"], export, occupied, closest_landing=notes
+    )
+
+    (a_x, a_y, a_radius), (b_x, b_y, b_radius) = occupied
+    # The first cube lands over the strip centre; the second keeps both
+    # footprint radii from it along the strip instead of landing on it.
+    assert (first[3], first[7]) == pytest.approx((0.0, 0.0), abs=1e-6)
+    assert math.hypot(b_x - a_x, b_y - a_y) >= a_radius + b_radius - 1e-6
+    assert len(notes) == 2
+
+
+def test_pour_target_stays_inside_a_round_opening(tmp_path: Path) -> None:
+    """A robot off the bowl's diagonal does not move the pour past its rim."""
+    from embodichain.gen_sim._articulated_parts import _entry_pose
+    from embodichain.gen_sim._run_binding import _pour_target
+
+    export = tmp_path / "scene_export"
+    export.mkdir()
+    bowl = trimesh.creation.cylinder(radius=0.2, height=0.1, sections=64)
+    # Scene meshes are Y-up: stand the cylinder axis along Y.
+    bowl.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))
+    bowl.export(export / "bowl.glb")
+    trimesh.creation.box([0.04, 0.06, 0.04]).export(export / "cup.glb")
+
+    def entry(uid: str, position: list[float]) -> dict:
+        return dict(
+            uid=uid,
+            shape={"shape_type": "Mesh", "fpath": uid + ".glb"},
+            init_pos=position,
+            init_rot=[0, 0, 0],
+            body_scale=[1, 1, 1],
+        )
+
+    receiver = entry("bowl", [0.5, 0.0, 0.35])
+    target = _pour_target(
+        entry("cup", [0.4, -0.12, 0.35]), receiver, "bowl", export, near=[1.5, 1.0]
+    )
+
+    mouth = 0.02 * math.sqrt(2)
+    assert target["mouth_radius"] == pytest.approx(mouth, rel=1e-3)
+    assert target["receiver_radius"] == pytest.approx(1.5 * mouth, rel=1e-3)
+    pose = _entry_pose(receiver) @ np.asarray(target["receiver_mouth_pose"]).reshape(
+        4, 4
+    )
+    offset = pose[:2, 3] - np.array([0.5, 0.0])
+    # The pour circle stays inside the rim, toward the robot side.
+    assert np.linalg.norm(offset) + target["receiver_radius"] <= 0.2 + 1e-3
+    assert offset[0] > 0 and offset[1] > 0
+
+
+def test_lowered_return_of_the_arms_parks_both_arms(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dual_runtime(run_cfg)
+    left = {"arms": ["left"]}
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], left),
+            (
+                "place",
+                ["cube"],
+                {
+                    **left,
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ],
+                },
+            ),
+            ("return_arms", [], {"arms": ["left", "right"]}),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        resources={"left": "left", "right": "right"},
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    parks = [call for call in calls if call.get("call_id") == "simulation.park"]
+    assert [call["resources"] for call in parks] == [
+        {"primary": "left"},
+        {"primary": "right"},
+    ]
+    lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
+    assert {"kind": "park"} in lowerers
+    # The parked posture belongs to the embodiment; parking has no monitor.
+    assert "simulation.park" in integration["profile"]["action_options"]
+    assert "simulation.park" not in integration["profile"]["effect_monitors"]
+    assert report["steps"][2]["status"] == "approximated"

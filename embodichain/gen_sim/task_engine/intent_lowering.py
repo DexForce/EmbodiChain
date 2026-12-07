@@ -30,7 +30,7 @@ unsupported, so a run never executes a plan whose requested steps were dropped.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -131,7 +131,12 @@ _STEP_DIRECTIONS = {
     **{name: _OBSERVED_DIRECTIONS[name] for name in ("left", "right", "up", "down")},
 }
 # Verbs whose motion the neighbouring call already makes.
-_ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers", "return_arms"})
+_ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers"})
+# Returning the arms parks each one; the parked posture is the embodiment's.
+_PARKED_RETURN = (
+    "the arms return to the embodiment's parked posture, which need not be "
+    "the posture they started in"
+)
 # The only two-arm call releases the object at its target.
 _TWO_ARM_RELEASE = (
     "keeping it held by both arms is approximated by a two-arm carry that sets "
@@ -187,6 +192,7 @@ def lower_authoring_plan(
     graph: Mapping[str, Any],
     *,
     observations: Sequence[Mapping[str, Any]] = (),
+    park_arms: Collection[str] | None = None,
 ) -> LoweredPlan:
     """Map the intent steps of an authoring-only graph to registered calls.
 
@@ -201,6 +207,9 @@ def lower_authoring_plan(
         observations: Starting directions of parts observed in the source
             image during planning, rows ``{part, direction}``. A direction the
             instruction states takes precedence.
+        park_arms: Arms whose embodiment defines a parked posture, which a
+            step returning the arms parks. ``None`` leaves it to the binder; an
+            arm without one stays where the last call left it.
 
     Returns:
         The executable graph with the annotations, grounding, hints and report
@@ -473,21 +482,36 @@ def lower_authoring_plan(
     last_contact: dict[str, tuple[str, str]] = {}
     # Moving parts of articulated objects a grasp step took, by its arms.
     part_grasp: dict[str, tuple[str, ...]] = {}
+    # Parts a joint call moved; the call also let go of them.
+    moved_parts: set[str] = set()
+    # The turn the axis alignment of each object makes. A deployment
+    # configures one alignment direction per object.
+    aligned_turns: dict[str, Any] = {}
     targets = 0
+
+    def lets_go(verb: str, call: Mapping[str, Any]) -> bool:
+        return verb in {"release", "place"} or any(
+            effect.get("kind") == "released"
+            for effect in call["arguments"].get("effects", [])
+        )
 
     def released_later(index: int, part: str) -> bool:
         """Whether a later step lets go of a grasped part."""
         return any(
-            part in call["arguments"].get("subjects", [])
-            and (
-                verb in {"release", "place"}
-                or any(
-                    effect.get("kind") == "released"
-                    for effect in call["arguments"].get("effects", [])
-                )
-            )
+            part in call["arguments"].get("subjects", []) and lets_go(verb, call)
             for _, verb, call in steps[index + 1 :]
         )
+
+    def moved_later(index: int, part: str) -> bool:
+        """Whether a later joint step moves a grasped part before letting go."""
+        for _, verb, call in steps[index + 1 :]:
+            if part not in call["arguments"].get("subjects", []):
+                continue
+            if verb in {"articulate", "turn"}:
+                return True
+            if lets_go(verb, call):
+                return False
+        return False
 
     def resources(arms: Sequence[str]) -> dict[str, str]:
         return {} if not arms or arms[0] == "auto" else {"primary": arms[0]}
@@ -523,13 +547,15 @@ def lower_authoring_plan(
         support: str,
         rows: list[tuple[str, str]],
         approximations: list[str],
+        used: set[tuple[str, str]] | None = None,
     ) -> list[dict[str, Any]]:
         """Where on its support a placement lands, as typed constraints.
 
         Centering, proximity to a centre or to another object, a view-frame
         side or depth, a side of a located point and a distance change from a
         located point each select a region of the support top. A constraint
-        that names nothing locatable is reported as approximated.
+        that names nothing locatable is reported as approximated. ``used``
+        collects the relation rows that became a constraint.
         """
         region: list[dict[str, Any]] = []
         for effect in arguments.get("effects", []):
@@ -569,12 +595,15 @@ def lower_authoring_plan(
         for value, reference in rows:
             entity = scene_entity(reference)
             point = point_of(reference)
+            constraints = len(region)
             if view_spot(reference):
                 # A spot such as the far side of the table is its region.
                 if value in _SUPPORT_RELATIONS or value in ("near", "next_to"):
                     region.append(
                         {"kind": "view_location", **view_selectors(reference)}
                     )
+                    if used is not None:
+                        used.add((value, reference))
                 continue
             if value in ("centered_on", "at") and point in (
                 {"entity": support},
@@ -596,6 +625,8 @@ def lower_authoring_plan(
                 )
             elif value in ("near_center_of", "near", "next_to") and point is not None:
                 region.append({"kind": "near", "point": point})
+            if used is not None and len(region) > constraints:
+                used.add((value, reference))
         kinds = {item["kind"] for item in region}
         if {"centered", "near_center"} <= kinds:
             region = [item for item in region if item["kind"] != "near_center"]
@@ -625,7 +656,7 @@ def lower_authoring_plan(
             if value == "inside" and entity not in (None, subject):
                 if reference != entity and articulated(reference):
                     # Inside a moving part, such as a drawer: the binder lands
-                    # the object on that part's link.
+                    # the object on that part's link, where no region applies.
                     honored.add((value, reference))
                     result = {
                         "kind": "place",
@@ -633,6 +664,23 @@ def lower_authoring_plan(
                         "relation": "inside",
                         "part": reference,
                     }
+                    rest = sorted(
+                        {
+                            effect["kind"]
+                            for effect in arguments.get("effects", [])
+                            if effect.get("kind")
+                            in ("view_location", "distance_change")
+                            and any(
+                                owner(item) == subject
+                                for item in effect.get("subjects", [])
+                            )
+                        }
+                    )
+                    if rest:
+                        approximations.append(
+                            f"the placement inside {reference!r} does not also "
+                            f"enforce {rest!r}"
+                        )
                     break
                 if reference != entity:
                     approximations.append(
@@ -641,6 +689,12 @@ def lower_authoring_plan(
                     )
                 honored.add((value, reference))
                 result = {"kind": "place", "reference": entity, "relation": "inside"}
+                # Where in the container it lands, as on a support.
+                region = region_of(
+                    arguments, subject, entity, rows, approximations, honored
+                )
+                if region:
+                    result["region"] = region
                 break
         if result is None:
             sides = [
@@ -819,12 +873,45 @@ def lower_authoring_plan(
                 notes.append(
                     "no separate call: the neighbouring skill owns this motion"
                 )
+            elif verb == "return_arms":
+                named = [arm for arm in arms if arm != "auto"]
+                parked = named or (
+                    sorted(park_arms) if park_arms is not None else [None]
+                )
+                for arm in parked:
+                    if park_arms is not None and arm not in park_arms:
+                        approximations.append(
+                            f"the {arm!r} arm has no parked posture; it stays "
+                            "where the last call left it"
+                        )
+                        continue
+                    emit(
+                        {
+                            "kind": "registered",
+                            "call_id": "simulation.park",
+                            "arguments": {},
+                            "resources": {} if arm is None else {"primary": arm},
+                        }
+                    )
+                if emitted:
+                    approximations.append(_PARKED_RETURN)
+                elif not parked:
+                    approximations.append(
+                        "no arm has a parked posture; the arms stay where the "
+                        "last call left them"
+                    )
             elif subject is None:
                 raise _Unsupported(f"the {verb!r} step names no subject")
             elif verb in {"pick", "grasp"}:
                 if articulated(raw_subject) and raw_subject != subject:
                     part_grasp[raw_subject] = tuple(arms)
-                    notes.append("the following joint call grasps this part")
+                    if moved_later(index, raw_subject):
+                        notes.append("the following joint call grasps this part")
+                    else:
+                        approximations.append(
+                            f"no call only grasps {raw_subject!r}: a joint call "
+                            "grasps a part to move it, and no step moves this one"
+                        )
                 elif subject not in objects:
                     raise _Unsupported(f"{subject!r} is not a scene object")
                 elif len(arms) >= 2 and "auto" not in arms:
@@ -921,9 +1008,24 @@ def lower_authoring_plan(
                         approximations.append(
                             "simultaneous picks run one after the other"
                         )
-                    if pointing is not None or upright or standing is not None:
+                    turn = (
+                        None
+                        if pointing is None
+                        else {"part": pointing.get("part"), "goal": pointing["goal"]}
+                    )
+                    turning = pointing is not None or upright or standing is not None
+                    if turning and aligned_turns.get(subject, turn) != turn:
+                        # The deployment configures one alignment direction
+                        # per object: this turn is made while it is held.
+                        approximations.append(
+                            f"an earlier axis alignment already fixes how {subject!r} "
+                            "is aligned; it is picked plainly and turned while held"
+                        )
+                        turning = False
+                    if turning:
                         # Grasp, lift and turn in one call, which chooses a
                         # grasp that can make the turn.
+                        aligned_turns[subject] = turn
                         if standing is not None:
                             notes.append(f"stood up for its {standing!r} placement")
                         emit(
@@ -1135,9 +1237,15 @@ def lower_authoring_plan(
                     intent=intent,
                 )
             elif verb == "release" and raw_subject in part_grasp:
-                # The joint call that moved the part already let go of it.
                 del part_grasp[raw_subject]
-                notes.append("the joint call already lets go of this part")
+                if raw_subject in moved_parts:
+                    # The joint call that moved the part already let go of it.
+                    notes.append("the joint call already lets go of this part")
+                else:
+                    approximations.append(
+                        f"no call grasped {raw_subject!r} without moving it, so "
+                        "there is nothing to let go of"
+                    )
             elif verb in {"place", "release"}:
                 if subject not in holder:
                     raise _Unsupported(f"{subject!r} is not held")
@@ -1304,6 +1412,7 @@ def lower_authoring_plan(
                         f"the joint call lets go of {raw_subject!r} after moving it; "
                         "the plan keeps holding it"
                     )
+                moved_parts.add(raw_subject)
             else:
                 raise _Unsupported(f"the verb {verb!r} has no executable call")
         except _Unsupported as error:

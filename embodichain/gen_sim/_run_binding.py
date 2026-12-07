@@ -735,7 +735,9 @@ _CONTROL_KINDS = {
 }
 # Lowered calls whose lowerers install no effect contract, so that a monitor
 # selected for them would be rejected.
-_UNMONITORED_LOWERED = frozenset({*_CONTROL_KINDS, "simulation.pour"})
+_UNMONITORED_LOWERED = frozenset(
+    {*_CONTROL_KINDS, "simulation.pour", "simulation.park"}
+)
 
 # A pointed part must stay within this angle of its goal direction.
 _POINTING_MAX_ANGLE_DEG = 20.0
@@ -1088,6 +1090,54 @@ def _raised(pose: list[float], height: float) -> list[float]:
     return raised
 
 
+def _clear_landing_xy(
+    reference: Any,
+    vertices: Any,
+    preferred: Any,
+    occupied: list[tuple[float, float, float]],
+) -> tuple[float, float] | None:
+    """Return the point over a reference top nearest ``preferred`` clear of landings.
+
+    All values are in the reference frame. An object landing at the returned
+    point keeps its footprint radius, plus that of each earlier landing, from
+    every earlier landing centre; the point stays over the reference's planar
+    hull. ``preferred`` itself is returned when it is already clear.
+
+    Returns:
+        The planar landing point, or ``None`` when no point over the
+        reference is clear.
+    """
+    import math
+
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    from shapely.ops import nearest_points, unary_union
+
+    radius = float(np.linalg.norm(np.asarray(vertices)[:, :2], axis=1).max())
+    x, y = (float(value) for value in preferred[:2])
+    if all(
+        math.hypot(x - other_x, y - other_y) >= radius + other_radius
+        for other_x, other_y, other_radius in occupied
+    ):
+        return x, y
+    # Buffer polygons inscribe circles; expand so no arc loses clearance.
+    taken = unary_union(
+        [
+            Point(other_x, other_y).buffer(
+                (radius + other_radius) / math.cos(math.pi / 64), quad_segs=16
+            )
+            for other_x, other_y, other_radius in occupied
+        ]
+    )
+    free = MultiPoint(np.asarray(reference.vertices)[:, :2]).convex_hull.difference(
+        taken
+    )
+    if free.is_empty:
+        return None
+    point = nearest_points(free, Point(x, y))[0]
+    return float(point.x), float(point.y)
+
+
 def _placement(
     object_entry: dict[str, Any],
     reference_entry: dict[str, Any],
@@ -1184,11 +1234,16 @@ def _placement(
             )
         # Set the object down over the preferred point, resting on the
         # reference top, as on a support smaller than the object or one
-        # without a planar top.
+        # without a planar top, or over the nearest point of the top clear of
+        # earlier landings.
+        point = _clear_landing_xy(ref, vertices, preferred[:2], occupied)
+        if point is None:
+            raise ValueError(
+                f"{reference_entry['uid']!r} has no room clear of earlier "
+                f"landings ({failure})"
+            )
         high = ref.bounds[1]
-        landing = np.array(
-            [*preferred[:2], high[2] - vertices[:, 2].min()], dtype=float
-        )
+        landing = np.array([*point, high[2] - vertices[:, 2].min()], dtype=float)
         closest_landing.append(
             f"{reference_entry['uid']!r} cannot hold the object on a measured "
             f"landing region ({failure}); it is set down over its top"
@@ -1212,6 +1267,14 @@ def _placement(
     return pose.flatten().tolist(), (reference_rotation @ landing).tolist()
 
 
+def _top_band(entry: dict[str, Any], export: Path) -> tuple[Any, float]:
+    """Return the world XY points of the top 10 % of a mesh and its top height."""
+    vertices = _world_vertices(entry, export)
+    top = float(vertices[:, 2].max())
+    height = top - float(vertices[:, 2].min())
+    return vertices[vertices[:, 2] >= top - max(0.1 * height, 1.0e-3), :2], top
+
+
 def _top_opening(entry: dict[str, Any], export: Path) -> tuple[list[float], Any]:
     """Return the top opening of an upright object in its entity frame.
 
@@ -1226,10 +1289,7 @@ def _top_opening(entry: dict[str, Any], export: Path) -> tuple[list[float], Any]
     import numpy as np
     from ._articulated_parts import _entry_pose
 
-    vertices = _world_vertices(entry, export)
-    top = float(vertices[:, 2].max())
-    height = top - float(vertices[:, 2].min())
-    band = vertices[vertices[:, 2] >= top - max(0.1 * height, 1.0e-3), :2]
+    band, top = _top_band(entry, export)
     low, high = band.min(axis=0), band.max(axis=0)
     world = np.eye(4)
     world[:3, 3] = [*((low + high) / 2), top]
@@ -1246,29 +1306,36 @@ def _pour_target(
 ) -> dict[str, Any]:
     """Measure a pour from one held container into a receiving one.
 
-    The receiver radius is the inscribed radius of its opening; the source
+    The receiver opening is the planar hull of its top band, and the receiver
+    radius is the clearance from the opening centre to that hull; the source
     mouth radius is the enclosing radius of its top, the conservative side of
     each opening. With ``near``, a planar point on the robot's side, a
     receiver opening wider than the pour needs is used where it is nearest
     that point: a circle of 1.5 source mouth radii inside the opening.
     """
     import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    from shapely.ops import nearest_points
     from ._articulated_parts import _entry_pose
 
     source_pose, source_half = _top_opening(source, export)
-    receiver_pose, receiver_half = _top_opening(receiver, export)
+    receiver_pose, _ = _top_opening(receiver, export)
     mouth_radius = float(np.linalg.norm(source_half))
-    receiver_radius = float(receiver_half.min())
+    hull = MultiPoint(_top_band(receiver, export)[0]).convex_hull
+    frame = _entry_pose(receiver)
+    opening = frame @ np.asarray(receiver_pose, dtype=float).reshape(4, 4)
+    center = Point(*opening[:2, 3])
+    receiver_radius = (
+        float(hull.exterior.distance(center))
+        if hull.geom_type == "Polygon" and hull.contains(center)
+        else 0.0
+    )
     if near is not None and receiver_radius > 1.5 * mouth_radius:
-        frame = _entry_pose(receiver)
-        opening = frame @ np.asarray(receiver_pose, dtype=float).reshape(4, 4)
         receiver_radius = 1.5 * mouth_radius
-        room = receiver_half - receiver_radius
-        opening[:2, 3] = np.clip(
-            np.asarray(near[:2], dtype=float),
-            opening[:2, 3] - room,
-            opening[:2, 3] + room,
-        )
+        # Points of the opening a circle of that radius around stays inside.
+        inner = hull.buffer(-receiver_radius)
+        point = nearest_points(inner, Point(*np.asarray(near[:2], dtype=float)))[0]
+        opening[:2, 3] = [point.x, point.y]
         receiver_pose = (np.linalg.inv(frame) @ opening).flatten().tolist()
     if mouth_radius >= receiver_radius:
         raise ValueError(
@@ -1295,6 +1362,7 @@ def _with_automatic_lowerers(
     door_links: list[dict[str, Any]] | None = None,
     slide_links: list[dict[str, Any]] | None = None,
     pours: list[dict[str, Any]] | None = None,
+    parks: bool = False,
 ) -> dict[str, Any]:
     """Add measured lowerers for kinds the run configuration does not supply.
 
@@ -1302,6 +1370,7 @@ def _with_automatic_lowerers(
     that is pointed rather than stood upright. ``press_points``,
     ``door_links`` and ``slide_links`` bind the operated parts of generated
     articulated assets; ``pours`` bind measured source and receiver openings.
+    ``parks`` adds the park lowerer, whose posture the embodiment profile owns.
     """
     services = deepcopy(configured)
     lowerers = list(services.get("registered_semantic_lowerers", []))
@@ -1335,9 +1404,27 @@ def _with_automatic_lowerers(
             # One configured pour lowerer pours one source into one receiver.
             raise ValueError("Automatic pour binding supports one pour")
         lowerers.extend(pours)
+    if parks and "park" not in supplied:
+        lowerers.append({"kind": "park"})
     if lowerers:
         services["registered_semantic_lowerers"] = lowerers
     return services
+
+
+def _parked_resources(profile: dict[str, Any]) -> frozenset[str]:
+    """Return the robot resources whose embodiment defines a parked posture."""
+    presets = {
+        preset.get("preset_id"): preset.get("commands", {})
+        for preset in profile.get("command_presets", [])
+    }
+    return frozenset(
+        resource["resource_id"]
+        for resource in profile.get("resources", [])
+        if any(
+            "park" in presets.get(endpoint.get("command_preset"), {})
+            for endpoint in resource.get("endpoints", [])
+        )
+    )
 
 
 def _room_entries(name: str, assets: Path) -> dict[str, dict[str, Any]]:
@@ -1442,21 +1529,24 @@ def _unencoded_statements(plan: dict[str, Any]) -> list[dict[str, str]]:
     """Return source statements the plan's review found no fact can express.
 
     Planning records them in its published source audits instead of rejecting
-    the plan; a plan published without audits has none.
+    the plan. The audits keep every review planning made, including replies it
+    discarded; the review the published plan passed is the last one, since
+    planning publishes the plan that review accepted. A plan published
+    without audits has none.
     """
     if "source_audits.json" not in plan.get("artifacts", {}):
         return []
     audits = json.loads((Path(plan["root"]) / "source_audits.json").read_text())
+    accepted = audits[-1] if isinstance(audits, list) and audits else None
+    if not isinstance(accepted, dict) or accepted.get("issues") != []:
+        return []
     rows: list[dict[str, str]] = []
-    for audit in audits if isinstance(audits, list) else []:
-        if not isinstance(audit, dict) or audit.get("issues") != []:
+    for row in accepted.get("unencodable", []) or []:
+        if not isinstance(row, dict):
             continue
-        for row in audit.get("unencodable", []) or []:
-            if not isinstance(row, dict):
-                continue
-            item = {"quote": row.get("quote"), "reason": row.get("reason")}
-            if item not in rows:
-                rows.append(item)
+        item = {"quote": row.get("quote"), "reason": row.get("reason")}
+        if item not in rows:
+            rows.append(item)
     return rows
 
 
@@ -1533,7 +1623,10 @@ def _bind_deployment(
         from .task_engine.intent_lowering import lower_authoring_plan
 
         lowered = lower_authoring_plan(
-            plan["task_document"], graph, observations=_image_observations(plan)
+            plan["task_document"],
+            graph,
+            observations=_image_observations(plan),
+            park_arms=_parked_resources(profile),
         )
         write_run_json(
             cfg.output / "intent_lowering.json",
@@ -1676,6 +1769,8 @@ def _bind_deployment(
     pointed: dict[str, dict[str, Any]] = {}
     pointing_alignments: dict[str, dict[str, Any]] = {}
     aligned_directions: dict[str, list[float]] = {}
+    # The direction each object's first axis alignment points it, if any.
+    alignment_targets: dict[str, Any] = {}
     # What the binding itself only approximates, reported with the lowering.
     binding_approximations: list[str] = []
     # Operated parts of articulated assets: press points and the stroke each
@@ -2419,6 +2514,15 @@ def _bind_deployment(
             subject = call["arguments"]["object"]
             aligned_objects.append(subject)
             alignment = pointing_alignments.get(node["id"])
+            direction = None if alignment is None else alignment["target"]
+            first = alignment_targets.setdefault(subject, direction)
+            if (first is None) != (direction is None) or (
+                first is not None and not np.allclose(first, direction, atol=1e-6)
+            ):
+                # The deployment configures one alignment direction per object.
+                raise ValueError(
+                    f"Axis alignments of {subject!r} need different directions"
+                )
             if alignment is not None:
                 pointed[subject] = alignment
                 aligned_directions[subject] = alignment["target"]
@@ -2496,7 +2600,9 @@ def _bind_deployment(
                 twist=0.0 if aligned else None,
                 toward=anchors.get(holder),
                 lift_height_m=lift_height_m,
-                held_rotation=rotation if turned else None,
+                # A lowered plan's object is carried as an earlier call left
+                # it, turned to point a part or not.
+                held_rotation=rotation if lowered is not None else None,
             )
             if lowered is not None and reference is None:
                 # Continue from where the object is held: a direction, an
@@ -2665,6 +2771,11 @@ def _bind_deployment(
             door_links=door_links,
             slide_links=slide_links,
             pours=pours,
+            parks=lowered is not None
+            and any(
+                node["call"].get("call_id") == "simulation.park"
+                for node in graph["nodes"]
+            ),
         ),
     }
     embodiment = runtime["embodiment"]
