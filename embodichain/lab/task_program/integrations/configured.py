@@ -42,7 +42,11 @@ from ._kinematic_replay import _KinematicReplayFactory, _decode_kinematic_replay
 from ._trajectory_phase import _TrajectoryPhaseFactory, _decode_trajectory_phase
 from ._configured_measurements import _EpisodeMeasurementPlan, _decode_measurement_plan
 from ._configured_controls import (
+    _OpenDoorLinkBinding,
+    _OpenDoorLinkLowererFactory,
     _PressLowererFactory,
+    _PressPointBinding,
+    _PressPointLowererFactory,
     _TwistLowererFactory,
     _OpenDoorLowererFactory,
 )
@@ -2820,8 +2824,19 @@ def _decode_registered_lowerer(
         "twist",
         "open_door",
     }:
+        # Press points and door links are built by the factory itself instead
+        # of read from registered affordances.
+        inline_field = {
+            "press": "press_points",
+            "open_door": "articulation_links",
+        }.get(value["kind"])
         config = _mapping(
-            value, path=path, required=frozenset({"kind", "object_affordances"})
+            value,
+            path=path,
+            required=frozenset({"kind"}),
+            optional=frozenset(
+                {"object_affordances"} | ({inline_field} if inline_field else set())
+            ),
         )
         factory = {
             "press": _PressLowererFactory,
@@ -2829,7 +2844,7 @@ def _decode_registered_lowerer(
             "open_door": _OpenDoorLowererFactory,
         }[config["kind"]]
         rows = _sequence(
-            config["object_affordances"], path=f"{path}.object_affordances"
+            config.get("object_affordances", ()), path=f"{path}.object_affordances"
         )
         bindings = []
         for index, row in enumerate(rows):
@@ -2844,7 +2859,81 @@ def _decode_registered_lowerer(
                     _identifier(pair["affordance"], path=f"{path}.affordance"),
                 )
             )
-        return factory(object_affordances=tuple(bindings))
+        inline = []
+        for index, row in enumerate(
+            _sequence(config.get(inline_field, ()), path=f"{path}.{inline_field}")
+            if inline_field
+            else ()
+        ):
+            row_path = f"{path}.{inline_field}[{index}]"
+            if inline_field == "press_points":
+                item = _mapping(
+                    row,
+                    path=row_path,
+                    required=frozenset({"object", "press_axis", "press_position"}),
+                )
+                inline.append(
+                    _PressPointBinding(
+                        object_id=_identifier(
+                            item["object"], path=f"{row_path}.object"
+                        ),
+                        press_axis=_finite_tuple(
+                            item["press_axis"],
+                            path=f"{row_path}.press_axis",
+                            expected_length=3,
+                        ),
+                        press_position=_finite_tuple(
+                            item["press_position"],
+                            path=f"{row_path}.press_position",
+                            expected_length=3,
+                        ),
+                    )
+                )
+            else:
+                item = _mapping(
+                    row,
+                    path=row_path,
+                    required=frozenset(
+                        {"object", "articulation_id", "articulation_simulation_uid"}
+                    ),
+                    optional=frozenset({"hinge_joint_name", "opening_direction"}),
+                )
+                inline.append(
+                    _OpenDoorLinkBinding(
+                        object_id=_identifier(
+                            item["object"], path=f"{row_path}.object"
+                        ),
+                        articulation_id=_identifier(
+                            item["articulation_id"], path=f"{row_path}.articulation_id"
+                        ),
+                        articulation_simulation_uid=_identifier(
+                            item["articulation_simulation_uid"],
+                            path=f"{row_path}.articulation_simulation_uid",
+                        ),
+                        hinge_joint_name=(
+                            _identifier(
+                                item["hinge_joint_name"],
+                                path=f"{row_path}.hinge_joint_name",
+                            )
+                            if "hinge_joint_name" in item
+                            else None
+                        ),
+                        opening_direction=_integer(
+                            item.get("opening_direction", 1),
+                            path=f"{row_path}.opening_direction",
+                            minimum=-1,
+                            maximum=1,
+                        ),
+                    )
+                )
+        if not inline:
+            return factory(object_affordances=tuple(bindings))
+        return {
+            "press_points": _PressPointLowererFactory,
+            "articulation_links": _OpenDoorLinkLowererFactory,
+        }[inline_field](
+            object_affordances=tuple(bindings), **{inline_field: tuple(inline)}
+        )
     if isinstance(value, Mapping) and value.get("kind") == "demo_skill":
         from .demo_skill import _decode_demo_skill_lowerer
 
