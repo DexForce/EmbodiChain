@@ -129,16 +129,18 @@ _ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers", "return_arms"})
 # Registered calls that exist but that GenSim cannot bind from a generated
 # scene yet. The report names them so a missing binding is visible.
 _MISSING_CONTROL_CALLS = {
-    "press": "simulation.press, bound to the pressed part of the generated asset",
-    "hinge": "simulation.open_door, bound to the hinge of the generated asset",
+    "press": "needs simulation.press, bound to the pressed part of the generated "
+    "asset",
+    "hinge": "needs simulation.open_door, bound to the hinge of the generated asset",
     "slide": (
-        "simulation.articulation_link_slide, bound to the slide joint of the "
-        "generated asset"
+        "needs simulation.articulation_link_slide, bound to the slide joint of "
+        "the generated asset"
     ),
-    "transfer_contents": "simulation.pour, bound to the opening of the recipient",
+    "transfer_contents": "needs simulation.pour, bound to the opening of the "
+    "recipient",
 }
 _MISSING_COORDINATED_HOLD = (
-    "a two-arm call that keeps holding the object; "
+    "needs a two-arm call that keeps holding the object; "
     "simulation.coordinated_transport releases it at its target"
 )
 

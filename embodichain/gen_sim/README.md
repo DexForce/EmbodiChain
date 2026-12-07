@@ -299,6 +299,24 @@ references, unsupported geometry and incompatible capabilities reject rather
 than selecting a substitute or claiming execution readiness. Model grounding
 never creates capabilities, rewrites control-part names or chooses physics.
 
+A reused hybrid plan whose stage is authoring only names intents
+(`task_engine.intent.pick`, `place`, `move_held`, `orient`, `handover`, ...)
+rather than calls. Binding a legacy scene export lowers each intent step to the
+closest call it can bind: a pick becomes `pick`, or `simulation.axis_align` when
+the next step stands the object up or points one of its parts, or when its
+placement asks for a standing or leaning posture; a placement becomes `place` or
+`simulation.place_relative`; held moves and held orientations become
+`simulation.move_held_object`. `intent_lowering.json` in the run lists, per step,
+the calls it became, what they only approximate (such as hanging an object on a
+hook, set down on the hook's owner instead) and, for a step without a bindable
+call (press, joint, pour or two-arm hold), which call is missing; such a plan
+stops before deployment. A placement keeps the region its plan states on the
+support: centred on it, near its centre, a third of it along the view's left-right
+or near-far axis, beside a located point, or farther from or closer to one than at
+the start. Pointing a part needs its starting direction, from the instruction or,
+when the instruction omits it, from `image_observations.json`, which `gensim task
+plan` writes by asking the image model where each such part points.
+
 ### Automatic cleanup for verified head-camera inputs
 
 For a verified RoboDojo dual-arm head frame, add its camera view and the

@@ -62,8 +62,13 @@ control's other position requires an explicit action effect relative to its
 initial position, not `pressed`. A typed source audit may cite indexed source
 spans on its first pass or bounded citation repair; they resolve to verbatim
 instruction text without changing the graph or weakening its reviewed constraints.
-`task_engine.intent.*` remains unbound `authoring_only` (`source_reviewed`),
-not executable or lowerable.
+`task_engine.intent.*` remains unbound `authoring_only` (`source_reviewed`) and
+never passes qualification. Only the legacy-scene `gensim run` binder lowers it,
+through `intent_lowering.py`, to the closest bindable calls (see
+[GenSim](../gen-sim/gen-sim.md)). A step that points a part needs the part's
+starting direction; when no initial condition states it, publication asks the
+image model once and writes the answers to `image_observations.json`, apart
+from the quoted conditions and outside the spec and graph digests.
 
 `--scene-context FILE` accepts `embodichain.task-scene-context/v1` scene facts and
 case-sensitive ASCII object IDs, not additional actions. An object is rigid unless

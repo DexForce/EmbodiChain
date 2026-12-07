@@ -1409,7 +1409,7 @@ def _bind_deployment(
             raise ValueError(
                 "Intent steps have no bindable call: "
                 + "; ".join(
-                    f"{row['step']} {row['verb']} needs {row['missing']}"
+                    f"{row['step']} {row['verb']}: {row['missing']}"
                     for row in lowered.unsupported
                 )
             )

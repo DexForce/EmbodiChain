@@ -2665,7 +2665,7 @@ def test_lowered_held_moves_continue_from_where_the_object_is_held(
 def test_lowered_step_without_a_bindable_call_stops_before_deployment(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(ValueError, match="step_01 press needs simulation.press"):
+    with pytest.raises(ValueError, match="step_01 press: needs simulation.press"):
         _bind_authoring_plan(
             run_cfg,
             monkeypatch,

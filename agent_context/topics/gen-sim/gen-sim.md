@@ -59,7 +59,13 @@ Edit: import export → validate graph/typed edit plan → generate additions
 preflights Task Program and uses ordinary Gym demo execution. Placement,
 relative placement, axis alignment and held-transport targets bind from measured
 rigid geometry; optional calibration, room, recording and arm-anchor fields are in
-the command guide. Its source graph stays unbound; bound graph/deployment have
+the command guide. An authoring-only hybrid plan is lowered first by
+`task_engine/intent_lowering.py`: each intent step becomes the closest bindable
+call, `intent_lowering.json` reports approximations and missing calls, and a
+plan with a step that has no bindable call stops before deployment. Lowered
+placements may carry a region of their support, held moves continue from the
+last held pose, and pointed parts use per-object AxisAlign target axes. Its
+source graph stays unbound; bound graph/deployment have
 separate run-owned paths. Ambiguous
 references reject and failures retain stage artifacts. Native success and
 normative TaskSpec certification remain distinct. See the

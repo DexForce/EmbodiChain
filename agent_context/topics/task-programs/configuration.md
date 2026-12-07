@@ -510,6 +510,14 @@ Static validation sends this reference with role `object`; a validation context
 that declares `supports_link_references = True`, such as the integration
 catalog, receives `object_or_link` instead.
 
+`object_axis_aligned` checks that an object-local axis points within an angle of
+a world direction; `object_upright` is the local-Z, world-+Z case. It is accepted
+outside the published validator-kind set and its compiled fields are omitted
+while unset, so registrations that do not use it keep their identities. A policy
+preset owns `AxisAlignOptions.target_axis` and a program cannot select presets
+per call, so the configured `axis_align` lowerer may declare one `target_axes`
+direction per object; it reaches the skill as `AxisAlignGoal.target_axis`.
+
 
 ## Named evaluation rules
 
