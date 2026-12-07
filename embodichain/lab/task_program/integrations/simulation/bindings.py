@@ -770,6 +770,8 @@ def _antipodal_affordance(
         "mesh_triangles": triangles,
     }
     cfg = getattr(entity, "cfg", None)
+    # An environment replacement owns that environment's shape and physics.
+    cfg = (getattr(cfg, "env_variants", None) or {}).get(binding.mesh_env_id, cfg)
     attrs = getattr(cfg, "attrs", None)
     if attrs is not None:
         kwargs["validation_attrs"] = attrs.to_dict()

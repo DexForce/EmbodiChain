@@ -726,6 +726,16 @@ def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> 
     expected = collision.to_dict() if declared else {"approximation": "convex_hull"}
     assert grasp.validation_attrs == {"collision": expected}
 
+    # The environment the grasp mesh is read from may simulate a replacement.
+    replacement = MeshCollisionCfg(approximation="convex_decomposition", max_hulls=8)
+    simulation.rigid_object.cfg.env_variants = {
+        0: SimpleNamespace(
+            attrs=None, shape=MeshCfg(fpath="mug.obj", collision=replacement)
+        )
+    }
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs == {"collision": replacement.to_dict()}
+
 
 @pytest.mark.parametrize("target_frame", ("parent", "world_axes"))
 def test_placement_frame_follows_live_parent_with_declared_axes(
