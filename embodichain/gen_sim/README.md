@@ -294,6 +294,7 @@ under the calibrated yaw, are rejected). The calibrated table is decomposed
 with V-HACD, so objects rest at the calibrated surface height;
 `room` adds a scene asset room (for example `WoodLab`) as a visual shell with its
 authored floor collider; `recording` streams every camera frame and per-step state
+(robot joints, object positions and the joint positions of articulated assets)
 to `recording/` during execution. Missing native parts, hidden or ambiguous
 references, unsupported geometry and incompatible capabilities reject rather
 than selecting a substitute or claiming execution readiness. Model grounding

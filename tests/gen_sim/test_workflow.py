@@ -1896,6 +1896,10 @@ def test_episode_recording_keeps_every_camera_frame_and_state(tmp_path: Path) ->
     sim = Mock()
     sim.get_rigid_object_uid_list.return_value = ["cube"]
     sim.get_rigid_object.return_value = pose
+    sim.get_articulation_uid_list.return_value = ["bell"]
+    sim.get_articulation.return_value = SimpleNamespace(
+        joint_names=["button"], get_qpos=lambda: torch.tensor([[-0.002]])
+    )
     recording = _EpisodeRecording(SimpleNamespace(step_dt=0.04, sim=sim), tmp_path)
     for value in (0, 255):
         recording.observe(
@@ -1920,6 +1924,7 @@ def test_episode_recording_keeps_every_camera_frame_and_state(tmp_path: Path) ->
     ]
     assert [state["control_step"] for state in states] == [0, 1]
     assert states[1]["objects"] == {"cube": [0.0, 0.0, 0.0]}
+    assert states[1]["articulations"] == {"bell": {"button": pytest.approx(-0.002)}}
 
 
 def test_runtime_mesh_sidecars_preserve_each_assets_texture(tmp_path: Path) -> None:
