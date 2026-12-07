@@ -506,6 +506,13 @@ class SharedTickSceneProvider(SceneProvider):
                 entity_id: tuple(values[row] for row in rows)
                 for entity_id, values in snapshot.collision_entity_revisions.items()
             },
+            collision_entity_carriers={
+                entity_id: {
+                    carrier_id: tuple(counts[row] for row in rows)
+                    for carrier_id, counts in by_carrier.items()
+                }
+                for entity_id, by_carrier in snapshot.collision_entity_carriers.items()
+            },
             articulation_joints=articulation_joints,
         )
 

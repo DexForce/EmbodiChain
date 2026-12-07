@@ -2010,6 +2010,8 @@ class RegistrySceneProvider(SceneProvider):
             {entity_id: float(radius) for entity_id, radius in radii.items()}
         )
         self._collision_baselines: dict[str, torch.Tensor] = {}
+        self._collision_relatives: dict[str, dict[str, torch.Tensor]] = {}
+        self._collision_entity_carriers: dict[str, dict[str, list[int]]] = {}
         self.collision_entity_ids = registry.dynamic_collision_entity_ids
         self._expected_batch_size = batch_size
         self._last_timestamp: float | None = None
@@ -2129,7 +2131,7 @@ class RegistrySceneProvider(SceneProvider):
                 moved = (
                     changed_by_entity[entity_id]
                     if self.collision_change_resolution is None
-                    else self._collision_move_mask(entity_id, poses[entity_id])
+                    else self._collision_move_mask(entity_id, poses)
                 )
                 collision_changed |= moved
                 revisions = self._collision_entity_revisions.setdefault(
@@ -2163,6 +2165,13 @@ class RegistrySceneProvider(SceneProvider):
                 for entity_id in self.collision_entity_ids
                 if entity_id in poses
             }
+            if self.collision_change_resolution is not None:
+                self._collision_relatives = {
+                    entity_id: self._collision_poses_relative_to_others(
+                        entity_id, baseline, poses
+                    )
+                    for entity_id, baseline in self._collision_baselines.items()
+                }
 
         self._last_timestamp = float(timestamp)
         return SceneSnapshot(
@@ -2174,6 +2183,13 @@ class RegistrySceneProvider(SceneProvider):
             collision_entity_revisions={
                 entity_id: tuple(revisions)
                 for entity_id, revisions in self._collision_entity_revisions.items()
+            },
+            collision_entity_carriers={
+                entity_id: {
+                    carrier_id: tuple(counts)
+                    for carrier_id, counts in by_carrier.items()
+                }
+                for entity_id, by_carrier in self._collision_entity_carriers.items()
             },
             articulation_joints=articulation_joints,
         )
@@ -2341,21 +2357,51 @@ class RegistrySceneProvider(SceneProvider):
         return pose.clone()
 
     def _collision_move_mask(
-        self, entity_id: str, current: torch.Tensor
+        self, entity_id: str, poses: Mapping[str, torch.Tensor]
     ) -> torch.Tensor:
         """Return CPU rows where a collision entity moved past the resolution.
 
         The bound on the displacement of any point of the entity is its
         translation plus its radius times its rotation, measured against the
-        pose at its last counted change; changed rows rebase there.
+        pose at its last counted change; changed rows rebase there. A counted
+        change that kept the entity's pose relative to another collision entity
+        within the same bound is also counted as carried by that entity.
         """
-        assert self.collision_change_resolution is not None
         baseline = self._collision_baselines[entity_id]
-        current = current.to(device=baseline.device, dtype=baseline.dtype)
+        current = poses[entity_id].to(device=baseline.device, dtype=baseline.dtype)
+        moved = self._collision_beyond_resolution(entity_id, baseline, current)
+        if moved.any():
+            relatives = self._collision_relatives.setdefault(entity_id, {})
+            carriers = self._collision_entity_carriers.setdefault(entity_id, {})
+            for carrier_id, relative in self._collision_poses_relative_to_others(
+                entity_id, current, poses
+            ).items():
+                before = relatives.get(carrier_id)
+                if before is None:
+                    relatives[carrier_id] = relative
+                    continue
+                carried = moved & ~self._collision_beyond_resolution(
+                    entity_id, before, relative
+                )
+                if carried.any():
+                    counts = carriers.setdefault(
+                        carrier_id, [0] * len(self._collision_revisions)
+                    )
+                    for row in carried.nonzero(as_tuple=False).flatten().tolist():
+                        counts[row] += 1
+                before[moved] = relative[moved]
+            baseline[moved] = current[moved]
+        return moved.detach().to("cpu")
+
+    def _collision_beyond_resolution(
+        self, entity_id: str, before: torch.Tensor, after: torch.Tensor
+    ) -> torch.Tensor:
+        """Return rows where some point of an entity moved past the resolution."""
+        assert self.collision_change_resolution is not None
         translation = torch.linalg.vector_norm(
-            current[:, :3, 3] - baseline[:, :3, 3], dim=1
+            after[:, :3, 3] - before[:, :3, 3], dim=1
         )
-        relative = torch.bmm(baseline[:, :3, :3].transpose(1, 2), current[:, :3, :3])
+        relative = torch.bmm(before[:, :3, :3].transpose(1, 2), after[:, :3, :3])
         rotation = torch.acos(
             ((relative.diagonal(dim1=1, dim2=2).sum(dim=1) - 1.0) / 2.0).clamp(
                 -1.0, 1.0
@@ -2364,12 +2410,29 @@ class RegistrySceneProvider(SceneProvider):
         resolution = self.collision_change_resolution
         radius = self.collision_entity_radii.get(entity_id)
         if radius is None:
-            moved = (translation > resolution) | (rotation > self.rotation_threshold)
-        else:
-            moved = translation + radius * rotation > resolution
-        if moved.any():
-            baseline[moved] = current[moved]
-        return moved.detach().to("cpu")
+            return (translation > resolution) | (rotation > self.rotation_threshold)
+        return translation + radius * rotation > resolution
+
+    def _collision_poses_relative_to_others(
+        self,
+        entity_id: str,
+        pose: torch.Tensor,
+        poses: Mapping[str, torch.Tensor],
+    ) -> dict[str, torch.Tensor]:
+        """Return an entity pose in the frame of every other collision entity."""
+        relatives: dict[str, torch.Tensor] = {}
+        for carrier_id in self.collision_entity_ids:
+            if carrier_id == entity_id or carrier_id not in poses:
+                continue
+            carrier = poses[carrier_id].to(device=pose.device, dtype=pose.dtype)
+            inverse = torch.zeros_like(carrier)
+            inverse[:, :3, :3] = carrier[:, :3, :3].transpose(1, 2)
+            inverse[:, :3, 3] = -torch.bmm(
+                inverse[:, :3, :3], carrier[:, :3, 3].unsqueeze(2)
+            ).squeeze(2)
+            inverse[:, 3, 3] = 1.0
+            relatives[carrier_id] = torch.bmm(inverse, pose)
+        return relatives
 
     def _pose_change_mask(
         self,

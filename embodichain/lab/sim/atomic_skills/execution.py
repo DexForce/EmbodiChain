@@ -2393,16 +2393,18 @@ class ExecutionSession:
         self, plan: SkillPlan, mask: torch.Tensor
     ) -> tuple[str, ...]:
         """Name the counted collision entities that moved since planning."""
-        before = self._planned_scene.collision_entity_revisions
+        ignoring = plan.collision_ignored_entities
+        before = self._planned_scene.counted_collision_entity_revisions(ignoring)
         rows = mask.nonzero(as_tuple=False).flatten().tolist()
         return tuple(
             sorted(
                 entity_id
                 for entity_id, revisions in (
-                    self._context.scene.collision_entity_revisions.items()
+                    self._context.scene.counted_collision_entity_revisions(
+                        ignoring
+                    ).items()
                 )
-                if entity_id not in plan.collision_ignored_entities
-                and entity_id in before
+                if entity_id in before
                 and any(revisions[row] > before[entity_id][row] for row in rows)
             )
         )

@@ -2037,3 +2037,25 @@ def test_collision_revisions_can_ignore_entities_a_plan_left_out() -> None:
     assert snapshot.collision_world_revisions(1, ignoring=("can", "pot")) == (0,)
     untracked = SceneSnapshot(timestamp=0.0, version=3, collision_world_revision=(5,))
     assert untracked.collision_world_revisions(1, ignoring=("can",)) == (5,)
+
+
+def test_collision_revisions_ignore_moves_an_ignored_entity_carried() -> None:
+    snapshot = SceneSnapshot(
+        timestamp=0.0,
+        version=3,
+        collision_world_revision=(3, 2),
+        collision_entity_revisions={"basket": (1, 0), "car": (2, 2)},
+        collision_entity_carriers={"car": {"basket": (1, 0)}},
+    )
+
+    # Picking the basket: the car's move with the basket does not count, its
+    # other moves do.
+    assert snapshot.collision_world_revisions(2, ignoring=("basket",)) == (1, 2)
+    assert snapshot.collision_world_revisions(2, ignoring=("other",)) == (3, 2)
+    with pytest.raises(ValueError, match="collision_entity_carriers"):
+        SceneSnapshot(
+            timestamp=0.0,
+            version=3,
+            collision_entity_revisions={"car": (1,)},
+            collision_entity_carriers={"car": {"basket": (2,)}},
+        )

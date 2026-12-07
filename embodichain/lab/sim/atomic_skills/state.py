@@ -810,6 +810,16 @@ class SceneSnapshot:
     They let a plan that leaves some collision entities out ignore their motion.
     """
 
+    collision_entity_carriers: Mapping[str, Mapping[str, tuple[int, ...]]] = field(
+        default_factory=dict, kw_only=True
+    )
+    """Revisions of each collision entity made while it moved with another one.
+
+    Maps an entity ID to carrier entity IDs and, per environment, how many of
+    its revisions kept its pose relative to that carrier, as when an object in a
+    basket moves with the basket. A plan that leaves a carrier out ignores them.
+    """
+
     articulation_joints: Mapping[tuple[str, str], ObservedArticulationJointState] = (
         field(default_factory=dict)
     )
@@ -895,6 +905,37 @@ class SceneSnapshot:
             _ImmutableObservedArticulationJointMapping(normalized_joints),
         )
         object.__setattr__(self, "collision_entity_ids", collision_entity_ids)
+        carriers: dict[str, MappingProxyType[str, tuple[int, ...]]] = {}
+        for entity_id, by_carrier in self.collision_entity_carriers.items():
+            revisions = self.collision_entity_revisions.get(entity_id)
+            if revisions is None:
+                raise ValueError(
+                    "collision_entity_carriers must name entities with revisions."
+                )
+            counts_by_carrier: dict[str, tuple[int, ...]] = {}
+            for carrier_id, counts in by_carrier.items():
+                counts = tuple(counts)
+                if (
+                    not isinstance(carrier_id, str)
+                    or not carrier_id
+                    or carrier_id == entity_id
+                    or len(counts) != len(revisions)
+                    or any(
+                        isinstance(count, bool)
+                        or not isinstance(count, int)
+                        or not 0 <= count <= revision
+                        for count, revision in zip(counts, revisions)
+                    )
+                ):
+                    raise ValueError(
+                        "collision_entity_carriers must count, per environment, "
+                        "at most the entity's revisions under another entity ID."
+                    )
+                counts_by_carrier[carrier_id] = counts
+            carriers[entity_id] = MappingProxyType(counts_by_carrier)
+        object.__setattr__(
+            self, "collision_entity_carriers", MappingProxyType(carriers)
+        )
 
     def get_articulation_joint_state(
         self,
@@ -919,8 +960,9 @@ class SceneSnapshot:
 
         Args:
             batch_size: Number of environments represented by the planning context.
-            ignoring: Collision entities whose motion does not count. Without
-                per-entity revisions every collision entity counts.
+            ignoring: Collision entities whose motion does not count, nor the
+                motion of entities they carried. Without per-entity revisions
+                every collision entity counts.
 
         Returns:
             Per-environment monotonic revision tuple.
@@ -931,11 +973,7 @@ class SceneSnapshot:
         if batch_size <= 0:
             raise ValueError("batch_size must be positive.")
         if ignoring and self.collision_entity_revisions:
-            counted = [
-                revisions
-                for entity_id, revisions in self.collision_entity_revisions.items()
-                if entity_id not in ignoring
-            ]
+            counted = list(self.counted_collision_entity_revisions(ignoring).values())
             if any(len(revisions) != batch_size for revisions in counted):
                 raise ValueError(
                     "collision_entity_revisions must have one value per environment."
@@ -952,6 +990,41 @@ class SceneSnapshot:
                 f"environment; got {len(revision)} values for batch {batch_size}."
             )
         return revision
+
+    def counted_collision_entity_revisions(
+        self, ignoring: tuple[str, ...]
+    ) -> dict[str, tuple[int, ...]]:
+        """Return per-entity revisions that count for a plan ignoring some entities.
+
+        Ignored entities are left out. Of another entity's revisions, those it
+        made while moving with an ignored carrier do not count; when several
+        ignored carriers moved it, the one that accounts for most is used, so
+        the result never undercounts and never decreases.
+
+        Args:
+            ignoring: Collision entities the plan left out.
+
+        Returns:
+            Mapping from each counted entity ID to its per-environment revisions.
+        """
+        counted: dict[str, tuple[int, ...]] = {}
+        for entity_id, revisions in self.collision_entity_revisions.items():
+            if entity_id in ignoring:
+                continue
+            carried = [
+                counts
+                for carrier_id, counts in self.collision_entity_carriers.get(
+                    entity_id, {}
+                ).items()
+                if carrier_id in ignoring
+            ]
+            if carried:
+                revisions = tuple(
+                    revision - max(counts)
+                    for revision, *counts in zip(revisions, *carried)
+                )
+            counted[entity_id] = tuple(revisions)
+        return counted
 
     def collision_obstacle_poses(
         self,

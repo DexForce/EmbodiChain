@@ -1115,6 +1115,56 @@ def test_planning_provider_counts_collision_moves_at_planner_resolution() -> Non
     assert large_turn.collision_entity_revisions == {"cube": (1, 1)}
 
 
+def test_planning_provider_counts_moves_with_another_entity_as_carried() -> None:
+    basket_pose = torch.eye(4).repeat(2, 1, 1)
+    car_pose = torch.eye(4).repeat(2, 1, 1)
+    car_pose[:, 2, 3] = 0.05
+    basket = _MutableStateProvider(basket_pose)
+    car = _MutableStateProvider(car_pose)
+    registry = SceneRegistry(
+        tuple(
+            SceneEntityRegistration(
+                ref=SceneObjectRef(entity_id),
+                state_provider=state_provider,
+                geometry_provider=_VertexGeometryProvider(radius=radius),
+                collision_role=SceneCollisionRole.DYNAMIC,
+            )
+            for entity_id, state_provider, radius in (
+                ("basket", basket, 0.1),
+                ("car", car, 0.05),
+            )
+        ),
+        collision_world_mode=SceneCollisionWorldMode.PER_ENV,
+    )
+    provider = registry.make_planning_scene_provider(
+        _MotionGenerator(  # type: ignore[arg-type]
+            entity_ids=("basket", "car"), change_resolution=0.01
+        ),
+        batch_size=2,
+    )
+    env_ids = torch.tensor([0, 1], dtype=torch.long)
+    provider.snapshot(timestamp=0.0, env_ids=env_ids)
+
+    # Row 0: the basket is pushed 2 cm and the car in it moves along.
+    # Row 1: the car moves 2 cm on its own.
+    pushed = basket_pose.clone()
+    pushed[0, 0, 3] = 0.02
+    moved = car_pose.clone()
+    moved[:, 0, 3] = 0.02
+    basket.pose = pushed
+    car.pose = moved
+    snapshot = provider.snapshot(timestamp=1.0, env_ids=env_ids)
+
+    assert snapshot.collision_entity_revisions == {"basket": (1, 0), "car": (1, 1)}
+    assert snapshot.collision_entity_carriers == {
+        "basket": {"car": (1, 0)},
+        "car": {"basket": (1, 0)},
+    }
+    assert snapshot.collision_world_revisions(2) == (1, 1)
+    # A plan that picks the basket ignores it and what it carried.
+    assert snapshot.collision_world_revisions(2, ignoring=("basket",)) == (0, 1)
+
+
 def test_collision_geometry_is_materialized_under_canonical_ids() -> None:
     registry = SceneRegistry(
         (
