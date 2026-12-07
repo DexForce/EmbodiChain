@@ -130,6 +130,7 @@ def generate_scene_from_image(
         scene_graph=scene_graph,
         output_root=resolved_output_root,
         vision_client=vlm_client,
+        scene_z_rotation_degrees=scene_z_rotation_degrees,
     )
     scene_exporter.export(include_delivery=True)
     log_info("Completed Scene Export")
