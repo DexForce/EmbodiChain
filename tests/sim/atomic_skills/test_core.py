@@ -1968,6 +1968,61 @@ def test_touched_obstacles_are_left_out_only_on_request() -> None:
     assert "disabled_obstacles" not in bound[-1] and bound[-1]["fallback"] is True
 
 
+def test_plan_leaves_out_obstacles_the_planner_planned_without() -> None:
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _note_left_out_obstacles,
+    )
+
+    context = _context(
+        SceneSnapshot(
+            timestamp=0.0,
+            version=1,
+            collision_world_revision=(3, 1),
+            collision_entity_revisions={"can": (1, 1), "pot": (2, 0)},
+        )
+    )
+    fallback = [True]
+
+    def plan_touching_can(request, context):
+        if fallback[0]:
+            # What a planner notes when it plans again without the pot.
+            _note_left_out_obstacles(("pot",))
+        ignored = ("can",)
+        return SkillPlan(
+            skill_id="left_out_test",
+            plan_success=torch.ones(context.batch_size, dtype=torch.bool),
+            commands=_command_sequence(env_ids=context.env_ids, frame_count=1),
+            recovery_policy=RecoveryPolicy(),
+            tracking_policy=TrackingPolicy.timed(),
+            planned_scene_version=context.scene.version,
+            planned_collision_world_revision=context.scene.collision_world_revisions(
+                context.batch_size, ignoring=ignored
+            ),
+            collision_ignored_entities=ignored,
+            diagnostics=PlannerDiagnostics(backend="test"),
+        )
+
+    skill = SimpleNamespace(
+        require_goal=lambda request: None,
+        _prepare_request=lambda request, context: request,
+        _screening_checker=lambda request, context: None,
+        _plan=plan_touching_can,
+        _authorize_command_targets=lambda request, commands: commands,
+    )
+    request = SimpleNamespace(motion_policy=MotionPolicy())
+
+    fell_back = AtomicSkill.plan(skill, request, context)
+    fallback[0] = False
+    planned_around = AtomicSkill.plan(skill, request, context)
+
+    assert fell_back.collision_ignored_entities == ("can", "pot")
+    assert fell_back.planned_collision_world_revision == (0, 0)
+    assert planned_around.collision_ignored_entities == ("can",)
+    assert planned_around.planned_collision_world_revision == (2, 0)
+
+
 def test_collision_revisions_can_ignore_entities_a_plan_left_out() -> None:
     snapshot = SceneSnapshot(
         timestamp=0.0,

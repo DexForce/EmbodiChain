@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 from embodichain.lab.sim.motion._budget import _planning_call
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_left_out_obstacles,
+)
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Callable
@@ -666,15 +669,29 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         # Candidate screens inside the plan check the world this plan sees.
         self._screening_world = self._screening_checker(prepared, context)
         try:
-            plan = (
-                (self._plan if planner is None else planner)(prepared, context)
-                if nominal_source is None
-                else self._plan_from_nominal(prepared, context, nominal_source)
-            )
+            with _collect_left_out_obstacles() as left_out:
+                plan = (
+                    (self._plan if planner is None else planner)(prepared, context)
+                    if nominal_source is None
+                    else self._plan_from_nominal(prepared, context, nominal_source)
+                )
         finally:
             self._screening_world = None
         if not isinstance(plan, SkillPlan):
             raise TypeError("AtomicSkill._plan() must return an SkillPlan.")
+        if not left_out <= set(plan.collision_ignored_entities):
+            # The planner fell back to planning without these obstacles, so
+            # their motion does not invalidate the plan either.
+            ignored = tuple(sorted(left_out.union(plan.collision_ignored_entities)))
+            plan = replace(
+                plan,
+                collision_ignored_entities=ignored,
+                planned_collision_world_revision=(
+                    context.scene.collision_world_revisions(
+                        context.batch_size, ignoring=ignored
+                    )
+                ),
+            )
         return replace(
             plan,
             commands=self._authorize_command_targets(prepared, plan.commands),

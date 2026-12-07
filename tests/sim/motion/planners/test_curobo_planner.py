@@ -249,6 +249,49 @@ def test_curobo_planner_cfg_defaults():
     assert not hasattr(cfg.world, "world_config_path")
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "noted"),
+    [
+        (False, True, {"box", "pot"}),
+        (False, False, set()),
+        (True, None, set()),
+    ],
+)
+def test_obstacle_fallback_notes_only_obstacles_a_successful_plan_left_out(
+    monkeypatch, first, second, noted
+):
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _collect_left_out_obstacles,
+    )
+    from embodichain.lab.sim.motion.planners.utils import PlanResult
+
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        world=SimpleNamespace(dynamic_obstacle_names=["box", "can", "pot"])
+    )
+    outcomes = [first, second]
+    planned_without = []
+
+    def plan_carrying(held, targets, start, backends, options, base_inv):
+        planned_without.append(options.disabled_obstacles)
+        return PlanResult(success=torch.tensor([outcomes[len(planned_without) - 1]]))
+
+    monkeypatch.setattr(planner, "_plan_carrying", plan_carrying)
+    monkeypatch.setattr(planner, "_switch_dynamic_obstacles", lambda *args: None)
+    options = CuroboPlanOptions(
+        disabled_obstacles=("can",), dynamic_obstacle_fallback=True
+    )
+
+    with _collect_left_out_obstacles() as left_out:
+        planner._plan_around_dynamic_obstacles(
+            None, [], torch.zeros(1, 6), {}, options, None, control_part="arm"
+        )
+
+    assert planned_without[0] == ("can",)
+    assert len(planned_without) == (1 if first else 2)
+    assert left_out == noted
+
+
 def test_collision_change_resolution_is_opt_in():
     planner = object.__new__(CuroboPlanner)
     planner.cfg = CuroboPlannerCfg(robot_uid="robot")

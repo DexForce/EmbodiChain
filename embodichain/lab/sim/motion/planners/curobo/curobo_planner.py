@@ -50,6 +50,7 @@ import yaml
 from embodichain.utils import configclass, logger
 from embodichain.utils.math import pose_inv, quat_from_matrix, quat_xyzw_to_wxyz
 
+from embodichain.lab.sim.motion._left_out_obstacles import _note_left_out_obstacles
 from embodichain.lab.sim.motion.planners.base_planner import (
     BasePlanner,
     BasePlannerCfg,
@@ -1674,6 +1675,34 @@ class CuroboPlanner(BasePlanner):
             )
             self._switch_dynamic_obstacles(backend, options.disabled_obstacles)
         held = self._held_object_payload(options, control_part, start)
+        return self._plan_around_dynamic_obstacles(
+            held,
+            target_states,
+            start,
+            backends,
+            options,
+            sim_base_pose_inv,
+            control_part=control_part,
+        )
+
+    def _plan_around_dynamic_obstacles(
+        self,
+        held: CuroboPayload | None,
+        target_states: list[PlanState],
+        start: torch.Tensor,
+        backends: dict[MoveType, _CuroboBackend],
+        options: CuroboPlanOptions,
+        sim_base_pose_inv: torch.Tensor | None,
+        *,
+        control_part: str,
+    ) -> PlanResult:
+        """Plan around the dynamic obstacles, or without them when allowed.
+
+        With :attr:`CuroboPlanOptions.dynamic_obstacle_fallback`, a motion the
+        dynamic obstacles block is planned again without them. A fallback plan
+        that succeeds notes the obstacles it left out, so the caller does not
+        count their later motion as a change to this plan's collision world.
+        """
         result = self._plan_carrying(
             held, target_states, start, backends, options, sim_base_pose_inv
         )
@@ -1688,12 +1717,16 @@ class CuroboPlanner(BasePlanner):
             f"cuRobo could not plan for '{control_part}' around the dynamic "
             "obstacles; planning without them."
         )
+        left_out = set(dynamic_names).difference(options.disabled_obstacles)
         options.disabled_obstacles = tuple(sorted(dynamic_names))
         for backend in backends.values():
             self._switch_dynamic_obstacles(backend, options.disabled_obstacles)
-        return self._plan_carrying(
+        result = self._plan_carrying(
             held, target_states, start, backends, options, sim_base_pose_inv
         )
+        if bool(torch.as_tensor(result.success).any()):
+            _note_left_out_obstacles(left_out)
+        return result
 
     def _plan_carrying(
         self,
