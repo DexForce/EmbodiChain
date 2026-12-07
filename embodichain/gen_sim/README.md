@@ -289,15 +289,16 @@ of planning, after verifying its artifacts and that it planned the same instruct
 and image; `planning_repairs` (default 1) bounds diagnostic re-planning;
 `source_calibration` names a JSON camera/tabletop calibration of the input image,
 which rescales and places each rigid object so its projection matches its image
-mask (scenes with articulations, or whose table does not stay world-axis aligned
-under the calibrated yaw, are rejected). A floor-supported object, which the image
-border often cuts off, keeps its generated size and its place beside the table
-edges and stands on the ground plane. An object whose generated heading cannot
-reproduce its mask's bounding box within 10% is turned about the vertical to the
-heading that overlaps the mask best; one that no heading matches keeps its
-generated heading and raises a warning. `reference_layout.json` records
-`heading_offset_deg` and `matches_mask` for every object. The calibrated table
-is decomposed
+mask; an articulated asset keeps its generated size, at which its joints are
+authored, and its native root follows its fitted proxy mesh (a scene whose table
+does not stay world-axis aligned under the calibrated yaw is rejected). A
+floor-supported object, which the image border often cuts off, keeps its
+generated size and its place beside the table edges and stands on the ground
+plane. A rigid object whose generated heading cannot reproduce its mask's
+bounding box within 10% is turned about the vertical to the heading that
+overlaps the mask best; one that no heading matches keeps its generated heading
+and raises a warning. `reference_layout.json` records `heading_offset_deg` and
+`matches_mask` for every rigid tabletop object. The calibrated table is decomposed
 with V-HACD, so objects rest at the calibrated surface height;
 `room` adds a scene asset room (for example `WoodLab`) as a visual shell with its
 authored floor collider; `recording` streams every camera frame and per-step state
