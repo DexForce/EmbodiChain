@@ -216,14 +216,13 @@ def test_calibration_requires_a_mask_for_every_object(tmp_path: Path) -> None:
         calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
 
 
-def test_floor_object_keeps_its_size_and_place_beside_the_table(
+def test_floor_object_without_a_mask_keeps_its_size_and_place_beside_the_table(
     tmp_path: Path,
 ) -> None:
     trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
     trimesh.creation.box(extents=[0.2, 0.4, 0.2]).export(tmp_path / "bin.glb")
     # The generated 2.0 x 1.6 m table stands at the origin; a 40 cm bin stands
-    # on the floor 20 cm beyond its +X edge. No mask is needed for it: the
-    # image border often cuts a floor object off.
+    # on the floor 20 cm beyond its +X edge. It has no mask.
     data = {
         "background": [
             {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
@@ -252,6 +251,65 @@ def test_floor_object_keeps_its_size_and_place_beside_the_table(
         {"uid": "dustbin", "position": bin_entry["init_pos"], "scale": 1.0}
     ]
     yaml.safe_dump(result)
+
+
+def test_floor_object_is_fitted_to_the_mask_sides_the_image_border_leaves(
+    tmp_path: Path,
+) -> None:
+    camera = _Camera(_CALIBRATION)
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
+    # Both bins are generated twice too large, 50 cm beyond the table's edge.
+    trimesh.creation.box(extents=[0.6, 1.0, 0.6]).export(tmp_path / "bin.glb")
+    entries = []
+    # Photographed: a 30 x 30 x 50 cm bin whose left side the image border
+    # cuts off, and one so near the camera that the border cuts its bottom too.
+    for uid, centre in (("bin", (-0.7, 0.3)), ("near_bin", (-0.65, 0.05))):
+        corners = trimesh.creation.box(extents=[0.3, 0.3, 0.5]).vertices
+        pixels, _ = camera.project(corners + np.array([*centre, 0.251]))
+        mask = Image.new("L", (320, 240), 0)
+        ImageDraw.Draw(mask).polygon(
+            [tuple(p) for p in pixels[ConvexHull(pixels).vertices]], fill=255
+        )
+        mask.save(tmp_path / f"{uid}_mask.png")
+        entries.append(
+            {
+                "uid": uid,
+                "shape": {"fpath": "bin.glb"},
+                "init_pos": [1.5, -0.4, 0.5],
+                "init_rot": [0, 0, 180],
+                "placement_support": "floor",
+                "attrs": {"mass_props": {"mass": 8.0}},
+            }
+        )
+    data = {
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": entries,
+    }
+
+    result, report = calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
+
+    fitted, kept = result["rigid_object"]
+    fit = report["objects"][0]
+    # The three sides inside the image fix its size and place on the ground.
+    assert fit["border_sides"] == ["left"]
+    assert fit["scale"] == pytest.approx(0.5, rel=0.03)
+    assert fitted["init_pos"] == pytest.approx([-0.7, 0.3, 0.251], abs=0.01)
+    assert fitted["body_scale"] == pytest.approx([fit["scale"]] * 3)
+    assert fitted["attrs"]["mass_props"]["mass"] == pytest.approx(
+        8.0 * fit["scale"] ** 3
+    )
+    # Two sides cannot fix both: the near bin keeps its generated size and
+    # stays 50 cm beyond the calibrated table edge at x = -0.6.
+    assert report["objects"][1] == {
+        "uid": "near_bin",
+        "position": kept["init_pos"],
+        "scale": 1.0,
+    }
+    assert kept["init_pos"][0] == pytest.approx(-1.1)
+    assert "body_scale" not in kept
+    yaml.safe_dump(report)
 
 
 def test_floor_object_stands_on_its_lowest_vertex(tmp_path: Path) -> None:

@@ -27,6 +27,9 @@ The fit trusts the generated heading as long as it can reproduce the mask. A
 rigid object whose bounding box cannot be matched at that heading is turned
 about the vertical to the heading that overlaps its mask best; fitting a scale
 to a box the object does not resemble would otherwise return an arbitrary size.
+
+A floor object, which the image border often cuts off, stands on the ground
+plane and is fitted to the sides of its mask's bounding box the border leaves.
 """
 
 from __future__ import annotations
@@ -307,6 +310,79 @@ def _fit_object(
 _FLOOR_Z = 0.0
 """Height of the ground plane, which the room floor shows, in the world frame."""
 
+_BORDER_PX = 1.0
+"""A mask side this close to the image border may be cut off by it."""
+
+
+def _fit_floor_object(
+    vertices: Any,
+    bbox: list[float],
+    camera: _Camera,
+    image_size: tuple[int, int],
+    clearance: float,
+) -> dict[str, Any] | None:
+    """Fit uniform scale and ground-plane XY to the uncut sides of a mask.
+
+    A floor object beside the table is often partly outside the image. A side
+    of its mask's bounding box on the image border only shows that the object
+    reaches at least that far; every other side measures it. Three measured
+    sides fix the scale and the position on the ground.
+
+    Args:
+        vertices: Body-frame vertices rotated into the calibrated world.
+        bbox: Mask bounding box in calibrated image pixels.
+        camera: Calibrated source camera.
+        image_size: Calibrated image width and height.
+        clearance: Gap above the ground plane in metres.
+
+    Returns:
+        The fit, or None when the border cuts more than one side.
+    """
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    target = np.asarray(bbox, dtype=float)
+    cut = np.abs(target - np.array([0.0, 0.0, *image_size])) <= _BORDER_PX
+    if cut.sum() > 1:
+        return None
+    # Past a cut side the object may leave the image but not stop short of it:
+    # its projection may extend further left or up, or further right or down.
+    outward = np.array([-1.0, -1.0, 1.0, 1.0])
+
+    def place(params: Any) -> Any:
+        scale = math.exp(params[0])
+        points = vertices * scale
+        offset = np.array(
+            [params[1], params[2], _FLOOR_Z + clearance - points[:, 2].min()]
+        )
+        return points + offset, offset, scale
+
+    def residual(params: Any) -> Any:
+        points, _, _ = place(params)
+        pixels, depth = camera.project(points)
+        if np.any(depth <= 0):
+            return np.full(4, 1e3)
+        error = np.array([*pixels.min(axis=0), *pixels.max(axis=0)]) - target
+        error[cut] = np.minimum(0.0, outward[cut] * error[cut])
+        return error
+
+    centre = camera.plane_hit(
+        (target[0] + target[2]) / 2, (target[1] + target[3]) / 2, _FLOOR_Z
+    )
+    solution = least_squares(
+        residual, np.array([0.0, *centre[:2]]), x_scale=[0.3, 0.05, 0.05]
+    )
+    _, offset, scale = place(solution.x)
+    return {
+        "position": offset.tolist(),
+        "scale": float(scale),
+        "border_sides": [
+            side for side, on in zip(("left", "top", "right", "bottom"), cut) if on
+        ],
+        "side_error_px": float(np.abs(solution.fun).max()),
+        "reference_bbox_px": [float(x) for x in bbox],
+    }
+
 
 def _beside_table(
     centre: Any, generated: tuple[Any, Any], calibrated: tuple[Any, Any]
@@ -529,48 +605,64 @@ def calibrate_scene(
             high[:2] + np.asarray(table["init_pos"][:2]),
         ),
     )
+    image_size = tuple(calibration["image_size"])
     for entry in result.get("rigid_object", []):
-        if entry.get("placement_support") == "floor":
-            # A floor object is often cut off by the image border, so its mask
-            # does not give its size. It keeps its generated size and its place
-            # beside the table, and stands on the ground plane.
-            vertices = _world_vertices(entry, export, yaw, sample=False)
-            middle = (vertices.min(axis=0) + vertices.max(axis=0)) / 2
-            centre = yaw @ np.asarray(entry["init_pos"], dtype=float) + middle
-            position = [
-                *(_beside_table(centre[:2], *edges) - middle[:2]),
-                _FLOOR_Z + clearance - vertices[:, 2].min(),
-            ]
-            entry["init_rot"] = oriented(entry)
-            entry["init_pos"] = [float(value) for value in position]
-            report["objects"].append(
-                {"uid": entry["uid"], "position": entry["init_pos"], "scale": 1.0}
-            )
-            continue
         mask = masks / f"{entry['uid']}_mask.png"
-        if not mask.is_file():
-            raise ValueError(f"No image mask for calibrated object {entry['uid']!r}")
-        image_size = tuple(calibration["image_size"])
-        bbox = _mask_bbox(mask, image_size)
-        fit, turn = _fit_heading(
-            _world_vertices(entry, export, yaw),
-            bbox,
-            camera,
-            surface_z,
-            clearance,
-            mask,
-            image_size,
-        )
-        if not fit["matches_mask"]:
-            # Its size and pose are then a compromise, not a measurement.
-            warnings.warn(
-                f"Source calibration cannot reproduce the mask of {entry['uid']!r} "
-                f"at any heading (bounding box off by "
-                f"{fit['relative_extent_error']:.0%}); its scale is unreliable.",
-                RuntimeWarning,
-                stacklevel=2,
+        if entry.get("placement_support") == "floor":
+            # A floor object is often cut off by the image border. It stands on
+            # the ground plane, fitted to the sides of its mask the border
+            # leaves; without enough of them it keeps its generated size and
+            # its place beside the table.
+            vertices = _world_vertices(entry, export, yaw, sample=False)
+            fit = (
+                _fit_floor_object(
+                    vertices,
+                    _mask_bbox(mask, image_size),
+                    camera,
+                    image_size,
+                    clearance,
+                )
+                if mask.is_file()
+                else None
             )
-        entry["init_rot"] = oriented(entry, turn)
+            entry["init_rot"] = oriented(entry)
+            if fit is None:
+                middle = (vertices.min(axis=0) + vertices.max(axis=0)) / 2
+                centre = yaw @ np.asarray(entry["init_pos"], dtype=float) + middle
+                position = [
+                    *(_beside_table(centre[:2], *edges) - middle[:2]),
+                    _FLOOR_Z + clearance - vertices[:, 2].min(),
+                ]
+                entry["init_pos"] = [float(value) for value in position]
+                report["objects"].append(
+                    {"uid": entry["uid"], "position": entry["init_pos"], "scale": 1.0}
+                )
+                continue
+        else:
+            if not mask.is_file():
+                raise ValueError(
+                    f"No image mask for calibrated object {entry['uid']!r}"
+                )
+            bbox = _mask_bbox(mask, image_size)
+            fit, turn = _fit_heading(
+                _world_vertices(entry, export, yaw),
+                bbox,
+                camera,
+                surface_z,
+                clearance,
+                mask,
+                image_size,
+            )
+            if not fit["matches_mask"]:
+                # Its size and pose are then a compromise, not a measurement.
+                warnings.warn(
+                    f"Source calibration cannot reproduce the mask of "
+                    f"{entry['uid']!r} at any heading (bounding box off by "
+                    f"{fit['relative_extent_error']:.0%}); its scale is unreliable.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+            entry["init_rot"] = oriented(entry, turn)
         entry["init_pos"] = fit["position"]
         entry["body_scale"] = (
             np.asarray(entry.get("body_scale", [1, 1, 1])) * fit["scale"]
