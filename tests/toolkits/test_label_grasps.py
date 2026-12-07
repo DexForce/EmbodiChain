@@ -405,6 +405,58 @@ def test_validated_pickup_cache_identity(tmp_path: Path) -> None:
     assert key != _cache_key(hand, vertices, triangles, policy)
 
 
+def test_labels_follow_the_target_collision_shape_and_keep_older_labels(
+    tmp_path: Path,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _DEFAULT_VALIDATION_COLLISION,
+        _MissingLabelKey,
+        _cache_key,
+        _resolve_label_key,
+        _validation_collision,
+    )
+
+    decomposed = {"approximation": "convex_decomposition", "max_hulls": 16}
+    assert _validation_collision(decomposed) == decomposed | {"acd_method": "visacd"}
+    assert _validation_collision(
+        {"approximation": "convex_hull", "max_hulls": None}
+    ) == {"approximation": "convex_hull"}
+    assert _validation_collision(None) == _DEFAULT_VALIDATION_COLLISION
+
+    hand = tmp_path / "hand.urdf"
+    hand.write_bytes(b"hand")
+    vertices = torch.eye(3)
+    triangles = torch.tensor([[0, 1, 2]], dtype=torch.int32)
+
+    def signature(collision: dict) -> dict:
+        return {"config": {"rigid": {"attrs": {}, "shape": {"collision": collision}}}}
+
+    own = signature(_validation_collision(decomposed))
+    key = _cache_key(hand, vertices, triangles, own)
+    older = _cache_key(
+        hand, vertices, triangles, signature(_DEFAULT_VALIDATION_COLLISION)
+    )
+
+    def resolve_from(available: set[str]):
+        def resolve(candidate: str) -> str:
+            if candidate not in available:
+                raise _MissingLabelKey(candidate)
+            return candidate
+
+        return resolve
+
+    # Labels for the target's own shape win; older labels remain usable.
+    for available, expected in (({key, older}, key), ({older}, older)):
+        resolved, _ = _resolve_label_key(
+            key, resolve_from(available), hand, vertices, triangles, own, None
+        )
+        assert resolved == expected
+    with pytest.raises(_MissingLabelKey):
+        _resolve_label_key(
+            key, resolve_from(set()), hand, vertices, triangles, own, None
+        )
+
+
 @pytest.mark.parametrize(
     ("payload", "field"),
     [

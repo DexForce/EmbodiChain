@@ -769,9 +769,24 @@ def _antipodal_affordance(
         "mesh_vertices": vertices,
         "mesh_triangles": triangles,
     }
-    attrs = getattr(getattr(entity, "cfg", None), "attrs", None)
+    cfg = getattr(entity, "cfg", None)
+    attrs = getattr(cfg, "attrs", None)
     if attrs is not None:
         kwargs["validation_attrs"] = attrs.to_dict()
+    shape = getattr(cfg, "shape", None)
+    if shape is not None:
+        # Grasps are validated on the collision shape the simulation builds: a
+        # mesh's declared representation, else one convex hull, as for a
+        # convex primitive.
+        collision = getattr(shape, "collision", None)
+        kwargs["validation_attrs"] = {
+            **kwargs.get("validation_attrs", {}),
+            "collision": (
+                {"approximation": "convex_hull"}
+                if collision is None
+                else collision.to_dict()
+            ),
+        }
     if binding.internal_axis is None:
         return AntipodalAffordance(**kwargs)
     return AxisAlignAffordance(

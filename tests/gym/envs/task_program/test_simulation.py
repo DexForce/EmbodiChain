@@ -703,6 +703,30 @@ def test_axis_aligned_grasp_binding_preserves_mesh_and_local_axis() -> None:
     assert live_grasp.mesh_vertices is not None
 
 
+@pytest.mark.parametrize("declared", (False, True), ids=("one_hull", "decomposed"))
+def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> None:
+    """Grasps are validated on the collision shape the simulation builds."""
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
+
+    simulation = _Simulation()
+    collision = (
+        MeshCollisionCfg(approximation="convex_decomposition", max_hulls=16)
+        if declared
+        else None
+    )
+    simulation.rigid_object.cfg = SimpleNamespace(
+        attrs=None, shape=MeshCfg(fpath="cube.obj", collision=collision)
+    )
+
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+
+    # An undeclared mesh collision is one convex hull in simulation.
+    expected = collision.to_dict() if declared else {"approximation": "convex_hull"}
+    assert grasp.validation_attrs == {"collision": expected}
+
+
 @pytest.mark.parametrize("target_frame", ("parent", "world_axes"))
 def test_placement_frame_follows_live_parent_with_declared_axes(
     target_frame: str,
