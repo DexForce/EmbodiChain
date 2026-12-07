@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass, replace
 import json
 from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
@@ -48,6 +49,8 @@ from embodichain.lab.task_program.integrations import (
     SimulationTaskProgramAdapterFactory,
     SimulationTaskProgramRegistration,
     SimulationTaskProgramFactory,
+    SimulationArticulationBinding,
+    SimulationArticulationLinkBinding,
     SimulationRigidObjectBinding,
     SimulationRobotSkillProfileBinding,
     SimulationSceneBinding,
@@ -1861,6 +1864,56 @@ def test_curobo_scene_binding_preserves_live_object_references() -> None:
 
     assert copied.world.rigid_objects is not None
     assert copied.world.rigid_objects["cube"] is cube
+
+
+def test_curobo_scene_binding_accepts_articulation_links() -> None:
+    """Link bindings name articulation parts and carry no collision role."""
+
+    class _SimulationWithCabinet(_Simulation):
+        def get_articulation(self, uid: str) -> object | None:
+            return cabinet if uid == "cabinet" else None
+
+    robot = _Robot()
+    cube = _RigidObject()
+    cabinet = SimpleNamespace(uid="cabinet", link_names=["drawer_link"])
+    simulation = _SimulationWithCabinet(robot, {"cube_native": cube})
+    registration = SimulationTaskProgramRegistration(
+        SimulationSceneBinding(
+            registry_id="scene",
+            rigid_objects=(
+                SimulationRigidObjectBinding(
+                    entity_id="cube",
+                    simulation_uid="cube_native",
+                    collision_role=SceneCollisionRole.STATIC,
+                ),
+            ),
+            articulations=(
+                SimulationArticulationBinding(
+                    entity_id="cabinet", simulation_uid="cabinet"
+                ),
+            ),
+            links=(
+                SimulationArticulationLinkBinding(
+                    entity_id="drawer",
+                    articulation_id="cabinet",
+                    native_link_name="drawer_link",
+                ),
+            ),
+        ),
+        _profile_binding(),
+    )
+    factory = SimulationTaskProgramFactory(
+        simulation,  # type: ignore[arg-type]
+        robot,  # type: ignore[arg-type]
+        registration,
+        step_dt=_STEP_DT,
+        planner_cfg=simulation_environment_module.CuroboPlannerCfg(robot_uid=robot.uid),
+    )
+
+    assert factory._planner_cfg is not None
+    factory._bind_curobo_scene(factory._planner_cfg)
+
+    assert factory._planner_cfg.world.rigid_objects["cube"] is cube
 
 
 def test_standard_registration_owns_and_freezes_live_runtime_assembly() -> None:
