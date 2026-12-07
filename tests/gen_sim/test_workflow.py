@@ -3124,6 +3124,46 @@ def test_closest_landing_keeps_clear_of_earlier_landings(tmp_path: Path) -> None
     assert len(notes) == 2
 
 
+def test_closest_landing_without_room_overlaps_earlier_landings_least(
+    tmp_path: Path,
+) -> None:
+    """A second cube over a coaster smaller than one cube lands at its edge."""
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("coaster", [0.03, 0.01, 0.03], [0.45, 0.0, 0.325], "static"),
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    entries = {
+        entry["uid"]: entry
+        for entry in json.loads((export / "scene_config.json").read_text())[
+            "rigid_object"
+        ]
+    }
+    occupied: list[tuple[float, float, float]] = []
+    notes: list[str] = []
+
+    for uid in ("cube_a", "cube_b"):
+        _placement(
+            entries[uid], entries["coaster"], export, occupied, closest_landing=notes
+        )
+
+    (a_x, a_y, _), (b_x, b_y, _) = occupied
+    # No point over the 3 cm coaster keeps both cubes apart: the second lands
+    # at a corner, as far from the first as the coaster allows, and says so.
+    assert math.hypot(b_x - a_x, b_y - a_y) == pytest.approx(
+        0.015 * math.sqrt(2), abs=1e-3
+    )
+    assert "overlaps earlier landings least" in notes[1]
+    assert "overlaps" not in notes[0]
+
+
 def test_pour_target_stays_inside_a_round_opening(tmp_path: Path) -> None:
     """A robot off the bowl's diagonal does not move the pour past its rim."""
     from embodichain.gen_sim._articulated_parts import _entry_pose

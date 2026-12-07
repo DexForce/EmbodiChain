@@ -1095,17 +1095,18 @@ def _clear_landing_xy(
     vertices: Any,
     preferred: Any,
     occupied: list[tuple[float, float, float]],
-) -> tuple[float, float] | None:
+) -> tuple[float, float, bool]:
     """Return the point over a reference top nearest ``preferred`` clear of landings.
 
-    All values are in the reference frame. An object landing at the returned
-    point keeps its footprint radius, plus that of each earlier landing, from
-    every earlier landing centre; the point stays over the reference's planar
-    hull. ``preferred`` itself is returned when it is already clear.
+    All values are in the reference frame. An object landing at a clear point
+    keeps its footprint radius, plus that of each earlier landing, from every
+    earlier landing centre; the point stays over the reference's planar hull.
+    ``preferred`` itself is returned when it is already clear. When no point
+    over the reference is clear, the point that overlaps earlier landings
+    least is returned instead.
 
     Returns:
-        The planar landing point, or ``None`` when no point over the
-        reference is clear.
+        The planar landing point and whether it is clear of earlier landings.
     """
     import math
 
@@ -1115,11 +1116,20 @@ def _clear_landing_xy(
 
     radius = float(np.linalg.norm(np.asarray(vertices)[:, :2], axis=1).max())
     x, y = (float(value) for value in preferred[:2])
-    if all(
-        math.hypot(x - other_x, y - other_y) >= radius + other_radius
-        for other_x, other_y, other_radius in occupied
-    ):
-        return x, y
+
+    def clearance(point_x: float, point_y: float) -> float:
+        return min(
+            (
+                math.hypot(point_x - other_x, point_y - other_y)
+                - (radius + other_radius)
+                for other_x, other_y, other_radius in occupied
+            ),
+            default=math.inf,
+        )
+
+    if clearance(x, y) >= 0.0:
+        return x, y, True
+    hull = MultiPoint(np.asarray(reference.vertices)[:, :2]).convex_hull
     # Buffer polygons inscribe circles; expand so no arc loses clearance.
     taken = unary_union(
         [
@@ -1129,13 +1139,27 @@ def _clear_landing_xy(
             for other_x, other_y, other_radius in occupied
         ]
     )
-    free = MultiPoint(np.asarray(reference.vertices)[:, :2]).convex_hull.difference(
-        taken
+    free = hull.difference(taken)
+    if not free.is_empty:
+        point = nearest_points(free, Point(x, y))[0]
+        return float(point.x), float(point.y), True
+    # No point over the reference is clear: overlap earlier landings least.
+    low_x, low_y, high_x, high_y = hull.bounds
+    cover = hull.buffer(1.0e-9)
+    candidates = [
+        (float(point_x), float(point_y))
+        for point_x in np.linspace(low_x, high_x, 21)
+        for point_y in np.linspace(low_y, high_y, 21)
+        if cover.covers(Point(point_x, point_y))
+    ] or [(x, y)]
+    best = max(
+        candidates,
+        key=lambda point: (
+            clearance(*point),
+            -math.hypot(point[0] - x, point[1] - y),
+        ),
     )
-    if free.is_empty:
-        return None
-    point = nearest_points(free, Point(x, y))[0]
-    return float(point.x), float(point.y)
+    return best[0], best[1], False
 
 
 def _placement(
@@ -1167,8 +1191,9 @@ def _placement(
         region: Planar world region the footprint centre must land in.
         closest_landing: When given, a reference without a measured landing
             region that holds the object does not reject the placement: the
-            object is set down over the preferred point on the reference top,
-            and a note saying so is appended.
+            object is set down over the reference top at the preferred point,
+            or the nearest point clear of earlier landings, or else the point
+            that overlaps them least, and a note saying so is appended.
 
     Returns:
         The flattened 4x4 object pose in the reference frame and the world
@@ -1235,18 +1260,14 @@ def _placement(
         # Set the object down over the preferred point, resting on the
         # reference top, as on a support smaller than the object or one
         # without a planar top, or over the nearest point of the top clear of
-        # earlier landings.
-        point = _clear_landing_xy(ref, vertices, preferred[:2], occupied)
-        if point is None:
-            raise ValueError(
-                f"{reference_entry['uid']!r} has no room clear of earlier "
-                f"landings ({failure})"
-            )
+        # earlier landings, or else where it overlaps them least.
+        *point, clear = _clear_landing_xy(ref, vertices, preferred[:2], occupied)
         high = ref.bounds[1]
         landing = np.array([*point, high[2] - vertices[:, 2].min()], dtype=float)
         closest_landing.append(
             f"{reference_entry['uid']!r} cannot hold the object on a measured "
             f"landing region ({failure}); it is set down over its top"
+            + ("" if clear else ", where it overlaps earlier landings least")
         )
     if region is not None:
         from shapely.geometry import Point
