@@ -249,9 +249,7 @@ def test_floor_object_keeps_its_size_and_place_beside_the_table(
     yaml.safe_dump(result)
 
 
-def test_calibration_rejects_off_axis_tables_and_articulations(
-    tmp_path: Path,
-) -> None:
+def test_calibration_rejects_off_axis_tables(tmp_path: Path) -> None:
     trimesh.creation.box(extents=[1, 0.1, 1]).export(tmp_path / "table.glb")
     data = {"background": [{"uid": "table", "shape": {"fpath": "table.glb"}}]}
     # A box table yawed by 45 degrees cannot match a world-axis tabletop size.
@@ -259,12 +257,67 @@ def test_calibration_rejects_off_axis_tables_and_articulations(
         calibrate_scene(
             data, tmp_path, tmp_path, {**_CALIBRATION, "scene_yaw_deg": 45.0}
         )
-    # Exported articulations carry a native USD root and a proxy mesh.
-    drawer = {"uid": "drawer_001", "fpath": "drawer.usdc", "proxy_glb_fpath": "d.glb"}
-    with pytest.raises(ValueError, match="rigid objects only"):
-        calibrate_scene(
-            {**data, "articulation": [drawer]}, tmp_path, tmp_path, _CALIBRATION
-        )
+
+
+def test_articulation_follows_its_fitted_proxy_at_its_generated_size(
+    tmp_path: Path,
+) -> None:
+    export, masks = tmp_path / "export", tmp_path / "masks"
+    export.mkdir()
+    masks.mkdir()
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(export / "table.glb")
+    # The proxy is a Y-up 0.12 m cube; the asset keeps this size.
+    trimesh.creation.box(extents=[0.12, 0.12, 0.12]).export(export / "bell.glb")
+    truth = trimesh.creation.box(extents=[0.12, 0.12, 0.12]).vertices
+    truth = truth + np.array([-0.2, 0.05, 0.74 + 0.06 + 0.001])
+    pixels, _ = _Camera(_CALIBRATION).project(truth)
+    mask = Image.new("L", (320, 240), 0)
+    ImageDraw.Draw(mask).rectangle(
+        [*np.floor(pixels.min(axis=0)), *np.ceil(pixels.max(axis=0)) - 1], fill=255
+    )
+    mask.save(masks / "bell_mask.png")
+    # The generated scene puts the proxy origin at (0.5, 0.5, 1.06) and the USD
+    # root 0.06 m below it, on the asset's base.
+    root = np.eye(4)
+    root[:3, 3] = [0.5, 0.5, 1.0]
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "articulation": [
+            {
+                "uid": "bell",
+                "fpath": "bell.usdc",
+                "proxy_glb_fpath": "bell.glb",
+                "init_pos": [0.5, 0.5, 1.0],
+                "init_rot": [0, 0, 0],
+                "proxy_init_pos": [0.5, 0.5, 1.06],
+                "init_local_pose": root.tolist(),
+            }
+        ],
+    }
+
+    result, report = calibrate_scene(data, export, masks, _CALIBRATION)
+
+    # A generated tabletop height pins the root to the same height above the
+    # calibrated tabletop, whatever the proxy origin is.
+    data["background"][0]["support_surface_z"] = 0.99
+    raised, _ = calibrate_scene(data, export, masks, _CALIBRATION)
+    assert raised["articulation"][0]["init_pos"][2] == pytest.approx(0.75)
+    del data["background"][0]["support_surface_z"]
+
+    bell = result["articulation"][0]
+    (fit,) = report["objects"]
+    assert fit["scale"] == 1.0
+    assert bell["proxy_init_pos"] == pytest.approx([-0.2, 0.05, 0.801], abs=0.01)
+    # The root keeps its 0.06 m offset below the proxy and turns with the scene.
+    moved = np.asarray(bell["init_local_pose"])
+    assert moved[:3, 3] == pytest.approx([-0.2, 0.05, 0.741], abs=0.01)
+    assert moved[:3, :3] == pytest.approx(np.diag([-1.0, -1.0, 1.0]), abs=1e-6)
+    assert bell["init_pos"] == pytest.approx(moved[:3, 3].tolist())
+    assert data["articulation"][0]["init_pos"] == [0.5, 0.5, 1.0]
+    yaml.safe_dump(result)
 
 
 def test_incomplete_calibration_is_rejected(tmp_path: Path) -> None:

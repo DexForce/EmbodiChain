@@ -19,12 +19,14 @@
 A single photograph fixes object directions but not metric scale. When the
 source camera and tabletop are known, each observed object is rescaled and
 placed on the tabletop so that its projection reproduces its validated image
-mask. The generated table is resized to the calibrated tabletop.
+mask. The generated table is resized to the calibrated tabletop. An
+articulated asset keeps its generated size, at which its joints are authored:
+its proxy mesh is placed the same way and its native root follows the proxy.
 
-The fit trusts the generated heading as long as it can reproduce the mask. An
-object whose bounding box cannot be matched at that heading is turned about
-the vertical to the heading that overlaps its mask best; fitting a scale to a
-box the object does not resemble would otherwise return an arbitrary size.
+The fit trusts the generated heading as long as it can reproduce the mask. A
+rigid object whose bounding box cannot be matched at that heading is turned
+about the vertical to the heading that overlaps its mask best; fitting a scale
+to a box the object does not resemble would otherwise return an arbitrary size.
 """
 
 from __future__ import annotations
@@ -233,8 +235,15 @@ def _fit_object(
     camera: _Camera,
     surface_z: float,
     clearance: float,
+    *,
+    fixed_scale: bool = False,
 ) -> dict[str, Any]:
-    """Fit uniform scale and tabletop XY so the projection matches ``bbox``."""
+    """Fit uniform scale and tabletop XY so the projection matches ``bbox``.
+
+    With ``fixed_scale`` the object keeps its size and only its tabletop XY is
+    fitted, to the centre of ``bbox``; the reported extent error still compares
+    its projected size with the box.
+    """
     import numpy as np
     from scipy.optimize import least_squares
 
@@ -248,7 +257,7 @@ def _fit_object(
     )
 
     def place(params: Any) -> Any:
-        scale = math.exp(params[0])
+        scale = 1.0 if fixed_scale else math.exp(params[0])
         points = vertices * scale
         offset = np.array(
             [params[1], params[2], surface_z + clearance - points[:, 2].min()]
@@ -261,7 +270,10 @@ def _fit_object(
         if np.any(depth <= 0):
             return np.full(4, 1e3)
         low, high = pixels.min(axis=0), pixels.max(axis=0)
-        return np.array([*(low + high) / 2, *(high - low)]) - target
+        error = np.array([*(low + high) / 2, *(high - low)]) - target
+        if fixed_scale:
+            error[2:] = 0.0
+        return error
 
     bottom = camera.plane_hit((bbox[0] + bbox[2]) / 2, bbox[3], surface_z)
     start = np.array([0.0, bottom[0], bottom[1]])
@@ -273,6 +285,9 @@ def _fit_object(
     start[1:] = camera.plane_hit(*target[:2], surface_z)[:2]
     solution = least_squares(residual, start, x_scale=[0.3, 0.05, 0.05])
     error = residual(solution.x)
+    if fixed_scale:
+        pixels, _ = camera.project(place(solution.x)[0])
+        error[2:] = np.ptp(pixels, axis=0) - target[2:]
     _, offset, scale = place(solution.x)
     return {
         "position": offset.tolist(),
@@ -318,6 +333,90 @@ def _beside_table(
     )
 
 
+def _calibrate_articulation(
+    entry: dict[str, Any],
+    export: Path,
+    mask: Path,
+    camera: _Camera,
+    yaw: Any,
+    calibration: dict[str, Any],
+    clearance: float,
+    generated_surface_z: float | None,
+) -> dict[str, Any]:
+    """Place one exported articulation by fitting its proxy mesh.
+
+    An exported articulation is a native USD root plus a proxy mesh that shows
+    where it stands. The proxy is fitted like a rigid object, except that the
+    asset keeps its generated size: its joints and link frames are authored at
+    that size. The root then follows the proxy rigidly.
+
+    Args:
+        entry: Articulation entry of the export, updated in place.
+        export: Directory the export's mesh paths are relative to.
+        mask: The articulation's image mask.
+        camera: Source camera.
+        yaw: Scene yaw rotation matrix.
+        calibration: Result of :func:`load_source_calibration`.
+        clearance: Release gap above the tabletop in metres.
+        generated_surface_z: Tabletop height of the generated scene, if known.
+
+    Returns:
+        The fit of the proxy, as reported for rigid objects.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    from ._run_binding import _EULER
+
+    if "proxy_glb_fpath" not in entry or "proxy_init_pos" not in entry:
+        raise ValueError(
+            f"Calibrated articulation {entry['uid']!r} exports no proxy mesh"
+        )
+    surface_z = float(calibration["table"]["surface_z"])
+    proxy = {
+        "shape": {"fpath": entry["proxy_glb_fpath"]},
+        "body_scale": entry.get("proxy_body_scale", [1, 1, 1]),
+        "init_rot": entry.get("proxy_init_rot", entry.get("init_rot", [0, 0, 0])),
+    }
+    fit = _fit_object(
+        _world_vertices(proxy, export, yaw),
+        _mask_bbox(mask, tuple(calibration["image_size"])),
+        camera,
+        surface_z,
+        clearance,
+        fixed_scale=True,
+    )
+    if entry.get("init_local_pose") is not None:
+        root = np.asarray(entry["init_local_pose"], dtype=float)
+    else:
+        root = np.eye(4)
+        root[:3, :3] = Rotation.from_euler(
+            _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
+        ).as_matrix()
+        root[:3, 3] = entry["init_pos"]
+    moved = np.eye(4)
+    moved[:3, :3] = yaw @ root[:3, :3]
+    moved[:3, 3] = np.asarray(fit["position"]) + yaw @ (
+        root[:3, 3] - np.asarray(entry["proxy_init_pos"], dtype=float)
+    )
+    if generated_surface_z is not None:
+        # The proxy origin need not sit at the proxy's base, so the root keeps
+        # the height it was generated at above the tabletop.
+        moved[2, 3] = surface_z + (root[2, 3] - generated_surface_z)
+    proxy_rotation = (
+        yaw @ Rotation.from_euler(_EULER, proxy["init_rot"], degrees=True).as_matrix()
+    )
+    entry["init_local_pose"] = moved.tolist()
+    entry["init_pos"] = moved[:3, 3].tolist()
+    entry["init_rot"] = (
+        Rotation.from_matrix(moved[:3, :3]).as_euler(_EULER, degrees=True).tolist()
+    )
+    entry["proxy_init_rot"] = (
+        Rotation.from_matrix(proxy_rotation).as_euler(_EULER, degrees=True).tolist()
+    )
+    entry["proxy_init_pos"] = fit["position"]
+    return fit
+
+
 def calibrate_scene(
     data: dict[str, Any],
     export: Path,
@@ -339,8 +438,9 @@ def calibrate_scene(
         The calibrated export and a ``reference_layout`` report.
 
     Raises:
-        ValueError: A tabletop object lacks a mask, the scene contains
-            articulations, or the table is missing or misaligned.
+        ValueError: A tabletop object or an articulation lacks a mask, an
+            articulation exports no proxy mesh, or the table is missing or
+            misaligned.
     """
     import numpy as np
     from scipy.spatial.transform import Rotation
@@ -366,14 +466,6 @@ def calibrate_scene(
         world = yaw @ rotation if turn is None else turn @ yaw @ rotation
         return Rotation.from_matrix(world).as_euler(_EULER, degrees=True).tolist()
 
-    if result.get("articulation"):
-        # Exported articulations are native USD roots with a separate proxy
-        # mesh transform; fitting them would need that distinction.
-        raise ValueError(
-            "Source calibration supports rigid objects only; the scene has "
-            "articulations "
-            + str(sorted(entry.get("uid") for entry in result["articulation"]))
-        )
     tables = [e for e in result.get("background", []) if e.get("uid") == "table"]
     if len(tables) != 1:
         raise ValueError("Source calibration requires exactly one generated table")
@@ -477,5 +569,28 @@ def calibrate_scene(
         entry["body_scale"] = (
             np.asarray(entry.get("body_scale", [1, 1, 1])) * fit["scale"]
         ).tolist()
+        report["objects"].append({"uid": entry["uid"], **fit})
+    generated_surface_z = next(
+        (
+            float(item["support_surface_z"])
+            for item in data.get("background", [])
+            if item.get("uid") == "table" and "support_surface_z" in item
+        ),
+        None,
+    )
+    for entry in result.get("articulation", []):
+        mask = masks / f"{entry['uid']}_mask.png"
+        if not mask.is_file():
+            raise ValueError(f"No image mask for calibrated object {entry['uid']!r}")
+        fit = _calibrate_articulation(
+            entry,
+            export,
+            mask,
+            camera,
+            yaw,
+            calibration,
+            clearance,
+            generated_surface_z,
+        )
         report["objects"].append({"uid": entry["uid"], **fit})
     return result, report
