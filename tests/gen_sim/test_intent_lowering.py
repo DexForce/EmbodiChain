@@ -37,7 +37,8 @@ def _plan(
     """Return a task document and an authoring graph of intent steps.
 
     ``roles`` maps a role ID to its kind and owning role; ``steps`` lists
-    (verb, subjects, arms, effects) in order.
+    (verb, subjects, arms, effects) in order, optionally followed by further
+    step arguments.
     """
     document = {
         "configuration": {
@@ -86,11 +87,12 @@ def _plan(
                         "subjects": subjects,
                         "arms": arms,
                         "effects": effects,
+                        **(extra[0] if extra else {}),
                     },
                     "resources": {},
                 },
             }
-            for index, (verb, subjects, arms, effects) in enumerate(steps, 1)
+            for index, (verb, subjects, arms, effects, *extra) in enumerate(steps, 1)
         ],
     }
     return document, graph
@@ -334,24 +336,10 @@ def test_hanging_is_approximated_by_setting_down_on_the_hook_owner() -> None:
     "verb,arms,effects,missing",
     [
         (
-            "press",
+            "transfer_contents",
             ["left"],
-            [{"kind": "actuated", "subjects": ["button"], "value": "pressed"}],
-            "simulation.press",
-        ),
-        (
-            "articulate",
-            ["left"],
-            [
-                {
-                    "kind": "articulated",
-                    "subjects": ["button"],
-                    "references": ["box"],
-                    "mechanism": "slide",
-                    "value": "open",
-                }
-            ],
-            "simulation.articulation_link_slide",
+            [{"kind": "transferred", "subjects": ["box"], "references": ["bin"]}],
+            "simulation.pour",
         ),
         ("pick", ["left", "right"], [], "two-arm call that keeps holding"),
     ],
@@ -360,10 +348,9 @@ def test_steps_without_a_bindable_call_name_the_missing_call(
     verb: str, arms: list[str], effects: list[dict], missing: str
 ) -> None:
     document, graph = _plan(
-        {"box": ("object", None), "button": ("object", "box")},
-        ["box"],
-        [(verb, ["button" if verb != "pick" else "box"], arms, effects)],
-        articulated=("box",),
+        {"box": ("object", None), "bin": ("object", None)},
+        ["box", "bin"],
+        [(verb, ["box"], arms, effects)],
     )
 
     lowered = lower_authoring_plan(document, graph)
@@ -371,6 +358,94 @@ def test_steps_without_a_bindable_call_name_the_missing_call(
     (row,) = lowered.unsupported
     assert missing in row["missing"]
     assert lowered.graph["nodes"] == []
+
+
+def test_operated_parts_lower_to_joint_calls_on_the_part() -> None:
+    """Pull a drawer open, put a toy inside it, then press a button."""
+    document, graph = _plan(
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "button": ("object", "cabinet"),
+            "toy": ("object", None),
+        },
+        ["cabinet", "toy"],
+        [
+            ("grasp", ["drawer"], ["right"], [{"kind": "held", "arms": ["right"]}]),
+            (
+                "articulate",
+                ["drawer"],
+                [],
+                [
+                    {
+                        "kind": "articulated",
+                        "subjects": ["drawer"],
+                        "mechanism": "slide",
+                        "value": "open",
+                    }
+                ],
+            ),
+            ("pick", ["toy"], ["left"], []),
+            ("place", ["toy"], ["left"], [_relation("toy", "inside", "drawer")]),
+            (
+                "press",
+                ["button"],
+                ["left"],
+                [{"kind": "actuated", "subjects": ["button"], "value": "pressed"}],
+                {"direction": "down"},
+            ),
+        ],
+        articulated=("cabinet",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    slide, _, place, press = lowered.graph["nodes"]
+    # The slide takes the arm that grasped the drawer, and its hint names the
+    # part the binder measures.
+    assert slide["call"]["call_id"] == "simulation.articulation_link_slide"
+    assert slide["call"]["arguments"] == {"handle": "drawer"}
+    assert slide["call"]["resources"] == {"primary": "right"}
+    assert lowered.annotations[slide["id"]]["intent"]["state"] == "open"
+    assert lowered.hints[slide["id"]] == {
+        "control": "slide",
+        "part": "drawer",
+        "owner": "cabinet",
+    }
+    # Nothing lets go of the drawer later, but the slide does.
+    assert "lets go of 'drawer'" in lowered.report[1]["approximations"][0]
+    assert place["call"]["inside"] == "cabinet"
+    assert lowered.hints[place["id"]] == {"part": "drawer"}
+    assert press["call"]["arguments"] == {"object": "button"}
+    assert lowered.hints[press["id"]]["owner"] == "cabinet"
+    # The binder presses only along the stated direction.
+    assert lowered.hints[press["id"]]["direction"] == {"value": "pointing_down"}
+    assert not lowered.unsupported
+
+
+def test_turning_a_part_of_a_rigid_object_names_what_is_missing() -> None:
+    document, graph = _plan(
+        {"box": ("object", None), "lid": ("object", "box")},
+        ["box"],
+        [
+            (
+                "articulate",
+                ["lid"],
+                ["left"],
+                [
+                    {
+                        "kind": "articulated",
+                        "subjects": ["lid"],
+                        "mechanism": "hinge",
+                        "value": "open",
+                    }
+                ],
+            )
+        ],
+    )
+
+    (row,) = lower_authoring_plan(document, graph).unsupported
+    assert "not a moving part of an articulated scene object" in row["missing"]
 
 
 def test_a_held_move_toward_a_surface_centre_carries_it_there() -> None:

@@ -726,6 +726,14 @@ def _continued_held_pose(
     }
 
 
+# Calls a lowered plan makes on the operated part of an articulated asset, by
+# the lowerer kind that binds them and the mechanism of the part they operate.
+_CONTROL_KINDS = {
+    "simulation.press": ("press", "press"),
+    "simulation.open_door": ("open_door", "hinge"),
+    "simulation.articulation_link_slide": ("articulation_link_slide", "slide"),
+}
+
 # A pointed part must stay within this angle of its goal direction.
 _POINTING_MAX_ANGLE_DEG = 20.0
 # Directional pointing follows the photographed view, like side relations;
@@ -1207,11 +1215,17 @@ def _with_automatic_lowerers(
     aligned_objects: list[str],
     held_routes: list[dict[str, Any]] | None = None,
     aligned_directions: dict[str, list[float]] | None = None,
+    *,
+    press_points: list[dict[str, Any]] | None = None,
+    door_links: list[dict[str, Any]] | None = None,
+    slide_links: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Add measured lowerers for kinds the run configuration does not supply.
 
     ``aligned_directions`` gives the world direction of each aligned object
-    that is pointed rather than stood upright.
+    that is pointed rather than stood upright. ``press_points``,
+    ``door_links`` and ``slide_links`` bind the operated parts of generated
+    articulated assets.
     """
     services = deepcopy(configured)
     lowerers = list(services.get("registered_semantic_lowerers", []))
@@ -1231,6 +1245,15 @@ def _with_automatic_lowerers(
         lowerers.append(lowerer)
     if held_routes and "move_held_object" not in supplied:
         lowerers.append({"kind": "move_held_object", "routes": held_routes})
+    if press_points and "press" not in supplied:
+        lowerers.append({"kind": "press", "press_points": press_points})
+    if door_links and "open_door" not in supplied:
+        lowerers.append({"kind": "open_door", "articulation_links": door_links})
+    if slide_links and "articulation_link_slide" not in supplied:
+        if len(slide_links) > 1:
+            # One configured slide lowerer operates one link.
+            raise ValueError("Automatic slide binding supports one sliding part")
+        lowerers.extend(slide_links)
     if lowerers:
         services["registered_semantic_lowerers"] = lowerers
     return services
@@ -1297,15 +1320,22 @@ def _register_call_options(
     call_id: str,
     builtin_key: str,
     skill: str,
+    *,
+    monitored: bool = True,
 ) -> None:
     """Declare the action-option template and monitor a call is looked up by.
 
     Policy presets key templates by semantic call. Builtin calls use their skill
     key; registered calls use their call ID and inherit the same skill's
     templates, so run-level ``place`` options also govern relative placement.
+    An unmonitored call declares its options only: its lowerer installs no
+    effect contract, and the compiler rejects a monitor selected for it.
     """
     monitor = {"monitor_id": "builtin.composite_effect", "revision": "1"}
     options.setdefault(builtin_key, {"kind": skill})
+    if not monitored:
+        options.setdefault(call_id, deepcopy(options[builtin_key]))
+        return
     monitors.setdefault(builtin_key, monitor)
     if call["kind"] == "registered":
         options.setdefault(call_id, deepcopy(options[builtin_key]))
@@ -1541,6 +1571,17 @@ def _bind_deployment(
     aligned_directions: dict[str, list[float]] = {}
     # What the binding itself only approximates, reported with the lowering.
     binding_approximations: list[str] = []
+    # Operated parts of articulated assets: press points and the stroke each
+    # gives way by, hinge links and the sliding link.
+    press_points: list[dict[str, Any]] = []
+    press_strokes: list[float] = []
+    door_links: list[dict[str, Any]] = []
+    slide_links: list[dict[str, Any]] = []
+    part_descriptions = (
+        plan["task_document"].get("configuration", {}).get("descriptions", {})
+        if lowered is not None
+        else {}
+    )
     # Where the robot is, for pointing toward or away from it: the centroid
     # of its arm anchors, or else the source camera that rides on it.
     robot_location = (
@@ -1650,6 +1691,11 @@ def _bind_deployment(
     # validators below retain the original measured resting pose.
     release_clearance = cfg.binding["release_clearance"]
     configured_services = runtime_services
+    configured_kinds = {
+        str(item.get("kind"))
+        for item in configured_services.get("registered_semantic_lowerers", [])
+        if isinstance(item, dict)
+    }
     # Measured legacy geometry binds only the registered calls whose lowerer the
     # run configuration does not supply. A configured lowerer owns its targets,
     # so no geometry or validator is synthesized for its calls.
@@ -1731,7 +1777,13 @@ def _bind_deployment(
             elif catalog[cid]["effect"] == "release":
                 holders.pop(subject, None)
         _register_call_options(
-            options, monitors, call, cid, "pick" if skill == "pick_up" else skill, skill
+            options,
+            monitors,
+            call,
+            cid,
+            "pick" if skill == "pick_up" else skill,
+            skill,
+            monitored=lowered is None or cid not in _CONTROL_KINDS,
         )
         if cid == "place" and "release_settle_steps" not in options[key]:
             # Allow actual opening before the unchanged release monitor starts.
@@ -1796,6 +1848,164 @@ def _bind_deployment(
             if previous != route:
                 entry["routes"].append(route)
 
+        if (
+            lowered is not None
+            and cid in _CONTROL_KINDS
+            and _CONTROL_KINDS[cid][0] not in configured_kinds
+        ):
+            # A lowered control names the operated part of its owner. Bind it
+            # to measured geometry: a press where the part gives way, a hinge
+            # or slide to the asset's own joint.
+            from ._articulated_parts import (
+                _PRESS_OVERTRAVEL_M,
+                _articulation_link_mesh,
+                _entry_pose,
+                _operated_joint,
+                _press_from_side,
+                _press_travel,
+                _slide_axis,
+                _top_press_point,
+                _usd_joints,
+                _usd_link_corners,
+            )
+
+            hint = lowered.hints[node["id"]]
+            owner_id, part = hint["owner"], hint["part"]
+            native = bindings["objects"][owner_id]
+            entry = entries[native]
+            jointed = native in articulation_uids
+            joint = (
+                _operated_joint(
+                    _usd_joints(export / entry["fpath"]),
+                    _CONTROL_KINDS[cid][1],
+                    part,
+                    part_descriptions.get(part, part),
+                    services,
+                )
+                if jointed
+                else None
+            )
+            if cid == "simulation.press":
+                entity_pose = _entry_pose(entry)
+                if joint is not None:
+                    # Measure the part where the runtime puts it: in the
+                    # native root body frame, not the authored stage frame.
+                    mesh, _, _ = _articulation_link_mesh(entry, export, joint["child"])
+                    points = mesh.vertices @ entity_pose[:3, :3].T + entity_pose[:3, 3]
+                elif jointed:
+                    points = (
+                        _usd_link_corners(export / entry["fpath"], None)
+                        @ entity_pose[:3, :3].T
+                        + entity_pose[:3, 3]
+                    )
+                else:
+                    points = _world_vertices(entry, export)
+                along = (
+                    None
+                    if "direction" not in hint
+                    else _pointing_direction(
+                        hint["direction"],
+                        entity_pose[:3, 3],
+                        robot_xy=robot_location,
+                        point_xy=point_xy,
+                        relation_axes=relation_axes,
+                    )
+                )
+                side = (
+                    None
+                    if joint is None
+                    else _press_from_side(entry, export, joint["child"], along)
+                )
+                if side is None and along is not None and along[2] > -0.5:
+                    raise ValueError(
+                        f"{part!r} gives way to no push along the stated "
+                        f"{hint['direction']['value']!r}"
+                    )
+                position, axis = (
+                    _top_press_point(points, entity_pose) if side is None else side
+                )
+                if joint is None and part != owner_id:
+                    binding_approximations.append(
+                        f"pressing {part!r} is approximated by pressing the top "
+                        f"centre of {owner_id!r}, generated without a joint for it"
+                    )
+                elif joint is not None and side is None:
+                    stated = "" if along is None else " along the stated direction"
+                    binding_approximations.append(
+                        f"{part!r} gives way to no push{stated} in the generated "
+                        "asset; the press stops on its top"
+                    )
+                call["arguments"]["object"] = owner_id
+                point = {
+                    "object": owner_id,
+                    "press_axis": axis,
+                    "press_position": position,
+                }
+                if point not in press_points:
+                    press_points.append(point)
+                if joint is not None:
+                    # Press as far as the part gives way, not a fixed stroke
+                    # that would drive the hand into the part or the table.
+                    travel = _press_travel(
+                        entry, export, joint["child"], position, axis
+                    )
+                    if travel is not None:
+                        press_strokes.append(travel + _PRESS_OVERTRAVEL_M)
+            else:
+                if joint is None:
+                    raise ValueError(
+                        f"Generated asset {native!r} has no joint for {part!r}"
+                    )
+                link_id = part if part != owner_id else f"{owner_id}_{joint['child']}"
+                links = semantic_scene.setdefault("links", [])
+                # A placement may already have added a target to the link.
+                if not any(item["entity_id"] == link_id for item in links):
+                    links.append(
+                        {
+                            "entity_id": link_id,
+                            "articulation_id": owner_id,
+                            "native_link_name": joint["child"],
+                        }
+                    )
+                if cid == "simulation.open_door":
+                    call["arguments"]["object"] = link_id
+                    lower, upper = joint.get("lower") or 0.0, joint.get("upper") or 0.0
+                    door = {
+                        "object": link_id,
+                        "articulation_id": owner_id,
+                        "articulation_simulation_uid": native,
+                        "hinge_joint_name": joint["name"],
+                        "opening_direction": 1 if abs(upper) >= abs(lower) else -1,
+                    }
+                    if door not in door_links:
+                        door_links.append(door)
+                else:
+                    call["arguments"]["handle"] = link_id
+                    slide = {
+                        "kind": "articulation_link_slide",
+                        "articulation_id": owner_id,
+                        "articulation_simulation_uid": native,
+                        "link_entity_id": link_id,
+                    }
+                    # The runtime samples the axis through the asset's
+                    # kinematic chain, which a generated USD asset lacks.
+                    axis = _slide_axis(entry, export, joint["child"])
+                    if axis is not None:
+                        slide["translation_axis"] = axis
+                    if slide not in slide_links:
+                        slide_links.append(slide)
+                    state = annotations[node["id"]].get("intent", {}).get("state")
+                    if state in ("open", "closed"):
+                        direction = "pull" if state == "open" else "push"
+                        if options[key].setdefault("direction", direction) != (
+                            direction
+                        ):
+                            raise ValueError(
+                                "Slide options are shared by every slide call; "
+                                "a plan that both opens and closes needs "
+                                "configured slide options"
+                            )
+
         grasped = (
             call["object"]
             if call["kind"] == "pick"
@@ -1831,7 +2041,59 @@ def _bind_deployment(
                     )
                 affordance["internal_axis"] = axis
         post, validators = [], []
-        if call["kind"] == "place" and ("on" in call or "inside" in call):
+        part = (
+            None
+            if lowered is None or call["kind"] != "place" or "inside" not in call
+            else lowered.hints.get(node["id"], {}).get("part")
+        )
+        if part is not None:
+            # Inside an articulated part, such as an opened drawer: the target
+            # is declared on the part's link, which an earlier call operates.
+            from ._articulated_parts import _link_placement
+
+            subject, reference = call["object"], part
+            link = next(
+                (
+                    item
+                    for item in semantic_scene.get("links", [])
+                    if item["entity_id"] == part
+                ),
+                None,
+            )
+            if subject not in rigid or link is None:
+                raise ValueError(
+                    "Automatic placement inside an articulated part requires a "
+                    "measured rigid object and a part operated earlier in the plan"
+                )
+            pose, check = _link_placement(
+                entries[bindings["objects"][subject]],
+                entries[bindings["objects"][link["articulation_id"]]],
+                export,
+                link["native_link_name"],
+                occupied.setdefault(part, []),
+            )
+            held_poses.pop(subject, None)
+            affordance = f"gensim_destination_{node['id']}"
+            link.setdefault("affordances", []).append(
+                {
+                    "entity_id": affordance,
+                    "kind": "container",
+                    "native_name": affordance,
+                    "object_target_pose": _raised(pose, release_clearance),
+                }
+            )
+            call["inside"] = affordance
+            post = [{"kind": "wait_stable", "entity": subject}]
+            validators = [
+                {
+                    "kind": "object_relative_position",
+                    "object": subject,
+                    "reference": part,
+                    "reference_frame": "parent",
+                    **check,
+                }
+            ]
+        elif call["kind"] == "place" and ("on" in call or "inside" in call):
             subject, reference = call["object"], annotations[node["id"]]["reference"]
             if subject not in rigid or reference not in rigid:
                 raise ValueError(
@@ -2178,6 +2440,10 @@ def _bind_deployment(
             del mapping[name]
     if set(cfg.binding.get("segments", {})) - {node["id"] for node in graph["nodes"]}:
         raise ValueError("Segment bindings must select existing graph nodes")
+    if press_strokes and max(press_strokes) - min(press_strokes) <= 1.0e-3:
+        # Press options belong to the call, so several press points share one
+        # stroke. Points that give way by different amounts keep the default.
+        options["simulation.press"].setdefault("press_distance", max(press_strokes))
     if lowered is not None:
         # Report what the geometric binding approximates beside the lowering.
         write_run_json(
@@ -2205,6 +2471,9 @@ def _bind_deployment(
             aligned_objects,
             held_routes,
             aligned_directions=aligned_directions,
+            press_points=press_points,
+            door_links=door_links,
+            slide_links=slide_links,
         ),
     }
     embodiment = runtime["embodiment"]

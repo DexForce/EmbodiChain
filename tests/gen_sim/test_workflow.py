@@ -189,8 +189,13 @@ _SCENE_OBJECTS = (
 )
 
 
-def _write_scene(root: Path, objects: tuple = _SCENE_OBJECTS) -> None:
-    """Write a scene export of boxes: (uid, Y-up extents, position, body type)."""
+def _write_scene(
+    root: Path, objects: tuple = _SCENE_OBJECTS, articulations: tuple = ()
+) -> None:
+    """Write a scene export of boxes: (uid, Y-up extents, position, body type).
+
+    ``articulations`` adds articulated assets: (uid, USD writer, position).
+    """
     export = root / "scene_export"
     export.mkdir(parents=True)
     entries = []
@@ -218,10 +223,24 @@ def _write_scene(root: Path, objects: tuple = _SCENE_OBJECTS) -> None:
                 scene_id="test-scene",
                 background=entries[:1],
                 rigid_object=entries[1:],
-                articulation=[],
+                articulation=[
+                    dict(
+                        uid=uid,
+                        category=uid,
+                        name=uid,
+                        description=uid,
+                        fpath=uid + ".usdc",
+                        init_pos=position,
+                        init_rot=[0, 0, 0],
+                        fix_base=True,
+                    )
+                    for uid, _, position in articulations
+                ],
             )
         )
     )
+    for uid, write, _ in articulations:
+        write(export / (uid + ".usdc"))
 
 
 @pytest.fixture
@@ -2321,6 +2340,7 @@ def _bind_authoring_plan(
     initial: tuple[dict, ...] = (),
     observations: list[dict] | None = None,
     scene_objects: tuple = _SCENE_OBJECTS,
+    articulations: tuple = (),
 ) -> tuple[dict, dict, dict]:
     """Bind an authoring-only plan of intent steps to a synthetic scene.
 
@@ -2353,7 +2373,15 @@ def _bind_authoring_plan(
                     "consumer": "scene",
                     "key": "scene_objects",
                     "value": [
-                        {"id": role_id, "asset_kind": "rigid"}
+                        {
+                            "id": role_id,
+                            "asset_kind": (
+                                "articulated"
+                                if objects[role_id]
+                                in {uid for uid, _, _ in articulations}
+                                else "rigid"
+                            ),
+                        }
                         for role_id in objects
                         if roles[role_id][0] != "target"
                     ],
@@ -2399,7 +2427,7 @@ def _bind_authoring_plan(
     }
     monkeypatch.setattr(workflow, "load_task_plan", lambda path: plan)
     scene = root / "scene"
-    _write_scene(scene, scene_objects)
+    _write_scene(scene, scene_objects, articulations)
     run_cfg.output.mkdir()
     runtime, policy, profile = _load_runtime(run_cfg)
     try:
@@ -2665,16 +2693,18 @@ def test_lowered_held_moves_continue_from_where_the_object_is_held(
 def test_lowered_step_without_a_bindable_call_stops_before_deployment(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(ValueError, match="step_01 press: needs simulation.press"):
+    with pytest.raises(
+        ValueError, match="step_01 transfer_contents: needs simulation.pour"
+    ):
         _bind_authoring_plan(
             run_cfg,
             monkeypatch,
             {"cube": ("object", None), "table": ("surface", None)},
             [
                 (
-                    "press",
+                    "transfer_contents",
                     ["cube"],
-                    {"effects": [_effect("actuated", "cube", value="pressed")]},
+                    {"effects": [_effect("transferred", "cube", references=["table"])]},
                 )
             ],
             {"cube": "cube_native", "table": "table"},
@@ -2682,3 +2712,117 @@ def test_lowered_step_without_a_bindable_call_stops_before_deployment(
     report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
     assert report["steps"][0]["status"] == "unsupported"
     assert not (run_cfg.output / "deployment").exists()
+
+
+def test_lowered_press_on_a_part_without_a_joint_presses_its_owner_top(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan presses a button; the scene generated a rigid cube without it."""
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "button": ("object", "cube"),
+            "table": ("surface", None),
+        },
+        [
+            (
+                "press",
+                ["button"],
+                {"effects": [_effect("actuated", "button", value="pressed")]},
+            )
+        ],
+        {"cube": "cube_native", "table": "table"},
+    )
+
+    (item,) = program["program"]["items"]
+    assert item["steps"]["call"]["arguments"] == {"object": "cube"}
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    (point,) = lowerer["press_points"]
+    # Downward onto the top centre of the 4 cm cube, in its own frame.
+    assert point["object"] == "cube"
+    assert point["press_axis"] == pytest.approx([0.0, 0.0, -1.0])
+    assert point["press_position"] == pytest.approx([0.0, 0.0, 0.02], abs=1e-6)
+    # The press installs no effect contract, so it selects no monitor.
+    assert "simulation.press" in integration["profile"]["action_options"]
+    assert "simulation.press" not in integration["profile"]["effect_monitors"]
+    assert "pressing 'button' is approximated" in report["binding_approximations"][0]
+
+
+def test_lowered_drawer_steps_bind_the_generated_drawer_link(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pull a generated cabinet's drawer open and put the cube inside it."""
+    from .test_articulated_parts import _write_drawer_cabinet
+
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "cube": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("grasp", ["drawer"], {"effects": [{"kind": "held", "arms": ["auto"]}]}),
+            (
+                "articulate",
+                ["drawer"],
+                {
+                    "effects": [
+                        _effect(
+                            "articulated", "drawer", mechanism="slide", value="open"
+                        )
+                    ]
+                },
+            ),
+            ("pick", ["cube"], {}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "cube", references=["drawer"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"cabinet": "cabinet", "cube": "cube_native", "table": "table"},
+        articulations=(("cabinet", _write_drawer_cabinet, [0.45, 0.15, 0.32]),),
+    )
+
+    slide, _, place = (item["steps"] for item in program["program"]["items"])
+    assert slide["call"]["arguments"] == {"handle": "drawer"}
+    (link,) = integration["scene_binding"]["links"]
+    assert (link["entity_id"], link["articulation_id"], link["native_link_name"]) == (
+        "drawer",
+        "cabinet",
+        "drawer",
+    )
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "articulation_link_slide"
+    ]
+    # The drawer slides out along +X; the runtime's axis points into the asset.
+    assert lowerer["link_entity_id"] == "drawer"
+    assert lowerer["translation_axis"] == pytest.approx([-1.0, 0.0, 0.0])
+    options = integration["profile"]["action_options"]
+    assert options["simulation.articulation_link_slide"]["direction"] == "pull"
+    assert "simulation.articulation_link_slide" not in (
+        integration["profile"]["effect_monitors"]
+    )
+    # The cube lands on the drawer's floor, declared on the drawer link.
+    (container,) = link["affordances"]
+    assert place["call"]["inside"] == container["entity_id"]
+    (validator,) = [
+        item
+        for item in program["program"]["items"][2]["validators"]
+        if item["kind"] == "object_relative_position"
+    ]
+    assert validator["reference"] == "drawer"
+    assert report["steps"][1]["status"] == "approximated"

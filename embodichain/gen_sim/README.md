@@ -306,11 +306,18 @@ closest call it can bind: a pick becomes `pick`, or `simulation.axis_align` when
 the next step stands the object up or points one of its parts, or when its
 placement asks for a standing or leaning posture; a placement becomes `place` or
 `simulation.place_relative`; held moves and held orientations become
-`simulation.move_held_object`. `intent_lowering.json` in the run lists, per step,
-the calls it became, what they only approximate (such as hanging an object on a
-hook, set down on the hook's owner instead) and, for a step without a bindable
-call (press, joint, pour or two-arm hold), which call is missing; such a plan
-stops before deployment. A placement keeps the region its plan states on the
+`simulation.move_held_object`. A press becomes `simulation.press`, and opening or
+closing a hinged or sliding part becomes `simulation.open_door` or
+`simulation.articulation_link_slide`: the binder reads the generated asset's USD
+joints, takes the one joint of the operated mechanism (or asks the task model to
+match the part to one of several), declares its link, and presses where the part
+gives way, along the motion the push drives, as far as it moves. A placement
+inside such a part, such as an opened drawer, lands on the part's link.
+`intent_lowering.json` in the run lists, per step, the calls it became, what they
+only approximate (such as hanging an object on a hook, set down on the hook's
+owner instead, or a joint call that lets go of a part the plan keeps holding)
+and, for a step without a bindable call (pour or two-arm hold), which call is
+missing; such a plan stops before deployment. A placement keeps the region its plan states on the
 support: centred on it, near its centre, a third of it along the view's left-right
 or near-far axis, beside a located point, or farther from or closer to one than at
 the start. Pointing a part needs its starting direction, from the instruction or,

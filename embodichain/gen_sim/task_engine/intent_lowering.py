@@ -124,21 +124,20 @@ _OBSERVED_DIRECTIONS = {
     "up": {"value": "pointing_up"},
     "down": {"value": "pointing_down"},
 }
+# A step's stated direction, as the pointing value of the same direction.
+_STEP_DIRECTIONS = {
+    "toward": _OBSERVED_DIRECTIONS["toward_robot"],
+    "away": _OBSERVED_DIRECTIONS["away_from_robot"],
+    **{name: _OBSERVED_DIRECTIONS[name] for name in ("left", "right", "up", "down")},
+}
 # Verbs whose motion the neighbouring call already makes.
 _ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers", "return_arms"})
-# Registered calls that exist but that GenSim cannot bind from a generated
-# scene yet. The report names them so a missing binding is visible.
-_MISSING_CONTROL_CALLS = {
-    "press": "needs simulation.press, bound to the pressed part of the generated "
-    "asset",
-    "hinge": "needs simulation.open_door, bound to the hinge of the generated asset",
-    "slide": (
-        "needs simulation.articulation_link_slide, bound to the slide joint of "
-        "the generated asset"
-    ),
-    "transfer_contents": "needs simulation.pour, bound to the opening of the "
-    "recipient",
-}
+# A registered call that exists but that GenSim cannot bind from a generated
+# scene yet. The report names it so a missing binding is visible.
+_MISSING_POUR = (
+    "needs simulation.pour, bound to the opening of the recipient; its pour "
+    "adaptation reads calibrated mouth annotations a generated asset lacks"
+)
 _MISSING_COORDINATED_HOLD = (
     "needs a two-arm call that keeps holding the object; "
     "simulation.coordinated_transport releases it at its target"
@@ -477,7 +476,23 @@ def lower_authoring_plan(
     # Objects an earlier step turned; a later placement keeps the turn.
     turned: set[str] = set()
     last_contact: dict[str, tuple[str, str]] = {}
+    # Moving parts of articulated objects a grasp step took, by its arms.
+    part_grasp: dict[str, tuple[str, ...]] = {}
     targets = 0
+
+    def released_later(index: int, part: str) -> bool:
+        """Whether a later step lets go of a grasped part."""
+        return any(
+            part in call["arguments"].get("subjects", [])
+            and (
+                verb in {"release", "place"}
+                or any(
+                    effect.get("kind") == "released"
+                    for effect in call["arguments"].get("effects", [])
+                )
+            )
+            for _, verb, call in steps[index + 1 :]
+        )
 
     def resources(arms: Sequence[str]) -> dict[str, str]:
         return {} if not arms or arms[0] == "auto" else {"primary": arms[0]}
@@ -614,11 +629,16 @@ def lower_authoring_plan(
                 break
             if value == "inside" and entity not in (None, subject):
                 if reference != entity and articulated(reference):
-                    raise _Unsupported(
-                        f"placing inside {reference!r}, a moving part of "
-                        f"{entity!r}, needs the part's link geometry, which "
-                        "GenSim does not bind yet"
-                    )
+                    # Inside a moving part, such as a drawer: the binder lands
+                    # the object on that part's link.
+                    honored.add((value, reference))
+                    result = {
+                        "kind": "place",
+                        "reference": entity,
+                        "relation": "inside",
+                        "part": reference,
+                    }
+                    break
                 if reference != entity:
                     approximations.append(
                         f"inside {reference!r} is approximated by inside its owner "
@@ -808,6 +828,7 @@ def lower_authoring_plan(
                 raise _Unsupported(f"the {verb!r} step names no subject")
             elif verb in {"pick", "grasp"}:
                 if articulated(raw_subject) and raw_subject != subject:
+                    part_grasp[raw_subject] = tuple(arms)
                     notes.append("the following joint call grasps this part")
                 elif subject not in objects:
                     raise _Unsupported(f"{subject!r} is not a scene object")
@@ -1071,6 +1092,7 @@ def lower_authoring_plan(
                         intent=(
                             {"region": chosen["region"]} if "region" in chosen else None
                         ),
+                        hint={"part": chosen["part"]} if "part" in chosen else None,
                     )
                 holder.pop(subject, None)
                 last_contact.pop(subject, None)
@@ -1096,9 +1118,22 @@ def lower_authoring_plan(
                 )
                 holder[subject] = (arms[1],)
             elif verb == "transfer_contents":
-                raise _Unsupported(_MISSING_CONTROL_CALLS["transfer_contents"])
+                raise _Unsupported(_MISSING_POUR)
             elif verb in {"press", "push", "actuate"}:
-                raise _Unsupported(_MISSING_CONTROL_CALLS["press"])
+                # The binder measures where the part gives way along the stated
+                # direction, or presses the top of an owner without joints.
+                hint = {"control": "press", "part": raw_subject, "owner": subject}
+                if arguments.get("direction") in _STEP_DIRECTIONS:
+                    hint["direction"] = dict(_STEP_DIRECTIONS[arguments["direction"]])
+                emit(
+                    {
+                        "kind": "registered",
+                        "call_id": "simulation.press",
+                        "arguments": {"object": raw_subject},
+                        "resources": resources(arms),
+                    },
+                    hint=hint,
+                )
             elif verb in {"articulate", "turn"}:
                 effect = next(
                     (
@@ -1108,15 +1143,48 @@ def lower_authoring_plan(
                     ),
                     None,
                 )
-                raise _Unsupported(
-                    _MISSING_CONTROL_CALLS[
-                        (
-                            "slide"
-                            if effect is not None and effect.get("mechanism") == "slide"
-                            else "hinge"
-                        )
-                    ]
-                )
+                if effect is None or not articulated(raw_subject):
+                    raise _Unsupported(
+                        f"{raw_subject!r} is not a moving part of an articulated "
+                        "scene object"
+                    )
+                mechanism, state = effect.get("mechanism"), effect.get("value")
+                if mechanism not in ("hinge", "slide") or state not in (
+                    "open",
+                    "closed",
+                ):
+                    raise _Unsupported(
+                        f"turning {raw_subject!r} {state!r} about a {mechanism!r} "
+                        "has no joint call"
+                    )
+                hint = {"control": mechanism, "part": raw_subject, "owner": subject}
+                arm = resources(arms or list(part_grasp.get(raw_subject, ())))
+                if mechanism == "hinge":
+                    emit(
+                        {
+                            "kind": "registered",
+                            "call_id": "simulation.open_door",
+                            "arguments": {"object": raw_subject, "state": state},
+                            "resources": arm,
+                        },
+                        hint=hint,
+                    )
+                else:
+                    emit(
+                        {
+                            "kind": "registered",
+                            "call_id": "simulation.articulation_link_slide",
+                            "arguments": {"handle": raw_subject},
+                            "resources": arm,
+                        },
+                        intent={"state": state},
+                        hint=hint,
+                    )
+                if raw_subject in part_grasp and not released_later(index, raw_subject):
+                    approximations.append(
+                        f"the joint call lets go of {raw_subject!r} after moving it; "
+                        "the plan keeps holding it"
+                    )
             else:
                 raise _Unsupported(f"the verb {verb!r} has no executable call")
         except _Unsupported as error:
