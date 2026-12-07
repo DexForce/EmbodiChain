@@ -186,6 +186,37 @@ class PhaseGateAction(DynamicAction):
         )
 
 
+class ReleaseGateAction(DynamicAction):
+    """Approach, release, and retract frames with a gate before the retract."""
+
+    skill_id: ClassVar[str] = "release_gate"
+    binding_contract: ClassVar[SkillBindingContract] = DynamicAction.binding_contract
+
+    def _plan(
+        self,
+        request: ResolvedSkillRequest[EndEffectorPoseGoal, SkillOptions],
+        context: PlanningContext,
+    ) -> SkillPlan:
+        goal = self.require_goal(request)
+        self.plan_count += 1
+        self.requests.append(request)
+        pose = resolve_pose_goal(goal.xpos, context, name="xpos")
+        target = pose[:, 0, 3].unsqueeze(1).expand_as(context.robot.qpos)
+        frames = [torch.lerp(context.robot.qpos, target, k / 3.0) for k in range(4)]
+        trajectory = TimedTrajectory.from_uniform_step(
+            torch.stack(frames, dim=1),
+            env_ids=context.env_ids,
+            step_dt=0.1,
+        )
+        return self.build_plan(
+            request,
+            context,
+            success=True,
+            trajectory=trajectory,
+            segment_lengths={"approach": 2, "release": 1, "retract": 1},
+        )
+
+
 class FailedPhaseGateAction(PhaseGateAction):
     """Fully failed planning attempt that never reaches a gated segment."""
 
@@ -2146,6 +2177,60 @@ def test_collision_world_change_after_a_released_gate_does_not_restart_the_actio
     assert ExecutionEventKind.REPLANNED not in kinds
     assert action.plan_count == 1
     assert moved.status is ExecutionStatus.COMPLETED
+
+
+def _release_gate_session() -> tuple[ExecutionSession, ReleaseGateAction]:
+    """Start a collision-aware approach/release/retract action gated at retract."""
+    engine, _ = _engine()
+    generator = engine.motion_generator
+    generator.supports_dynamic_collision_world = True
+    generator.bind_collision_world.side_effect = (
+        lambda options, *, obstacle_poses: options or PlanOptions()
+    )
+    action = ReleaseGateAction()
+    engine.register(action)
+    invocation = replace(
+        _invocation(engine, skill_id=ReleaseGateAction.skill_id, strategy="motion_gen"),
+        phase_effect_gates=(
+            PhaseEffectGateRequirement(gate_id="released", segment_name="retract"),
+        ),
+    )
+    initial = _collision_context(0.0, torch.zeros(1, 2), torch.tensor([0.4]), (0,))
+    session = engine.start((invocation,), initial)
+    session.tick(initial)
+    return session, action
+
+
+def test_collision_world_change_replans_a_gated_action_during_its_approach() -> None:
+    session, action = _release_gate_session()
+
+    moved = session.tick(
+        _collision_context(0.1, torch.zeros(1, 2), torch.tensor([0.6]), (1,))
+    )
+
+    kinds = {event.kind for event in moved.events}
+    assert ExecutionEventKind.COLLISION_WORLD_CHANGED in kinds
+    assert ExecutionEventKind.REPLANNED in kinds
+    assert action.plan_count == 2
+
+
+def test_collision_world_change_does_not_restart_the_segment_producing_a_gated_effect() -> (
+    None
+):
+    session, action = _release_gate_session()
+    session.tick(_collision_context(0.1, torch.zeros(1, 2), torch.tensor([0.4]), (0,)))
+
+    moved = session.tick(
+        _collision_context(
+            0.2, torch.full((1, 2), 0.2 / 3.0), torch.tensor([0.6]), (1,)
+        )
+    )
+
+    kinds = {event.kind for event in moved.events}
+    assert ExecutionEventKind.COLLISION_WORLD_CHANGED not in kinds
+    assert ExecutionEventKind.REPLANNED not in kinds
+    assert action.plan_count == 1
+    assert moved.eligible_mask.tolist() == [True]
 
 
 def test_dynamic_collision_off_skips_binding_and_revision_recovery() -> None:

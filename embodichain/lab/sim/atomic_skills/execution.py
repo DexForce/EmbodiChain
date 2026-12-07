@@ -2372,15 +2372,11 @@ class ExecutionSession:
         )
 
     def _collision_world_change_mask(self, plan: SkillPlan) -> torch.Tensor:
-        """Detect collision revisions newer than the active action plan.
-
-        A replan restarts the action at its first segment. Once a phase-effect
-        gate has released a later segment, restarting would undo the physical
-        effect the gate verified, such as reopening a closed grasp, so the
-        remaining segments are no longer replanned for a changed collision
-        world.
-        """
-        if not plan.collision_world_sensitive or self._satisfied_phase_effect_gates:
+        """Detect collision revisions newer than the active action plan."""
+        effect_start = self._gated_effect_start(plan)
+        if not plan.collision_world_sensitive or (
+            effect_start is not None and self._waypoint_index >= effect_start
+        ):
             return torch.zeros_like(self._eligible)
         current = torch.tensor(
             self._context.scene.collision_world_revisions(
@@ -2395,6 +2391,25 @@ class ExecutionSession:
             device=self._eligible.device,
         )
         return current > planned
+
+    def _gated_effect_start(self, plan: SkillPlan) -> int | None:
+        """Return the first waypoint of the segment producing a gated effect.
+
+        A replan restarts the action at its first segment. The segment before
+        the first gated segment produces the effect that gate verifies, such
+        as the hand closing on or opening from its object, so restarting from
+        there on would undo or interrupt that effect. The first segment, the
+        approach to the interaction, stays replannable: when it is the one
+        producing the effect, the boundary is the gated segment itself.
+        """
+        gated = {
+            gate.segment_name
+            for gate in self._requests[self._invocation_index].phase_effect_gates
+        }
+        for index, segment in enumerate(plan.segments):
+            if segment.name in gated:
+                return plan.segments[index - 1].start if index > 1 else segment.start
+        return None
 
     def _moved_collision_entities(
         self, plan: SkillPlan, mask: torch.Tensor
