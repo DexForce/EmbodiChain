@@ -256,17 +256,28 @@ def test_floor_object_without_a_mask_keeps_its_size_and_place_beside_the_table(
 def test_floor_object_is_fitted_to_the_mask_sides_the_image_border_leaves(
     tmp_path: Path,
 ) -> None:
-    camera = _Camera(_CALIBRATION)
+    # At the 1280 x 960 of a source frame, a mask's whole-pixel edges move a
+    # fit through three sides by well under a percent.
+    calibration = {**_CALIBRATION, "image_size": [1280, 960]}
+    camera = _Camera(calibration)
     trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
     # Both bins are generated twice too large, 50 cm beyond the table's edge.
     trimesh.creation.box(extents=[0.6, 1.0, 0.6]).export(tmp_path / "bin.glb")
     entries = []
-    # Photographed: a 30 x 30 x 50 cm bin whose left side the image border
-    # cuts off, and one so near the camera that the border cuts its bottom too.
-    for uid, centre in (("bin", (-0.7, 0.3)), ("near_bin", (-0.65, 0.05))):
+    # Photographed: a 30 x 30 x 50 cm bin turned 45 degrees, whose left side
+    # the image border cuts off together with its highest corner, and one so
+    # near the camera that the border cuts its bottom too.
+    for uid, centre, turn in (
+        ("bin", (-0.7, 0.3), 45.0),
+        ("near_bin", (-0.65, 0.05), 0.0),
+    ):
         corners = trimesh.creation.box(extents=[0.3, 0.3, 0.5]).vertices
+        c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        corners = corners @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]).T
         pixels, _ = camera.project(corners + np.array([*centre, 0.251]))
-        mask = Image.new("L", (320, 240), 0)
+        if uid == "bin":
+            assert pixels[np.argmin(pixels[:, 1]), 0] < 0
+        mask = Image.new("L", (1280, 960), 0)
         ImageDraw.Draw(mask).polygon(
             [tuple(p) for p in pixels[ConvexHull(pixels).vertices]], fill=255
         )
@@ -276,7 +287,7 @@ def test_floor_object_is_fitted_to_the_mask_sides_the_image_border_leaves(
                 "uid": uid,
                 "shape": {"fpath": "bin.glb"},
                 "init_pos": [1.5, -0.4, 0.5],
-                "init_rot": [0, 0, 180],
+                "init_rot": [0, 0, 180 + turn],
                 "placement_support": "floor",
                 "attrs": {"mass_props": {"mass": 8.0}},
             }
@@ -288,7 +299,7 @@ def test_floor_object_is_fitted_to_the_mask_sides_the_image_border_leaves(
         "rigid_object": entries,
     }
 
-    result, report = calibrate_scene(data, tmp_path, tmp_path, _CALIBRATION)
+    result, report = calibrate_scene(data, tmp_path, tmp_path, calibration)
 
     fitted, kept = result["rigid_object"]
     fit = report["objects"][0]

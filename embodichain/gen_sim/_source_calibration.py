@@ -321,12 +321,13 @@ def _fit_floor_object(
     image_size: tuple[int, int],
     clearance: float,
 ) -> dict[str, Any] | None:
-    """Fit uniform scale and ground-plane XY to the uncut sides of a mask.
+    """Fit uniform scale and ground-plane XY to a mask the image border cuts.
 
-    A floor object beside the table is often partly outside the image. A side
-    of its mask's bounding box on the image border only shows that the object
-    reaches at least that far; every other side measures it. Three measured
-    sides fix the scale and the position on the ground.
+    A floor object beside the table is often partly outside the image. Its
+    projected outline is clipped at the border that cuts its mask before its
+    bounding box is compared with the mask's, so each other side measures the
+    visible part, wherever the object's own extremes fall. Three such sides
+    fix the scale and the position on the ground.
 
     Args:
         vertices: Body-frame vertices rotated into the calibrated world.
@@ -336,18 +337,21 @@ def _fit_floor_object(
         clearance: Gap above the ground plane in metres.
 
     Returns:
-        The fit, or None when the border cuts more than one side.
+        The fit, or None when the border cuts more than one side of the mask.
     """
     import numpy as np
     from scipy.optimize import least_squares
+    from shapely.geometry import MultiPoint, box
 
     target = np.asarray(bbox, dtype=float)
-    cut = np.abs(target - np.array([0.0, 0.0, *image_size])) <= _BORDER_PX
+    border = np.array([0.0, 0.0, *image_size])
+    cut = np.abs(target - border) <= _BORDER_PX
     if cut.sum() > 1:
         return None
-    # Past a cut side the object may leave the image but not stop short of it:
-    # its projection may extend further left or up, or further right or down.
-    outward = np.array([-1.0, -1.0, 1.0, 1.0])
+    # Only the cutting border clips: past another side the outline stays
+    # whole, so a fit that overshoots that side of the image still sees it.
+    far = 1e9
+    window = box(*np.where(cut, border, [-far, -far, far, far]))
 
     def place(params: Any) -> Any:
         scale = math.exp(params[0])
@@ -362,9 +366,10 @@ def _fit_floor_object(
         pixels, depth = camera.project(points)
         if np.any(depth <= 0):
             return np.full(4, 1e3)
-        error = np.array([*pixels.min(axis=0), *pixels.max(axis=0)]) - target
-        error[cut] = np.minimum(0.0, outward[cut] * error[cut])
-        return error
+        visible = MultiPoint(pixels).convex_hull.intersection(window)
+        if visible.is_empty:
+            return np.full(4, 1e3)
+        return np.asarray(visible.bounds) - target
 
     centre = camera.plane_hit(
         (target[0] + target[2]) / 2, (target[1] + target[3]) / 2, _FLOOR_Z
