@@ -80,11 +80,32 @@ env:
         timeout_behavior: raise
 
 task_program:
-  program: task_program/program.so101.yaml
+  program:
+    component: task_program/program.workbench.yaml
+    overrides:
+      targets:
+        drop_pose:
+          values:
+            - position: [0.239, 0.052, 0.0995]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+            - position: [0.239, -0.052, 0.0995]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+        rest_pose:
+          values:
+            - position: [0.239, 0.052, 0.0925]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+            - position: [0.239, -0.052, 0.0925]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+      validators:
+        pick_cube:
+          object_lifted: {minimum_lift: 0.025}
+        place_cube:
+          object_near_target: {position_tolerance: 0.012}
+          object_upright: {maximum_tilt_degrees: 12.0}
   integration:
     inline:
       integration_id: repeated_pick_place_so101_follower_dexuni_v1
-      program_id: repeated_so101_cube_pick_place
+      program_id: repeated_tabletop_cube_pick_place
       requires:
         scene_contract: repeated_pick_place_so101_workbench
         embodiment_contract: single_arm_parallel_gripper

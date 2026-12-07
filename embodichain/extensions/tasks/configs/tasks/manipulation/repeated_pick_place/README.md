@@ -108,6 +108,9 @@ All these options reuse the same paired labels.
 
 ## SO101 grasp generation
 
+Both SO101 deployments use `task_program/program.workbench.yaml` with
+deployment-specific placement poses and validator thresholds.
+
 The SO101 deployments use the integrated fixed and rotating fingers, with an
 independent contact frame and the source `gripper_frame_link` TCP. GraspKit
 generates antipodal candidates for the task's downward approach. The labeler

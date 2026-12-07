@@ -994,6 +994,83 @@ def test_execution_policy_overrides_are_closed_and_use_existing_value_validation
         _resolve_task_program_components(config["task_program"], base_dir=path.parent)
 
 
+@pytest.mark.parametrize(
+    "filename", ("task.so101_follower.yaml", "task.so101_follower.dexuni.yaml")
+)
+def test_configured_workbench_program_overrides(filename: str) -> None:
+    """Both SO101 deployments calibrate the workbench's three-round program."""
+    path = _CONFIG_DIRECTORY / "repeated_pick_place" / filename
+    selector = load_config(path)["task_program"]["program"]
+    assert selector["component"] == "task_program/program.workbench.yaml"
+    deployment = _deployment_from_path(path)
+    program = deployment.load_program()
+    workbench = load_task_program(
+        path.parent / selector["component"],
+        integration=deployment.selection,
+        validation_context=deployment.integration.registration.catalog,
+    )
+
+    assert program.program_id == workbench.program_id
+    assert program.program.count == workbench.program.count == 3
+    for name, z in (("drop_pose", 0.0995), ("rest_pose", 0.0925)):
+        assert [pose.position for pose in program.targets[name].values] == [
+            (0.239, 0.052, z),
+            (0.239, -0.052, z),
+        ]
+    pick, place = program.program.body.items
+    assert (pick.name, place.name) == ("pick_cube", "place_cube")
+    assert pick.validators[0].minimum_lift == 0.025
+    assert place.validators[0].position_tolerance == 0.012
+    assert place.validators[1].maximum_tilt_degrees == 12.0
+
+    workbench_pick, workbench_place = workbench.program.body.items
+    assert workbench.targets["rest_pose"].values[0].position == (0.6, 0.22, 0.925)
+    assert workbench_pick.validators[0].minimum_lift == 0.04
+    assert workbench_place.validators[0].position_tolerance == 0.02
+    assert workbench_place.validators[1].maximum_tilt_degrees == 15.0
+
+
+@pytest.mark.parametrize(
+    "overrides,message",
+    (
+        (
+            {"targets": {"absent": {}}},
+            r"overrides\.targets contains unsupported.*absent",
+        ),
+        (
+            {"validators": {"pick_cube": {"object_lifted": {"object": "other"}}}},
+            r"pick_cube\.object_lifted contains unsupported.*object",
+        ),
+        (
+            {
+                "validators": {
+                    "pick_cube": {"object_upright": {"maximum_tilt_degrees": 5}}
+                }
+            },
+            r"pick_cube\.object_upright must identify one existing validator",
+        ),
+        (
+            {"validators": {"pick_cube": {"object_lifted": {"minimum_lift": -0.01}}}},
+            "minimum_lift must be positive",
+        ),
+    ),
+)
+def test_configured_program_overrides_validate_fields_and_values(
+    overrides: dict[str, object], message: str
+) -> None:
+    """Overrides only tune existing nodes and use the ordinary value validation."""
+    path = _CONFIG_DIRECTORY / "repeated_pick_place" / "task.so101_follower.yaml"
+    config = load_config(path)
+    config["task_program"]["program"]["overrides"] = overrides
+    physical = _physical_components(path, config)
+    with pytest.raises(ValueError, match=message):
+        load_configured_task_program_deployment(
+            task_program=physical.config["task_program"],
+            skill_profile=physical.embodiment_skill_profile,
+            base_dir=path.parent,
+        )
+
+
 def test_planner_policy_decoder_validates_backend_and_options() -> None:
     """Planner backends remain closed while typed options stay configurable."""
     assert _decode_planner_config(

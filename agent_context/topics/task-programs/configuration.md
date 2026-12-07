@@ -189,6 +189,13 @@ Ownership is explicit rather than a generic deep merge:
   effect-assurance policy. Planner collision objects are attached from the
   selected live scene and are not serialized in the policy.
 
+`task_program.program` accepts a path, an inline declaration, or a closed
+`{component, overrides}` selector. Deployment overrides can tune the pose
+values of existing named targets and the numeric thresholds of existing
+validators. Validator overrides select a unique authored segment name and
+validator kind within that segment. The resolved declaration goes through the
+ordinary Task Program decoder and catalog preflight.
+
 `task_program.integration` also accepts a closed `{component, overrides}`
 selector. It loads the referenced integration relative to the deployment and
 applies an owned, allowlisted patch before ordinary contract/catalog validation.

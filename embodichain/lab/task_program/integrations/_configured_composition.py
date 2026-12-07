@@ -35,6 +35,7 @@ from embodichain.utils.utility import load_config
 from .composition import (
     ConfiguredTaskProgramDeployment as _ConfiguredTaskProgramDeployment,
 )
+from ._program_overrides import _ProgramComponentOverrides
 from .configured import (
     _ConfiguredTaskProgramAdapterFactory,
     _ConfiguredTaskProgramIntegration,
@@ -634,11 +635,46 @@ def _resolve_integration(value: object, *, base_dir: Path) -> dict[str, object]:
     return integration
 
 
+def _select_program(
+    value: object, *, base_dir: Path
+) -> Path | Mapping[str, object] | _ProgramComponentOverrides:
+    """Resolve the program selector and retain any owned deployment overrides."""
+    field = "task_program.program"
+    if isinstance(value, Mapping) and "component" not in value:
+        return _inline_component(value, path=field)
+    selector = (
+        _mapping(
+            value,
+            path=field,
+            required=frozenset({"component"}),
+            optional=frozenset({"overrides"}),
+        )
+        if isinstance(value, Mapping)
+        else None
+    )
+    source = _component_path(
+        value if selector is None else selector["component"],
+        base_dir=base_dir,
+        path=field if selector is None else f"{field}.component",
+        suffixes=frozenset({".json", ".yaml", ".yml"}),
+    )
+    if selector is None or "overrides" not in selector:
+        return source
+
+    return _ProgramComponentOverrides(
+        source, _owned_mapping(selector["overrides"], path=f"{field}.overrides")
+    )
+
+
 def _resolve_task_program_components(
     value: object,
     *,
     base_dir: Path,
-) -> tuple[Path | Mapping[str, object], Mapping[str, object], Mapping[str, object]]:
+) -> tuple[
+    Path | Mapping[str, object] | _ProgramComponentOverrides,
+    Mapping[str, object],
+    Mapping[str, object],
+]:
     """Resolve program, task integration, and execution policy selections."""
     declaration = _mapping(
         value,
@@ -651,21 +687,12 @@ def _resolve_task_program_components(
         raise ValueError("task_program.execution must be expert or policy.")
     if "action_owners" in declaration and execution != "policy":
         raise ValueError("task_program.action_owners requires policy execution.")
-    program_path = (
-        _inline_component(declaration["program"], path="task_program.program")
-        if isinstance(declaration["program"], Mapping)
-        else _component_path(
-            declaration["program"],
-            base_dir=base_dir,
-            path="task_program.program",
-            suffixes=frozenset({".json", ".yaml", ".yml"}),
-        )
-    )
+    program_source = _select_program(declaration["program"], base_dir=base_dir)
     integration = _resolve_integration(declaration["integration"], base_dir=base_dir)
     _, policy = _resolve_execution_policy(
         declaration["execution_policy"], base_dir=base_dir
     )
-    return program_path, integration, policy
+    return program_source, integration, policy
 
 
 def _compose_integration_payload(
@@ -780,7 +807,7 @@ def _load_configured_task_program_deployment(
 ) -> _ConfiguredTaskProgramDeployment:
     """Compose Task Program metadata after Gym resolves physical components."""
     selected_base_dir = Path(base_dir).expanduser()
-    program_path, task, policy = _resolve_task_program_components(
+    program_source, task, policy = _resolve_task_program_components(
         task_program,
         base_dir=selected_base_dir,
     )
@@ -844,16 +871,18 @@ def _load_configured_task_program_deployment(
         ),
     )
     factory = cast(_ConfiguredTaskProgramAdapterFactory, integration.adapter_factory)
+    catalog = integration.registration.catalog
+    if isinstance(program_source, _ProgramComponentOverrides):
+        program_source = program_source.load(demo_skills=catalog.demo_skill_calls)
     if (
         factory.nominal_motion_sources
         or named_demo_sources
-        or isinstance(program_path, Mapping)
+        or isinstance(program_source, Mapping)
     ):
         from .nominal import _ConfiguredTaskProgramNominalSources
 
-        catalog = integration.registration.catalog
         program = _load_deployment_program(
-            program_path, selection=selection, catalog=catalog
+            program_source, selection=selection, catalog=catalog
         )
         if program.program_id != program_id:
             raise ValueError(
@@ -905,9 +934,11 @@ def _load_configured_task_program_deployment(
     return _ConfiguredTaskProgramDeployment(
         integration_id=integration_id,
         program_id=program_id,
-        program_path=program_path if isinstance(program_path, Path) else None,
+        program_path=program_source if isinstance(program_source, Path) else None,
         program_declaration=(
-            deepcopy(dict(program_path)) if isinstance(program_path, Mapping) else None
+            deepcopy(dict(program_source))
+            if isinstance(program_source, Mapping)
+            else None
         ),
         selection=selection,
         integration=integration,
