@@ -35,3 +35,6 @@ Apache-2.0. The upstream STL meshes retain their
 The [BAM motor model](https://github.com/Rhoban/bam) parameters and controller
 come from Rhoban's Apache-2.0 release. The version and digest references live
 in [the example catalog](_catalog.py).
+
+Add `--trace` to capture poses and a local geometry sidecar for the
+[MicroDuck Motion Lab](motion_lab/README.md).

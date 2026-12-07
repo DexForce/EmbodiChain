@@ -78,8 +78,16 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
         environment=host,
     ) as evaluator:
         try:
+            recorder = None
+            if args.trace:
+                from ._scene_trace import SceneTrace
+
+                recorder = SceneTrace(host)
             duration = replay.seconds if args.duration is None else args.duration
-            result = evaluator.run(round(duration * CONTROL_HZ))
+            result = evaluator.run(
+                round(duration * CONTROL_HZ),
+                input_provider=recorder.observe if recorder is not None else None,
+            )
             sim = host.native.sim
             if not math.isclose(
                 sim.simulation_time, result.simulation_time, abs_tol=1e-7
@@ -106,6 +114,11 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
                 "metrics": dict(result.metrics),
                 "video": None if video is None else str(video),
             }
+            if recorder is not None:
+                recorder.observe(evaluator.current_frame)
+                trace_path = args.output / "traces" / f"{name}.npz"
+                recorder.write(trace_path, name)
+                report["scene_trace"] = str(trace_path)
             report["report"] = str(
                 write_evaluation_report(args.output / "reports" / name, report)
             )
@@ -134,6 +147,8 @@ def _batch(args: argparse.Namespace) -> None:
         ]
         if args.no_video:
             command.append("--no-video")
+        if args.trace:
+            command.append("--trace")
         if args.seed is not None:
             command.extend(("--seed", str(args.seed)))
         if args.duration is not None:
@@ -179,6 +194,9 @@ def main() -> None:
         "--output", type=Path, default=Path("outputs/microduck_policy_replays")
     )
     parser.add_argument("--no-video", action="store_true")
+    parser.add_argument(
+        "--trace", action="store_true", help="Record poses and a local geometry sidecar"
+    )
     parser.add_argument("--duration", type=float)
     parser.add_argument("--seed", type=int)
     args = parser.parse_args()
