@@ -34,6 +34,7 @@ from embodichain.gen_sim.task_engine.authoring_intent import (
     verify_state_claim,
 )
 from embodichain.gen_sim.task_engine.hybrid import (
+    _validate_audit_issues,
     _validate_intent_audit,
     publish_hybrid,
 )
@@ -1369,6 +1370,39 @@ def hybrid(tmp_path, monkeypatch):
         return result, proposals, reviews
 
     return run
+
+
+def test_a_statement_the_format_cannot_express_is_recorded_not_rejected(hybrid):
+    intent = _plan(
+        "board shelf",
+        _step("pick", "board"),
+        _step("place", "board", _relation("on", "board", "shelf")),
+    )
+    unencodable = [
+        dict(quote=_SOURCE, reason="No comparison for about equal distances")
+    ]
+
+    result, _, reviews = hybrid(
+        [intent],
+        lambda _: {**_audit(_check("step_02")), "unencodable": unencodable},
+    )
+
+    # The review asked for such statements and its accepted audit keeps them.
+    assert "unencodable" in reviews[0]["request"]
+    assert result["source_audits"][-1]["unencodable"] == unencodable
+    # A listed statement must still quote the source verbatim.
+    with pytest.raises(ValueError, match="Malformed source audit diagnostic"):
+        _validate_audit_issues(
+            _SOURCE,
+            {"issues": [], "unencodable": [dict(quote="invented", reason="r")]},
+            "checks",
+            unencodable=True,
+        )
+    # Only the intent review may list them.
+    with pytest.raises(ValueError, match="Malformed source audit"):
+        _validate_audit_issues(
+            _SOURCE, {"issues": [], "unencodable": unencodable}, "source_operations"
+        )
 
 
 @pytest.mark.parametrize(

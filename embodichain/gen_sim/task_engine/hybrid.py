@@ -250,11 +250,21 @@ def _operation_rows(response: Any, instruction: str) -> list[dict[str, Any]]:
     return result
 
 
-def _validate_audit_issues(instruction: str, audit: Any, evidence_key: str) -> None:
+def _validate_audit_issues(
+    instruction: str, audit: Any, evidence_key: str, *, unencodable: bool = False
+) -> None:
+    """Reject an audit that reports issues.
+
+    With ``unencodable``, the audit may also list source statements that no
+    fact of the semantic plan format can express. Each needs a verbatim quote
+    and a reason; they are recorded with the plan, not rejected.
+    """
+    allowed = {"issues", evidence_key} | ({"unencodable"} if unencodable else set())
     if (
         not isinstance(audit, dict)
-        or audit.keys() - {"issues", evidence_key}
+        or audit.keys() - allowed
         or not isinstance(audit.get("issues"), list)
+        or not isinstance(audit.get("unencodable", []), list)
     ):
         raise ValueError("Malformed source audit")
     issues = audit["issues"]
@@ -263,7 +273,7 @@ def _validate_audit_issues(instruction: str, audit: Any, evidence_key: str) -> N
         or not _source_quote(issue.get("quote"), instruction)
         or not isinstance(issue.get("reason"), str)
         or not issue["reason"].strip()
-        for issue in issues
+        for issue in (*issues, *audit.get("unencodable", []))
     ):
         raise ValueError("Malformed source audit diagnostic")
     if issues:
@@ -302,6 +312,17 @@ _INTENT_AUDIT_SCHEMA = {
     "required": ["issues"],
     "properties": {
         "issues": {"type": "array"},
+        "unencodable": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["quote", "reason"],
+                "properties": {
+                    "quote": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+            },
+        },
         "checks": {
             "type": "array",
             "items": {
@@ -514,7 +535,7 @@ def _validate_intent_audit(
     instruction: str, plan: dict[str, Any], audit: Any
 ) -> tuple[dict[str, list[str]], list[dict[str, Any]]]:
     """Validate evidence and return terminal producers and proven undeclared goals."""
-    _validate_audit_issues(instruction, audit, "checks")
+    _validate_audit_issues(instruction, audit, "checks", unencodable=True)
     checks = audit.get("checks")
     spans = tuple(source_spans(instruction).values())
     future_sides = {span for span in spans if _FUTURE_SIDES.search(span)}
@@ -1991,7 +2012,7 @@ def publish_hybrid(
                     prompt=json.dumps(request, ensure_ascii=False),
                 )
                 if visual and isinstance(audit, dict):
-                    for key in ("issues", "checks"):
+                    for key in ("issues", "checks", "unencodable"):
                         rows = audit.get(key)
                         if isinstance(rows, list):
                             for row in rows:
@@ -2287,9 +2308,13 @@ def publish_hybrid(
                         "For every quote prefer the exact key from source_spans. Reuse one key for "
                         "different requirements in the same sentence. If copying a shorter quote, "
                         "copy a contiguous substring verbatim without expanding any shared wording. "
+                        "A source statement that no fact kind or value in semantic_plan_format can express, such as a "
+                        "comparison the format does not offer, is not an issue: list it in unencodable:[{quote:source_spans "
+                        "key or verbatim span,reason:what the format lacks}] and do not require the graph to encode it. "
+                        "A statement the format can express but the graph omits or contradicts remains an issue. "
                         "Return {issues:[{quote:source_spans key or verbatim span,reason:specific actual mismatch}]} for any omission, "
                         "contradiction, unrelated extra action or unjustified claim. Otherwise return "
-                        "{issues:[],checks:[{quote:source_spans key or verbatim span,requirement:concrete source meaning,"
+                        "{issues:[],unencodable:[...],checks:[{quote:source_spans key or verbatim span,requirement:concrete source meaning,"
                         "scope:action|initial|always|before|step|effect|final,evidence:[step_NN, condition_NN, or a role ID],"
                         "state:optional typed fact,spatial:optional typed relation,"
                         "parallel_picks:optional paired subject map}]}, one check per independent source obligation."

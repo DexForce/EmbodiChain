@@ -29,7 +29,10 @@ without guessing physical aliases.
 Without deployment or explicit grounding, `authoring_intent.py` supports scoped
 typed steps when native E1–E9 lose source requirements. Effects hold at step
 end; `maintain` holds during a step. The audit matches source obligations to
-facts in their required scope, not role labels. A `before` check uses cited
+facts in their required scope, not role labels. A source statement no fact of the
+format can express (such as an "about the same distance" comparison) is listed
+as `unencodable` with its quote and reason and recorded in the published source
+audits instead of rejecting the plan; the run's `intent_lowering.json` repeats it. A `before` check uses cited
 facts still valid at the start of its latest cited step, not that step's effects.
 Final checks use a compatible final condition or a cited effect that survives
 subsequent actions. Restating a stale fact as a final condition does not recover

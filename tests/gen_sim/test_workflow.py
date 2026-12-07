@@ -2348,6 +2348,7 @@ def _bind_authoring_plan(
     scene_objects: tuple = _SCENE_OBJECTS,
     articulations: tuple = (),
     resources: dict[str, str] | None = None,
+    audits: list[dict] | None = None,
 ) -> tuple[dict, dict, dict]:
     """Bind an authoring-only plan of intent steps to a synthetic scene.
 
@@ -2423,6 +2424,9 @@ def _bind_authoring_plan(
             json.dumps({"initial_directions": observations})
         )
         artifacts["image_observations.json"] = "verified by the loader"
+    if audits is not None:
+        (task / "source_audits.json").write_text(json.dumps(audits))
+        artifacts["source_audits.json"] = "verified by the loader"
     plan = {
         "schema_version": "embodichain.hybrid-authoring/v1",
         "stage": "authoring_only",
@@ -2695,6 +2699,37 @@ def test_lowered_held_moves_continue_from_where_the_object_is_held(
     assert heights[1] == pytest.approx(heights[0] - 0.08)
     assert heights[2] == pytest.approx(heights[0])
     assert len({route["target_id"] for route in lowerer["routes"]}) == 3
+
+
+def test_lowering_report_lists_statements_the_plan_could_not_encode(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    statement = {"quote": "about the same distance", "reason": "no equal comparison"}
+    _, _, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], {}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        # A rejected review's statements are not the accepted plan's.
+        audits=[
+            {"issues": [{"quote": "x", "reason": "y"}], "unencodable": [statement]},
+            {"issues": [], "unencodable": [statement], "checks": []},
+        ],
+    )
+
+    assert report["unencoded_statements"] == [statement]
 
 
 def test_lowered_step_without_a_bindable_call_stops_before_deployment(

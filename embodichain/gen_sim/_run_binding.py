@@ -1438,6 +1438,28 @@ def _image_observations(plan: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _unencoded_statements(plan: dict[str, Any]) -> list[dict[str, str]]:
+    """Return source statements the plan's review found no fact can express.
+
+    Planning records them in its published source audits instead of rejecting
+    the plan; a plan published without audits has none.
+    """
+    if "source_audits.json" not in plan.get("artifacts", {}):
+        return []
+    audits = json.loads((Path(plan["root"]) / "source_audits.json").read_text())
+    rows: list[dict[str, str]] = []
+    for audit in audits if isinstance(audits, list) else []:
+        if not isinstance(audit, dict) or audit.get("issues") != []:
+            continue
+        for row in audit.get("unencodable", []) or []:
+            if not isinstance(row, dict):
+                continue
+            item = {"quote": row.get("quote"), "reason": row.get("reason")}
+            if item not in rows:
+                rows.append(item)
+    return rows
+
+
 def _bind_deployment(
     cfg: _RunCfg,
     scene: Path,
@@ -1515,7 +1537,11 @@ def _bind_deployment(
         )
         write_run_json(
             cfg.output / "intent_lowering.json",
-            {"steps": lowered.report, "hints": lowered.hints},
+            {
+                "steps": lowered.report,
+                "hints": lowered.hints,
+                "unencoded_statements": _unencoded_statements(plan),
+            },
         )
         if lowered.unsupported:
             raise ValueError(
@@ -2615,6 +2641,7 @@ def _bind_deployment(
                 "steps": lowered.report,
                 "hints": lowered.hints,
                 "binding_approximations": binding_approximations,
+                "unencoded_statements": _unencoded_statements(plan),
             },
         )
     program = build_program_declaration(graph, scene_id, bindings=segment_bindings)
