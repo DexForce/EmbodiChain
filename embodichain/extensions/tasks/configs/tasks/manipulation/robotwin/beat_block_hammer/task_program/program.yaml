@@ -1,0 +1,33 @@
+program_id: robotwin_beat_block_hammer
+instruction: There is a hammer and a red cube on the table. The hammer lies in the middle of the table with its
+  grey head on the far side and its black handle with a yellow end pointing toward the robot. The red cube is on
+  the right side of the table, to the right of the hammer and at about the same distance from the robot. Use the
+  right arm only. Grasp the hammer by its handle and lift it. Move the hammer so that its head is directly above
+  the red cube, then lower it until the hammer head touches the top face of the red cube. Keep holding the hammer
+  at the end; do not release it.
+targets: {}
+program:
+- segment: pick_hammer
+  steps:
+    pick:
+      object: hammer
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: hammer
+      minimum_lift: 0.03
+- segment: head_onto_cube
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: above_red_cube
+      resources:
+        primary: right
+  validators:
+  - object_relative_position:
+      object: hammer
+      reference: red_cube
+      position_offset: [0.00086, -0.07146, 0.06359]
+      position_tolerance: [0.015, 0.015, 0.015]

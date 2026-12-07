@@ -1,0 +1,8 @@
+task_key: robotwin_move_can_pot
+title: RoboTwin Move Can Pot
+summary: Place a can on the table beside a pot.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

@@ -1,0 +1,8 @@
+task_key: robotwin_place_object_basket
+title: RoboTwin Place Object Basket
+summary: Put a toy into a basket with one arm, then lift the basket by its handle with the other.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

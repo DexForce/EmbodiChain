@@ -1,0 +1,63 @@
+integration_id: robotwin_dump_bin_bigbin_v1
+program_id: robotwin_dump_bin_bigbin
+requires:
+  scene_contract: robotwin_dump_bin_bigbin
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_dump_bin_bigbin
+  registry_id: robotwin_dump_bin_bigbin
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: big_silver_bin
+    simulation_uid: obj_011_dustbin
+    dynamics: static
+    semantic_type: dustbin
+  - entity_id: small_white_bin
+    simulation_uid: obj_063_tabletrashbin
+    dynamics: dynamic
+    semantic_type: bin
+    affordances:
+    - entity_id: small_white_bin_grasp
+      kind: antipodal_grasp
+      internal_axis: [1.0, 0.0, 0.0]
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: false
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.pour:
+      kind: pour
+      rotate_angle: -2.5
+      dwell_duration: 1.5
+      rotation_duration: 2.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: small_white_bin
+      target_id: big_silver_bin
+      preserve_current_object_orientation: false
+      pose:
+        kind: pose
+        position: [-0.4, -0.15, 1.035]
+        quaternion_xyzw: [0.427484, 0.563256, 0.563256, 0.427484]
+  - kind: pour
+    object_id: small_white_bin

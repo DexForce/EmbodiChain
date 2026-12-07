@@ -1,0 +1,75 @@
+integration_id: robotwin_place_bread_skillet_v1
+program_id: robotwin_place_bread_skillet
+requires:
+  scene_contract: robotwin_place_bread_skillet
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_bread_skillet
+  registry_id: robotwin_place_bread_skillet
+  rigid_objects:
+  - entity_id: work_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: skillet
+    simulation_uid: obj_106_skillet
+    dynamics: dynamic
+    semantic_type: skillet
+    affordances:
+    - entity_id: skillet_handle
+      kind: antipodal_grasp
+    - entity_id: inside__skillet__bread
+      kind: container
+      native_name: pan_centre
+      is_default: true
+      object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.013, 0.0, 0.0, 1.0, 0.044, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: bread
+    simulation_uid: obj_075_bread
+    dynamics: dynamic
+    semantic_type: bread
+    affordances:
+    - entity_id: bread_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.4
+      lift_height: 0.06
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: skillet
+      target_id: table_middle
+      preserve_current_object_orientation: false
+      pose:
+        kind: pose
+        position: [-0.06, -0.05, 0.8225]
+        quaternion_xyzw: [0.04728659, 0.7060475, 0.70503726, 0.04672659]

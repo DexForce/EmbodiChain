@@ -1,0 +1,8 @@
+task_key: robotwin_move_playingcard_away
+title: RoboTwin Move Playingcard Away
+summary: Move a box of playing cards away from the middle of the table.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

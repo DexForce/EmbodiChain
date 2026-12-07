@@ -1,0 +1,33 @@
+integration_id: robotwin_click_bell_v1
+program_id: robotwin_click_bell
+requires:
+  scene_contract: robotwin_click_bell
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_click_bell
+  registry_id: robotwin_click_bell
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: silver_bell
+    simulation_uid: obj_050_bell
+    dynamics: static
+    semantic_type: bell
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: press_bell_top
+      poses: [[-1.0, 0.0, 0.0, 0.283137, 0.0, 1.0, 0.0, -0.198754, 0.0, 0.0, -1.0, 0.899, 0.0, 0.0, 0.0, 1.0], [
+          -1.0, 0.0, 0.0, 0.283137, 0.0, 1.0, 0.0, -0.198754, 0.0, 0.0, -1.0, 0.819, 0.0, 0.0, 0.0, 1.0], [-1.0,
+          0.0, 0.0, 0.283137, 0.0, 1.0, 0.0, -0.198754, 0.0, 0.0, -1.0, 0.809, 0.0, 0.0, 0.0, 1.0], [-1.0, 0.0,
+          0.0, 0.283137, 0.0, 1.0, 0.0, -0.198754, 0.0, 0.0, -1.0, 0.899, 0.0, 0.0, 0.0, 1.0]]

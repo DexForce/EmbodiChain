@@ -1,0 +1,60 @@
+program_id: robotwin_place_object_basket
+instruction: A blue toy car lies on the left side of the table and a yellow basket with a black handle stands in
+  the middle of the table. First, use the left arm to pick up the toy car, place it inside the basket and release
+  it. Then use the right arm to grasp the handle of the basket and lift the basket above the table. Keep holding
+  the basket at the end; do not release it.
+targets: {}
+program:
+- segment: pick_car
+  steps:
+    registered:
+      call_id: simulation.axis_align
+      arguments:
+        object: blue_toy_car
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: blue_toy_car
+      minimum_lift: 0.03
+- segment: car_into_basket
+  steps:
+  - place:
+      object: blue_toy_car
+      inside: inside__yellow_basket__blue_toy_car
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: blue_toy_car
+  validators:
+  - object_near_relative_target:
+      object: blue_toy_car
+      reference: yellow_basket
+      displacement: [0.0, -0.03, 0.03]
+      position_tolerance: 0.1
+- segment: grasp_basket_handle
+  steps:
+    pick:
+      object: yellow_basket
+      resources:
+        primary: right
+- segment: lift_and_hold_basket
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: table
+      resources:
+        primary: right
+  validators:
+  - object_near_relative_target:
+      object: blue_toy_car
+      reference: yellow_basket
+      displacement: [0.0, -0.03, 0.03]
+      position_tolerance: 0.1

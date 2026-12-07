@@ -1,0 +1,132 @@
+integration_id: robotwin_hanging_mug_v1
+program_id: robotwin_hanging_mug
+requires:
+  scene_contract: robotwin_hanging_mug
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_hanging_mug
+  registry_id: robotwin_hanging_mug
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances:
+    - entity_id: on__table__middle
+      kind: support_surface
+      native_name: table_middle
+      is_default: true
+      object_target_pose: [0.016998996, 0.000999996, -0.999855007, 0.05, -0.999855507, 8.5e-06, -0.016998996, -0.08,
+        -8.5e-06, 0.9999995, 0.000999996, 0.029, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: mug_rack
+    simulation_uid: obj_040_rack
+    dynamics: static
+    semantic_type: mug_rack
+    affordances:
+    - entity_id: on__selected_rack_branch
+      kind: support_surface
+      native_name: rack_branch
+      is_default: true
+      object_target_pose: [-0.580266395, -0.098419733, 0.80845808, 0.065052757, -0.812402299, -0.0, -0.583097337,
+        0.142676908, 0.057388284, -0.995144993, -0.079956418, 0.034807567, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: mug
+    simulation_uid: obj_039_mug
+    dynamics: dynamic
+    semantic_type: mug
+    affordances:
+    - entity_id: mug_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.06
+      lift_height: 0.12
+      fixed_object_to_eef:
+        position: [0.0, 0.06, 0.056]
+        rotation_matrix: [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]]
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.5
+      approach_lift_height: 0.06
+      lift_height: 0.05
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.place_relative:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+      approach_lift_height: 0.005
+      lift_height: 0.005
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: mug
+      target_id: threaded_on_rack_branch
+      waypoints:
+      - kind: scene_entity
+        entity_id: mug_rack
+        relative_pose: [-0.580266395, -0.098419733, 0.80845808, 0.117271223, -0.812402299, -0.0, -0.583097337, 0.245776908,
+          0.057388284, -0.995144993, -0.079956418, 0.029685871, 0.0, 0.0, 0.0, 1.0]
+      - kind: scene_entity
+        entity_id: mug_rack
+        relative_pose: [-0.580266395, -0.098419733, 0.80845808, 0.117271223, -0.812402299, -0.0, -0.583097337, 0.215776908,
+          0.057388284, -0.995144993, -0.079956418, 0.029685871, 0.0, 0.0, 0.0, 1.0]
+      - kind: scene_entity
+        entity_id: mug_rack
+        relative_pose: [-0.580266395, -0.098419733, 0.80845808, 0.099865068, -0.812402299, -0.0, -0.583097337, 0.191410241,
+          0.057388284, -0.995144993, -0.079956418, 0.031393103, 0.0, 0.0, 0.0, 1.0]
+      - kind: scene_entity
+        entity_id: mug_rack
+        relative_pose: [-0.580266395, -0.098419733, 0.80845808, 0.082458912, -0.812402299, -0.0, -0.583097337, 0.167043575,
+          0.057388284, -0.995144993, -0.079956418, 0.033100335, 0.0, 0.0, 0.0, 1.0]
+      pose:
+        kind: scene_entity
+        entity_id: mug_rack
+        relative_pose: [-0.580266395, -0.098419733, 0.80845808, 0.065052757, -0.812402299, -0.0, -0.583097337, 0.142676908,
+          0.057388284, -0.995144993, -0.079956418, 0.034807567, 0.0, 0.0, 0.0, 1.0]
+  - kind: place_relative
+    routes:
+    - object_id: mug
+      reference_entity_id: mug_rack
+      relation: 'on'
+      world_displacement: [-0.072476325, -0.013806164, 0.142676908]
+  - kind: move_end_effector
+    routes:
+    - target_id: right_hand_out_of_mug
+      poses: [[-0.57861974, -0.415301175, -0.701943111, 0.137614546, -0.570260197, -0.409301159, 0.712233017, 0.037201246,
+          -0.583097337, 0.812402299, 0.0, 0.851023454, 0.0, 0.0, 0.0, 1.0], [-0.57861974, -0.415301175, -0.701943111,
+          0.165692271, -0.570260197, -0.409301159, 0.712233017, 0.008711925, -0.583097337, 0.812402299, 0.0, 0.851023454,
+          0.0, 0.0, 0.0, 1.0]]
+  - kind: park

@@ -1,0 +1,8 @@
+task_key: robotwin_blocks_ranking_rgb
+title: RoboTwin Blocks Ranking Rgb
+summary: Arrange a red, a green and a blue cube in a row in that order.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

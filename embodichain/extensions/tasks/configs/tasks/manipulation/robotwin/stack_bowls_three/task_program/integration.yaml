@@ -1,0 +1,84 @@
+integration_id: robotwin_stack_bowls_three_v1
+program_id: robotwin_stack_bowls_three
+requires:
+  scene_contract: robotwin_stack_bowls_three
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_stack_bowls_three
+  registry_id: robotwin_stack_bowls_three
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+    affordances:
+    - entity_id: on__table_middle_location
+      kind: support_surface
+      native_name: table_middle_location
+      is_default: true
+      object_target_pose: [0.0, -0.000296, 1.0, 0.0, 1.0, 8.0e-06, 0.0, -0.15, -8.0e-06, 1.0, 0.000296, 0.038008,
+        0.0, 0.0, 0.0, 1.0]
+  - entity_id: bowl_closer_right
+    simulation_uid: obj_002_bowl
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_closer_right_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__bowl_closer_right
+      kind: container
+      native_name: bowl_closer_right_inside
+      is_default: true
+      object_target_frame: world_axes
+      object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.045, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: bowl_left
+    simulation_uid: obj_002_bowl_2
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_left_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__bowl_left
+      kind: container
+      native_name: bowl_left_inside
+      is_default: true
+      object_target_frame: world_axes
+      object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.045, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: bowl_farther_right
+    simulation_uid: obj_002_bowl_3
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_farther_right_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      approach_alignment_max_angle: 0.35
+      prefer_least_joint_motion: true
+      least_motion_candidates: 128
+      pre_grasp_distance: 0.06
+      lift_height: 0.08
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+      lift_height: 0.06
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

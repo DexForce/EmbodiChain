@@ -1,0 +1,8 @@
+task_key: robotwin_adjust_bottle
+title: RoboTwin Adjust Bottle
+summary: Pick up a bottle lying on its side and hold it upright.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

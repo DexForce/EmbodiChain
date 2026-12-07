@@ -60,6 +60,14 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 | `workspace_pose_pick_place` | Place a cuboid at a scene-relative position and yaw, with an optional obstacle. |
 | `gaussian_pick_place` | Record physical pick and place from two cameras in three captured Gaussian scenes. |
 
+## RoboTwin tasks on GenSim scenes
+
+Run `embodichain list-task --category manipulation/robotwin` to browse tabletop
+tasks from the RoboTwin 2.0 benchmark rebuilt on GenSim-generated scenes for two
+ARX5 arms. Each is a configuration-defined Task Program on one fixed scene; see
+[the task family notes](configs/tasks/manipulation/robotwin/README.md) for the
+task table, run commands and scope.
+
 ## Task layout
 
 Tasks are organized by task family, optional subdomain, and task identity, not

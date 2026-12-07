@@ -1,0 +1,193 @@
+environment_id: robotwin_put_object_cabinet
+physics: default
+max_episode_steps: 3000
+num_envs: 1
+arena_space: 5.0
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+max_episodes: 1
+env:
+  sim_steps_per_control: 10
+simulation:
+  light:
+    direct: []
+    indirect:
+      env_map: GenSimRoboTwinAssets/lighting/brown_photostudio_02_4k.hdr
+      emission_light:
+        color: [1.0, 1.0, 1.0]
+        intensity: 480.0
+  visual_object:
+  - uid: room
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/room/room.obj
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 0.0]
+  background:
+  - uid: table
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [1.2, 0.7, 0.05]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0, 0, 0.715]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_0
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.55, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_1
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.55, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_2
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.55, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_3
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.55, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: room_floor
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    render_enabled: false
+    shape:
+      shape_type: Cube
+      size: [4.615, 4.225, 0.046]
+    init_pos: [0.0, 0.364, -0.023]
+    init_rot: [0.0, 0.0, 0.0]
+  rigid_object:
+  - uid: obj_057_toycar
+    body_type: dynamic
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/put_object_cabinet/obj_057_toycar/obj_057_toycar.obj
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: coacd
+    init_local_pose: [[0.899277182, 0.000495993, -0.437378902, -0.267225981], [-0.437379183, 0.000991076, -0.899276636,
+        -0.160162017], [-1.2559e-05, 0.999999386, 0.001108189, 0.740754545], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.300000012
+        dynamic_friction: 0.300000012
+        restitution: 0.100000001
+  articulation:
+  - uid: obj_036_cabinet
+    fpath: GenSimRoboTwinAssets/put_object_cabinet/obj_036_cabinet/mobility.urdf
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose: [[8.429e-06, -1.0, -3.56e-07, -0.016459215], [1.0, 8.429e-06, -1.023e-06, 0.155000001], [1.023e-06,
+        -3.56e-07, 1.0, 0.95788008], [0.0, 0.0, 0.0, 1.0]]
+    init_qpos: [0.0, 0.0, 0.0]
+    init_qpos_joint_names: [joint_000_lower_drawer_slide, joint_001_middle_drawer_slide, joint_002_upper_drawer_slide]
+    root_props:
+      fixed_base: true
+    joint_drive_props:
+      drive_type: force
+      stiffness:
+        joint_000_lower_drawer_slide: 0.0
+        joint_001_middle_drawer_slide: 0.0
+        joint_002_upper_drawer_slide: 0.0
+      damping:
+        joint_000_lower_drawer_slide: 0.0
+        joint_001_middle_drawer_slide: 100.0
+        joint_002_upper_drawer_slide: 100.0
+      friction:
+        joint_000_lower_drawer_slide: 0.050000001
+        joint_001_middle_drawer_slide: 0.050000001
+        joint_002_upper_drawer_slide: 0.050000001
+      target_mode: velocity
+      max_effort:
+        joint_000_lower_drawer_slide: 1000.0
+        joint_001_middle_drawer_slide: 1000.0
+        joint_002_upper_drawer_slide: 1000.0
+    link_attrs:
+      mass:
+        link_names_expr: [carcass, lower_drawer, middle_drawer, upper_drawer]
+        attrs:
+          mass_props:
+            mass: 0.01
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+    build_pk_chain: false
+    asset_physics_mode: overlay

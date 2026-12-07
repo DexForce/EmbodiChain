@@ -1,0 +1,33 @@
+program_id: robotwin_move_stapler_pad
+instruction: There is a blue stapler lying on the table right of the middle and a flat black pad on the right side
+  of the table, close to the robot, in front of the stapler. The stapler is a single rigid object; it does not need
+  to be opened. Use the right arm only. Grasp the stapler, lift it, and place it lying on top of the black pad.
+  Release the stapler.
+targets: {}
+program:
+- segment: pick_stapler
+  steps:
+    pick:
+      object: blue_stapler
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: blue_stapler
+      minimum_lift: 0.03
+- segment: place_stapler_on_pad
+  steps:
+    place:
+      object: blue_stapler
+      'on': black_pad
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: blue_stapler
+  validators:
+  - object_near_relative_target:
+      object: blue_stapler
+      reference: black_pad
+      displacement: [0.0, 0.0, 0.001]
+      position_tolerance: 0.02

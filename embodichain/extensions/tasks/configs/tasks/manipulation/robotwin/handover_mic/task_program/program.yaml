@@ -1,0 +1,48 @@
+program_id: robotwin_handover_mic
+instruction: There is a microphone with a dark blue head and a grey handle lying on the right side of the table.
+  Use the right arm to pick up the microphone and hand it over to the left arm. The left arm keeps holding the microphone
+  at the end.
+targets:
+  mic_with_left:
+    kind: pose
+    position: [-0.1, -0.08, 0.96]
+    quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+program:
+- segment: right_picks_mic
+  steps:
+    pick:
+      object: microphone_001
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: microphone_001
+      minimum_lift: 0.03
+- segment: right_brings_mic_to_exchange
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: mic_exchange_pose
+      resources:
+        primary: right
+- segment: hand_mic_to_left
+  steps:
+    hand_over:
+      object: microphone_001
+      resources:
+        source: right
+        destination: left
+- segment: left_holds_mic_up
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: mic_with_left
+      resources:
+        primary: left
+  validators:
+  - object_near_target:
+      object: microphone_001
+      target: mic_with_left
+      position_tolerance: 0.04

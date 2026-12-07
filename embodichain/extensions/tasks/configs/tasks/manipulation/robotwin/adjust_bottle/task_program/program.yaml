@@ -1,0 +1,34 @@
+program_id: robotwin_adjust_bottle
+instruction: A cola bottle with a red label and a red cap lies on its side across the middle of the table, close
+  to the robot, with its cap pointing to the left and its base to the right of the center. Use the right arm only.
+  Pick up the bottle by its body and turn it upright so that its cap points straight up. Keep holding the upright
+  bottle lifted in the air at the end; do not put it down and do not release it.
+targets:
+  bottle_upright:
+    kind: pose
+    position: [0.21, -0.02, 0.91]
+    quaternion_xyzw: [0.707107, -0.0, 0.0, 0.707107]
+program:
+- segment: pick_bottle
+  steps:
+    pick:
+      object: cola_bottle
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: cola_bottle
+      minimum_lift: 0.03
+- segment: turn_upright_and_hold
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: cola_bottle
+      resources:
+        primary: right
+  validators:
+  - object_near_target:
+      object: cola_bottle
+      target: bottle_upright
+      position_tolerance: 0.04

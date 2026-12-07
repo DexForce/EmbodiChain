@@ -1,0 +1,8 @@
+task_key: robotwin_dump_bin_bigbin
+title: RoboTwin Dump Bin Bigbin
+summary: Lift a small bin and tip its contents into a large bin beside the table.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

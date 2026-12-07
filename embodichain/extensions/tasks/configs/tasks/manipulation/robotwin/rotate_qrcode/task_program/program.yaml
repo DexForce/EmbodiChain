@@ -1,0 +1,23 @@
+program_id: robotwin_rotate_qrcode
+instruction: There is a grey QR code board standing on the table to the left of the middle, with its QR code facing
+  away from the robot. Use the left arm only. Pick up the grey QR code board, place the grey QR code board on the
+  table near the robot, and release it.
+targets: {}
+program:
+- segment: pick_board
+  steps:
+    pick:
+      object: grey_qr_board
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: grey_qr_board
+      minimum_lift: 0.03
+- segment: place_board_facing_robot
+  steps:
+    place:
+      object: grey_qr_board
+      'on': table
+      resources:
+        primary: left

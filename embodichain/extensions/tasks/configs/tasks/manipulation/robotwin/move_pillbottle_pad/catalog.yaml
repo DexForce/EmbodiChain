@@ -1,0 +1,8 @@
+task_key: robotwin_move_pillbottle_pad
+title: RoboTwin Move Pillbottle Pad
+summary: Place a pill bottle upright on a pad.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

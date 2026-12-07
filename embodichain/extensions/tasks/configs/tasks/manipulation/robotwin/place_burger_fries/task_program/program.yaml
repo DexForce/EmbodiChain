@@ -1,0 +1,58 @@
+program_id: robotwin_place_burger_fries
+instruction: 'There is a dark green tray in the middle of the table, close to the robot. Use both arms at the same
+  time; they do not wait for each other: the left arm picks up the hamburger lying on the table to the far left
+  of the tray, places it on the left half of the tray and releases it; at the same time the right arm picks up the
+  red box of French fries standing on the table to the far right of the tray, places it on the right half of the
+  tray and releases it. At the end both grippers are open.'
+targets: {}
+program:
+- segment: hamburger_on_tray_left__pick_fries
+  steps:
+  - pick:
+      object: hamburger
+      resources:
+        primary: left
+  - place:
+      object: hamburger
+      'on': tray_left_half
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.axis_align
+      arguments:
+        object: fries_box
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: hamburger
+  validators:
+  - object_relative_position:
+      object: hamburger
+      reference: tray
+      position_offset: [-0.07, 0.0064, 0.018]
+      position_tolerance: [0.03, 0.03, 0.03]
+  - object_lifted:
+      object: fries_box
+      minimum_lift: 0.03
+- segment: fries_on_tray_right
+  steps:
+    place:
+      object: fries_box
+      'on': tray_right_half
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: fries_box
+  validators:
+  - object_near_relative_target:
+      object: fries_box
+      reference: tray
+      displacement: [0.07, -0.0436, 0.029]
+      position_tolerance: 0.03

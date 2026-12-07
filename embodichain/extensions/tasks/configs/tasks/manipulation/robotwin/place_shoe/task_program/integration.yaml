@@ -1,0 +1,52 @@
+integration_id: robotwin_place_shoe_v1
+program_id: robotwin_place_shoe
+requires:
+  scene_contract: robotwin_place_shoe
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_shoe
+  registry_id: robotwin_place_shoe
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: mat_001
+    simulation_uid: obj_box
+    dynamics: static
+    semantic_type: mat
+    affordances:
+    - entity_id: on__mat_001__sneaker_001
+      kind: support_surface
+      native_name: mat_top
+      is_default: true
+      object_target_pose: [0.00073, 0.00165, -0.999998, 0.0, -1.0, 4.5e-05, -0.00073, 0.0, 4.4e-05, 0.999999, 0.00165,
+        0.003402, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: sneaker_001
+    simulation_uid: obj_041_shoe
+    dynamics: dynamic
+    semantic_type: shoe
+    affordances:
+    - entity_id: sneaker_001_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: false
+    place:
+      kind: place
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

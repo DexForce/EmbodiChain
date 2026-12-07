@@ -1,0 +1,38 @@
+integration_id: robotwin_click_alarmclock_v1
+program_id: robotwin_click_alarmclock
+requires:
+  scene_contract: robotwin_click_alarmclock
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_click_alarmclock
+  registry_id: robotwin_click_alarmclock
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: alarm_button
+    simulation_uid: obj_046_alarm_clock
+    dynamics: static
+    semantic_type: alarm_clock
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: press_alarm_top
+      poses:
+      - [-0.918417, 0.395614, 0.0, -0.207656, 0.395614, 0.918417, 0.0, -0.027831, 0.0, 0.0, -1.0, 0.994, 0.0, 0.0,
+        0.0, 1.0]
+      - [-0.918417, 0.395614, 0.0, -0.207656, 0.395614, 0.918417, 0.0, -0.027831, 0.0, 0.0, -1.0, 0.944, 0.0, 0.0,
+        0.0, 1.0]
+      - [-0.918417, 0.395614, 0.0, -0.207656, 0.395614, 0.918417, 0.0, -0.027831, 0.0, 0.0, -1.0, 0.936, 0.0, 0.0,
+        0.0, 1.0]
+      - [-0.918417, 0.395614, 0.0, -0.207656, 0.395614, 0.918417, 0.0, -0.027831, 0.0, 0.0, -1.0, 0.994, 0.0, 0.0,
+        0.0, 1.0]

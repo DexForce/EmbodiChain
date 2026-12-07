@@ -1,0 +1,21 @@
+program_id: robotwin_open_laptop
+instruction: 'There is a dark grey laptop with a round coloured logo on its lid in the middle of the table, slightly
+  right of the center. Its lid is almost closed. The lid is the hinged door of the laptop: its hinge is on the far
+  left side and its free front edge faces the near right, toward the right arm. Use the right arm only. Open the
+  laptop lid by its front edge: grasp the front edge of the lid and swing the lid open about its hinge to about
+  half of its opening range (open fraction 0.45). Keep holding the lid at the end; do not release it.'
+targets: {}
+program:
+  segment: open_lid
+  steps:
+    registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: lid_open_arc
+      resources:
+        primary: right
+  validators:
+  - articulation_joint_position:
+      articulation: laptop
+      joint: joint_000_lid_hinge
+      minimum_position: 1.27

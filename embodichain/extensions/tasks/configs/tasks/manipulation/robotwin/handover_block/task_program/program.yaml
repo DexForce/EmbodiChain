@@ -1,0 +1,48 @@
+program_id: robotwin_handover_block
+instruction: There is a tall red block standing on the table slightly left of the middle, far from the robot, and
+  a flat blue pad on the right side of the table, also far from the robot. Use the left arm to pick up the red block
+  and hand it over to the right arm. Then use the right arm to place the red block on the blue pad and release it,
+  so that the block stands on the pad and both grippers are open at the end.
+targets: {}
+program:
+- segment: left_picks_block
+  steps:
+    pick:
+      object: red_block
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: red_block
+      minimum_lift: 0.03
+- segment: left_brings_block_to_exchange
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: block_exchange
+      resources:
+        primary: left
+- segment: hand_block_to_right
+  steps:
+    hand_over:
+      object: red_block
+      resources:
+        source: left
+        destination: right
+- segment: right_places_block_on_pad
+  steps:
+    place:
+      object: red_block
+      'on': blue_pad
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: red_block
+  validators:
+  - object_relative_position:
+      object: red_block
+      reference: blue_pad
+      position_offset: [0.0, 0.0, 0.104]
+      position_tolerance: [0.025, 0.025, 0.012]

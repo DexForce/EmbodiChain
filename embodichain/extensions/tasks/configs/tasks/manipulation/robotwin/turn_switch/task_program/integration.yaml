@@ -1,0 +1,38 @@
+integration_id: robotwin_turn_switch_v1
+program_id: robotwin_turn_switch
+requires:
+  scene_contract: robotwin_turn_switch
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_turn_switch
+  registry_id: robotwin_turn_switch
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  articulations:
+  - entity_id: rocker_switch
+    simulation_uid: obj_056_switch
+    dynamics: dynamic
+    semantic_type: rocker_switch
+profile:
+  defaults: {}
+  action_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: press_rocker_lower_half
+      poses:
+      - [-0.857323, 0.364003, 0.364003, -0.016682, 0.514778, 0.606219, 0.606219, -0.012991, 0.0, 0.707107, -0.707107,
+        0.862073, 0.0, 0.0, 0.0, 1.0]
+      - [-0.857323, 0.364003, 0.364003, 0.005158, 0.514778, 0.606219, 0.606219, 0.023382, 0.0, 0.707107, -0.707107,
+        0.819647, 0.0, 0.0, 0.0, 1.0]
+      - [-0.857323, 0.364003, 0.364003, 0.00625, 0.514778, 0.606219, 0.606219, 0.0252, 0.0, 0.707107, -0.707107,
+        0.817525, 0.0, 0.0, 0.0, 1.0]
+      - [-0.857323, 0.364003, 0.364003, -0.016682, 0.514778, 0.606219, 0.606219, -0.012991, 0.0, 0.707107, -0.707107,
+        0.862073, 0.0, 0.0, 0.0, 1.0]

@@ -1,0 +1,38 @@
+integration_id: robotwin_press_stapler_v1
+program_id: robotwin_press_stapler
+requires:
+  scene_contract: robotwin_press_stapler
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_press_stapler
+  registry_id: robotwin_press_stapler
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: stapler_top_001
+    simulation_uid: obj_048_stapler
+    dynamics: static
+    semantic_type: stapler
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: press_stapler_top
+      poses:
+      - [-0.985231, -0.171233, 0.0, -0.101288, -0.171233, 0.985231, 0.0, -0.009203, 0.0, 0.0, -1.0, 0.875, 0.0,
+        0.0, 0.0, 1.0]
+      - [-0.985231, -0.171233, 0.0, -0.101288, -0.171233, 0.985231, 0.0, -0.009203, 0.0, 0.0, -1.0, 0.795, 0.0,
+        0.0, 0.0, 1.0]
+      - [-0.985231, -0.171233, 0.0, -0.101288, -0.171233, 0.985231, 0.0, -0.009203, 0.0, 0.0, -1.0, 0.787, 0.0,
+        0.0, 0.0, 1.0]
+      - [-0.985231, -0.171233, 0.0, -0.101288, -0.171233, 0.985231, 0.0, -0.009203, 0.0, 0.0, -1.0, 0.875, 0.0,
+        0.0, 0.0, 1.0]

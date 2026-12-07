@@ -1,0 +1,18 @@
+program_id: robotwin_press_stapler
+instruction: There is a black stapler in the middle of the table, slightly left of the center. The stapler is a
+  single rigid object; its button to press is the top of the stapler. Use the left arm only. Move the gripper above
+  the top of the stapler, press down on the top of the stapler, then lift the gripper away. Do not grasp or move
+  the stapler.
+targets: {}
+program:
+  segment: press_stapler_top
+  steps:
+    registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: press_stapler_top
+      resources:
+        primary: left
+  validators:
+  - condition:
+      ref: fingertip_pressed_part

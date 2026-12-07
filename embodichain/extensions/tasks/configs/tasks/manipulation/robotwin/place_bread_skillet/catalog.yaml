@@ -1,0 +1,8 @@
+task_key: robotwin_place_bread_skillet
+title: RoboTwin Place Bread Skillet
+summary: Hold a skillet with one arm and place a piece of bread in it with the other.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

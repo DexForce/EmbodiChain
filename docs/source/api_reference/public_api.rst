@@ -7098,6 +7098,18 @@ embodichain.lab.sim.cfg parallel-jaw facade
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :no-index:
 
+GenSim task assets
+------------------
+
+The RoboTwin tabletop tasks resolve their generated meshes, room and lighting
+from one downloadable bundle.
+
+.. autosummary::
+
+   embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
+.. autoclass:: embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
 Fluid task interfaces
 ---------------------
 
