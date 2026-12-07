@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable, Iterator, Mapping
+from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import Enum
@@ -1387,6 +1387,9 @@ class SceneRegistry:
         batch_size: int | None = None,
         collision_change_resolution: float | None = None,
         collision_entity_radii: Mapping[str, float] | None = None,
+        collision_entity_bounds: (
+            Mapping[str, tuple[Sequence[float], Sequence[float]]] | None
+        ) = None,
     ) -> RegistrySceneProvider:
         """Create an independent provider without planner cross-validation.
 
@@ -1406,6 +1409,8 @@ class SceneRegistry:
                 must move before the collision world counts as changed; see
                 :class:`RegistrySceneProvider`.
             collision_entity_radii: Collision entity radii used with it.
+            collision_entity_bounds: Local axis-aligned bounds of collision
+                entities, used with it to tell what rests on what.
 
         Returns:
             A new provider with independent revisions and published baselines.
@@ -1417,6 +1422,7 @@ class SceneRegistry:
             batch_size=batch_size,
             collision_change_resolution=collision_change_resolution,
             collision_entity_radii=collision_entity_radii,
+            collision_entity_bounds=collision_entity_bounds,
         )
 
     def make_planning_scene_provider(
@@ -1446,18 +1452,27 @@ class SceneRegistry:
         planner_info = getattr(motion_generator, "collision_world_info", None)
         resolution = getattr(planner_info, "change_resolution", None)
         radii: dict[str, float] = {}
+        bounds: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {}
         if resolution is not None:
             geometry = self.collision_geometry_by_id()
             for entity_id in self.dynamic_collision_entity_ids:
-                radius = _collision_geometry_radius(geometry.get(entity_id))
-                if radius is not None:
-                    radii[entity_id] = radius
+                vertices = _collision_geometry_vertices(geometry.get(entity_id))
+                if vertices is None:
+                    continue
+                radii[entity_id] = float(
+                    torch.linalg.vector_norm(vertices, dim=-1).max()
+                )
+                bounds[entity_id] = (
+                    tuple(vertices.min(dim=0).values.tolist()),
+                    tuple(vertices.max(dim=0).values.tolist()),
+                )
         provider = self.make_scene_provider(
             translation_threshold=translation_threshold,
             rotation_threshold=rotation_threshold,
             batch_size=batch_size,
             collision_change_resolution=resolution,
             collision_entity_radii=radii,
+            collision_entity_bounds=bounds,
         )
         self.validate_collision_integration(
             motion_generator,
@@ -1904,11 +1919,11 @@ class _SimulationArticulationJointStateProvider:
         )
 
 
-def _collision_geometry_radius(geometry: object) -> float | None:
-    """Return the largest distance of a geometry's scaled vertices from its origin.
+def _collision_geometry_vertices(geometry: object) -> torch.Tensor | None:
+    """Return a geometry's scaled local vertices as a CPU ``(N, 3)`` tensor.
 
     The geometry is a live simulation entity exposing ``get_vertices``; other
-    descriptors have no radius here.
+    descriptors have no vertices here.
     """
     get_vertices = getattr(geometry, "get_vertices", None)
     if not callable(get_vertices):
@@ -1919,9 +1934,8 @@ def _collision_geometry_radius(geometry: object) -> float | None:
         return None
     if not isinstance(vertices, torch.Tensor) or vertices.numel() == 0:
         return None
-    distances = torch.linalg.vector_norm(vertices.reshape(-1, 3).float(), dim=-1)
-    radius = float(distances.max())
-    return radius if math.isfinite(radius) else None
+    vertices = vertices.detach().reshape(-1, 3).float().cpu()
+    return vertices if bool(torch.isfinite(vertices).all()) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1968,6 +1982,9 @@ class RegistrySceneProvider(SceneProvider):
         batch_size: int | None = None,
         collision_change_resolution: float | None = None,
         collision_entity_radii: Mapping[str, float] | None = None,
+        collision_entity_bounds: (
+            Mapping[str, tuple[Sequence[float], Sequence[float]]] | None
+        ) = None,
     ) -> None:
         if not isinstance(registry, SceneRegistry):
             raise TypeError("registry must be a SceneRegistry.")
@@ -2009,8 +2026,24 @@ class RegistrySceneProvider(SceneProvider):
         self.collision_entity_radii = MappingProxyType(
             {entity_id: float(radius) for entity_id, radius in radii.items()}
         )
+        bounds: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {}
+        for entity_id, (lower, upper) in (collision_entity_bounds or {}).items():
+            lower, upper = tuple(map(float, lower)), tuple(map(float, upper))
+            if (
+                len(lower) != 3
+                or len(upper) != 3
+                or not all(map(math.isfinite, lower + upper))
+                or any(low > high for low, high in zip(lower, upper))
+            ):
+                raise ValueError(
+                    "collision_entity_bounds must hold finite (lower, upper) "
+                    "corners with lower <= upper."
+                )
+            bounds[entity_id] = (lower, upper)
+        self.collision_entity_bounds = MappingProxyType(bounds)
         self._collision_baselines: dict[str, torch.Tensor] = {}
         self._collision_relatives: dict[str, dict[str, torch.Tensor]] = {}
+        self._collision_supports: dict[str, dict[str, torch.Tensor]] = {}
         self._collision_entity_carriers: dict[str, dict[str, list[int]]] = {}
         self.collision_entity_ids = registry.dynamic_collision_entity_ids
         self._expected_batch_size = batch_size
@@ -2166,12 +2199,12 @@ class RegistrySceneProvider(SceneProvider):
                 if entity_id in poses
             }
             if self.collision_change_resolution is not None:
-                self._collision_relatives = {
-                    entity_id: self._collision_poses_relative_to_others(
+                for entity_id, baseline in self._collision_baselines.items():
+                    relatives, supports = self._collision_carrier_states(
                         entity_id, baseline, poses
                     )
-                    for entity_id, baseline in self._collision_baselines.items()
-                }
+                    self._collision_relatives[entity_id] = relatives
+                    self._collision_supports[entity_id] = supports
 
         self._last_timestamp = float(timestamp)
         return SceneSnapshot(
@@ -2364,32 +2397,39 @@ class RegistrySceneProvider(SceneProvider):
         The bound on the displacement of any point of the entity is its
         translation plus its radius times its rotation, measured against the
         pose at its last counted change; changed rows rebase there. A counted
-        change that kept the entity's pose relative to another collision entity
-        within the same bound is also counted as carried by that entity.
+        change of an entity that rested on or in another collision entity and
+        kept its pose relative to it within the same bound is also counted as
+        carried by that entity.
         """
         baseline = self._collision_baselines[entity_id]
         current = poses[entity_id].to(device=baseline.device, dtype=baseline.dtype)
         moved = self._collision_beyond_resolution(entity_id, baseline, current)
         if moved.any():
             relatives = self._collision_relatives.setdefault(entity_id, {})
-            carriers = self._collision_entity_carriers.setdefault(entity_id, {})
-            for carrier_id, relative in self._collision_poses_relative_to_others(
+            supports = self._collision_supports.setdefault(entity_id, {})
+            now_relatives, now_supports = self._collision_carrier_states(
                 entity_id, current, poses
-            ).items():
+            )
+            for carrier_id, relative in now_relatives.items():
                 before = relatives.get(carrier_id)
-                if before is None:
+                rested = supports.get(carrier_id)
+                if before is None or rested is None:
                     relatives[carrier_id] = relative
+                    supports[carrier_id] = now_supports[carrier_id]
                     continue
-                carried = moved & ~self._collision_beyond_resolution(
-                    entity_id, before, relative
+                carried = (
+                    moved
+                    & rested
+                    & ~self._collision_beyond_resolution(entity_id, before, relative)
                 )
                 if carried.any():
-                    counts = carriers.setdefault(
-                        carrier_id, [0] * len(self._collision_revisions)
-                    )
+                    counts = self._collision_entity_carriers.setdefault(
+                        entity_id, {}
+                    ).setdefault(carrier_id, [0] * len(self._collision_revisions))
                     for row in carried.nonzero(as_tuple=False).flatten().tolist():
                         counts[row] += 1
                 before[moved] = relative[moved]
+                rested[moved] = now_supports[carrier_id][moved]
             baseline[moved] = current[moved]
         return moved.detach().to("cpu")
 
@@ -2413,14 +2453,24 @@ class RegistrySceneProvider(SceneProvider):
             return (translation > resolution) | (rotation > self.rotation_threshold)
         return translation + radius * rotation > resolution
 
-    def _collision_poses_relative_to_others(
+    def _collision_carrier_states(
         self,
         entity_id: str,
         pose: torch.Tensor,
         poses: Mapping[str, torch.Tensor],
-    ) -> dict[str, torch.Tensor]:
-        """Return an entity pose in the frame of every other collision entity."""
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        """Return an entity's pose relative to every other collision entity.
+
+        Also returns, per other entity, the rows where this entity rests on or
+        in it: the centre of its world bounds lies within the other's
+        horizontal bounds and its lowest point within the other's height, with
+        the change resolution as margin. Entities without bounds rest on
+        nothing.
+        """
         relatives: dict[str, torch.Tensor] = {}
+        supports: dict[str, torch.Tensor] = {}
+        own = self._collision_world_bounds(entity_id, pose)
+        margin = float(self.collision_change_resolution or 0.0)
         for carrier_id in self.collision_entity_ids:
             if carrier_id == entity_id or carrier_id not in poses:
                 continue
@@ -2432,7 +2482,40 @@ class RegistrySceneProvider(SceneProvider):
             ).squeeze(2)
             inverse[:, 3, 3] = 1.0
             relatives[carrier_id] = torch.bmm(inverse, pose)
-        return relatives
+            other = self._collision_world_bounds(carrier_id, carrier)
+            if own is None or other is None:
+                supports[carrier_id] = torch.zeros(
+                    pose.shape[0], dtype=torch.bool, device=pose.device
+                )
+                continue
+            centre = (own[0] + own[1]) / 2.0
+            supports[carrier_id] = (
+                (centre[:, :2] >= other[0][:, :2]).all(dim=1)
+                & (centre[:, :2] <= other[1][:, :2]).all(dim=1)
+                & (own[0][:, 2] >= other[0][:, 2] - margin)
+                & (own[0][:, 2] <= other[1][:, 2] + margin)
+            )
+        return relatives, supports
+
+    def _collision_world_bounds(
+        self, entity_id: str, pose: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """Return ``(B, 3)`` world bounds of an entity's local bounds at a pose."""
+        bounds = self.collision_entity_bounds.get(entity_id)
+        if bounds is None:
+            return None
+        lower = pose.new_tensor(bounds[0])
+        upper = pose.new_tensor(bounds[1])
+        corners = torch.stack(
+            [
+                torch.where(pose.new_tensor(mask, dtype=torch.bool), upper, lower)
+                for mask in ((x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1))
+            ]
+        )
+        world = (
+            torch.einsum("bij,cj->bci", pose[:, :3, :3], corners) + pose[:, None, :3, 3]
+        )
+        return world.min(dim=1).values, world.max(dim=1).values
 
     def _pose_change_mask(
         self,

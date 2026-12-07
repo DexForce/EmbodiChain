@@ -1041,10 +1041,15 @@ def test_planning_provider_factory_validates_before_returning_provider() -> None
 
 
 class _VertexGeometryProvider:
-    """Expose a live-entity-like geometry with vertices at a fixed radius."""
+    """Expose a live-entity-like geometry with vertices at a fixed radius.
 
-    def __init__(self, radius: float) -> None:
+    With a height, the vertices are the corners of a box of that half width
+    standing on its origin.
+    """
+
+    def __init__(self, radius: float, height: float | None = None) -> None:
         self.radius = radius
+        self.height = height
 
     def get_geometry(self) -> object:
         return self
@@ -1053,7 +1058,18 @@ class _VertexGeometryProvider:
         self, env_ids: list[int] | None = None, scale: bool = False
     ) -> torch.Tensor:
         del env_ids, scale
-        return torch.tensor([[[self.radius, 0.0, 0.0], [0.0, -self.radius, 0.0]]])
+        if self.height is None:
+            return torch.tensor([[[self.radius, 0.0, 0.0], [0.0, -self.radius, 0.0]]])
+        return torch.tensor(
+            [
+                [
+                    [x, y, z]
+                    for x in (-self.radius, self.radius)
+                    for y in (-self.radius, self.radius)
+                    for z in (0.0, self.height)
+                ]
+            ]
+        )
 
 
 def _yaw(pose: torch.Tensor, row: int, angle: float) -> torch.Tensor:
@@ -1115,54 +1131,66 @@ def test_planning_provider_counts_collision_moves_at_planner_resolution() -> Non
     assert large_turn.collision_entity_revisions == {"cube": (1, 1)}
 
 
-def test_planning_provider_counts_moves_with_another_entity_as_carried() -> None:
-    basket_pose = torch.eye(4).repeat(2, 1, 1)
-    car_pose = torch.eye(4).repeat(2, 1, 1)
-    car_pose[:, 2, 3] = 0.05
-    basket = _MutableStateProvider(basket_pose)
-    car = _MutableStateProvider(car_pose)
+def test_planning_provider_counts_moves_with_a_supporting_entity_as_carried() -> None:
+    poses = {
+        "basket": torch.eye(4).repeat(2, 1, 1),
+        "car": torch.eye(4).repeat(2, 1, 1),
+        "block": torch.eye(4).repeat(2, 1, 1),
+    }
+    poses["car"][:, 2, 3] = 0.05
+    poses["block"][:, 0, 3] = 0.25
+    states = {
+        entity_id: _MutableStateProvider(pose) for entity_id, pose in poses.items()
+    }
     registry = SceneRegistry(
         tuple(
             SceneEntityRegistration(
                 ref=SceneObjectRef(entity_id),
-                state_provider=state_provider,
-                geometry_provider=_VertexGeometryProvider(radius=radius),
+                state_provider=states[entity_id],
+                geometry_provider=_VertexGeometryProvider(
+                    radius=half_width, height=height
+                ),
                 collision_role=SceneCollisionRole.DYNAMIC,
             )
-            for entity_id, state_provider, radius in (
-                ("basket", basket, 0.1),
-                ("car", car, 0.05),
+            for entity_id, half_width, height in (
+                ("basket", 0.1, 0.1),
+                ("car", 0.03, 0.03),
+                ("block", 0.05, 0.05),
             )
         ),
         collision_world_mode=SceneCollisionWorldMode.PER_ENV,
     )
     provider = registry.make_planning_scene_provider(
         _MotionGenerator(  # type: ignore[arg-type]
-            entity_ids=("basket", "car"), change_resolution=0.01
+            entity_ids=("basket", "car", "block"), change_resolution=0.01
         ),
         batch_size=2,
     )
     env_ids = torch.tensor([0, 1], dtype=torch.long)
     provider.snapshot(timestamp=0.0, env_ids=env_ids)
 
-    # Row 0: the basket is pushed 2 cm and the car in it moves along.
-    # Row 1: the car moves 2 cm on its own.
-    pushed = basket_pose.clone()
-    pushed[0, 0, 3] = 0.02
-    moved = car_pose.clone()
-    moved[:, 0, 3] = 0.02
-    basket.pose = pushed
-    car.pose = moved
+    # Row 0: the basket is pushed 2 cm; the car in it and the block beside it
+    # move along. Row 1: the car moves 2 cm on its own.
+    for entity_id, rows in (("basket", [0]), ("car", [0, 1]), ("block", [0])):
+        moved = poses[entity_id].clone()
+        moved[rows, 0, 3] += 0.02
+        states[entity_id].pose = moved
     snapshot = provider.snapshot(timestamp=1.0, env_ids=env_ids)
 
-    assert snapshot.collision_entity_revisions == {"basket": (1, 0), "car": (1, 1)}
-    assert snapshot.collision_entity_carriers == {
-        "basket": {"car": (1, 0)},
-        "car": {"basket": (1, 0)},
+    assert snapshot.collision_entity_revisions == {
+        "basket": (1, 0),
+        "car": (1, 1),
+        "block": (1, 0),
     }
+    # Only the car rests in the basket; the block beside it was pushed.
+    assert snapshot.collision_entity_carriers == {"car": {"basket": (1, 0)}}
     assert snapshot.collision_world_revisions(2) == (1, 1)
     # A plan that picks the basket ignores it and what it carried.
-    assert snapshot.collision_world_revisions(2, ignoring=("basket",)) == (0, 1)
+    assert snapshot.collision_world_revisions(2, ignoring=("basket",)) == (1, 1)
+    assert snapshot.collision_world_revisions(2, ignoring=("basket", "block")) == (
+        0,
+        1,
+    )
 
 
 def test_collision_geometry_is_materialized_under_canonical_ids() -> None:
