@@ -31,8 +31,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from embodichain.cli._visualization import add_viser_args_to_parser
+
 if TYPE_CHECKING:
     from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.visualization import VisualizationCfg
 
 __all__ = ["main"]
 
@@ -112,7 +115,13 @@ def _sample_motion() -> np.ndarray:
 
 
 def _record(
-    cfg: RobotCfg, demo: _Demo, samples: np.ndarray, encoder: str, movie: Path
+    cfg: RobotCfg,
+    demo: _Demo,
+    samples: np.ndarray,
+    encoder: str,
+    movie: Path,
+    *,
+    visualization: VisualizationCfg,
 ) -> None:
     import torch
 
@@ -128,6 +137,7 @@ def _record(
             headless=True,
             num_envs=1,
             robot_ik_gizmo=None,
+            visualization=visualization,
             render_cfg=RenderCfg(
                 renderer="rt", dlss=DLSSCfg(frame_time_delta_ms=1000 / _FPS)
             ),
@@ -208,8 +218,9 @@ def _record(
             try:
                 for position in positions.split(1):
                     robot.set_qpos(position, joint_ids=joint_ids, target=False)
-                    sim.render_camera_group([camera.group_id])
-                    camera.update(fetch_only=True)
+                    with sim.render_frame():
+                        sim.render_camera_group([camera.group_id])
+                        camera.update(fetch_only=True)
                     rgb = camera.get_data()["color"][0, ..., :3].cpu().numpy()
                     process.stdin.write(rgb.tobytes())
             finally:
@@ -228,6 +239,7 @@ def main() -> None:
     parser.add_argument(
         "--output-dir", type=Path, default=Path("outputs/x_humanoid_hand_motion")
     )
+    add_viser_args_to_parser(parser)
     args = parser.parse_args()
 
     if (encoder := shutil.which("ffmpeg")) is None:
@@ -237,6 +249,7 @@ def main() -> None:
     ):
         os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
 
+    from embodichain.lab.visualization import visualization_cfg_from_args
     from embodichain.robot_registry import resolve_robot_cfg
 
     demo = _ROBOTS[args.robot]
@@ -256,7 +269,14 @@ def main() -> None:
     with TemporaryDirectory(prefix=f".{stem}-", dir=output) as temporary:
         movie = Path(temporary) / f"{stem}.mp4"
         trajectory = movie.with_suffix(".json")
-        _record(cfg, demo, samples, encoder, movie)
+        _record(
+            cfg,
+            demo,
+            samples,
+            encoder,
+            movie,
+            visualization=visualization_cfg_from_args(args),
+        )
         trajectory.write_text(json.dumps(data, separators=(",", ":")) + "\n")
         for file in (movie, trajectory):
             destination = output / file.name
