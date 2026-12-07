@@ -132,15 +132,10 @@ _STEP_DIRECTIONS = {
 }
 # Verbs whose motion the neighbouring call already makes.
 _ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers", "return_arms"})
-# A registered call that exists but that GenSim cannot bind from a generated
-# scene yet. The report names it so a missing binding is visible.
-_MISSING_POUR = (
-    "needs simulation.pour, bound to the opening of the recipient; its pour "
-    "adaptation reads calibrated mouth annotations a generated asset lacks"
-)
-_MISSING_COORDINATED_HOLD = (
-    "needs a two-arm call that keeps holding the object; "
-    "simulation.coordinated_transport releases it at its target"
+# The only two-arm call releases the object at its target.
+_TWO_ARM_RELEASE = (
+    "keeping it held by both arms is approximated by a two-arm carry that sets "
+    "it back down where it started; the two-arm call releases at its target"
 )
 
 
@@ -833,8 +828,71 @@ def lower_authoring_plan(
                 elif subject not in objects:
                     raise _Unsupported(f"{subject!r} is not a scene object")
                 elif len(arms) >= 2 and "auto" not in arms:
+                    # Both arms carry the object with the one two-arm call. It
+                    # releases the object at its target: the object's next
+                    # placement, else where it started.
                     coordinated.add(subject)
-                    raise _Unsupported(_MISSING_COORDINATED_HOLD)
+                    later = next(
+                        (
+                            later_call["arguments"]
+                            for _, later_verb, later_call in steps[index + 1 :]
+                            if later_verb in {"place", "release"}
+                            and subject
+                            in {
+                                owner(item)
+                                for item in later_call["arguments"].get("subjects", [])
+                            }
+                        ),
+                        None,
+                    )
+                    chosen = (
+                        None
+                        if later is None
+                        else destination(later, subject, approximations)
+                    )
+                    if chosen is not None and (
+                        chosen["kind"] != "place" or "part" in chosen
+                    ):
+                        approximations.append(
+                            "the two-arm carry sets it down where it started; it "
+                            f"cannot place it {chosen['relation']!r} "
+                            f"{chosen['reference']!r}"
+                        )
+                        chosen = None
+                    if chosen is None:
+                        support = initial_support(subject)
+                        if support is None:
+                            raise _Unsupported(
+                                f"a two-arm carry of {subject!r} needs the support "
+                                "it starts on"
+                            )
+                        chosen = {"reference": support, "relation": "on"}
+                        intent = {"return_to_start": True}
+                        if later is None:
+                            approximations.append(_TWO_ARM_RELEASE)
+                    else:
+                        intent = (
+                            {"region": chosen["region"]} if "region" in chosen else {}
+                        )
+                    pair = (
+                        {"left": "left", "right": "right"}
+                        if set(arms[:2]) == {"left", "right"}
+                        else {"left": arms[0], "right": arms[1]}
+                    )
+                    emit(
+                        {
+                            "kind": "registered",
+                            "call_id": "simulation.coordinated_transport",
+                            "arguments": {
+                                "object": subject,
+                                "target": target("carried"),
+                            },
+                            "resources": pair,
+                        },
+                        reference=chosen["reference"],
+                        relation=chosen["relation"],
+                        intent=intent,
+                    )
                 elif subject in holder:
                     notes.append("already held")
                 else:
@@ -898,10 +956,17 @@ def lower_authoring_plan(
                             hint=hint,
                         )
                     holder[subject] = tuple(arms)
+            elif verb == "orient" and subject in coordinated:
+                value = orientation(arguments)
+                if value in _LEVEL:
+                    notes.append("the two-arm carry keeps the object level")
+                else:
+                    approximations.append(
+                        f"the two-arm carry keeps its orientation, not {value!r}"
+                    )
             elif verb == "orient":
                 value = orientation(arguments)
-                if subject in coordinated:
-                    raise _Unsupported(_MISSING_COORDINATED_HOLD)
+                follow = next_step_of(index, subject)
                 if subject in aligned_by_pick and (
                     value in _UPRIGHT or value in _POINTING
                 ):
@@ -930,28 +995,41 @@ def lower_authoring_plan(
                 elif value in _POINTING:
                     pointing, unknown = pointing_goal(arguments)
                     if pointing is None:
-                        raise _Unsupported(unknown or "the pointed part is unknown")
-                    emit(
-                        {
-                            "kind": "registered",
-                            "call_id": "simulation.move_held_object",
-                            "arguments": {"object": subject, "target": target("held")},
-                            "resources": resources(list(holder[subject])),
-                        },
-                        intent={
-                            "orientation_goal": pointing["goal"]["value"],
-                            "in_place": True,
-                            "pointing": pointing,
-                        },
-                    )
-                    turned.add(subject)
+                        approximations.append(
+                            f"{unknown or 'the pointed part is unknown'}; the "
+                            "object keeps the orientation it starts in"
+                        )
+                    else:
+                        emit(
+                            {
+                                "kind": "registered",
+                                "call_id": "simulation.move_held_object",
+                                "arguments": {
+                                    "object": subject,
+                                    "target": target("held"),
+                                },
+                                "resources": resources(list(holder[subject])),
+                            },
+                            intent={
+                                "orientation_goal": pointing["goal"]["value"],
+                                "in_place": True,
+                                "pointing": pointing,
+                            },
+                        )
+                        turned.add(subject)
+                elif follow is not None and follow[0] == "transfer_contents":
+                    notes.append("the following pour makes this tilt")
                 else:
-                    raise _Unsupported(
-                        f"turning a held object {value!r} has no measured target"
+                    approximations.append(
+                        f"turning a held object {value!r} has no measured target; "
+                        "it keeps its orientation"
                     )
+            elif verb == "move_held" and subject in coordinated:
+                notes.append("the two-arm carry makes this move")
+            elif verb in {"place", "release"} and subject in coordinated:
+                coordinated.discard(subject)
+                notes.append("the two-arm carry sets it down")
             elif verb == "move_held":
-                if subject in coordinated:
-                    raise _Unsupported(_MISSING_COORDINATED_HOLD)
                 if subject not in holder:
                     raise _Unsupported(f"{subject!r} is not held")
                 rows, centers, ignored = [], [], []
@@ -1061,8 +1139,6 @@ def lower_authoring_plan(
                 del part_grasp[raw_subject]
                 notes.append("the joint call already lets go of this part")
             elif verb in {"place", "release"}:
-                if subject in coordinated:
-                    raise _Unsupported(_MISSING_COORDINATED_HOLD)
                 if subject not in holder:
                     raise _Unsupported(f"{subject!r} is not held")
                 chosen = destination(arguments, subject, approximations)
@@ -1122,7 +1198,46 @@ def lower_authoring_plan(
                 )
                 holder[subject] = (arms[1],)
             elif verb == "transfer_contents":
-                raise _Unsupported(_MISSING_POUR)
+                transferred = next(
+                    (
+                        effect
+                        for effect in arguments.get("effects", [])
+                        if effect.get("kind") == "transferred"
+                    ),
+                    None,
+                )
+                recipient = (
+                    scene_entity(transferred["references"][-1])
+                    if transferred and transferred.get("references")
+                    else None
+                )
+                if subject not in holder:
+                    raise _Unsupported(f"{subject!r} is not held")
+                if recipient in (None, subject):
+                    raise _Unsupported("the pour names no receiving scene object")
+                arm = resources(list(holder[subject]))
+                if last_contact.get(subject, (None,))[0] != recipient:
+                    emit(
+                        {
+                            "kind": "registered",
+                            "call_id": "simulation.move_held_object",
+                            "arguments": {"object": subject, "target": target("held")},
+                            "resources": arm,
+                        },
+                        reference=recipient,
+                        relation="above",
+                    )
+                    last_contact[subject] = (recipient, "on")
+                emit(
+                    {
+                        "kind": "registered",
+                        "call_id": "simulation.pour",
+                        "arguments": {"object": subject},
+                        "resources": arm,
+                    },
+                    reference=recipient,
+                    relation="above",
+                )
             elif verb in {"press", "push", "actuate"}:
                 # The binder measures where the part gives way along the stated
                 # direction, or presses the top of an owner without joints.
@@ -1226,9 +1341,9 @@ def lower_authoring_plan(
                 "unsupported"
                 if missing is not None
                 else (
-                    "absorbed"
-                    if not emitted
-                    else "approximated" if approximations else "lowered"
+                    "approximated"
+                    if approximations
+                    else "absorbed" if not emitted else "lowered"
                 )
             ),
             "calls": [

@@ -22,6 +22,7 @@ import argparse
 from collections import deque
 import hashlib
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -2346,6 +2347,7 @@ def _bind_authoring_plan(
     observations: list[dict] | None = None,
     scene_objects: tuple = _SCENE_OBJECTS,
     articulations: tuple = (),
+    resources: dict[str, str] | None = None,
 ) -> tuple[dict, dict, dict]:
     """Bind an authoring-only plan of intent steps to a synthetic scene.
 
@@ -2447,7 +2449,7 @@ def _bind_authoring_plan(
             expected_plan_digest="digest",
             resolved_bindings={
                 "objects": objects,
-                "resources": {"default_primary": "primary_manipulator"},
+                "resources": resources or {"default_primary": "primary_manipulator"},
             },
         )
     finally:
@@ -2699,24 +2701,124 @@ def test_lowered_step_without_a_bindable_call_stops_before_deployment(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(
-        ValueError, match="step_01 transfer_contents: needs simulation.pour"
+        ValueError, match="step_01 juggle: the verb 'juggle' has no executable call"
     ):
         _bind_authoring_plan(
             run_cfg,
             monkeypatch,
             {"cube": ("object", None), "table": ("surface", None)},
-            [
-                (
-                    "transfer_contents",
-                    ["cube"],
-                    {"effects": [_effect("transferred", "cube", references=["table"])]},
-                )
-            ],
+            [("juggle", ["cube"], {})],
             {"cube": "cube_native", "table": "table"},
         )
     report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
     assert report["steps"][0]["status"] == "unsupported"
     assert not (run_cfg.output / "deployment").exists()
+
+
+def test_lowered_two_arm_hold_carries_the_object_back_to_its_start(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both arms lift the cube and keep holding it; the two-arm call releases."""
+    _dual_runtime(run_cfg)
+    both = {"arms": ["left", "right"]}
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], both),
+            (
+                "move_held",
+                ["cube"],
+                {
+                    **both,
+                    "direction": "up",
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="above")
+                    ],
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(_effect("relation", "cube", references=["table"], value="on"),),
+        resources={"left": "left", "right": "right"},
+    )
+
+    (item,) = program["program"]["items"]
+    call = item["steps"]["call"]
+    assert call["call_id"] == "simulation.coordinated_transport"
+    assert call["arguments"]["target"] == "table"
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "coordinated_transport"
+    ]
+    (route,) = lowerer["routes"]
+    assert (route["object_id"], route["reference_entity_id"]) == ("cube", "table")
+    # The cube lands where it started, 5 cm and 12 cm off the table centre.
+    pose = np.asarray(route["relative_pose"]).reshape(4, 4)
+    assert pose[:2, 3] == pytest.approx([-0.05, -0.12], abs=0.01)
+    options = integration["profile"]["action_options"]
+    assert options["simulation.coordinated_transport"]["release"] is True
+    assert "sets it back down where it started" in (
+        report["steps"][0]["approximations"][0]
+    )
+
+
+def test_lowered_pour_binds_the_measured_openings(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pour from a held 4 cm cup into a 20 cm bowl."""
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cup": ("object", None),
+            "bowl": ("object", None),
+            "beads": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cup"], {}),
+            (
+                "transfer_contents",
+                ["cup"],
+                {
+                    "effects": [
+                        _effect("transferred", "beads", references=["cup", "bowl"])
+                    ]
+                },
+            ),
+        ],
+        {"cup": "cup_native", "bowl": "bowl_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("cup_native", [0.04, 0.06, 0.04], [0.40, -0.12, 0.35], "dynamic"),
+            ("bowl_native", [0.2, 0.06, 0.2], [0.50, 0.12, 0.35], "static"),
+        ),
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    assert [call.get("call_id", call["kind"]) for call in calls] == [
+        "pick",
+        "simulation.move_held_object",
+        "simulation.pour",
+    ]
+    (pour,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "pour"
+    ]
+    assert pour["object_id"] == "cup"
+    target = pour["target"]
+    assert target["receiver_id"] == "bowl"
+    # The cup's 4 cm top encloses a 2.8 cm mouth radius; the 20 cm bowl top
+    # inscribes a 10 cm opening radius (no robot side is known here to
+    # narrow it toward).
+    assert target["mouth_radius"] == pytest.approx(0.02 * math.sqrt(2), rel=1e-3)
+    assert target["receiver_radius"] == pytest.approx(0.1, rel=1e-3)
+    assert "simulation.pour" in integration["profile"]["action_options"]
+    assert "simulation.pour" not in integration["profile"]["effect_monitors"]
 
 
 def test_lowered_press_on_a_part_without_a_joint_presses_its_owner_top(

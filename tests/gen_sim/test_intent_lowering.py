@@ -224,7 +224,7 @@ def test_pick_then_point_a_part_becomes_one_axis_alignment(source: str) -> None:
     assert lowered.report[1]["status"] == "absorbed"
 
 
-def test_pointing_without_a_starting_direction_names_what_is_missing() -> None:
+def test_pointing_without_a_starting_direction_keeps_the_posture() -> None:
     document, graph = _plan(
         {
             "fan": ("object", None),
@@ -245,9 +245,14 @@ def test_pointing_without_a_starting_direction_names_what_is_missing() -> None:
 
     lowered = lower_authoring_plan(document, graph)
 
-    (row,) = lowered.unsupported
-    assert row["step"] == "step_02"
-    assert "starting direction of 'front'" in row["missing"]
+    # Without a known start the turn is left out and reported, not refused.
+    (pick,) = lowered.graph["nodes"]
+    assert pick["call"]["kind"] == "pick"
+    assert not lowered.unsupported
+    row = lowered.report[1]
+    assert row["status"] == "approximated"
+    assert "starting direction of 'front'" in row["approximations"][0]
+    assert "keeps the orientation it starts in" in row["approximations"][0]
 
 
 def test_a_leaning_placement_stands_the_object_up_on_a_named_stand() -> None:
@@ -332,32 +337,124 @@ def test_hanging_is_approximated_by_setting_down_on_the_hook_owner() -> None:
     assert lowered.report[1]["status"] == "approximated"
 
 
-@pytest.mark.parametrize(
-    "verb,arms,effects,missing",
-    [
-        (
-            "transfer_contents",
-            ["left"],
-            [{"kind": "transferred", "subjects": ["box"], "references": ["bin"]}],
-            "simulation.pour",
-        ),
-        ("pick", ["left", "right"], [], "two-arm call that keeps holding"),
-    ],
-)
-def test_steps_without_a_bindable_call_name_the_missing_call(
-    verb: str, arms: list[str], effects: list[dict], missing: str
-) -> None:
+def test_a_step_with_an_unknown_verb_names_what_is_missing() -> None:
     document, graph = _plan(
-        {"box": ("object", None), "bin": ("object", None)},
-        ["box", "bin"],
-        [(verb, ["box"], arms, effects)],
+        {"box": ("object", None)}, ["box"], [("juggle", ["box"], ["left"], [])]
     )
 
     lowered = lower_authoring_plan(document, graph)
 
     (row,) = lowered.unsupported
-    assert missing in row["missing"]
+    assert "'juggle' has no executable call" in row["missing"]
     assert lowered.graph["nodes"] == []
+
+
+def test_a_two_arm_hold_is_carried_back_to_where_it_started() -> None:
+    """Both arms lift a pot and keep holding it: the two-arm call releases."""
+    document, graph = _plan(
+        {
+            "pot": ("container", None),
+            "left_handle": ("object", "pot"),
+            "table": ("surface", None),
+        },
+        ["pot", "table"],
+        [
+            (
+                "pick",
+                ["pot"],
+                ["left", "right"],
+                [{"kind": "held", "arms": ["left", "right"]}],
+            ),
+            (
+                "move_held",
+                ["pot"],
+                ["left", "right"],
+                [_relation("pot", "above", "table")],
+                {"direction": "up"},
+            ),
+        ],
+        initial=[_relation("pot", "on", "table")],
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    (carry,) = lowered.graph["nodes"]
+    assert carry["call"]["call_id"] == "simulation.coordinated_transport"
+    assert carry["call"]["resources"] == {"left": "left", "right": "right"}
+    annotation = lowered.annotations[carry["id"]]
+    assert (annotation["reference"], annotation["relation"]) == ("table", "on")
+    assert annotation["intent"]["return_to_start"] is True
+    assert "two-arm carry that sets it back down" in (
+        lowered.report[0]["approximations"][0]
+    )
+    assert lowered.report[1]["status"] == "absorbed"
+    assert not lowered.unsupported
+
+
+def test_a_two_arm_carry_lands_where_its_placement_says() -> None:
+    document, graph = _plan(
+        {
+            "tray": ("object", None),
+            "shelf": ("object", None),
+            "table": ("surface", None),
+        },
+        ["tray", "shelf", "table"],
+        [
+            ("pick", ["tray"], ["left", "right"], []),
+            ("place", ["tray"], ["left", "right"], [_relation("tray", "on", "shelf")]),
+        ],
+        initial=[_relation("tray", "on", "table")],
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    (carry,) = lowered.graph["nodes"]
+    annotation = lowered.annotations[carry["id"]]
+    assert annotation["reference"] == "shelf"
+    assert "return_to_start" not in annotation["intent"]
+    # The carry releases where the plan does: nothing is approximated.
+    assert [row["status"] for row in lowered.report] == ["lowered", "absorbed"]
+
+
+def test_a_pour_tilts_the_held_source_over_its_receiver() -> None:
+    """Tilt the small bin over the big one so the balls fall in."""
+    document, graph = _plan(
+        {
+            "small_bin": ("container", None),
+            "big_bin": ("container", None),
+            "balls": ("object", None),
+            "table": ("surface", None),
+        },
+        ["small_bin", "big_bin", "table"],
+        [
+            ("pick", ["small_bin"], ["left"], []),
+            ("orient", ["small_bin"], ["left"], [_orientation("small_bin", "tilted")]),
+            (
+                "transfer_contents",
+                ["small_bin"],
+                ["left"],
+                [
+                    {
+                        "kind": "transferred",
+                        "subjects": ["balls"],
+                        "references": ["small_bin", "big_bin"],
+                    }
+                ],
+            ),
+        ],
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    pick, carry, pour = lowered.graph["nodes"]
+    assert carry["call"]["call_id"] == "simulation.move_held_object"
+    assert lowered.annotations[carry["id"]]["reference"] == "big_bin"
+    assert pour["call"]["call_id"] == "simulation.pour"
+    assert pour["call"]["resources"] == {"primary": "left"}
+    assert lowered.annotations[pour["id"]]["reference"] == "big_bin"
+    # The pour makes the tilt the plan states before it.
+    assert lowered.report[1]["notes"] == ["the following pour makes this tilt"]
+    assert not lowered.unsupported
 
 
 def test_operated_parts_lower_to_joint_calls_on_the_part() -> None:

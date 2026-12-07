@@ -733,6 +733,9 @@ _CONTROL_KINDS = {
     "simulation.open_door": ("open_door", "hinge"),
     "simulation.articulation_link_slide": ("articulation_link_slide", "slide"),
 }
+# Lowered calls whose lowerers install no effect contract, so that a monitor
+# selected for them would be rejected.
+_UNMONITORED_LOWERED = frozenset({*_CONTROL_KINDS, "simulation.pour"})
 
 # A pointed part must stay within this angle of its goal direction.
 _POINTING_MAX_ANGLE_DEG = 20.0
@@ -1209,6 +1212,78 @@ def _placement(
     return pose.flatten().tolist(), (reference_rotation @ landing).tolist()
 
 
+def _top_opening(entry: dict[str, Any], export: Path) -> tuple[list[float], Any]:
+    """Return the top opening of an upright object in its entity frame.
+
+    The opening is the centre of the top 10 % of the mesh at its initial world
+    pose, with +Z up: the mouth of a source held upright, or the opening of a
+    receiver.
+
+    Returns:
+        The flat 4x4 opening pose in the entity frame and the half extents of
+        the top band along the world X and Y axes.
+    """
+    import numpy as np
+    from ._articulated_parts import _entry_pose
+
+    vertices = _world_vertices(entry, export)
+    top = float(vertices[:, 2].max())
+    height = top - float(vertices[:, 2].min())
+    band = vertices[vertices[:, 2] >= top - max(0.1 * height, 1.0e-3), :2]
+    low, high = band.min(axis=0), band.max(axis=0)
+    world = np.eye(4)
+    world[:3, 3] = [*((low + high) / 2), top]
+    pose = np.linalg.inv(_entry_pose(entry)) @ world
+    return pose.flatten().tolist(), (high - low) / 2
+
+
+def _pour_target(
+    source: dict[str, Any],
+    receiver: dict[str, Any],
+    receiver_id: str,
+    export: Path,
+    near: Any = None,
+) -> dict[str, Any]:
+    """Measure a pour from one held container into a receiving one.
+
+    The receiver radius is the inscribed radius of its opening; the source
+    mouth radius is the enclosing radius of its top, the conservative side of
+    each opening. With ``near``, a planar point on the robot's side, a
+    receiver opening wider than the pour needs is used where it is nearest
+    that point: a circle of 1.5 source mouth radii inside the opening.
+    """
+    import numpy as np
+    from ._articulated_parts import _entry_pose
+
+    source_pose, source_half = _top_opening(source, export)
+    receiver_pose, receiver_half = _top_opening(receiver, export)
+    mouth_radius = float(np.linalg.norm(source_half))
+    receiver_radius = float(receiver_half.min())
+    if near is not None and receiver_radius > 1.5 * mouth_radius:
+        frame = _entry_pose(receiver)
+        opening = frame @ np.asarray(receiver_pose, dtype=float).reshape(4, 4)
+        receiver_radius = 1.5 * mouth_radius
+        room = receiver_half - receiver_radius
+        opening[:2, 3] = np.clip(
+            np.asarray(near[:2], dtype=float),
+            opening[:2, 3] - room,
+            opening[:2, 3] + room,
+        )
+        receiver_pose = (np.linalg.inv(frame) @ opening).flatten().tolist()
+    if mouth_radius >= receiver_radius:
+        raise ValueError(
+            f"A pour into {receiver_id!r} needs its {2 * receiver_radius:.3f} m "
+            f"opening wider than the {2 * mouth_radius:.3f} m source mouth"
+        )
+    return {
+        "receiver_id": receiver_id,
+        "source_mouth_pose": source_pose,
+        "receiver_mouth_pose": receiver_pose,
+        "receiver_radius": receiver_radius,
+        "mouth_radius": mouth_radius,
+    }
+
+
 def _with_automatic_lowerers(
     configured: dict[str, Any],
     relative_routes: list[dict[str, Any]],
@@ -1219,13 +1294,14 @@ def _with_automatic_lowerers(
     press_points: list[dict[str, Any]] | None = None,
     door_links: list[dict[str, Any]] | None = None,
     slide_links: list[dict[str, Any]] | None = None,
+    pours: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Add measured lowerers for kinds the run configuration does not supply.
 
     ``aligned_directions`` gives the world direction of each aligned object
     that is pointed rather than stood upright. ``press_points``,
     ``door_links`` and ``slide_links`` bind the operated parts of generated
-    articulated assets.
+    articulated assets; ``pours`` bind measured source and receiver openings.
     """
     services = deepcopy(configured)
     lowerers = list(services.get("registered_semantic_lowerers", []))
@@ -1254,6 +1330,11 @@ def _with_automatic_lowerers(
             # One configured slide lowerer operates one link.
             raise ValueError("Automatic slide binding supports one sliding part")
         lowerers.extend(slide_links)
+    if pours and "pour" not in supplied:
+        if len(pours) > 1:
+            # One configured pour lowerer pours one source into one receiver.
+            raise ValueError("Automatic pour binding supports one pour")
+        lowerers.extend(pours)
     if lowerers:
         services["registered_semantic_lowerers"] = lowerers
     return services
@@ -1577,6 +1658,7 @@ def _bind_deployment(
     press_strokes: list[float] = []
     door_links: list[dict[str, Any]] = []
     slide_links: list[dict[str, Any]] = []
+    pours: list[dict[str, Any]] = []
     part_descriptions = (
         plan["task_document"].get("configuration", {}).get("descriptions", {})
         if lowered is not None
@@ -1783,7 +1865,7 @@ def _bind_deployment(
             cid,
             "pick" if skill == "pick_up" else skill,
             skill,
-            monitored=lowered is None or cid not in _CONTROL_KINDS,
+            monitored=lowered is None or cid not in _UNMONITORED_LOWERED,
         )
         if cid == "place" and "release_settle_steps" not in options[key]:
             # Allow actual opening before the unchanged release monitor starts.
@@ -1800,17 +1882,60 @@ def _bind_deployment(
                     "Handover must preserve the named receiver until Place"
                 )
 
+        carry = None
         if (
             cid == "simulation.coordinated_transport"
             and resolved_placements is not None
         ):
             ref = annotations[node["id"]]["reference"]
             obj = call["arguments"]["object"]
-            placement = (resolved_placements or {}).get(node["id"])
-            if placement is None or call["arguments"]["target"] != ref:
+            carry = (resolved_placements or {}).get(node["id"])
+            if carry is None or call["arguments"]["target"] != ref:
                 raise ValueError(
                     "Coordinated release requires qualified support geometry"
                 )
+        elif cid == "simulation.coordinated_transport" and lowered is not None:
+            # A lowered two-arm carry lands its object on its support: where
+            # it started, or in the region its placement states.
+            ref = annotations[node["id"]]["reference"]
+            obj = call["arguments"]["object"]
+            if obj not in rigid or ref not in rigid:
+                raise ValueError(
+                    "A two-arm carry requires measured rigid object and support "
+                    "geometry"
+                )
+            carry_intent = annotations[node["id"]].get("intent", {})
+            region = preferred_xy = None
+            if carry_intent.get("region"):
+                region, preferred_xy = _landing_region(
+                    _world_vertices(entries[bindings["objects"][ref]], export)[:, :2],
+                    carry_intent["region"],
+                    subject_xy=footprint_xy(obj),
+                    relation_axes=relation_axes,
+                    point_xy=point_xy,
+                    current_xy=current_xy(obj),
+                )
+            elif carry_intent.get("return_to_start"):
+                preferred_xy = footprint_xy(obj)
+            pose, displacement = _placement(
+                entries[bindings["objects"][obj]],
+                entries[bindings["objects"][ref]],
+                export,
+                occupied.setdefault(ref, []),
+                robot_xy=robot_location,
+                preferred_xy=preferred_xy,
+                region=region,
+                closest_landing=binding_approximations,
+            )
+            carry = {"object_target_pose": pose, "displacement": displacement}
+            held_poses.pop(obj, None)
+            origin = entries[bindings["objects"][ref]]["init_pos"]
+            placed_xy[obj] = [
+                float(origin[axis] + displacement[axis]) for axis in (0, 1)
+            ]
+            call["arguments"]["target"] = ref
+        if carry is not None:
+            placement = carry
             options[key].setdefault("release", True)
             if options[key]["release"] is not True:
                 raise ValueError("Transport must release at the qualified support")
@@ -1847,6 +1972,34 @@ def _bind_deployment(
                 call["arguments"]["target"] = route["target_id"]
             if previous != route:
                 entry["routes"].append(route)
+
+        if (
+            lowered is not None
+            and cid == "simulation.pour"
+            and "pour" not in configured_kinds
+        ):
+            # Pour from the held source's top opening into the receiver's,
+            # measured from their meshes.
+            source = call["arguments"]["object"]
+            receiver = annotations[node["id"]]["reference"]
+            if source not in rigid or receiver not in rigid:
+                raise ValueError(
+                    "A lowered pour requires measured rigid source and receiver "
+                    "geometry"
+                )
+            pour = {
+                "kind": "pour",
+                "object_id": source,
+                "target": _pour_target(
+                    entries[bindings["objects"][source]],
+                    entries[bindings["objects"][receiver]],
+                    receiver,
+                    export,
+                    near=robot_location,
+                ),
+            }
+            if pour not in pours:
+                pours.append(pour)
 
         if (
             lowered is not None
@@ -2420,17 +2573,14 @@ def _bind_deployment(
                 position_offset=[pose[i] for i in (3, 7, 11)],
                 position_tolerance=[0.04, 0.04, 0.012],
             )
-        if (
-            cid == "simulation.coordinated_transport"
-            and resolved_placements is not None
-        ):
+        if carry is not None:
             post = [dict(kind="wait_stable", entity=obj)]
             validators = [
                 dict(
                     kind="object_near_relative_target",
                     object=obj,
                     reference=ref,
-                    displacement=placement["displacement"],
+                    displacement=carry["displacement"],
                 ),
                 *[v for v in retained_placements.values() if v["reference"] == obj],
             ]
@@ -2487,6 +2637,7 @@ def _bind_deployment(
             press_points=press_points,
             door_links=door_links,
             slide_links=slide_links,
+            pours=pours,
         ),
     }
     embodiment = runtime["embodiment"]

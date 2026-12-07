@@ -313,12 +313,16 @@ closing a hinged or sliding part becomes `simulation.open_door` or
 joints, takes the one joint of the operated mechanism (or asks the task model to
 match the part to one of several), declares its link, and presses where the part
 gives way, along the motion the push drives, as far as it moves. A placement
-inside such a part, such as an opened drawer, lands on the part's link.
-`intent_lowering.json` in the run lists, per step, the calls it became, what they
-only approximate (such as hanging an object on a hook, set down on the hook's
-owner instead, or a joint call that lets go of a part the plan keeps holding)
-and, for a step without a bindable call (pour or two-arm hold), which call is
-missing; such a plan stops before deployment. A placement keeps the region its
+inside such a part, such as an opened drawer, lands on the part's link. A
+two-arm pick becomes `simulation.coordinated_transport` to the object's next
+placement, or back where it started when the plan keeps holding it; a pour
+becomes `simulation.pour` from the held source's top opening into the
+receiver's, both measured from their meshes. `intent_lowering.json` in the run
+lists, per step, the calls it became, what they only approximate (such as
+hanging an object on a hook, set down on the hook's owner instead, a joint call
+that lets go of a part the plan keeps holding, a two-arm hold set back down, or
+a turn whose starting direction is unknown, left out) and, for a step with no
+call at all, why; such a plan stops before deployment. A placement keeps the region its
 plan states on the support: centred on it, near its centre, a third of it along
 the view's left-right or near-far axis, beside a located point, or farther from
 or closer to one than at the start. Pointing a part needs its starting direction, from the instruction or,

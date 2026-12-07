@@ -66,7 +66,8 @@ plan with a step that has no bindable call stops before deployment. Lowered
 placements may carry a region of their support, held moves continue from the
 last held pose, and pointed parts use per-object AxisAlign target axes. Press,
 hinge and slide steps bind to the operated link and joint of a generated
-articulated asset (`_articulated_parts.py`). Its
+articulated asset (`_articulated_parts.py`); two-arm holds and pours bind through
+`simulation.coordinated_transport` and `simulation.pour` from measured geometry. Its
 source graph stays unbound; bound graph/deployment have
 separate run-owned paths. Ambiguous
 references reject and failures retain stage artifacts. Native success and
