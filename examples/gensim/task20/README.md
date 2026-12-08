@@ -1,5 +1,9 @@
 # GenSim Task20 YAML migration candidates
 
+The [Task1171 / Franka stock-CLI sample](tasks/task1171/README.md) is an
+opt-in deployment with its own measured criteria. It does not replace the
+original acceptance guards on the 60 migration candidates below.
+
 This review suite covers tasks 1171 through 1190 on Franka, UR10, and Tianji.
 The deployments use the ordinary `embodichain run-task` configuration loader.
 They are intentionally outside the official task catalog. They do not use
