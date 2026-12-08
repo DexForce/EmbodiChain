@@ -68,6 +68,42 @@ ARX5 arms. Each is a configuration-defined Task Program on one fixed scene; see
 [the task family notes](configs/tasks/gensim/robotwin/README.md) for the
 task table, run commands and scope.
 
+## W1 V030 material-point tasks
+
+The four workbench tasks use the V030 body with CobotMagic V100 grippers,
+MuJoCo Warp, and two-way DexUni MPM. Task Program plans with existing Atomic
+Skills, dispatches at 60 Hz, and qualifies each episode with measured
+material outcomes. The workbench uses DemoStudio and shared area lights. Bread
+retains the textured loaf and board from `DexUniMpmDemoAssets`.
+
+| Task key | W1 deployment |
+| --- | --- |
+| `pour_rice` | `PourRice-DexforceW1V030-DexUni-v1` |
+| `cut_bread` | `CutBread-DexforceW1V030-DexUni-v1` |
+| `scoop_sand` | `ScoopSand-DexforceW1V030-DexUni-v1` |
+| `roll_dough` | `RollDough-DexforceW1V030-DexUni-v1` |
+
+```bash
+embodichain show-task pour_rice
+embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/pour_rice/task.w1_v030.yaml --headless
+```
+
+Each deployment selects its physical environment, W1 embodiment, Task
+Program, and evaluation graph from configuration. The shared embodiment
+selects the registered `DexforceW1` V030 bare-body preset and mounts two
+`CobotMagicV100Gripper` instances through `grippers`. This embodiment owns the
+gripper installation, drive calibration, and right-arm manipulation skill profile.
+Each task deployment owns its tools and tool-specific physics.
+The installed DexSim SDK provides the simulator and renderer.
+The workbench deployments use fixed OfflineRT on SDKs with unified rendering.
+EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.
+The bread, dough and sand tool URDFs resolve from the pinned `DexUniMpmTaskTools` demo archive.
+The rice cooker fixtures download from the DexSim asset server.
+
+An episode reset restores the native arena, joint-target interpolation, and
+material evidence. The cuttable loaf also restores its cohesive connections
+and damage.
+
 ## Task layout
 
 Tasks are organized by task family, optional subdomain, and task identity, not
