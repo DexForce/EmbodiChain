@@ -33,6 +33,8 @@ capture adapter in `lab/gs_world/gaussian.py`. After prepare, use
 GaussianRenderState provides per-call transforms and source-row attributes,
 GaussianViews routes camera rows to environments, and GaussianImages preserves
 channel lookup and view identities. Numeric SH color is asset-defined.
+`GaussianRigidBinding` maps body pose tensors keyed by UID and environment to
+renderer roots, applying fixed mounts with gradients to the body poses.
 Each render preserves the source clock and owns a distinct graph.
 Use `renderer.snapshot()` for a replayable Gaussian base within the same topology.
 Explicit root matrices support relative uniform scale and rigid visual offsets.

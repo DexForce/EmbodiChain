@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
-from . import PinholeViews
+from . import PinholeViews, StateFrame
 
 if TYPE_CHECKING:
     import torch
@@ -36,6 +36,7 @@ __all__ = [
     "GaussianInstanceValues",
     "GaussianRenderCapabilities",
     "GaussianRenderState",
+    "GaussianRigidBinding",
     "GaussianViews",
     "GaussianImages",
 ]
@@ -146,6 +147,81 @@ class GaussianRenderState:
     def __post_init__(self) -> None:
         object.__setattr__(self, "instances", MappingProxyType(dict(self.instances)))
         object.__setattr__(self, "visuals", MappingProxyType(dict(self.visuals)))
+
+
+class GaussianRigidBinding:
+    """Drive Gaussian renderer roots from named rigid bodies.
+
+    Bind the renderer's pose override targets to bodies in their respective
+    environments. Visible Gaussian assets outside this layout can participate
+    in the same capture through the backend's scene state.
+
+    Args:
+        layout: The renderer layout that controls the output row order.
+        body_uids: One body UID for each logical Gaussian root.
+        root_to_body: Optional fixed [4, 4] mounts mapping root coordinates
+            into body coordinates. Omitted mounts are identities.
+    """
+
+    def __init__(
+        self,
+        layout: GaussianRenderLayout,
+        body_uids: Mapping[GaussianTarget, str],
+        *,
+        root_to_body: Mapping[GaussianTarget, torch.Tensor] | None = None,
+    ) -> None:
+        import torch
+
+        roots = set(layout.roots)
+        if not roots or set(body_uids) != roots:
+            raise ValueError("Bind one rigid body UID per Gaussian renderer root")
+        mounts = {} if root_to_body is None else root_to_body
+        if set(mounts) - roots:
+            raise ValueError("Gaussian mounts must reference roots in the layout")
+        if any(not isinstance(uid, str) or not uid for uid in body_uids.values()):
+            raise ValueError("Expected nonempty rigid body UIDs")
+        if any(
+            not isinstance(mount, torch.Tensor)
+            or mount.shape != (4, 4)
+            or not mount.is_floating_point()
+            for mount in mounts.values()
+        ):
+            raise ValueError("Gaussian mounts must be floating-point [4, 4] tensors")
+        self._bindings = tuple(
+            (
+                (body_uids[root], root.env_id),
+                mounts[root].detach().clone() if root in mounts else None,
+            )
+            for root in layout.roots
+        )
+
+    def render_state(
+        self, frame: StateFrame[Mapping[tuple[str, int], torch.Tensor]]
+    ) -> StateFrame[GaussianRenderState]:
+        """Compose root-to-world transforms while retaining body pose gradients.
+
+        Args:
+            frame: Body-to-world [4, 4] tensors keyed by (body UID, environment
+                index). Matrices for the selected roots share device and dtype.
+
+        Returns:
+            Gaussian root poses in renderer layout order at the same source step.
+        """
+        import torch
+
+        poses = []
+        for key, mount in self._bindings:
+            pose = frame.value[key]
+            if (
+                not isinstance(pose, torch.Tensor)
+                or pose.shape != (4, 4)
+                or not pose.is_floating_point()
+            ):
+                raise ValueError(
+                    f"Expected a floating-point [4, 4] body pose for {key}"
+                )
+            poses.append(pose if mount is None else pose @ mount.to(pose))
+        return frame.with_value(GaussianRenderState(object_to_world=torch.stack(poses)))
 
 
 @dataclass(frozen=True, slots=True, eq=False)

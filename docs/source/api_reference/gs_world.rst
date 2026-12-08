@@ -87,6 +87,12 @@ numeric domain. Snapshots and instance overrides require a DexSim binding
 with Gaussian capture capabilities. Earlier structured bindings still accept
 rigid poses and point attributes.
 
+Use ``GaussianRigidBinding`` to drive selected Gaussian roots from rigid-body
+poses. Bind each logical root to a body UID and an optional fixed root-to-body
+transform. Pass a frame of body-to-world tensors keyed by ``(body_uid, env_id)``
+to ``render_state()`` and give the returned frame to ``renderer.render()``.
+This preserves the source frame identity and the gradient to the body pose.
+
 .. code-block:: python
 
    import torch
@@ -123,6 +129,7 @@ The intrinsics and extrinsics of each view remain explicit in GaussianViews.
    GaussianInstanceValues
    GaussianRenderCapabilities
    GaussianRenderState
+   GaussianRigidBinding
    GaussianViews
    GaussianImages
 
@@ -140,6 +147,9 @@ The intrinsics and extrinsics of each view remain explicit in GaussianViews.
 .. autoclass:: GaussianRenderCapabilities
 
 .. autoclass:: GaussianRenderState
+
+.. autoclass:: GaussianRigidBinding
+   :members: render_state
 
 .. autoclass:: GaussianViews
    :members: select

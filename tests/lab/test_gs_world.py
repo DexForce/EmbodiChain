@@ -26,6 +26,11 @@ import torch
 
 from embodichain.lab.gs_world import FieldDecoder, PinholeViews, StateFrame
 from embodichain.lab.gs_world.gaussian import GaussianRenderer
+from embodichain.lab.gs_world.gaussian_types import (
+    GaussianRenderLayout,
+    GaussianRigidBinding,
+    GaussianTarget,
+)
 
 pytestmark = pytest.mark.no_sim
 
@@ -47,6 +52,58 @@ def test_decoder_preserves_source_clock_and_selects_only_requested_fields():
     assert projected.value == {"position": 2.0}
     with pytest.raises(KeyError):
         decoder.decode(first, ["hidden"])
+
+
+def test_rigid_gaussian_binding_uses_ordered_environment_poses_and_fixed_mount():
+    root0 = GaussianTarget("ball_visual", 0)
+    root1 = GaussianTarget("ball_visual", 1)
+    layout = GaussianRenderLayout((root1, root0), (), (), ("rgb",))
+    mount = torch.eye(4)
+    mount[0, 3] = 0.5
+    binding = GaussianRigidBinding(
+        layout, {root0: "ball", root1: "ball"}, root_to_body={root1: mount}
+    )
+    mount[0, 3] = 2.0
+    body0 = torch.eye(4)
+    body0[0, 3] = 1.0
+    body1 = torch.tensor(
+        [
+            [0.0, -1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 2.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    frame = StateFrame(
+        "prediction",
+        4,
+        0.2,
+        {("ball", 0): body0.requires_grad_(), ("ball", 1): body1.requires_grad_()},
+    )
+
+    state = binding.render_state(frame)
+    assert (state.stream, state.step, state.time_s) == ("prediction", 4, 0.2)
+    poses = state.value.object_to_world
+    expected = body1.detach().clone()
+    expected[1, 3] = 2.5  # The rotated local +X mount shifts the world +Y position.
+    torch.testing.assert_close(poses[0], expected)
+    torch.testing.assert_close(poses[1], body0.detach())
+
+    (poses[0, 1, 3] + 2.0 * poses[1, 0, 3]).backward()
+    assert body0.grad[0, 3].item() == 2.0
+    assert body1.grad[1, 3].item() == 1.0
+    assert body1.grad[1, 0].item() == 0.5
+
+
+def test_rigid_gaussian_binding_requires_selected_roots_and_environment_keys():
+    root = GaussianTarget("ball_visual", 1)
+    layout = GaussianRenderLayout((root,), (), (), ("rgb",))
+    with pytest.raises(ValueError, match="one rigid body UID per"):
+        GaussianRigidBinding(layout, {})
+    binding = GaussianRigidBinding(layout, {root: "ball"})
+    frame = StateFrame("prediction", 0, 0.0, {("ball", 0): torch.eye(4)})
+    with pytest.raises(KeyError):
+        binding.render_state(frame)
 
 
 def test_gaussian_render_preserves_input_gradients_and_frame_identity(monkeypatch):
