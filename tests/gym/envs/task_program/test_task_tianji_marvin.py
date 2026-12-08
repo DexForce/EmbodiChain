@@ -59,7 +59,7 @@ from embodichain.extensions.robots import TianjiMarvinCfg
 
 _CONFIGS = (
     Path(__file__).parents[4]
-    / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _DEPLOYMENTS = (
     ("repeated_pick_place", "TaskProgramRepeatedPickPlace-TianjiMarvin-v1", 6),

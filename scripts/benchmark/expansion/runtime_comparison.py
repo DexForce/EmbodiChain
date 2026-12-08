@@ -206,8 +206,7 @@ def main() -> None:
     root = a.root.resolve()
     sys.path[:0] = [
         str(root),
-        str(root / "embodichain/extensions/tasks"),
-        str(root / "embodichain/extensions/robots"),
+        str(root / "extensions/src"),
     ]
     import torch
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -217,13 +216,14 @@ def main() -> None:
         execute_init_hooks,
     )
     from embodichain.lab.sim import SimulationManager
+    from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
     from embodichain.lab.expansion.program import collect_program_batch
 
     torch.set_num_threads(1)
-    path = (
-        root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+    path = resolve_config_path(
+        "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
+        base_dir=root,
     )
     discover_task_packages()
     execute_init_hooks()

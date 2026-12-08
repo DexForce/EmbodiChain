@@ -121,7 +121,7 @@ def main() -> None:
 
         source = (
             root
-            / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.cobotmagic.yaml"
+            / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.cobotmagic.yaml"
         )
         config = load_config(source)
         config.update(
@@ -232,7 +232,7 @@ def main() -> None:
             "embodiment": {
                 "component": str(
                     root
-                    / "embodichain/extensions/tasks/configs/components/embodiments/cobotmagic.yaml"
+                    / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/cobotmagic.yaml"
                 )
             },
             "device": "cuda:0",

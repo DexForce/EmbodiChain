@@ -14,8 +14,14 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
+from __future__ import annotations
+
 import os
 import sys
+from pkgutil import extend_path as _extend_path
+
+# The optional extension distribution can live in another import directory.
+__path__ = _extend_path(__path__, __name__)
 
 embodichain_dir = os.path.dirname(__file__)
 

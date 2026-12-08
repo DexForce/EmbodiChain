@@ -39,7 +39,7 @@ def _probe(output: Path) -> None:
     root = Path(__file__).resolve().parents[3]
     fixture = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/acceptance/scene_first"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/workspace_pose_pick_place/acceptance/scene_first"
     )
     cfg = yaml.safe_load((fixture / "expansion.yaml").read_text())
     cfg["engine"].update(

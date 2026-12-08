@@ -53,17 +53,19 @@ from embodichain.lab.gym.utils.composition import resolve_gym_components
 _REPOSITORY_ROOT = Path(__file__).parents[3]
 _CUBE_GYM_CONFIG_PATH = (
     _REPOSITORY_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
 )
 _CUBE_TASK_PROGRAM_DIR = _CUBE_GYM_CONFIG_PATH.parent / "task_program"
 _CUBE_INTEGRATION_PATH = _CUBE_TASK_PROGRAM_DIR / "integration.yaml"
 _CUBE_ENVIRONMENT_PATH = _CUBE_GYM_CONFIG_PATH.parent / "envs/default.yaml"
-_COMPONENT_ROOT = _REPOSITORY_ROOT / "embodichain/extensions/tasks/configs/components"
+_COMPONENT_ROOT = (
+    _REPOSITORY_ROOT / "extensions/src/embodichain/extensions/tasks/configs/components"
+)
 _CUBE_POLICY_PATH = _COMPONENT_ROOT / "execution_policies/trajectory_open_loop.yaml"
 _CUBE_EMBODIMENT_PATH = _COMPONENT_ROOT / "embodiments/ur5_dh_pgi_140_80.yaml"
 _TABLEWARE_CONFIG_ROOT = (
     _REPOSITORY_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware"
 )
 CUBE_ROBOT_PROFILE_ID = "ur5_dh_pgi_140_80"
 CUBE_SCENE_REGISTRY_ID = "task_program_repeated_pick_place"
@@ -94,7 +96,7 @@ def test_gaussian_task_backgrounds_allow_replication_with_original_coordinates(
     monkeypatch.setattr("embodichain.data.get_data_path", resolve)
     path = (
         _REPOSITORY_ROOT
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place"
         / f"task.{scene}.yaml"
     )
     raw = load_config(path)
@@ -1668,7 +1670,9 @@ class TestConfigToCfgFromFile:
             "execution_policy": _CUBE_POLICY_PATH,
         }
         for field, target in references.items():
-            reference = target.relative_to(_REPOSITORY_ROOT).as_posix()
+            reference = target.relative_to(
+                _REPOSITORY_ROOT / "extensions/src"
+            ).as_posix()
             shadow = cwd / reference
             shadow.parent.mkdir(parents=True, exist_ok=True)
             shadow.write_text("shadow: true\n")

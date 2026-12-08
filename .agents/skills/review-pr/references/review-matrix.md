@@ -212,7 +212,7 @@ tests. Run GPU/distributed tests serially and only when justified.
 
 ## Official tasks and configuration packages
 
-**Paths:** `embodichain/extensions/tasks/**` and reusable task components.
+**Paths:** `extensions/src/embodichain/extensions/tasks/**` and reusable task components.
 
 Check:
 

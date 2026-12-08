@@ -86,8 +86,8 @@ topics:
   - embodichain/lab/gym/envs/managers/observation_types.py
   - embodichain/lab/gym/envs/demo.py
   - embodichain/lab/gym/utils/profiler.py
-  - embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/
-  watch_paths: [embodichain/lab/gym/utils/, embodichain/lab/gym/envs/task_program/, embodichain/cli/, embodichain/extensions/tasks/,
+  - extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/
+  watch_paths: [embodichain/lab/gym/utils/, embodichain/lab/gym/envs/task_program/, embodichain/cli/, extensions/src/embodichain/extensions/tasks/,
     tests/gym/envs/, embodichain/lab/evaluation/, tests/lab/evaluation/, tests/lab/scripts/test_evaluate_task_objective.py]
   related_topics: [simulation-system, manager-functor, sim-visualization, task-programs, data-pipeline]
   status: active
@@ -162,7 +162,7 @@ topics:
   - embodichain/lab/sim/utility/gripper_geometry.py
   - embodichain/cli/list_robot.py
   - embodichain/lab/scripts/preview_robot.py
-  - embodichain/extensions/robots/
+  - extensions/src/embodichain/extensions/robots/
   - embodichain/lab/sim/cfg/
   - embodichain/lab/gym/envs/embodied_env.py
   watch_paths: [tests/sim/robots/, tests/test_robot_registry.py, tests/cli/test_list_robot.py, tests/lab/scripts/test_preview_robot.py,
@@ -178,7 +178,7 @@ topics:
   source_of_truth:
   - embodichain/lab/sim/sensors/base_sensor.py
   - embodichain/lab/sim/sensors/registry.py
-  - embodichain/extensions/sensors/vlp16.py
+  - extensions/src/embodichain/extensions/sensors/vlp16.py
   - embodichain/lab/sim/sensors/context.py
   - embodichain/lab/sim/sensors/camera.py
   - embodichain/lab/sim/sensors/stereo.py
@@ -192,7 +192,7 @@ topics:
   - embodichain/lab/sim/evidence.py
   - embodichain/lab/sim/sensors/contact/_warp/scatter.py
   - embodichain/compute/image/
-  watch_paths: [embodichain/lab/sim/sensors/, embodichain/extensions/sensors/, tests/sim/sensors/, examples/sim/sensors/external_joint_encoder/]
+  watch_paths: [embodichain/lab/sim/sensors/, extensions/src/embodichain/extensions/sensors/, tests/sim/sensors/, examples/sim/sensors/external_joint_encoder/]
   related_topics: [simulation-system, robot-system, env-framework, sim-visualization]
   status: active
 - id: sim-visualization
@@ -255,9 +255,9 @@ topics:
   source_of_truth:
   - embodichain/lab/sim/motion/planners/base_planner.py
   - embodichain/lab/sim/motion/motion_generator.py
-  - embodichain/extensions/models/policy/nmg.py
-  - embodichain/extensions/models/policy/_nmg_exported.py
-  - embodichain/extensions/models/policy/_nmg_observation.py
+  - extensions/src/embodichain/extensions/models/policy/nmg.py
+  - extensions/src/embodichain/extensions/models/policy/_nmg_exported.py
+  - extensions/src/embodichain/extensions/models/policy/_nmg_observation.py
   - embodichain/lab/sim/motion/ik.py
   - embodichain/lab/sim/motion/_cartesian.py
   - embodichain/lab/sim/motion/limits.py
@@ -266,7 +266,7 @@ topics:
   - embodichain/lab/sim/affordance/grasp/
   - embodichain/cli/affordance.py
   - embodichain/lab/scripts/label_grasps.py
-  - embodichain/extensions/benchmarks/motion_generation/
+  - extensions/src/embodichain/extensions/benchmarks/motion_generation/
   - embodichain/cli/benchmark.py
   - embodichain/lab/sim/motion/execution.py
   - embodichain/lab/sim/motion/planners/utils.py
@@ -351,18 +351,18 @@ topics:
     WorldParticleModel, WorldParticleProvider, learning/worldparticle, 官方训练精度对比]
   paths: [topics/neural-dynamics/neural-dynamics.md]
   source_of_truth:
-  - embodichain/extensions/models/dynamics/nerd/
-  - embodichain/extensions/solvers/physics/nerd/
+  - extensions/src/embodichain/extensions/models/dynamics/nerd/
+  - extensions/src/embodichain/extensions/solvers/physics/nerd/
   - examples/learning/nerd/__main__.py
   - examples/learning/nerd/_resources.py
   - examples/learning/nerd/_support/
   - examples/learning/nerd/configs/
-  - embodichain/extensions/models/dynamics/rigidformer/
+  - extensions/src/embodichain/extensions/models/dynamics/rigidformer/
   - examples/learning/rigidformer/
-  - embodichain/extensions/models/dynamics/worldparticle/
-  - embodichain/extensions/solvers/physics/worldparticle/
+  - extensions/src/embodichain/extensions/models/dynamics/worldparticle/
+  - extensions/src/embodichain/extensions/solvers/physics/worldparticle/
   - examples/learning/worldparticle/
-  watch_paths: [embodichain/extensions/models/, examples/learning/nerd/, docs/source/resources/models/neural_dynamics/, docs/source/guides/neural_dynamics.md, docs/source/api_reference/model_catalogs.rst,
+  watch_paths: [extensions/src/embodichain/extensions/models/, examples/learning/nerd/, docs/source/resources/models/neural_dynamics/, docs/source/guides/neural_dynamics.md, docs/source/api_reference/model_catalogs.rst,
     docs/source/api_reference/model_rigidformer.rst]
   related_topics: [supervised-learning, robot-world-model, learning-layers, data-pipeline, data-assets]
   status: active
@@ -415,7 +415,7 @@ topics:
   - embodichain/learning/rl/policies/
   - embodichain/learning/rl/experimental/
   - embodichain/learning/models/
-  - embodichain/extensions/tasks/configs/tasks/
+  - extensions/src/embodichain/extensions/tasks/configs/tasks/
   - examples/learning/sharpa_inhand/
   - examples/learning/wuji_inhand/
   watch_paths: [embodichain/learning/rl/, tests/learning/, examples/learning/sharpa_inhand/,
@@ -433,7 +433,7 @@ topics:
   - embodichain/lab/gym/envs/differentiable_env.py
   - embodichain/lab/sim/cfg/simulation.py
   - embodichain/lab/sim/diff/
-  - embodichain/extensions/tasks/special/franka_reach_apg.py
+  - extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py
   related_topics: [env-framework, rl-learning]
   status: active
 - id: configclass-pattern
@@ -513,11 +513,11 @@ topics:
   - embodichain/lab/task_program/integrations/invocation_policy.py
   - embodichain/lab/task_program/integrations/composition.py
   - embodichain/lab/task_program/integrations/_configured_composition.py
-  - .agents/skills/add-task-program/scripts/inspect_deployment.py
+  - embodichain/cli/task_program.py
   - embodichain/lab/gym/envs/task_program/
   - embodichain/agents/mllm/task_program.py
-  watch_paths: [embodichain/extensions/tasks/configs/components/embodiments/, embodichain/extensions/tasks/configs/components/execution_policies/,
-    embodichain/extensions/tasks/configs/components/expansion_policies/, embodichain/extensions/tasks/configs/tasks/manipulation/,
+  watch_paths: [extensions/src/embodichain/extensions/tasks/configs/components/embodiments/, extensions/src/embodichain/extensions/tasks/configs/components/execution_policies/,
+    extensions/src/embodichain/extensions/tasks/configs/components/expansion_policies/, extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/,
     tests/lab/task_program/]
   related_topics: [atomic-actions, env-framework, simulation-system, motion-planning, sensor-system, data-pipeline]
   status: active
@@ -614,12 +614,12 @@ topics:
   paths: [topics/assembly-assets/assembly-assets.md]
   source_of_truth:
   - embodichain/toolkits/assembly/
-  - embodichain/extensions/benchmarks/assembly/
-  - embodichain/extensions/tasks/manipulation/assembly/
-  - embodichain/extensions/tasks/configs/tasks/manipulation/assembly/
+  - extensions/src/embodichain/extensions/benchmarks/assembly/
+  - extensions/src/embodichain/extensions/tasks/manipulation/assembly/
+  - extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/assembly/
   watch_paths: [embodichain/toolkits/assembly/,
-    embodichain/extensions/benchmarks/assembly/,
-    embodichain/extensions/tasks/manipulation/assembly/,
+    extensions/src/embodichain/extensions/benchmarks/assembly/,
+    extensions/src/embodichain/extensions/tasks/manipulation/assembly/,
     examples/sim/assembly/, scripts/benchmark/assembly/, tests/toolkits/assembly/,
     tests/sim/assembly/, tests/benchmark/assembly/]
   related_topics: [gen-sim, data-assets, simulation-system, env-framework, rl-learning]
@@ -636,7 +636,7 @@ topics:
   - embodichain/data/dataset.py
   - embodichain/data/_references.py
   - embodichain/data/_asset_registry.py
-  - embodichain/extensions/robots/_asset_catalog.py
+  - extensions/src/embodichain/extensions/robots/_asset_catalog.py
   - embodichain/data/constants.py
   - embodichain/data/download.py
   - embodichain/data/__init__.py
@@ -650,7 +650,7 @@ topics:
   - embodichain/data/default_materials.py
   - embodichain/data/default_materials.json
   - embodichain/_material_catalog.py
-  watch_paths: [embodichain/data/, embodichain/extensions/robots/, embodichain/cli/main.py, tests/data/]
+  watch_paths: [embodichain/data/, extensions/src/embodichain/extensions/robots/, embodichain/cli/main.py, tests/data/]
   related_topics: [gen-sim, robot-system, data-pipeline]
   status: active
 - id: data-pipeline
@@ -746,7 +746,7 @@ topics:
   source_of_truth:
   - embodichain/learning/sl/
   - embodichain/cli/main.py
-  - embodichain/extensions/models/policy/act/
+  - extensions/src/embodichain/extensions/models/policy/act/
   - examples/learning/act/
   watch_paths: [tests/learning/sl/, tests/models/policy/]
   related_topics: [learning-layers, data-pipeline, rl-learning, neural-dynamics, robot-world-model]
@@ -758,12 +758,12 @@ topics:
     replay_supervised_batch, learning/rwm]
   paths: [topics/robot-world-model/robot-world-model.md]
   source_of_truth:
-  - embodichain/extensions/models/dynamics/rwm/
+  - extensions/src/embodichain/extensions/models/dynamics/rwm/
   - examples/learning/rwm/
   - examples/learning/motion_tracking/
   - embodichain/learning/dynamics/schedule.py
-  - embodichain/extensions/models/policy/motion_tracking.py
-  - embodichain/extensions/tasks/locomotion/tracking/motion_model.py
+  - extensions/src/embodichain/extensions/models/policy/motion_tracking.py
+  - extensions/src/embodichain/extensions/tasks/locomotion/tracking/motion_model.py
   watch_paths: [tests/models/dynamics/rwm/, embodichain/learning/dynamics/, tests/learning/test_online_schedule.py,
     tests/gym/envs/tasks/test_motion_model.py, docs/source/resources/models/neural_dynamics/rwm.md,
     docs/source/api_reference/rwm.rst]
@@ -777,7 +777,7 @@ topics:
     OGBenchCubeDexUni-v0, learning/lewm/cube]
   paths: [topics/visual-world-model/visual-world-model.md]
   source_of_truth:
-  - embodichain/extensions/models/dynamics/lewm/
+  - extensions/src/embodichain/extensions/models/dynamics/lewm/
   - examples/learning/lewm/
   watch_paths: [docs/source/api_reference/lewm.rst]
   related_topics: [supervised-learning, data-pipeline, robot-world-model, env-framework]

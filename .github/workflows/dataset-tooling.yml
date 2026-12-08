@@ -16,7 +16,7 @@ on:
       - 'tests/data_pipeline/**'
       - 'tests/test_lerobot_compatibility.py'
       - 'tests/models/policy/**'
-      - 'embodichain/extensions/models/policy/act/**'
+      - 'extensions/src/embodichain/extensions/models/policy/act/**'
       - 'examples/learning/act/**'
       - 'tests/gym/envs/managers/**'
       - 'embodichain/lab/scripts/preview_lerobot_data.py'
@@ -95,12 +95,14 @@ jobs:
           dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$profile.in")"
           python -m pip install uv==0.12.5
           uv venv --python "$python_version" /tmp/lerobot-compat
+          extension_project="$(mktemp -d)/embodichain-extensions"
+          /tmp/lerobot-compat/bin/python scripts/stage_extensions.py "$extension_project" --editable
           uv pip install --python /tmp/lerobot-compat/bin/python \
             --torch-backend cpu --index-strategy unsafe-best-match \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --allow-insecure-host pyp.open3dv.site:2345 \
-            -e . pytest "$dexsim_wheel" \
+            -e . -e "$extension_project" pytest "$dexsim_wheel" \
             'torch==${{ matrix.torch }}' \
             'torchvision==${{ matrix.torchvision }}' \
             'torchcodec==${{ matrix.torchcodec }}' \

@@ -105,7 +105,7 @@ that data was saved.
 ## 3. Download and change the program
 
 Download the
-{download}`original program <../../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`
+{download}`original program <../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`
 and save it as **`program.yaml`** in your working directory. Change:
 
 1. `program.repeat.count` from `3` to `2`.

@@ -4,8 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 profile=${1:?Usage: docker/lock.sh py311|py312|blender311}
 case "$profile" in
-  py311) python_version=3.11; extras=(pyproject.toml --extra gensim --extra policy-deploy) ;;
-  py312) python_version=3.12; extras=(pyproject.toml --extra gensim --extra policy-deploy) ;;
+  py311|py312)
+    python_version="3.${profile#py3}"
+    # The profiles pin ONNX Runtime. Resolve extension dependencies from the checkout.
+    extras=(pyproject.toml packaging/extensions/requirements.txt --extra gensim --extra mcp)
+    ;;
   blender311) python_version=3.11; extras=() ;;
   *) echo "Unknown profile: $profile" >&2; exit 2 ;;
 esac

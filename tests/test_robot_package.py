@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""The main wheel stages official robot presets and core dual-arm composition."""
+"""Stage optional robot presets alongside the core robot runtime."""
 
 from __future__ import annotations
 
@@ -22,9 +22,12 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
 from setuptools import Distribution
 from setuptools.command.build_py import build_py
+from setuptools.config.pyprojecttoml import apply_configuration
 
+from scripts.stage_extensions import stage_extensions
 from setup import get_package_data, get_packages
 
 
@@ -51,12 +54,12 @@ class CoreProbe(importlib.abc.MetaPathFinder):
         if fullname == 'embodichain.lab.sim':
             assert Path(sys.modules['embodichain'].__file__) == root / 'embodichain/__init__.py'
             robot = sys.modules['embodichain.extensions.robots']
-            assert Path(robot.__file__) == root / 'embodichain/extensions/robots/__init__.py'
+            assert Path(robot.__file__) == root / 'extensions/src/embodichain/extensions/robots/__init__.py'
             raise CoreDiscovered
 
 sys.meta_path.insert(0, CoreProbe())
 try:
-    runpy.run_path(str(root / 'embodichain/extensions/robots/dexforce/w1/cfg.py'), run_name='__main__')
+    runpy.run_path(str(root / 'extensions/src/embodichain/extensions/robots/dexforce/w1/cfg.py'), run_name='__main__')
 except CoreDiscovered:
     pass
 else:
@@ -72,18 +75,13 @@ else:
     assert result.returncode == 0, result.stderr
 
 
-def test_main_distribution_stages_robot_package_without_legacy_modules(tmp_path):
+def test_distributions_stage_robot_packages_without_legacy_modules(tmp_path: Path):
+    output = tmp_path / "lib"
     packages = [
         name
         for name in get_packages()
-        if name in {"embodichain", "embodichain.extensions"}
-        or name.startswith(
-            (
-                "embodichain.extensions.robots",
-                "embodichain.lab.sim.robots",
-                "embodichain.data",
-            )
-        )
+        if name == "embodichain"
+        or name.startswith(("embodichain.lab.sim.robots", "embodichain.data"))
     ]
     distribution = Distribution(
         {
@@ -94,10 +92,21 @@ def test_main_distribution_stages_robot_package_without_legacy_modules(tmp_path)
         }
     )
     command = build_py(distribution)
-    command.build_lib = str(tmp_path / "lib")
+    command.build_lib = str(output)
     command.ensure_finalized()
     command.run()
-    output = Path(command.build_lib)
+
+    source = tmp_path / "extensions"
+    stage_extensions(source)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(source)
+        extensions = apply_configuration(
+            Distribution({"script_name": "setup.py"}), "pyproject.toml"
+        )
+        command = build_py(extensions)
+        command.build_lib = str(output)
+        command.ensure_finalized()
+        command.run()
 
     for relative in (
         "embodichain/extensions/robots/__init__.py",

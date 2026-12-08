@@ -18,18 +18,25 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec as _find_spec
+
+from . import locomotion_assets, robot_assets, so101_assets, w1_assets
 from .materials import *
 from .demo_assets import *
 from .obj_assets import *
-from .w1_assets import *
-from .robot_assets import *
 from .scene_assets import *
 from .solver_assets import *
 from .planner_assets import *
-
-from .locomotion_assets import *
 from .task_assets import *
-from .so101_assets import *
-
-
 from .rl_assets import *
+
+# Legacy robot aliases resolve into the optional distribution. Core datasets
+# in the same modules are available in either installation.
+_extension_spec = _find_spec("embodichain.extensions")
+_official_extensions_available = (
+    _extension_spec is not None and _extension_spec.origin is not None
+)
+for _module in (w1_assets, robot_assets, locomotion_assets, so101_assets):
+    for _name in _module.__all__:
+        if _official_extensions_available or _name in vars(_module):
+            globals()[_name] = getattr(_module, _name)

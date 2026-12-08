@@ -539,10 +539,11 @@ def build_feasibility_host(
     )
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
+    from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
     from .simulation.feasibility_geometry import collision_bodies_from_simulation
 
-    deployment = Path(config_directory) / adapter["deployment"]
+    deployment = resolve_config_path(adapter["deployment"], base_dir=config_directory)
     deployment_data = load_config(deployment)
     environment_id = deployment_data["id"]
     program_override = (

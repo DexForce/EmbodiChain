@@ -27,7 +27,8 @@ from embodichain.cli import _task_catalog as catalog
 from embodichain.cli.show_task import main as show_task
 
 _CONFIG_ROOT = (
-    Path(__file__).resolve().parents[1] / "embodichain/extensions/tasks/configs/tasks"
+    Path(__file__).resolve().parents[1]
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks"
 )
 _TASK_PATHS = (
     "locomotion/velocity/g1_flat",

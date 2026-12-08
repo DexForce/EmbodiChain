@@ -84,7 +84,9 @@ def test_contract_dimensions_and_action_mapping(
 
 
 def test_contract_package_has_no_backend_imports():
-    root = Path("embodichain/extensions/tasks/locomotion/velocity/contracts")
+    root = Path(
+        "extensions/src/embodichain/extensions/tasks/locomotion/velocity/contracts"
+    )
     forbidden = ("embodichain.lab", "dexsim")
     imports: set[str] = set()
     for path in root.rglob("*.py"):
@@ -192,7 +194,7 @@ def test_unitree_deployments_preserve_task_physics(
     monkeypatch.setattr(sim_cfg, "get_data_path", lambda value: value)
     name = "env.yaml" if backend == "default" else "env.newton.yaml"
     path = Path(
-        f"embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{robot}_flat/{name}"
+        f"extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{robot}_flat/{name}"
     )
     config = config_to_cfg(
         load_config(str(path)),
@@ -250,7 +252,7 @@ def test_locomotion_env_preserves_ordered_unbounded_joint_actions(
     filename = "env.yaml" if backend == "default" else "env.newton.yaml"
     path = (
         Path(
-            f"embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{robot}_flat"
+            f"extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{robot}_flat"
         )
         / filename
     )
@@ -321,7 +323,9 @@ def test_locomotion_keeps_explicit_robot_overrides(
     monkeypatch.setattr(sim_cfg, "get_data_path", lambda value: value)
     filename = "env.yaml" if backend == "default" else "env.newton.yaml"
     path = (
-        Path("embodichain/extensions/tasks/configs/tasks/locomotion/velocity/go2_flat")
+        Path(
+            "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/go2_flat"
+        )
         / filename
     )
     raw = load_config(path)

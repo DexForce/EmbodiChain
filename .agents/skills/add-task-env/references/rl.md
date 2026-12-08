@@ -67,7 +67,7 @@ standard examples.
 Keep the task entry point flat:
 
 ```text
-embodichain/extensions/tasks/<category_path>/<task_name>.py
+extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py
 ```
 
 Register the factory with `@register_learning_env` and implement the

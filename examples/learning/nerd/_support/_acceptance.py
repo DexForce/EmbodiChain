@@ -41,7 +41,12 @@ import time
 from typing import Any
 
 _PREVIOUS_MODELS_ROOT = Path("extensions/embodichain_models")
+_EXTENSION_SOURCE_ROOT = Path("extensions/src")
 _EXTENSION_LAYOUTS = (
+    (
+        _EXTENSION_SOURCE_ROOT / "embodichain/extensions/models/dynamics/nerd",
+        "embodichain.extensions.models.dynamics.nerd",
+    ),
     (
         Path("embodichain/extensions/models/dynamics/nerd"),
         "embodichain.extensions.models.dynamics.nerd",
@@ -98,8 +103,11 @@ def _source_paths(source: Path) -> list[str]:
     """Keep each independent worker's imports bound to its requested source."""
     paths = [str(source)]
     layout = _extension_layout(source)
-    if layout is not None and layout[0].is_relative_to(_PREVIOUS_MODELS_ROOT):
-        paths.insert(0, str(source / _PREVIOUS_MODELS_ROOT))
+    if layout is not None:
+        for root in (_EXTENSION_SOURCE_ROOT, _PREVIOUS_MODELS_ROOT):
+            if layout[0].is_relative_to(root):
+                paths.insert(0, str(source / root))
+                break
     return paths
 
 

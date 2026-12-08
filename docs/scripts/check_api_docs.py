@@ -124,7 +124,13 @@ class CheckResult:
         return not self.missing
 
 
-DEFAULT_PACKAGE_ROOTS = (PackageRoot("embodichain", REPO_ROOT / "embodichain"),)
+DEFAULT_PACKAGE_ROOTS = (
+    PackageRoot("embodichain", REPO_ROOT / "embodichain"),
+    PackageRoot(
+        "embodichain.extensions",
+        REPO_ROOT / "extensions/src/embodichain/extensions",
+    ),
+)
 
 
 def _module_scope_statements(node: ast.AST) -> Iterator[ast.stmt]:

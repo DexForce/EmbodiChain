@@ -60,7 +60,7 @@ assert 'embodichain.extensions.tasks.embodichain.extensions.tasks' not in sys.mo
             "-c",
             script,
             str(foreign / "__init__.py"),
-            str(root / "embodichain/extensions/tasks/configs"),
+            str(root / "extensions/src/embodichain/extensions/tasks/configs"),
         ],
         cwd=root,
         text=True,
@@ -72,7 +72,7 @@ assert 'embodichain.extensions.tasks.embodichain.extensions.tasks' not in sys.mo
                 [
                     str(root),
                     str(root / "extensions"),
-                    str(root / "embodichain/extensions/tasks"),
+                    str(root / "extensions/src/embodichain/extensions/tasks"),
                     os.environ.get("PYTHONPATH", ""),
                 ]
             ),
@@ -89,7 +89,7 @@ def write(path: Path, value: dict) -> None:
 def test_pick_place_catalog_groups_tasks_and_preserves_deployment_lookups() -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/tasks"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks"
     )
     tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
     task = catalog._select_task(
@@ -372,7 +372,7 @@ def test_runtime_only_and_registered_capabilities_are_preserved(
 def test_official_catalogs_resolve_real_deployments() -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/tasks"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks"
     )
     tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
     pick = catalog._select_task(tasks, "repeated_pick_place")
@@ -405,7 +405,7 @@ def test_official_catalogs_resolve_real_deployments() -> None:
 def test_official_dexuni_deployments_resolve_to_the_selected_solver() -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/tasks"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks"
     )
     tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
     ppo_tasks = {
@@ -459,7 +459,7 @@ def test_official_dexuni_deployments_resolve_to_the_selected_solver() -> None:
 def test_official_portfolio_keeps_deployment_purposes_and_evidence_separate() -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/tasks"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks"
     )
     tasks = catalog._load_catalog({"embodichain.extensions.tasks": root})
     assert all(
@@ -635,7 +635,7 @@ def test_carton_source_and_ordinary_rgbd_deployments_without_loading_assets(
 ) -> None:
     root = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/tasks"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks"
     )
 
     def forbidden(*args):

@@ -217,7 +217,19 @@ def test_package_install_uses_explicit_public_index_and_private_sources(
 ) -> None:
     steps = _load_workflow(workflow_name)["jobs"][job_name]["steps"]
     install = next(step for step in steps if step.get("name") == step_name)
-    commands = install["run"].split("pip install")[1:]
+    script = install["run"].replace("\\\n", " ")
+    commands = [
+        line.lstrip()
+        for line in script.splitlines()
+        if line.lstrip().startswith(
+            (
+                "pip install ",
+                "python -m pip --isolated install ",
+                "python scripts/install_dev.py ",
+                '"${install[@]}" ',
+            )
+        )
+    ]
 
     # Each invocation must override any mirror inherited from the runner image.
     assert commands
@@ -225,6 +237,7 @@ def test_package_install_uses_explicit_public_index_and_private_sources(
     package_install = next(
         command for command in commands if "--extra-index-url" in command
     )
+    assert "python scripts/install_dev.py" in script
     assert "--extra-index-url http://pyp.open3dv.site:2345/simple/" in package_install
     assert "--trusted-host pyp.open3dv.site" in package_install
     assert "--extra-index-url https://download.blender.org/pypi/" in package_install
@@ -393,14 +406,17 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         "missing_sensors",
         "missing_solvers",
         "missing_entry_point",
+        "missing_task_mesh",
         "wrong_entry_point_group",
         "missing_asset_entry_point",
         "retired_robot_module",
         "foreign_package",
         "bytecode",
+        "extensions_in_core",
+        "required_extensions",
     ],
 )
-def test_release_guard_validates_bundled_runtime_packages(
+def test_release_guard_validates_core_and_extension_wheels(
     tmp_path: Path, invalid_contents: str | None
 ) -> None:
     """Execute the release guard against wheels, including invalid artifacts."""
@@ -412,9 +428,13 @@ def test_release_guard_validates_bundled_runtime_packages(
     version = "0.1.0"
     (tmp_path / "VERSION").write_text(version)
     task_config = "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/env.yaml"
-    source = tmp_path / task_config
+    source = tmp_path / "extensions/src" / task_config
     source.parent.mkdir(parents=True)
     source.write_text("physics: default\n")
+    mesh_source = source.parent / "boundaries/cup.obj"
+    mesh_source.parent.mkdir()
+    mesh_source.write_text("v 0 0 0\n")
+    task_mesh = mesh_source.relative_to(tmp_path / "extensions/src").as_posix()
     entry_points = (
         "[embodichain.tasks]\nofficial_tasks = embodichain.extensions.tasks\n\n"
         "[embodichain.robots]\nofficial = embodichain.extensions.robots._catalog:ROBOT_CONFIGS\n"
@@ -430,25 +450,44 @@ def test_release_guard_validates_bundled_runtime_packages(
         entry_points = entry_points.replace("[embodichain.robots]", "[other.robots]")
     elif invalid_contents == "missing_asset_entry_point":
         entry_points = entry_points.split("[embodichain.assets]", 1)[0]
-    members = {
+    core_info = f"embodichain-{version}.dist-info"
+    extension_info = f"embodichain_extensions-{version}.dist-info"
+    core_metadata = [f"Version: {version}"]
+    for extra in ("extensions", "policy-deploy", "rigidformer"):
+        core_metadata.append(f"Provides-Extra: {extra}")
+        requirement = "embodichain-extensions"
+        if invalid_contents != "required_extensions" or extra != "extensions":
+            requirement += f'; extra == "{extra}"'
+        core_metadata.append(f"Requires-Dist: {requirement}")
+    core_members = {
         "embodichain/VERSION": version,
         "embodichain/gen_sim/asset_engine/configs/gen_config.json": "{}",
+        "embodichain/data/_asset_registry.py": "",
+        f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
+        f"{core_info}/METADATA": "\n".join(core_metadata) + "\n",
+        f"{core_info}/entry_points.txt": (
+            "[console_scripts]\nembodichain = embodichain.__main__:main\n"
+        ),
+    }
+    members = {
         "embodichain/extensions/__init__.py": "",
         "embodichain/extensions/solvers/__init__.py": "",
         "embodichain/extensions/sensors/__init__.py": "",
         "embodichain/extensions/tasks/__init__.py": "",
         task_config: source.read_text(),
+        task_mesh: mesh_source.read_text(),
         "embodichain/extensions/robots/__init__.py": "",
         "embodichain/extensions/robots/_catalog.py": "ROBOT_CONFIGS = {}\n",
         "embodichain/extensions/robots/_asset_catalog.py": "ROBOT_ASSETS = {}\n",
-        "embodichain/data/_asset_registry.py": "",
         "embodichain/extensions/robots/franka/assets.py": "",
         "embodichain/extensions/robots/dexforce/w1/assets.py": "",
         "embodichain/extensions/benchmarks/__init__.py": "",
         "embodichain/extensions/models/__init__.py": "",
-        f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
-        f"embodichain-{version}.dist-info/METADATA": f"Version: {version}\n",
-        f"embodichain-{version}.dist-info/entry_points.txt": entry_points,
+        f"{extension_info}/METADATA": (
+            f"Version: {version}\nRequires-Dist: embodichain=={version}\n"
+            "Requires-Dist: roma==1.5.4\n"
+        ),
+        f"{extension_info}/entry_points.txt": entry_points,
     }
     if invalid_contents == "missing_robots":
         members = {
@@ -477,11 +516,19 @@ def test_release_guard_validates_bundled_runtime_packages(
         members[
             "embodichain/extensions/robots/__pycache__/_catalog.cpython-311.pyc"
         ] = ""
+    elif invalid_contents == "extensions_in_core":
+        core_members["embodichain/extensions/__init__.py"] = ""
+    elif invalid_contents == "missing_task_mesh":
+        del members[task_mesh]
     dist = tmp_path / "dist"
     dist.mkdir()
-    with ZipFile(dist / f"embodichain-{version}-py3-none-any.whl", "w") as wheel:
-        for path, data in members.items():
-            wheel.writestr(path, data)
+    for name, files in (
+        ("embodichain", core_members),
+        ("embodichain_extensions", members),
+    ):
+        with ZipFile(dist / f"{name}-{version}-py3-none-any.whl", "w") as wheel:
+            for path, data in files.items():
+                wheel.writestr(path, data)
 
     result = subprocess.run(
         [sys.executable, "-c", script],

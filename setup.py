@@ -46,14 +46,13 @@ class BuildPy(build_py):
     def run(self) -> None:
         if not (self.dry_run or getattr(self.distribution, "dry_run", False)):
             for retired_path in (
+                "embodichain/extensions",
                 "embodichain_benchmarks",
                 "embodichain_models",
                 "embodichain_robots",
                 "embodichain_sensors",
                 "embodichain_solvers",
                 "embodichain_tasks",
-                "embodichain/extensions/models/policies",
-                "embodichain/extensions/tasks/manipulation/cable",
                 "embodichain/lab/_scene_config",
                 "embodichain/lab/sim/atomic_actions",
                 "embodichain/toolkits/graspkit/scripts",
@@ -105,14 +104,18 @@ class CleanCommand(Command):
 
 
 def get_packages() -> list[str]:
-    """Return core and bundled extension packages shipped in the main wheel."""
+    """Return the packages shipped in the core wheel."""
     return sorted(
-        find_namespace_packages(where=str(THIS_DIR), include=PACKAGE_PATTERNS)
+        find_namespace_packages(
+            where=str(THIS_DIR),
+            include=PACKAGE_PATTERNS,
+            exclude=["embodichain.extensions", "embodichain.extensions.*"],
+        )
     )
 
 
 def get_package_data() -> dict[str, list[str]]:
-    """Collect resource patterns for core and bundled extensions.
+    """Collect resource patterns for the core package.
 
     Returns:
         Resource patterns keyed by installed package name.
@@ -140,20 +143,6 @@ def get_package_data() -> dict[str, list[str]]:
             "_graph_react.js",
             "_graph_react.LICENSE.txt",
             "_graph_assets/*",
-        ],
-        "embodichain.extensions": [
-            "tasks/configs/tasks/manipulation/cloth_fold/task_program/trajectory.npz",
-            "tasks/configs/**/*.usda",
-            "tasks/configs/tasks/manipulation/tableware/pour_water/boundaries/*.obj",
-            "**/*.json",
-            "**/*.yaml",
-            "**/*.yml",
-            "**/*.urdf",
-            "**/README.md",
-            "**/LICENSE",
-            "**/LICENSE.*",
-            "**/THIRD_PARTY_LICENSES",
-            "**/preview.png",
         ],
     }
 
@@ -206,6 +195,9 @@ def main() -> None:
         author="EmbodiChain Developers",
         description="An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence.",
         packages=get_packages(),
+        # Use a path-based editable install so its core initializer is visible
+        # when the extension wheel contributes a namespace directory.
+        package_dir={"": "."},
         package_data=get_package_data(),
         data_files=get_example_data_files(),
         cmdclass={"build_py": BuildPy, "clean": CleanCommand},

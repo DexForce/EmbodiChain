@@ -17,8 +17,8 @@ collection belong to their hosts.
 | Sampled Cartesian geometry → timing → robot IK | `embodichain/lab/sim/motion/planners/_cartesian_profiles.py` (internal adapter) |
 | Collision planning and scene conversion | `embodichain/lab/sim/motion/planners/curobo/` |
 | NMG policy rollout and export metadata | `embodichain/lab/sim/motion/planners/neural_planner.py` |
-| NMG ONNX loading and single-step observation gradients | `embodichain/extensions/models/policy/nmg.py` |
-| Installable evaluation suites and external planner adapters | `embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
+| NMG ONNX loading and single-step observation gradients | `extensions/src/embodichain/extensions/models/policy/nmg.py` |
+| Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
 | Bounded interaction pose refinement before expansion | `embodichain/lab/sim/motion/refinement.py`, with numeric fitting in `compute/trajectory/refinement.py`; [Real2Sim boundary](../data-pipeline/real2sim.md) |
@@ -132,8 +132,8 @@ preflight and runtime capability declarations remain separate. Frozen inputs do
 not guarantee identical stochastic outcomes across schedules. Parallel quality
 work uses spawned processes; performance replay stays serial and excludes
 contended timing. Population, masked-constraint, contact-scoring and uncertainty
-rules live in the [benchmark README](../../../embodichain/extensions/benchmarks/motion_generation/README.md)
-and [design contract](../../../embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
+rules live in the [benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md)
+and [design contract](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
 
 ## Focused validation
 

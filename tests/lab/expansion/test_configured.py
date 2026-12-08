@@ -141,7 +141,7 @@ def test_official_layout_jobs_load_without_simulation_imports():
 
     task_root = (
         Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
     )
     paths = sorted(task_root.glob("**/acceptance/scene_first/expansion.yaml"))
     assert paths
@@ -282,7 +282,7 @@ def test_expansion_boundary_policy_preserves_selector_and_original_file(
     root = Path(__file__).resolve().parents[3]
     source = (
         root
-        / "embodichain/extensions/tasks/configs/components/execution_policies/trajectory_open_loop.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/components/execution_policies/trajectory_open_loop.yaml"
     )
     policy = yaml.safe_load(source.read_text())
     owned = tmp_path / "policy.yaml"

@@ -50,9 +50,12 @@ from embodichain.data_pipeline.real2sim import (
     save_demo_skill,
     load_demo_skill,
 )
+from embodichain.utils.config_paths import resolve_config_path
 
 ROOT = Path(__file__).resolve().parents[3]
-TASK = ROOT / "embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking"
+TASK = resolve_config_path(
+    "embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking"
+)
 DT = 1 / 30
 
 

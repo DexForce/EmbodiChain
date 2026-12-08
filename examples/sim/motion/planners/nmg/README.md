@@ -15,7 +15,7 @@ Install the ONNX Runtime extra from the EmbodiChain checkout. The joint retimer
 uses EmbodiChain's built-in Warp TOPPRA implementation.
 
 ```bash
-python -m pip install -e '.[policy-deploy]'
+python scripts/install_dev.py --extra policy-deploy
 ```
 
 Run the default free-motion scenario on either arm. Headless runs use

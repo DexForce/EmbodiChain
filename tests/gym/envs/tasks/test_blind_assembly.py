@@ -176,7 +176,7 @@ def test_grasp_reset_uses_source_mimic_relations_without_joint_name_assumptions(
 
 _CONFIG_ROOT = (
     Path(__file__).resolve().parents[4]
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/assembly"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/assembly"
 )
 
 

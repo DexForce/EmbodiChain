@@ -235,7 +235,7 @@ def run_cfg(tmp_path: Path) -> _RunCfg:
                 "embodiment": {
                     "component": str(
                         _ROOT
-                        / "embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml"
+                        / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml"
                     )
                 },
                 "max_episode_steps": 1000,
@@ -245,7 +245,7 @@ def run_cfg(tmp_path: Path) -> _RunCfg:
     policy = yaml.safe_load(
         (
             _ROOT
-            / "embodichain/extensions/tasks/configs/components/execution_policies/motion_gen_verified.yaml"
+            / "extensions/src/embodichain/extensions/tasks/configs/components/execution_policies/motion_gen_verified.yaml"
         ).read_text()
     )
     policy["requires"]["embodiment_contract"] = "single_arm_parallel_gripper"
@@ -2133,7 +2133,7 @@ def _dual_runtime(run_cfg):
     runtime["embodiment"] = {
         "component": str(
             _ROOT
-            / "embodichain/extensions/tasks/configs/components/embodiments/dual_franka_robotiq_arg2f_140_handover.yaml"
+            / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/dual_franka_robotiq_arg2f_140_handover.yaml"
         )
     }
     run_cfg.runtime.write_text(yaml.safe_dump(runtime))

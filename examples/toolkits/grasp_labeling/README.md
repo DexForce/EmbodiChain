@@ -203,7 +203,7 @@ Pass the output directory to `run-task --grasp-labels "$labels"`. At each
 pick, the planner finds the matching key in that directory, transforms the
 stored object-local TCPs using the object's current pose and checks reachability.
 To select individual files, supply their paths or use `"$labels"/*.pt`.
-The [Franka example](../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md#validated-franka-pickup)
+The [Franka example](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md#validated-franka-pickup)
 shows both commands. A standalone `--config` export with a freely chosen
 filename has no deployment key.
 

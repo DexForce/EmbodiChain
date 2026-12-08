@@ -58,11 +58,9 @@ def main() -> None:
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.utils.utility import load_config
 
-    path = (
-        Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+    config = load_config(
+        "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
-    config = load_config(path)
     config.update(
         seed=args.seed,
         device=args.device,

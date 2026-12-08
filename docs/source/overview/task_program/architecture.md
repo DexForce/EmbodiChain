@@ -103,7 +103,7 @@ and authored path for every expanded call occurrence.
 A runnable deployment selects the physical environment, embodiment, program,
 integration, and execution policy. The Franka Quickstart uses this file.
 
-```{literalinclude} ../../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
 :language: yaml
 ```
 
@@ -284,7 +284,7 @@ Registered calls select an integration-owned lowerer by name. Open Drawer
 uses this declaration to map a semantic articulation handle to the `Slide`
 Atomic Skill.
 
-```{literalinclude} ../../../../embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task_program/program.yaml
 :language: yaml
 :start-at:     registered:
 ```
@@ -314,7 +314,7 @@ source. See [Named Demo Skills](authoring.md#named-demo-skills).
    `rest_pose` to measure where the cube settles. The recorded episode carries
    those results alongside the trajectory.
 
-```{literalinclude} ../../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml
 :language: yaml
 :start-at: program:
 ```

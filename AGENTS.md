@@ -16,10 +16,12 @@ Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 ## Package and architecture
 
 The distribution and primary import package are **`embodichain`**, lowercase
-and one word. The repository directory is `EmbodiChain`. The same wheel bundles
-the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
-`benchmarks` packages under `embodichain.extensions`. Put their sources and resources in
-`embodichain/extensions/<name>/` and import them as `embodichain.extensions.<name>`.
+and one word. The repository directory is `EmbodiChain`. The optional
+`embodichain-extensions` distribution ships the official `tasks`, `robots`,
+`models`, `solvers`, `sensors`, and `benchmarks` packages. Put their sources and
+resources in `extensions/src/embodichain/extensions/<name>/` and import them as
+`embodichain.extensions.<name>`. Declare their packaged resources and entry points
+in `packaging/extensions/pyproject.toml`.
 
 | Area | Owner |
 |---|---|
@@ -35,9 +37,9 @@ the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
 | RL algorithms, policies, collectors and trainers | `embodichain/learning/rl/` |
 | Real-device controllers / standalone tools | `embodichain/lab/devices/`, `embodichain/toolkits/` |
 | Shared config and math utilities | `embodichain/utils/` |
-| Official task entry points / components / deployments | `embodichain/extensions/tasks/` |
-| Official sensor presets | `embodichain/extensions/sensors/` |
-| Concrete robot configurations / model-owned asset definitions / calibrated defaults | `embodichain/extensions/robots/` |
+| Official task entry points / components / deployments | `extensions/src/embodichain/extensions/tasks/` |
+| Official sensor presets | `extensions/src/embodichain/extensions/sensors/` |
+| Concrete robot configurations / model-owned asset definitions / calibrated defaults | `extensions/src/embodichain/extensions/robots/` |
 
 Generic robot runtime/configuration and dual-arm composition remain in
 `embodichain/lab/sim/`; lightweight catalog resolution lives in
@@ -73,8 +75,8 @@ asset-defined spelling. Capabilities come from explicit configuration, not names
 
 Organize official tasks by family, optional subdomain and task identity.
 Keep import registration in the task-named module at
-`embodichain/extensions/tasks/<category-path>/<task>.py`; configs belong
-under `embodichain/extensions/tasks/configs/tasks/<category-path>/<task>/`. Do not add a
+`extensions/src/embodichain/extensions/tasks/<category-path>/<task>.py`; configs belong
+under `extensions/src/embodichain/extensions/tasks/configs/tasks/<category-path>/<task>/`. Do not add a
 same-named Python package for one entry point or `scenario` / `mdp` modules when
 existing config fields and manager functors express the task.
 

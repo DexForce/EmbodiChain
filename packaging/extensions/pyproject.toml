@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "embodichain-extensions"
+description = "Official tasks, robots, models, solvers, sensors, and benchmarks for EmbodiChain"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Repository = "https://github.com/DexForce/EmbodiChain"
+
+[project.entry-points."dexsim.newton_solvers"]
+nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
+worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
+
+[project.entry-points."embodichain.tasks"]
+official_tasks = "embodichain.extensions.tasks"
+
+[project.entry-points."embodichain.robots"]
+official = "embodichain.extensions.robots._catalog:ROBOT_CONFIGS"
+
+[project.entry-points."embodichain.sensors"]
+VLP16 = "embodichain.extensions.sensors.vlp16:VLP16_REGISTRATION"
+
+[project.entry-points."embodichain.assets"]
+official_robots = "embodichain.extensions.robots._asset_catalog:ROBOT_ASSETS"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {file = ["VERSION"]}
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+# Include the implicit namespace parent so editable installs expose src on sys.path.
+include = ["embodichain", "embodichain.extensions", "embodichain.extensions.*"]
+
+[tool.setuptools.package-data]
+"embodichain.extensions" = [
+    "tasks/configs/tasks/manipulation/cloth_fold/task_program/trajectory.npz",
+    "tasks/configs/**/*.usda",
+    "tasks/configs/tasks/manipulation/tableware/pour_water/boundaries/*.obj",
+    "**/*.json",
+    "**/*.yaml",
+    "**/*.yml",
+    "**/*.urdf",
+    "**/README.md",
+    "**/LICENSE",
+    "**/LICENSE.*",
+    "**/THIRD_PARTY_LICENSES",
+    "**/preview.png",
+]

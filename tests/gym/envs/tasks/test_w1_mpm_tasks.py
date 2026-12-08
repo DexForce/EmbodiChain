@@ -69,7 +69,7 @@ def test_w1_workbench_task_resolves_and_preflights(
     )
     path = (
         repository
-        / f"embodichain/extensions/tasks/configs/tasks/manipulation/{task}/task.w1_v030.yaml"
+        / f"extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/{task}/task.w1_v030.yaml"
     )
     declaration = load_config(path)
     env_id = f"{prefix}-DexforceW1V030-DexUni-v1"

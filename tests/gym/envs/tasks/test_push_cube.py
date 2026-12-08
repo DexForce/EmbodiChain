@@ -38,7 +38,7 @@ from embodichain.lab.sim.cfg import VisualObjectCfg
 def _configuration(filename: str):
     path = (
         Path(__file__).resolve().parents[4]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube"
         / filename
     )
     physical = _resolve_gym_components(load_config(path), base_dir=path.parent).config

@@ -255,7 +255,7 @@ normal policy decoders. Contracts, planner selection, tracking and effect
 assurance remain component-owned. Paths in either form resolve from the runnable
 deployment. Reuse the base policy and declare tuning in the selector instead of
 copying a policy for each robot or sampling rate; the supported fields and
-example are in the [task package usage](../../../embodichain/extensions/tasks/README.md).
+example are in the [task package usage](../../../extensions/src/embodichain/extensions/tasks/README.md).
 
 Configured `motion` policies accept optional finite, strictly positive
 `velocity_limit` and `acceleration_limit` values. Configured Pour action options
@@ -566,7 +566,7 @@ preset and effect monitor. `validator` and `post_policy` reuse existing
 zero-based segment indices and cached results. An `unsupported` capability
 reports unavailable evidence, and blocks acceptance when it is required.
 
-Use `inspect_deployment.py --strict-contracts` to require each segment to
+Use `embodichain task-program inspect --strict-contracts` to require each segment to
 have an instruction and contract. Contracts work with canonical and shorthand
 segments; strict diagnostics retain the authored configuration paths. Combine
 with `--explain` to inspect the normalized declaration and effective bindings.

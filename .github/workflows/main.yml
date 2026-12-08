@@ -66,6 +66,7 @@ jobs:
             docs:
               - 'docs/**'
               - 'embodichain/**'
+              - 'extensions/src/**'
               - 'examples/**'
               - 'README.md'
               - 'pyproject.toml'
@@ -306,7 +307,7 @@ jobs:
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          pip install -e ".[gensim]" "$dexsim_wheel" \
+          python scripts/install_dev.py --extra gensim -- "$dexsim_wheel" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -383,17 +384,16 @@ jobs:
         run: |
           source activate py311
           set -euo pipefail
+          dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
-            package='.[gensim]'
-          else
-            package='.'
+            dev_args+=(--extra gensim)
           fi
           dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          pip install -e "${package}" "$dexsim_wheel" \
+          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -595,6 +595,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build packaging twine
           python -m build
+          extension_project="$(mktemp -d)/embodichain-extensions"
+          python scripts/stage_extensions.py "$extension_project"
+          python -m build --outdir dist "$extension_project"
           python -m twine check dist/*
 
       - name: Validate PyPI dependency metadata
@@ -609,15 +612,27 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          version = Path("VERSION").read_text(encoding="utf-8").strip()
-          wheels = list(Path("dist").glob(f"embodichain-{version}-*.whl"))
-          if len(wheels) != 1:
-              raise SystemExit(f"Expected one EmbodiChain wheel, found: {wheels}")
+          from packaging.requirements import Requirement
 
-          dist_info = f"embodichain-{version}.dist-info/"
-          required = {
+          version = Path("VERSION").read_text(encoding="utf-8").strip()
+          dist = Path("dist")
+          core_wheels = list(dist.glob(f"embodichain-{version}-*.whl"))
+          extension_wheels = list(dist.glob(f"embodichain_extensions-{version}-*.whl"))
+          if len(core_wheels) != 1 or len(extension_wheels) != 1:
+              raise SystemExit(
+                  f"Expected one core wheel and one extension wheel, "
+                  f"found: {core_wheels + extension_wheels}"
+              )
+
+          core_info = f"embodichain-{version}.dist-info/"
+          extension_info = f"embodichain_extensions-{version}.dist-info/"
+          extension_prefix = "embodichain/extensions/"
+          required_core = {
               "embodichain/VERSION",
               "embodichain/gen_sim/asset_engine/configs/gen_config.json",
+              "embodichain/data/_asset_registry.py",
+          }
+          required_extensions = {
               "embodichain/extensions/__init__.py",
               "embodichain/extensions/benchmarks/__init__.py",
               "embodichain/extensions/solvers/__init__.py",
@@ -628,48 +643,88 @@ jobs:
               "embodichain/extensions/robots/_catalog.py",
               "embodichain/extensions/models/__init__.py",
               "embodichain/extensions/robots/_asset_catalog.py",
-              "embodichain/data/_asset_registry.py",
               "embodichain/extensions/robots/franka/assets.py",
               "embodichain/extensions/robots/dexforce/w1/assets.py",
           }
-          with ZipFile(wheels[0]) as wheel:
-              members = set(wheel.namelist())
-              entry_points = wheel.read(f"{dist_info}entry_points.txt").decode()
-              entry_point_config = ConfigParser()
-              entry_point_config.read_string(entry_points)
-              metadata = Parser().parsestr(wheel.read(f"{dist_info}METADATA").decode())
-              runtime_version = wheel.read("embodichain/VERSION").decode().strip()
-              if metadata["Version"] != version or runtime_version != version:
-                  raise SystemExit(
-                      f"Wheel version mismatch: expected={version}, "
-                      f"metadata={metadata['Version']}, runtime={runtime_version}"
-                  )
+          def read_metadata(wheel, info):
+              return Parser().parsestr(wheel.read(f"{info}METADATA").decode())
 
-          source_task_configs = {
-              path.as_posix()
-              for path in Path("embodichain/extensions/tasks/configs").rglob("*")
-              if path.suffix in {".json", ".yaml", ".yml"}
+          def read_entry_points(wheel, info):
+              config = ConfigParser()
+              config.read_string(wheel.read(f"{info}entry_points.txt").decode())
+              return config
+
+          with ZipFile(core_wheels[0]) as core, ZipFile(extension_wheels[0]) as extensions:
+              core_members = set(core.namelist())
+              members = set(extensions.namelist())
+              core_entry_points = read_entry_points(core, core_info)
+              entry_point_config = read_entry_points(extensions, extension_info)
+              core_metadata = read_metadata(core, core_info)
+              extension_metadata = read_metadata(extensions, extension_info)
+              runtime_version = core.read("embodichain/VERSION").decode().strip()
+          if {core_metadata["Version"], extension_metadata["Version"], runtime_version} != {version}:
+              raise SystemExit(f"Wheel version mismatch for release {version}")
+
+          extension_requirements = {
+              requirement
+              for requirement in map(Requirement, core_metadata.get_all("Requires-Dist", []))
+              if requirement.name == "embodichain-extensions"
           }
-          wheel_task_configs = {
+          extension_core_requirements = [
+              requirement
+              for requirement in map(Requirement, extension_metadata.get_all("Requires-Dist", []))
+              if requirement.name == "embodichain"
+          ]
+          dependency_metadata_ok = (
+              extension_requirements == {
+                  Requirement(f'embodichain-extensions; extra == "{extra}"')
+                  for extra in ("extensions", "policy-deploy", "rigidformer")
+              }
+              and extension_core_requirements == [Requirement(f"embodichain=={version}")]
+          )
+          core_extension_entry_points = [
+              value
+              for section in core_entry_points.sections()
+              for value in core_entry_points[section].values()
+              if value.startswith("embodichain.extensions.")
+          ]
+
+          extension_source = Path("extensions/src")
+          task_config_path = "embodichain/extensions/tasks/configs"
+          resource_suffixes = {".json", ".yaml", ".yml", ".npz", ".obj", ".urdf", ".usda"}
+          source_task_resources = {
+              path.relative_to(extension_source).as_posix()
+              for path in (extension_source / task_config_path).rglob("*")
+              if path.is_file() and path.suffix in resource_suffixes
+          }
+          wheel_task_resources = {
               member
               for member in members
-              if member.startswith("embodichain/extensions/tasks/configs/")
-              and member.endswith((".json", ".yaml", ".yml"))
+              if member.startswith(task_config_path + "/")
+              and Path(member).suffix in resource_suffixes
           }
-          unexpected = sorted(
+          unexpected_core = sorted(
               member
-              for member in members
+              for member in core_members
               if not member.startswith(
                   (
                       "embodichain/",
                       f"embodichain-{version}.data/data/share/embodichain/examples/",
-                      dist_info,
+                      core_info,
                   )
               )
+              or member.startswith(extension_prefix)
               or "__pycache__" in member
               or member.endswith((".pyc", ".pyo"))
           )
-          missing = sorted(required - members)
+          unexpected_extensions = sorted(
+              member
+              for member in members
+              if not member.startswith((extension_prefix, extension_info))
+              or "__pycache__" in member
+              or member.endswith((".pyc", ".pyo"))
+          )
+          missing = sorted((required_core - core_members) | (required_extensions - members))
           retired_robot_modules = {
               f"embodichain/extensions/robots/{name}.py"
               for name in (
@@ -682,8 +737,8 @@ jobs:
               if member in retired_robot_modules
               or member.startswith("embodichain/extensions/robots/dexforce_w1/")
           )
-          missing_task_configs = sorted(source_task_configs - wheel_task_configs)
-          unexpected_task_configs = sorted(wheel_task_configs - source_task_configs)
+          missing_task_resources = sorted(source_task_resources - wheel_task_resources)
+          unexpected_task_resources = sorted(wheel_task_resources - source_task_resources)
           task_entry_point = entry_point_config.get(
               "embodichain.tasks", "official_tasks", fallback=None
           ) == "embodichain.extensions.tasks"
@@ -694,21 +749,27 @@ jobs:
               "embodichain.assets", "official_robots", fallback=None
           ) == "embodichain.extensions.robots._asset_catalog:ROBOT_ASSETS"
           if (
-              unexpected
+              unexpected_core
+              or unexpected_extensions
               or missing
+              or core_extension_entry_points
+              or not dependency_metadata_ok
               or stale_robot_modules
-              or missing_task_configs
-              or unexpected_task_configs
+              or missing_task_resources
+              or unexpected_task_resources
               or not task_entry_point
               or not robot_entry_point
               or not asset_entry_point
           ):
               raise SystemExit(
                   "Invalid wheel contents; "
-                  f"unexpected={unexpected}, missing={missing}, "
+                  f"unexpected_core={unexpected_core}, "
+                  f"unexpected_extensions={unexpected_extensions}, missing={missing}, "
+                  f"core_extension_entry_points={core_extension_entry_points}, "
+                  f"dependency_metadata_ok={dependency_metadata_ok}, "
                   f"stale_robot_modules={stale_robot_modules}, "
-                  f"missing_task_configs={missing_task_configs}, "
-                  f"unexpected_task_configs={unexpected_task_configs}, "
+                  f"missing_task_resources={missing_task_resources}, "
+                  f"unexpected_task_resources={unexpected_task_resources}, "
                   f"task_entry_point={task_entry_point}, "
                   f"robot_entry_point={robot_entry_point}, "
                   f"asset_entry_point={asset_entry_point}"

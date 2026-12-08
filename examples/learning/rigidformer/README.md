@@ -19,8 +19,8 @@ python -m pip install 'embodichain[rigidformer]'
 embodichain run-example learning/rigidformer --help
 ```
 
-From a source checkout, use `python -m pip install -e '.[rigidformer]'` to install
-that checkout and its optional model dependencies.
+For an editable checkout with the model dependencies, run
+`python scripts/install_dev.py --extra rigidformer` from the repository root.
 
 The standard native attention backend is Torch SDPA. The explicit `flash`
 backend requires a Flash-Attention build compatible with Torch, CUDA and the

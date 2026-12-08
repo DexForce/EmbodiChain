@@ -46,7 +46,19 @@ def test_source_and_output_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
         paths.output_dir("s01t")
         == REPO / "outputs/benchmarks/tech_reports/dexuni/development/s01t"
     )
-    assert not any(name in sys.modules for name in ("dexsim", "isaaclab"))
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import runpy, sys\n"
+            "runpy.run_path(sys.argv[1])\n"
+            "assert 'dexsim' not in sys.modules and 'isaaclab' not in sys.modules",
+            str(SUITE / "paths.py"),
+        ],
+        check=True,
+        timeout=10,
+    )
 
 
 def test_platform_workers_follow_configured_interpreters(

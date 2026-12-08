@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Build and install the real wheel before probing benchmark APIs outside git."""
+"""Build and install both distributions before probing benchmark APIs outside git."""
 
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ import zipfile
 import pytest
 from filelock import FileLock
 from packaging.requirements import Requirement
+
+from scripts.stage_extensions import stage_extensions
 
 pytestmark = pytest.mark.no_sim
 
@@ -71,10 +73,11 @@ def _install_benchmark(workspace: Path) -> Path:
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")
     for name in ("embodichain", "examples"):
         shutil.copytree(root / name, source / name, ignore=ignore)
-    # Reuse staging from the retired top-level layout.
-    stale = source / "build" / "lib" / "embodichain_tasks"
-    stale.mkdir(parents=True)
-    (stale / "__init__.py").touch()
+    # Reuse staging from both previous layouts.
+    for relative in ("embodichain_tasks", "embodichain/extensions"):
+        stale = source / "build" / "lib" / relative
+        stale.mkdir(parents=True)
+        (stale / "__init__.py").touch()
     built = subprocess.run(
         [
             sys.executable,
@@ -90,28 +93,57 @@ def _install_benchmark(workspace: Path) -> Path:
         timeout=120,
     )
     assert built.returncode == 0, built.stdout + built.stderr
-    wheel = next((workspace / "dist").glob("*.whl"))
+    (wheel,) = (workspace / "dist").glob("embodichain-*.whl")
+    extension_source = workspace / "extensions"
+    stage_extensions(extension_source)
+    built = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "pip",
+            "wheel",
+            "--no-index",
+            "--no-deps",
+            "--no-build-isolation",
+            "--wheel-dir",
+            str(workspace / "dist"),
+            str(extension_source),
+        ],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    (extension_wheel,) = (workspace / "dist").glob("embodichain_extensions-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         entries = archive.namelist()
         metadata_path = next(
             name for name in entries if name.endswith(".dist-info/METADATA")
         )
         metadata = Parser().parsestr(archive.read(metadata_path).decode())
-        assert "assembly" not in metadata.get_all("Provides-Extra", [])
-        assert not any(
-            Requirement(value).name.lower() == "mujoco"
-            for value in metadata.get_all("Requires-Dist", [])
+        extras = metadata.get_all("Provides-Extra", [])
+        assert "assembly" not in extras
+        assert {"extensions", "geometry", "mcp", "policy-deploy", "rigidformer"} <= set(
+            extras
         )
-        assert "embodichain/extensions/benchmarks/__init__.py" in entries
-        assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
+        requirements = {
+            Requirement(value) for value in metadata.get_all("Requires-Dist", [])
+        }
+        assert {
+            Requirement('mcp>=2,<3; extra == "mcp"'),
+            Requirement('trimesh>=4.9; extra == "geometry"'),
+            Requirement('embodichain-extensions; extra == "policy-deploy"'),
+            Requirement('embodichain-extensions; extra == "rigidformer"'),
+        } <= requirements
+        assert {"mujoco", "mcp", "trimesh", "einops", "roma"}.isdisjoint(
+            req.name
+            for req in requirements
+            if req.marker is None or req.marker.evaluate({"extra": ""})
+        )
+        assert not any(name.startswith("embodichain/extensions/") for name in entries)
         assert "embodichain/cli/benchmark.py" in entries
-        assert (
-            "embodichain/extensions/benchmarks/assembly/robot_reference.py" in entries
-        )
-        assert (
-            "embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json"
-            in entries
-        )
         assert "embodichain/toolkits/assembly/native.py" in entries
         assert not any(
             name.startswith("embodichain/lab/sim/assembly/") for name in entries
@@ -119,7 +151,38 @@ def _install_benchmark(workspace: Path) -> Path:
         assert not any(
             "share/embodichain/assembly_patches/" in name for name in entries
         )
-
+        assert not any(
+            name.startswith(("scripts/", "embodichain/benchmarks/", "embodichain_"))
+            for name in entries
+        )
+    with zipfile.ZipFile(extension_wheel) as archive:
+        entries = archive.namelist()
+        version = metadata["Version"]
+        extension_metadata = Parser().parsestr(
+            archive.read(
+                f"embodichain_extensions-{version}.dist-info/METADATA"
+            ).decode()
+        )
+        assert {
+            Requirement(value) for value in extension_metadata.get_all("Requires-Dist")
+        } == {
+            Requirement(f"embodichain=={version}"),
+            Requirement("einops>=0.8.1"),
+            Requirement("roma==1.5.4"),
+        }
+        assert all(
+            name.startswith(("embodichain/extensions/", "embodichain_extensions-"))
+            for name in entries
+        )
+        assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
+        assert (
+            "embodichain/extensions/benchmarks/assembly/robot_reference.py" in entries
+        )
+        assert (
+            "embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json"
+            in entries
+        )
         for name in ("LICENSE.worldparticle", "LICENSE.tome", "PROVENANCE.json"):
             assert (
                 f"embodichain/extensions/models/dynamics/worldparticle/{name}"
@@ -136,14 +199,10 @@ def _install_benchmark(workspace: Path) -> Path:
         assert suites == {
             path.name
             for path in (
-                root / "embodichain/extensions/benchmarks/motion_generation/suites"
+                root
+                / "extensions/src/embodichain/extensions/benchmarks/motion_generation/suites"
             ).glob("*.yaml")
         }
-        assert not any(name.startswith("scripts/") for name in entries)
-        assert not any(name.startswith("embodichain/benchmarks/") for name in entries)
-        assert not any(
-            name.startswith(("extensions/", "embodichain_")) for name in entries
-        )
     target = workspace / "consumer_env"
     created = subprocess.run(
         [sys.executable, "-I", "-m", "venv", "--system-site-packages", str(target)],
@@ -158,6 +217,35 @@ def _install_benchmark(workspace: Path) -> Path:
     inherited = workspace / "inherited"
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(inherited)
+    core_only = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            """
+import importlib.metadata as metadata
+from importlib.util import find_spec
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from embodichain.robot_registry import list_robot_cfgs
+assert list_robot_cfgs() == ("DualArmRobot",)
+assert find_spec("embodichain.extensions") is None
+assert not metadata.entry_points(group="embodichain.tasks")
+assert not metadata.entry_points(group="dexsim.newton_solvers")
+from embodichain.cli.benchmark import main
+main(["motion-generation", "--help"])
+""",
+            str(inherited),
+        ],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert core_only.returncode == 2, core_only.stdout + core_only.stderr
+    assert "pip install 'embodichain[extensions]'" in core_only.stderr
     site_packages = (
         target
         / "lib"
@@ -198,6 +286,7 @@ def _install_benchmark(workspace: Path) -> Path:
             "--no-deps",
             "--no-compile",
             str(wheel),
+            str(extension_wheel),
         ],
         cwd=workspace,
         capture_output=True,

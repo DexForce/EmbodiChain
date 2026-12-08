@@ -14,11 +14,10 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Focused setuptools coverage for packaged Task Program resources."""
+"""Verify packaged Task Program resources and installed task discovery."""
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 from pathlib import Path
@@ -31,11 +30,12 @@ from typing import NamedTuple
 import pytest
 from setuptools import Distribution
 from setuptools.command.build_py import build_py
+from setuptools.config.pyprojecttoml import apply_configuration
 
-from setup import get_package_data, get_packages
+from scripts.stage_extensions import stage_extensions
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-_SETUP_PATH = _REPOSITORY_ROOT / "setup.py"
+_EXTERNAL_TEMPLATE = _REPOSITORY_ROOT / "templates/external_task"
 _PROGRAMS = (
     Path("tasks/manipulation/drawer_storage/task_program/program.long_horizon.yaml"),
     *(
@@ -463,67 +463,45 @@ class _StagedConfigPackage(NamedTuple):
     include_package_data: bool
 
 
-def _literal_setup_keyword(keyword_name: str) -> object:
-    """Read one literal keyword from the repository's setup() call."""
-    tree = ast.parse(_SETUP_PATH.read_text(encoding="utf-8"), filename=str(_SETUP_PATH))
-    setup_calls = tuple(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "setup"
-    )
-    if len(setup_calls) != 1:
-        raise AssertionError("setup.py must contain exactly one setup() call.")
-    keywords = {
-        keyword.arg: keyword.value
-        for keyword in setup_calls[0].keywords
-        if keyword.arg is not None
-    }
-    if keyword_name not in keywords:
-        raise AssertionError(f"setup.py does not declare {keyword_name!r}.")
-    return ast.literal_eval(keywords[keyword_name])
-
-
 @pytest.fixture(scope="module")
 def staged_config_package(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> _StagedConfigPackage:
     """Stage official Task Program resources through the real build command."""
-    package_data = get_package_data()
-    include_package_data = _literal_setup_keyword("include_package_data")
-    assert type(package_data) is dict
-    assert type(include_package_data) is bool
-
-    build_lib = tmp_path_factory.mktemp("task-config-build")
-    packages = get_packages()
-    distribution = Distribution(
-        {
-            "packages": packages,
-            "package_data": package_data,
-            "include_package_data": include_package_data,
-        }
-    )
-    distribution.script_name = str(_SETUP_PATH)
-    command = build_py(distribution)
-    command.build_lib = str(build_lib)
-    command.ensure_finalized()
 
     def reject_manifest_command(command_name: str) -> None:
         raise AssertionError(
             f"Focused package-data staging must not run {command_name!r}."
         )
 
-    command.run_command = reject_manifest_command
-    relative_outputs = frozenset(
-        Path(output).resolve().relative_to(build_lib.resolve())
-        for output in command.get_outputs(include_bytecode=False)
-    )
-    command.run()
+    workspace = tmp_path_factory.mktemp("task-config-build")
+    source = workspace / "extensions"
+    stage_extensions(source)
+    build_lib = workspace / "lib"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(source)
+        distribution = apply_configuration(
+            Distribution({"script_name": "setup.py"}), "pyproject.toml"
+        )
+        command = build_py(distribution)
+        command.build_lib = str(build_lib)
+        command.ensure_finalized()
+        command.run_command = reject_manifest_command
+        relative_outputs = frozenset(
+            Path(output).resolve().relative_to(build_lib.resolve())
+            for output in command.get_outputs(include_bytecode=False)
+        )
+        command.run()
+    # Put the core package initializer alongside the staged resources so the
+    # consumer sees that extension portion first and imports runtime code from
+    # the checkout via the package search path.
+    runtime_package = build_lib / "embodichain"
+    shutil.copy2(_REPOSITORY_ROOT / "embodichain/__init__.py", runtime_package)
+    shutil.copy2(_REPOSITORY_ROOT / "VERSION", runtime_package)
     return _StagedConfigPackage(
         build_lib=build_lib,
         relative_outputs=relative_outputs,
-        include_package_data=include_package_data,
+        include_package_data=distribution.include_package_data,
     )
 
 
@@ -642,9 +620,11 @@ def test_drawer_storage_readme_links_survive_wheel_installation(
     assert all(path.is_file() for path in relative)
 
 
-def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
-    """Register drawer/GS deployments from installed YAML and discover their IDs."""
-    source = tmp_path / "source"
+@pytest.fixture(scope="module")
+def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
+    """Build the core, official extensions, and external template wheels."""
+    workspace = tmp_path_factory.mktemp("task-wheels")
+    source = workspace / "source"
     source.mkdir()
     for name in ("setup.py", "pyproject.toml", "README.md", "VERSION", "MANIFEST.in"):
         shutil.copyfile(_REPOSITORY_ROOT / name, source / name)
@@ -655,7 +635,17 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info"),
         )
 
-    wheel_dir = tmp_path / "wheels"
+    extensions = workspace / "extensions"
+    stage_extensions(extensions)
+    external = workspace / "external"
+    shutil.copytree(
+        _EXTERNAL_TEMPLATE,
+        external,
+        ignore=shutil.ignore_patterns(
+            ".*", "__pycache__", "*.egg-info", "build", "dist"
+        ),
+    )
+    wheel_dir = workspace / "wheels"
     subprocess.run(
         [
             sys.executable,
@@ -668,12 +658,19 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             "--wheel-dir",
             str(wheel_dir),
             ".",
+            str(extensions),
+            str(external),
         ],
         cwd=source,
         check=True,
     )
     (wheel,) = wheel_dir.glob("embodichain-*.whl")
-    installed = tmp_path / "installed"
+    (extension_wheel,) = wheel_dir.glob("embodichain_extensions-*.whl")
+    (external_wheel,) = wheel_dir.glob("embodichain_external_task_example-*.whl")
+    return wheel, extension_wheel, external_wheel
+
+
+def _install_task_wheels(target: Path, *wheels: Path) -> None:
     subprocess.run(
         [
             sys.executable,
@@ -683,12 +680,21 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             "--no-deps",
             "--no-index",
             "--target",
-            str(installed),
-            str(wheel),
+            str(target),
+            *(str(wheel) for wheel in wheels),
         ],
-        cwd=tmp_path,
+        cwd=target.parent,
         check=True,
     )
+
+
+def test_installed_wheel_registers_configured_tasks(
+    task_wheels: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    """Register drawer/GS deployments from installed YAML and discover their IDs."""
+    wheel, extension_wheel, _ = task_wheels
+    installed = tmp_path / "installed"
+    _install_task_wheels(installed, wheel, extension_wheel)
     subprocess.run(
         [
             sys.executable,
@@ -696,6 +702,7 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             "-c",
             """
 from contextlib import redirect_stdout
+import json
 from io import StringIO
 from pathlib import Path
 import sys
@@ -809,9 +816,119 @@ with redirect_stdout(StringIO()) as details:
     main(["show-task", "embodichain.extensions.tasks:pour_water"])
 assert "pour_water" in details.getvalue()
 assert "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/" in details.getvalue()
+
+reference = (
+    "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+)
+with redirect_stdout(StringIO()) as inspection:
+    try:
+        main(["task-program", "inspect", reference, "missing.yaml", "--json", "--explain"])
+    except SystemExit as error:
+        assert error.code == 1
+    else:
+        raise AssertionError("inspection succeeded with a missing deployment")
+report = json.loads(inspection.getvalue())
+assert [error["error_type"] for error in report["errors"]] == ["FileNotFoundError"]
+deployment, = report["deployments"]
+assert deployment["program_id"] == "repeated_cube_pick_place"
+assert Path(deployment["deployment"]).is_relative_to(installed)
+assert [segment["calls"] for segment in deployment["segments"]] == [[i] for i in range(6)]
+assert [call["semantic_id"] for call in deployment["calls"]] == ["pick", "place"] * 3
+assert deployment["scene_binding"]["registry_id"]
+assert deployment["resolved_configuration"]["components"]["embodiment"].endswith(
+    "ur5_dh_pgi_140_80.yaml"
+)
 """,
             str(installed),
         ],
         cwd=tmp_path,
         check=True,
+    )
+
+
+def test_external_task_wheel_discovered_without_official_extensions(
+    task_wheels: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    """Run task discovery and config decoding with only core and external wheels."""
+    wheel, _, external_wheel = task_wheels
+    installed = tmp_path / "installed"
+    _install_task_wheels(installed, wheel, external_wheel)
+
+    # Reuse the test runner's large runtime dependencies without inheriting its
+    # EmbodiChain wheels, editable installs, or checkout on sys.path.
+    dependencies = []
+    for path in map(Path, dict.fromkeys(sys.path)):
+        if path.name not in ("site-packages", "dist-packages") or not path.is_dir():
+            continue
+        view = tmp_path / f"dependencies-{len(dependencies)}"
+        view.mkdir()
+        for entry in path.iterdir():
+            if entry.name.lower().startswith(("embodichain", "__editable__")):
+                continue
+            (view / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+        dependencies.append(str(view))
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            """
+from contextlib import redirect_stdout
+from importlib.metadata import entry_points, packages_distributions, requires
+from importlib.util import find_spec
+from io import StringIO
+import os
+from pathlib import Path
+import runpy
+import sys
+
+template_test, installed, *dependencies = sys.argv[1:]
+sys.path[:0] = [installed, *dependencies]
+
+import embodichain
+import embodichain_external_task_example
+from embodichain.data import get_data_class
+from embodichain.data.assets import SimResources
+from packaging.requirements import Requirement
+
+installed = Path(installed)
+assert Path(embodichain.__file__).is_relative_to(installed)
+assert Path(embodichain_external_task_example.__file__).is_relative_to(installed)
+assert find_spec("embodichain.extensions") is None
+assert get_data_class("SimResources") is SimResources
+assert "embodichain_external_task_example.tasks" not in sys.modules
+assert {point.name for point in entry_points(group="embodichain.tasks")} == {"external_slider"}
+assert packages_distributions()["embodichain"] == ["embodichain"]
+
+requirements = map(Requirement, requires("embodichain-external-task-example"))
+core, = (
+    requirement
+    for requirement in requirements
+    if requirement.marker is None or requirement.marker.evaluate({"extra": ""})
+)
+assert core.name == "embodichain" and not core.extras
+
+runpy.run_path(template_test)["test_installed_task_registration"]()
+
+from embodichain.cli.main import main
+from embodichain_external_task_example.tasks.configs import SLIDER_CONFIG
+
+os.environ["COLUMNS"] = "160"
+with redirect_stdout(StringIO()) as listing:
+    main(["list-task", "--category", "classic_control"])
+assert "ExternalSlider-v0" in listing.getvalue(), listing.getvalue()
+with redirect_stdout(StringIO()) as details:
+    main(["show-task", "embodichain_external_task_example.tasks:slider"])
+assert "ExternalSlider-v0" in details.getvalue(), details.getvalue()
+assert str(SLIDER_CONFIG) in details.getvalue(), details.getvalue()
+""",
+            str(_EXTERNAL_TEMPLATE / "tests/test_registration.py"),
+            str(installed),
+            *dependencies,
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
     )

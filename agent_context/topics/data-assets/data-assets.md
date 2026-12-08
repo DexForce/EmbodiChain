@@ -15,7 +15,7 @@ Online sampling and demonstration persistence belong to
 | Cache roots / mirror prefix | `embodichain/data/constants.py` |
 | Locked download and ZIP integrity | `embodichain/data/dataset.py`: `EmbodiChainDataset`, `_dataset_download_lock()` |
 | Shared class discovery | `embodichain/data/_asset_registry.py`: core modules and `embodichain.assets` catalogs |
-| Robot-owned asset definitions | `embodichain/extensions/robots/_asset_catalog.py` → vendor/model `assets.py` |
+| Robot-owned asset definitions | `extensions/src/embodichain/extensions/robots/_asset_catalog.py` → vendor/model `assets.py` |
 | YAM source conversion and reproducible archive | `scripts/tools/prepare_yam_i2rt_assets.py` → [source and published assets](../../../docs/source/resources/robot/i2rt/yam.md#published-assets-and-offline-use) |
 | CLI list/download | `embodichain/data/download.py`: `get_registry()`, `download_asset()` |
 | Default material catalog / provenance | `embodichain/_material_catalog.py` → `embodichain/data/default_materials.py`; `embodichain/data/default_materials.json` |
@@ -87,7 +87,10 @@ after changing entry points.
 Migrated robot assets live in `embodichain.extensions.robots`, alongside each model or at
 vendor level for shared archives. The legacy `robot_assets`, `w1_assets`,
 `so101_assets` and migrated `locomotion_assets` names forward to the same class objects.
-Discovery excludes these imported aliases so IDs register once. Keep class names,
+The aggregate asset module exposes those aliases in an installation with official
+extensions. Core-only installations expose core assets such as `SimResources`.
+Registry discovery reads concrete classes from the core modules and gets model-owned
+assets from their installed catalog. Keep class names,
 asset IDs, URLs, digests and cache prefixes stable across ownership moves.
 EEF asset classes live in vendor/model `assets.py` modules
 in `embodichain.extensions.robots`, registered once under category `eef` by the same
@@ -128,7 +131,7 @@ evidence. These are visual-only scenes and supply no enclosing collision box.
 normal runtime consumers download the completed archive. Package admission and
 native RGB evidence do not certify metric Gaussian depth or industrial readiness.
 Official Task Program deployments live under
-`embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/`.
+`extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/`.
 `examples/gym/gaussian_pick_place/` consumes those definitions for RGB recording,
 video export and offline acceptance; it does not own another task configuration.
 
@@ -142,7 +145,7 @@ explicitly. Source and derived digests are recorded together.
 The original-Panda derivative normalizes only authored rounded right angles,
 checks the upstream URDF digest and writes derivation evidence under the shared
 dataset lock. Its identity must stay distinct from the FR3 archive; see the
-[vendor provenance](../../../embodichain/extensions/robots/franka/README.md).
+[vendor provenance](../../../extensions/src/embodichain/extensions/robots/franka/README.md).
 
 `UniversalRobots` selects the V4 archive with corrected UR3/UR3e material
 colors. Its versioned `UniversalRobotsV4` cache directory changes source paths
@@ -252,7 +255,7 @@ visibility and failure exit behavior. Use fake download backends for these
 contracts; separately validate actual network downloads when asset content changes.
 
 `FlexivRizon4SMenagerie` is a source-file bundle rather than an archive:
-`embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json` pins individual Git blob identities and
+`extensions/src/embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json` pins individual Git blob identities and
 licenses. The owning asset class verifies each downloaded file before publishing
 the source cache, preserving prepared model directories during automatic repair
 under the same lock used by preparation. Historical URDF preparation and
