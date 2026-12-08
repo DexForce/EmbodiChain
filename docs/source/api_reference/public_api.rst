@@ -7404,6 +7404,8 @@ Terrain scan
    RayDepthCameraCfg
 
 
+.. _official-sensor-presets:
+
 Official sensor presets
 -----------------------
 
