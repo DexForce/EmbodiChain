@@ -58,7 +58,7 @@ three runs.
 | `click_bell` | Press the top of a service bell. | move_end_effector | 73 |
 | `dump_bin_bigbin` | Lift a small bin and tip its contents into a large bin beside the table. | pick → move_held_object → pour | 301 |
 | `grab_roller` | Grasp a rolling pin with both arms, lift it, carry it a little farther away and set it down. | coordinated_transport | 102 |
-| `handover_block` | Hand a block from one arm to the other and place it on a pad. | pick → move_held_object → hand_over → place | 425 |
+| `handover_block` | Hand a block from one arm to the other and place it on a pad. | move_end_effector → move_end_effector → hand_over | 432 |
 | `handover_mic` | Hand a microphone from one arm to the other. | pick → move_held_object → hand_over → move_held_object | 287 |
 | `hanging_mug` | Move a mug to the middle of the table, then hang it on a rack with the other arm. | pick → place → park → pick → move_held_object → place_relative → move_end_effector | 508 |
 | `lift_pot` | Lift a pot by its two handles with both arms, carry it a little farther away and set it down. | coordinated_transport → move_end_effector → move_end_effector | 148 |
@@ -121,6 +121,10 @@ three runs.
   - `grab_roller` and `lift_pot` set the object down again and release it, because the registered two-arm call
     always releases;
   - `place_can_basket` puts the can into the basket and does not lift the basket afterwards.
+- `handover_block` hands the block over in the air with one `hand_over` call that picks it up, exchanges it and
+  places it, so the source hand keeps squeezing until the receiver holds the block. Both hands first move beside
+  the block: `hand_over` chooses each grasp from the direction of that hand's start position, and from the start
+  posture it chooses side grasps that close 12 to 15 degrees off the block's faces and tilt the block.
 - `handover_mic` is the least robust task: during `hand_over` the source hand stops squeezing, and the receiving
   grasp next to the microphone's head holds by friction only; one of three runs lost the microphone after the
   exchange.

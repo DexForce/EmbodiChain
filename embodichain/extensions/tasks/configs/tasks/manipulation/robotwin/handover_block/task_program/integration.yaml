@@ -33,44 +33,23 @@ scene_binding:
 profile:
   defaults: {}
   action_options:
-    pick:
-      kind: pick_up
-      pick_object_part: top
-      pre_grasp_distance: 0.07
-      lift_height: 0.1
-      approach_alignment_max_angle: 0.6
-      prefer_least_joint_motion: true
     hand_over:
       kind: hand_over
-      release_at_target: false
+      release_at_target: true
       arm_selection: bound
-      pre_grasp_distance: 0.15
-      lift_height: 0.03
+      pre_grasp_distance: 0.07
+      lift_height: 0.05
       hand_interp_steps: 8
       hold_steps: 4
       retreat_steps: 10
-      receive_pick_object_part: bottom
-      retreat_distance: 0.06
-      receive_approach_tolerance_deg: 15
+      retreat_distance: 0.04
       grasp_retract_distance: 0.0
-      receive_prefer_least_joint_motion: true
-    simulation.move_held_object:
-      kind: move_held_object
-    place:
-      kind: place
-      preserve_current_object_orientation: false
-      release_settle_duration: 0.5
-      approach_lift_height: 0.05
-      lift_height: 0.05
+      receive_prefer_least_joint_motion: false
+      pickup_approach_tolerance_deg: 10.0
+      receive_approach_tolerance_deg: 12.0
+    simulation.move_end_effector:
+      kind: move_end_effector
   effect_monitors:
-    pick:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-      params:
-        attached_rotation_threshold: 0.8
-        detached_rotation_threshold: 1.2
-        attached_translation_threshold: 0.04
-        detached_translation_threshold: 0.06
     hand_over:
       monitor_id: builtin.composite_effect
       revision: '1'
@@ -79,26 +58,20 @@ profile:
         detached_translation_threshold: 0.05
         attached_rotation_threshold: 0.4
         detached_rotation_threshold: 0.6
-    simulation.move_held_object:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-    place:
-      monitor_id: builtin.composite_effect
-      revision: '1'
   grounding_providers:
     hand_over: simulation.configured_handover_pose
 runtime_services:
   handover_pose_providers:
   - kind: configured_pose
-    final_position: [0.0, 0.03, 0.8]
+    final_position: [0.16674386, 0.186599016, 0.8455]
     final_quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
   registered_semantic_lowerers:
-  - kind: move_held_object
+  - kind: move_end_effector
     routes:
-    - object_id: red_block
-      target_id: block_exchange
-      preserve_current_object_orientation: true
-      pose:
-        kind: pose
-        position: [0.0, 0.03, 0.832]
-        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+    - target_id: left_beside_block
+      poses: [[-0.074594897, 0.49860696, 0.863612587, -0.276501554, 0.99721392, 0.037297449, 0.064601076, 0.096957859,
+          -0.0, 0.866025404, -0.5, 0.935, 0.0, 0.0, 0.0, 1.0], [-0.074594897, 0.49860696, 0.863612587, -0.276501554,
+          0.99721392, 0.037297449, 0.064601076, 0.096957859, -0.0, 0.866025404, -0.5, 0.815, 0.0, 0.0, 0.0, 1.0]]
+    - target_id: right_beside_exchange
+      poses: [[0.246626013, -0.484555366, -0.839274512, 0.167854902, -0.969110731, -0.123313007, -0.213584393, 0.154593716,
+          -0.0, 0.866025404, -0.5, 0.950000629, 0.0, 0.0, 0.0, 1.0]]
