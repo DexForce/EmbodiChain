@@ -1,8 +1,0 @@
-task_key: robotwin_stack_blocks_three
-title: RoboTwin Stack Blocks Three
-summary: Stack three cubes in the middle of the table.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

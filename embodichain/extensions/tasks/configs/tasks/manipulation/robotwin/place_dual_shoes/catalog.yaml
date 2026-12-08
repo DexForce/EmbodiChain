@@ -1,8 +1,0 @@
-task_key: robotwin_place_dual_shoes
-title: RoboTwin Place Dual Shoes
-summary: Put two shoes into a shoe box, one with each arm.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

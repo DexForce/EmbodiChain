@@ -1,0 +1,36 @@
+# Proximity check that the closed fingertips came down on the stapler top.  The evaluation layer
+# measures distances, not contact, and the object is one static rigid body, so the robot is what is measured:
+# the origins of the two finger links (left_first_grasp_finger = left_link7, left_second_grasp_finger = left_link8)
+# against the object's origin.  The hand is closed (finger joints 0.0, embodiment override), so the two link origins
+# are 0.0249 m on either side of the TCP axis and 0.0584 m behind the TCP; the fingertips are 0.0131 m beyond it.
+# With the fingertips at first contact on the press point the link origins are 0.0499 m and 0.0001 m beside
+# the object's origin (horizontally) and 0.1124 m above it (the hand points straight down).  The rule allows each
+# link 5 mm more sideways and 1.5 mm more height than that, so fingertips that stop 2 mm above the
+# part are rejected.  The two sideways rules together keep the TCP
+# within +5/-5 mm of the press axis along the fingers' opening direction and +5/-5 mm across it.
+# All three must hold at one control step at least within the first 85 control steps of the segment; the hover
+# pose is 8 cm higher.  The route takes 89 control steps, so the window closes inside the segment and
+# a press that never happens is reported `failed` (a window still open when the segment ends would report
+# `unavailable`).
+graph:
+  roots: [fingertip_pressed_part]
+  rules:
+    first_finger_over_press_point:
+      kind: link_object_distance
+      bindings: {position: robot_links/left_first_grasp_finger/position, target: rigid_objects/stapler_top_001/pose}
+      params: {tolerance: 0.0549, axes: [0, 1]}
+    second_finger_over_press_point:
+      kind: link_object_distance
+      bindings: {position: robot_links/left_second_grasp_finger/position, target: rigid_objects/stapler_top_001/pose}
+      params: {tolerance: 0.0051, axes: [0, 1]}
+    fingers_down_at_part_height:
+      kind: link_object_distance
+      bindings: {position: robot_links/left_first_grasp_finger/position, target: rigid_objects/stapler_top_001/pose}
+      params: {tolerance: 0.1139, axes: [2]}
+    fingertips_on_part:
+      kind: all
+      refs: [first_finger_over_press_point, second_finger_over_press_point, fingers_down_at_part_height]
+    fingertip_pressed_part:
+      kind: eventually
+      ref: fingertips_on_part
+      end: 85

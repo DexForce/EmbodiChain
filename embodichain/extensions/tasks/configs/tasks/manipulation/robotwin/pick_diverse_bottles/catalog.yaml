@@ -1,8 +1,0 @@
-task_key: robotwin_pick_diverse_bottles
-title: RoboTwin Pick Diverse Bottles
-summary: Pick up two different bottles, one with each arm, and bring them toward the robot.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

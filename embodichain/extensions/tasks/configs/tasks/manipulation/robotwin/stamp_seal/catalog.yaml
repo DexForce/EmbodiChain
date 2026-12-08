@@ -1,8 +1,0 @@
-task_key: robotwin_stamp_seal
-title: RoboTwin Stamp Seal
-summary: Press a stamp onto a mat and leave it standing there.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

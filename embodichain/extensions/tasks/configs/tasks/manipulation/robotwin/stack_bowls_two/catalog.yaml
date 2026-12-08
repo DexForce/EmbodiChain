@@ -1,8 +1,0 @@
-task_key: robotwin_stack_bowls_two
-title: RoboTwin Stack Bowls Two
-summary: Stack one bowl inside another in the middle of the table.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

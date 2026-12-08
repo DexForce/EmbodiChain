@@ -73,7 +73,7 @@ The `task` category registers `PourCupAssets` runtime meshes,
 class-prefixed paths. The RJ45 bundle pins a Hub revision and uses the
 `Rj45FixtureV1` cache for the `Rj45Fixture` asset ID.
 `GenSimRoboTwinAssets` holds the generated meshes of the
-`manipulation/robotwin` tasks (`room/`, `lighting/`, `<task>/<object uid>/`).
+`gensim/robotwin` tasks (`room/`, `lighting/`, `<task>/<object uid>/`).
 
 The CLI honors an asset class's optional `cache_prefix` when checking readiness
 and ensuring extraction; otherwise the class name is the cache entry.

@@ -1,8 +1,0 @@
-task_key: robotwin_lift_pot
-title: RoboTwin Lift Pot
-summary: Lift a pot by its two handles with both arms, carry it a little farther away and set it down.
-tags: [manipulation, gensim, robotwin, dual_arm, task_program]
-default_deployment: dual_arx5
-deployments:
-  dual_arx5:
-    config: task.dual_arx5.yaml

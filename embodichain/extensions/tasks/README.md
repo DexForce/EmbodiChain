@@ -62,10 +62,10 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 
 ## RoboTwin tasks on GenSim scenes
 
-Run `embodichain list-task --category manipulation/robotwin` to browse tabletop
+Run `embodichain list-task --category gensim/robotwin` to browse tabletop
 tasks from the RoboTwin 2.0 benchmark rebuilt on GenSim-generated scenes for two
 ARX5 arms. Each is a configuration-defined Task Program on one fixed scene; see
-[the task family notes](configs/tasks/manipulation/robotwin/README.md) for the
+[the task family notes](configs/tasks/gensim/robotwin/README.md) for the
 task table, run commands and scope.
 
 ## Task layout
