@@ -165,10 +165,25 @@ def _run_environment(
             assert env.sensors["camera"].is_attached
             assert camera_cfg.extrinsics.parent == "child"
         env.reset()
-        print(
-            f"{backend}: auto renderer environment lifecycle passed; camera={with_camera}",
-            flush=True,
-        )
+        if backend == "newton":
+            # Closing a World must preserve the process renderer for the next one.
+            initial_renderer = env.sim.sim_config.render_cfg.renderer
+            env.close(exit_process=False)
+            env = None
+            gc.collect()
+            SimulationManager.flush_cleanup_queue()
+            assert not SimulationManager._instances
+            if with_camera:
+                config.robot.sensors = []
+                config.sensor = []
+                env = EmbodiedEnv(config)
+                assert env.sim.has_native_renderer
+                assert env.sim.sim_config.render_cfg.renderer == initial_renderer
+            else:
+                config.sensor = [camera_cfg]
+                with pytest.raises(RuntimeError, match="Start a new process"):
+                    EmbodiedEnv(config)
+                assert not SimulationManager._instances
     finally:
         if env is not None:
             env.close(exit_process=False)

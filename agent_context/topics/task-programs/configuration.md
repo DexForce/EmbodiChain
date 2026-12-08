@@ -105,7 +105,9 @@ joint-target factory includes the authored target in its registration fingerprin
 
 Configured action options may add clearance waypoints before a native motion.
 PickUp's `initial_lift_height` adds a world-Z offset to the starting TCP pose
-before moving toward pre-grasp. Slide's `push_approach_offset` adds a waypoint
+before moving toward pre-grasp. PickUp's `prefer_least_joint_motion` and
+HandOver's `receive_prefer_least_joint_motion` opt into joint-travel grasp ranking;
+left off they are omitted from the integration identity. Slide's `push_approach_offset` adds a waypoint
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 
@@ -186,6 +188,14 @@ Ownership is explicit rather than a generic deep merge:
   selection/configuration, motion, tracking, recovery, runner, and
   effect-assurance policy. Planner collision objects are attached from the
   selected live scene and are not serialized in the policy.
+
+`task_program.program` accepts a path, an inline declaration, or a closed
+`{component, overrides}` selector. Deployment overrides can tune the pose
+values of existing named targets and the numeric thresholds of existing
+validators. Validator overrides select a unique authored segment name and
+validator kind within that segment. The deployment normalizes the declaration
+once and retains authored diagnostic paths for strict decoding and catalog
+preflight when the program is loaded.
 
 `task_program.integration` also accepts a closed `{component, overrides}`
 selector. It loads the referenced integration relative to the deployment and
@@ -406,6 +416,12 @@ receives projected scalar limits and numerical geometry. Search
 and collision policy retain toolkit defaults and the task allowlist. Duplicate
 explicit service ownership is rejected. See the [robot binding owner](../robot-system/robot-system.md)
 for assembly, source identity and TCP validation.
+Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_directions`
+when physical labels must cover specific task approaches. The label trials and
+cache key use the same normalized world-frame directions of tool travel.
+Runtime selection still checks the live object pose and arm IK.
+`validation_physics_config` can select the label trial's solver substeps and
+Newton solver settings. These settings enter the same cache key.
 Capability compatibility does not establish task-geometry compatibility. The
 qualified Pika and dual-Robotiq deployments under `repeated_pick_place` and
 `hand_over` select their own workspace, grasp strategy and execution policy;

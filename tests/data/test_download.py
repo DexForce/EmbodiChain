@@ -72,11 +72,14 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
         if name in {
             "AgibotG1",
             "AgilexPiperX",
+            "DexforceH1",
             "FlexivRizon4SMenagerie",
             "FrankaRj45",
             "FrankaRopePads",
             "RoboPartyRP1",
             "RoboPartyRPO",
+            "XHumanoidTianyi2Pro",
+            "XHumanoidTiangong3",
         }:
             assert not hasattr(import_module("embodichain.data.assets." + legacy), name)
             assert not hasattr(assets, name)
@@ -153,16 +156,11 @@ def test_asset_resolution_preserves_explicit_extra_modules(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "first_module",
     [
-        "embodichain.extensions.robots.arx.arx5.assets",
-        "embodichain.extensions.robots.brainco.revo1.assets",
-        "embodichain.extensions.robots.agilex.pika.assets",
-        "embodichain.extensions.robots.agibot.g1.assets",
+        # Exercise a direct dataset subclass, the shared locomotion base and
+        # an asset that depends on a sibling provider as the first import.
+        # Each subprocess then resolves every registered robot asset below.
         "embodichain.extensions.robots.franka.assets",
-        "embodichain.extensions.robots.flexiv.rizon4s._menagerie_assets",
-        "embodichain.extensions.robots.the_robot_studio.so101.assets",
         "embodichain.extensions.robots.unitree.go2.assets",
-        "embodichain.extensions.robots.anybotics.anymal_c.assets",
-        "embodichain.extensions.robots.pollen_robotics.microduck.assets",
         "embodichain.extensions.robots.roboparty.rp_hand.assets",
     ],
 )
@@ -252,6 +250,8 @@ def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> 
         "AgibotG2",
         "RoboPartyRP1",
         "RoboPartyRPO",
+        "XHumanoidTianyi2Pro",
+        "XHumanoidTiangong3",
     }.issubset(names)
     assert names == sorted(set(names))
     assert all(not name.startswith("_") for name in names)

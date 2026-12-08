@@ -253,9 +253,7 @@ def test_expert_segments_take_geometry_and_timing_from_configuration(monkeypatch
 
 @pytest.mark.requires_sim
 @pytest.mark.gpu
-@pytest.mark.parametrize(
-    "consumer", ["policy", "rollout", "history", "reward", "termination"]
-)
+@pytest.mark.parametrize("consumer", ["policy", "rollout", "history", "reward"])
 def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
     import gymnasium as gym
     from embodichain.lab.gym.envs import StepObservationWrapper
@@ -276,19 +274,11 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
         obs, _ = env.reset(seed=41)
         raw = env.unwrapped
         camera = raw.sensors["cam_high"]
-        if consumer == "termination":
-
-            def image_timeout(obs, info):
-                # Any finite pixel, including a black one, triggers this timeout.
-                return obs["sensor", "cam_high", "color"][:, 0, 0, 0].isfinite()
-
-            monkeypatch.setattr(raw, "check_truncated", image_timeout)
-            raw._replay_no_auto_reset = True
         qpos = obs["robot", "qpos"]
         action = torch.cat((qpos[:, :7], torch.full_like(qpos[:, :1], -1)), -1)
         sequence = camera.get_capture_metadata()["capture_sequence"]
         env.request_step_observation("proprio")
-        obs, reward, _, truncated, info = env.step(action)
+        obs, reward, *_ = env.step(action)
         assert set(obs.keys()) == {"robot"}
         expected_sequence = sequence + int(consumer != "policy")
         assert camera.get_capture_metadata()["capture_sequence"] == expected_sequence
@@ -303,13 +293,6 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
             torch.testing.assert_close(
                 reward, camera.get_data()["color"][:, 0, 0, 0].float()
             )
-        elif consumer == "termination":
-            assert truncated.all() and info["terminal_observation_mask"].all()
-            torch.testing.assert_close(
-                info["terminal_observation"]["sensor", "cam_high", "color"],
-                camera.get_data()["color"],
-            )
-            return
 
         obs, *_ = env.step(action)
         assert (
@@ -318,5 +301,23 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
         torch.testing.assert_close(
             obs["sensor", "cam_high", "color"], camera.get_data()["color"]
         )
+
+        if consumer == "policy":
+            # The same scene must still capture a terminal frame for a proprio step.
+            def image_timeout(obs, info):
+                return obs["sensor", "cam_high", "color"][:, 0, 0, 0].isfinite()
+
+            monkeypatch.setattr(raw, "check_truncated", image_timeout)
+            raw._replay_no_auto_reset = True
+            sequence = camera.get_capture_metadata()["capture_sequence"]
+            env.request_step_observation("proprio")
+            obs, _, _, truncated, info = env.step(action)
+            assert set(obs.keys()) == {"robot"}
+            assert camera.get_capture_metadata()["capture_sequence"] == sequence + 1
+            assert truncated.all() and info["terminal_observation_mask"].all()
+            torch.testing.assert_close(
+                info["terminal_observation"]["sensor", "cam_high", "color"],
+                camera.get_data()["color"],
+            )
     finally:
         env.close()

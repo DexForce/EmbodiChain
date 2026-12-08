@@ -174,6 +174,8 @@ def cli(argv: Sequence[str] | None = None) -> None:
         "close_wait_steps",
         "enable_disturbance",
         "collision_threshold",
+        "validation_approach_directions",
+        "validation_physics_config",
     }
     if unknown:
         parser.error(f"Unknown configuration fields: {sorted(unknown)}")

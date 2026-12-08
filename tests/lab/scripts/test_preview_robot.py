@@ -124,7 +124,7 @@ def test_preview_defaults_and_opt_outs() -> None:
         *(
             name
             for name, spec in ROBOT_CONFIGS.items()
-            if "description_path" not in spec
+            if spec["morphology"] != "parallel_gripper"
         ),
         "DualArmRobot",
     ),

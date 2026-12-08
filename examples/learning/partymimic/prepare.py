@@ -44,6 +44,10 @@ _RECEIPT = f"{_MODEL}.provenance.json"
 _HUB_REPO = "DexForceAI/embodichain_model"
 _HUB_DIRECTORY = "policies/rp1-partymimic-sparse5"
 _HUB_REVISION = "0a5bf9a5ad1e89061bf68d25d769407f79ca5492"
+_TORSO_MANIFEST = "robot_assets/RP1PartyMimicTorsoV1/waist_yaw_link.json"
+_TORSO_REVISION = "1dc67f7017587ac2a97dd7330ca1068d7fc4f966"
+_TORSO_MESH = Path("meshes/waist_yaw_link.STL")
+_TORSO_SHA256 = "49884688768d95db6031cb81c0b8f29a8c834a36d87266b9c7cd8a116ffdd351"
 _DEMO_SHA256 = {
     f"{_MODEL}.onnx": "aa30fd54a1a2601aa9e4c9b6e81fb4700cac2810a00f5e133c1710c8f2213688",
     f"{_MODEL}.yaml": "5ac442ce2ec67ad323d91afbdc4f0fc2b684c432b962669ed31173a1da21cc26",
@@ -196,6 +200,45 @@ def _robot(upstream: Path) -> None:
         prepared.replace(path)
 
 
+def _repair_torso(robot: Path) -> None:
+    """Refresh the prepared RP1 torso visual at its authored mesh path."""
+    target = robot / _TORSO_MESH
+    if target.is_file() and _sha256(target) == _TORSO_SHA256:
+        return
+
+    from huggingface_hub import hf_hub_download
+
+    manifest = Path(
+        hf_hub_download(
+            repo_id="DexForceAI/embodichain_data",
+            repo_type="dataset",
+            filename=_TORSO_MANIFEST,
+            revision=_TORSO_REVISION,
+            endpoint="https://huggingface.co",
+            token=False,
+        )
+    )
+    source = json.loads(manifest.read_text(encoding="utf-8"))
+    if (
+        source["cache_path"] != _TORSO_MESH.as_posix()
+        or source["sha256"] != _TORSO_SHA256
+    ):
+        raise RuntimeError("Unexpected RP1 torso asset manifest.")
+
+    with TemporaryDirectory(dir=target.parent) as directory:
+        staging = Path(directory) / target.name
+        with (
+            urlopen(source["source_url"], timeout=60) as response,
+            staging.open("wb") as stream,
+        ):
+            shutil.copyfileobj(response, stream)
+        if _sha256(staging) != _TORSO_SHA256:
+            raise RuntimeError(
+                "The downloaded RP1 torso visual has an unexpected hash."
+            )
+        staging.replace(target)
+
+
 def _converter(cache: Path) -> None:
     path = cache / "converter"
     python = path / "bin/python"
@@ -301,6 +344,7 @@ def main() -> None:
     with _dataset_download_lock(str(_CACHE), "partymimic"):
         _upstream(upstream)
         _robot(upstream)
+        _repair_torso(upstream / _ROBOT_DIR)
         _converter(_CACHE)
         if checkpoint is None:
             _download_policy(output, upstream)

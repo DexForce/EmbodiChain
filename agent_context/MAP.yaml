@@ -141,7 +141,8 @@ topics:
     FrankaCfg, FrankaPandaCfg, YamI2rtCfg, URRobotCfg, BrainCoRevo1Cfg, DualArmRobotCfg, merge_robot_cfg, JointDrivePropertiesCfg,
     asset_physics_mode, target_mode, mimic joint, quaternion, xyzw, embodichain.extensions.robots, resolve_robot_cfg, list-robot, preview-robot,
     RobotHandGeometryCfg, RobotHandGeometryProvider, RobotCoordinatedGraspProvider, ParallelJawGripperCfg, resolve_gripper_defaults, 二指夹爪, 机器人手部几何采样, Rizon4S,
-    RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg]
+    RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg,
+    XHumanoidTianyi2Pro, XHumanoidTiangong3, XHumanoidTianyi2ProCfg, XHumanoidTiangong3Cfg, 天轶, 天工3.0]
   paths: [topics/robot-system/robot-system.md]
   source_of_truth:
   - embodichain/compute/kinematics/gravity.py

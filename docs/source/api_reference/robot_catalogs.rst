@@ -100,6 +100,12 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+.. py:class:: embodichain.extensions.robots.DexforceH1Cfg
+
+   Configure the 31-joint H1 with native joint control and numerical wrist FK/IK.
+   Construct the preset with ``from_dict()``. See the
+   :doc:`model page <../resources/robot/dexforce/h1>` for asset setup and control parts.
+
 .. py:class:: embodichain.extensions.robots.DexforceW1Cfg
 
    DexforceW1 specific configuration, inherits from RobotCfg and allows custom parameters.
@@ -239,6 +245,25 @@ embodichain.extensions.robots.brainco.revo1.cfg
 .. automethod:: embodichain.extensions.robots.brainco.revo1.cfg.BrainCoRevo1Cfg.from_dict
 
 .. automethod:: embodichain.extensions.robots.brainco.revo1.cfg.BrainCoRevo1Cfg.build_pk_serial_chain
+
+
+embodichain.extensions.robots.dexforce.h1
+-----------------------------------------
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.DexforceH1Cfg
+   :no-index:
+
+   Model package export of :class:`embodichain.extensions.robots.DexforceH1Cfg`.
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.cfg.DexforceH1Cfg
+   :no-index:
+
+   Source of the H1 joint groups, simulation drives and wrist kinematic chains.
+
+.. py:class:: embodichain.extensions.robots.dexforce.h1.assets.DexforceH1(data_root=None)
+
+   Resolve the H1 URDF and its GLB dependencies through the registered asset cache.
+   Set ``data_root`` to place the download and extracted files in a custom cache.
 
 
 embodichain.extensions.robots.dexforce.w1
@@ -876,3 +901,31 @@ and control groups.
 .. autoclass:: embodichain.extensions.robots.roboparty.rp1.assets.RoboPartyRP1
 
 .. autoclass:: embodichain.extensions.robots.roboparty.rp_hand.assets.RoboPartyRPHand
+
+X-Humanoid
+----------
+
+See the :doc:`X-Humanoid model pages </resources/robot/x_humanoid/index>`
+for the published PBR archives and default control parts.
+
+.. py:class:: embodichain.extensions.robots.XHumanoidTianyi2ProCfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.XHumanoidTianyi2ProCfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.cfg.XHumanoidTianyi2ProCfg
+
+   Tianyi 2.0 Pro preset with a fixed wheeled base and native wrist FK/IK.
+   Call ``from_dict({})`` to load the published archive and build the defaults.
+
+.. py:class:: embodichain.extensions.robots.XHumanoidTiangong3Cfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tiangong3.XHumanoidTiangong3Cfg
+
+.. py:class:: embodichain.extensions.robots.x_humanoid.tiangong3.cfg.XHumanoidTiangong3Cfg
+
+   Tiangong 3.0 V3 preset with a fixed pelvis and per-arm FK/IK at the
+   native TCP frames. Call ``from_dict({})`` to build the defaults.
+
+.. autoclass:: embodichain.extensions.robots.x_humanoid.tianyi2_pro.assets.XHumanoidTianyi2Pro
+
+.. autoclass:: embodichain.extensions.robots.x_humanoid.tiangong3.assets.XHumanoidTiangong3
