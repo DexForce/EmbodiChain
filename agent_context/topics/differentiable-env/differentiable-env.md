@@ -102,6 +102,12 @@ finalized Newton models using independently owned Warp storage. It preserves
 native layout/COM conventions and does not step physics; reusable tensor FK/IK
 APIs remain in `compute.kinematics` and `learning.layers`.
 
+The private `sim.diff._newton_contacts` adapter evaluates geometry for
+sphere–sphere and sphere–box pairs selected by Newton's primitive collision
+query. It returns body-local points and surface offsets, world normals and
+signed gaps, with first-order body-pose gradients on the active contact branch.
+The caller owns collision selection and consumes the geometry within its solver.
+
 ## Source of truth
 
 - `embodichain/lab/gym/envs/differentiable_env.py`
