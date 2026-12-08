@@ -79,6 +79,7 @@ class ExecutionEventKind(str, Enum):
     INVOCATION_REVISED = "invocation_revised"
     PLAN_CONTINUED = "plan_continued"
     REPLANNED = "replanned"
+    REPLAN_DEFERRED = "replan_deferred"
     TRACKING_DIVERGED = "tracking_diverged"
     TRACKING_FEEDBACK_FAILED = "tracking_feedback_failed"
     BOUNDARY_DIAGNOSTIC = "boundary_diagnostic"
@@ -359,8 +360,9 @@ class ExecutionSession:
     configured monitor selection.
 
     Environment eligibility and recovery budgets are tracked per row. The
-    waypoint cursor is batch-synchronized: a recoverable row replans the active
-    cohort from the latest observation and restarts the action trajectory.
+    waypoint cursor is batch-synchronized. By default a recoverable row
+    replans the active cohort. Opt-in deferral lets unaffected rows finish
+    their action before replanning the held rows from the latest observation.
     Calls that mutate the session must be serialized by its owner; the session
     does not provide thread synchronization. A rejected installation blocks
     further ticks and revisions until the host completes its normal safe stop
@@ -439,6 +441,7 @@ class ExecutionSession:
             else self._normalize_mask(eligible_mask, "eligible_mask")
         )
         self._pending = self._eligible.clone()
+        self._deferred_replans: torch.Tensor | None = None
         self._action_retries = torch.zeros(
             context.batch_size, dtype=torch.long, device=context.robot.qpos.device
         )
@@ -614,6 +617,8 @@ class ExecutionSession:
             return changed
         self._eligible &= ~changed
         self._pending &= ~changed
+        if self._deferred_replans is not None:
+            self._deferred_replans &= ~changed
         self._effect_failures &= ~changed
         self._last_command_mask &= ~changed
         self._queued_events.append(
@@ -740,6 +745,10 @@ class ExecutionSession:
             revision=replacement.revision,
         )
         replacement_context = self._validated_context(context)
+        pending = self._pending
+        if self._deferred_replans is not None:
+            pending = pending | self._deferred_replans
+            replacement_context = replace(replacement_context, planning_mask=pending)
         replacement_plan = self._engine.plan_request(
             replacement,
             replacement_context,
@@ -758,6 +767,8 @@ class ExecutionSession:
         requests[self._invocation_index] = replacement
         self._requests = tuple(requests)
         self._context = replacement_context
+        self._pending = pending
+        self._deferred_replans = None
         self._waypoint_index = 0
         self._action_retries.zero_()
         self._replans.zero_()
@@ -1117,6 +1128,7 @@ class ExecutionSession:
             event.kind
             in {
                 ExecutionEventKind.REPLANNED,
+                ExecutionEventKind.REPLAN_DEFERRED,
                 ExecutionEventKind.RECOVERY_EXHAUSTED,
                 ExecutionEventKind.TRACKING_FEEDBACK_FAILED,
             }
@@ -1841,8 +1853,29 @@ class ExecutionSession:
             )
         if allowed.any():
             self._replans[allowed] += 1
-            self._plan_current(self._context, ExecutionEventKind.REPLANNED)
-            events.extend(self._drain_events())
+            if (
+                plan.recovery_policy.defer_subset_replans
+                and self._nominal_source is None
+                and self._plan_lifecycle is None
+                and plan.continuation is None
+                and (self._pending & plan.plan_success & ~allowed).any()
+            ):
+                if self._deferred_replans is None:
+                    self._deferred_replans = allowed
+                else:
+                    self._deferred_replans |= allowed
+                self._pending &= ~allowed
+                self._last_command_mask &= ~allowed
+                events.append(
+                    self._event(
+                        ExecutionEventKind.REPLAN_DEFERRED,
+                        allowed,
+                        "Holding affected environments until the active cohort finishes.",
+                    )
+                )
+            else:
+                self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+                events.extend(self._drain_events())
         terminal_event = self._update_terminal_status()
         if terminal_event is not None:
             events.append(terminal_event)
@@ -2131,6 +2164,13 @@ class ExecutionSession:
         self._effect_failures.zero_()
         self._effect_requested_at = None
         events: list[ExecutionEvent] = []
+        if self._deferred_replans is not None:
+            self._pending = self._deferred_replans & self._eligible
+            self._deferred_replans = None
+            if self._pending.any():
+                self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+                return active_targets if orphaned_targets else (), self._drain_events()
+
         events.append(
             self._event(
                 ExecutionEventKind.SKILL_COMPLETED,
