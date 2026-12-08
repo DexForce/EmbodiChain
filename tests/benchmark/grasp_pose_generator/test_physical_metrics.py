@@ -508,6 +508,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
     command = ["run", "--suite", str(config), "--output", str(tmp_path / "results")]
     with pytest.raises(SystemExit):
         cli.main(command + ["--num-envs", "3"])
+    with pytest.raises(SystemExit):
+        cli.main(command + ["--workers", "2"])
     assert not attempts
     for headless in (False, True):
         attempts.clear()
@@ -638,13 +640,13 @@ def test_crashed_retry_retains_reported_ranks(
     spec = dict(object="cup", category="cups", gripper="hand")
     rows = [{"rank": 1, "status": "ok"}, {"rank": 2, "status": "missing"}]
     partial = dict(spec, algorithm="antipodal", count=2, trials=rows, finished=False)
-    pool = Mock()
-    pool.submit.return_value.result.side_effect = [
-        partial,
-        cli.BrokenProcessPool("worker died on retry"),
-    ]
-    monkeypatch.setattr(cli, "ProcessPoolExecutor", Mock(return_value=pool))
-    args = SimpleNamespace(output=tmp_path, resume=False)
+    monkeypatch.setattr(cli, "ProcessPoolExecutor", lambda **_: ThreadPoolExecutor(1))
+    monkeypatch.setattr(
+        cli,
+        "_run_case",
+        Mock(side_effect=[partial, cli.BrokenProcessPool("worker died on retry")]),
+    )
+    args = SimpleNamespace(output=tmp_path, resume=False, workers=1)
     (case,) = cli._run_individual([(spec, "antipodal", None)], tmp_path, args, None)
     assert case == partial | {"error": "worker died on retry"}
     log = capsys.readouterr().out
@@ -1149,9 +1151,13 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     pending_ranks = [4, 17]
     done = [row for row in short["trials"] if row["rank"] not in pending_ranks]
     checkpoint.write_text(json.dumps(short | {"finished": False, "trials": done}))
-    cli.main(args)
+    cli.main(args + ["--workers", "2"])
     assert arena_counts == [17, 2] and batches[-1] == pending_ranks
     assert json.loads(checkpoint.read_text())["trials"] == short["trials"]
+    resumed = json.loads((out / "report.json").read_text())
+    assert resumed["workers"] == 2 and report["workers"] == 1
+    assert [case["object"] for case in resumed["case_inventory"]] == ["short", "empty"]
+    assert resumed["overall"] == report["overall"]
 
 
 @pytest.mark.gpu

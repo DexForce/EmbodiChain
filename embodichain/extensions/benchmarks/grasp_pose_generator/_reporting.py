@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 import os
 from pathlib import Path
 from statistics import median
@@ -30,7 +31,7 @@ _PROTOCOL_VERSION = 9
 
 
 def _export_trials(out, cases, inventory):
-    """Export each case before scoring it, retaining only metadata for the report."""
+    """Export arriving trials and fill the preallocated inventory in suite order."""
     import polars as pl
 
     dest = out / "trials" / f"v{_PROTOCOL_VERSION}"
@@ -72,7 +73,7 @@ def _export_trials(out, cases, inventory):
             "duration_s",
         ):
             schema[f"{phase}_{key}"] = pl.Float64
-    for case in cases:
+    for index, case in enumerate(cases):
         entry = {
             key: case[key]
             for key in (
@@ -93,7 +94,7 @@ def _export_trials(out, cases, inventory):
             if key in case
         }
         entry["attempts"] = len(case["trials"])
-        inventory.append(entry)
+        inventory[case.get("_suite_index", index)] = entry
         if not case["trials"]:
             yield case
             continue
@@ -246,7 +247,8 @@ def _write_report(out, report):
         f"Physics backend {protocol['physics']} with solver {protocol['solver']}.",
         "",
         f"Each pair tests up to {protocol['candidate_limit']} ranked poses using at most "
-        f"{protocol['arena_limit']} independent arenas per batch.",
+        f"{protocol['arena_limit']} independent arenas per batch. "
+        f"The concurrent case limit was {report.get('workers', 1)}.",
         "",
         f"The closing command stayed at its final target for {wait_steps} extra steps "
         f"({wait_steps * protocol['physics_dt_s']:.2f} s) before lift.",
@@ -363,29 +365,27 @@ def _visual_outcome(case: dict) -> tuple[str, str | None]:
     return "failed", trial["failure_stage"]
 
 
-def _visual_report(cases: list[dict], protocol: dict) -> dict:
+def _visual_report(cases: Iterable[dict], protocol: dict) -> dict:
     """Summarize one visual check per gripper and object category."""
     counts = dict.fromkeys(("success", "failed", "missing", "error"), 0)
-    rows = []
-    for case in cases:
+    rows = {}
+    for index, case in enumerate(cases):
         status, reason = _visual_outcome(case)
         counts[status] += 1
-        rows.append(
-            dict(
-                gripper=case["gripper"],
-                category=case["category"],
-                object=case["object"],
-                status=status,
-                reason=reason,
-                attempts=len(case["trials"]),
-            )
+        rows[case.get("_suite_index", index)] = dict(
+            gripper=case["gripper"],
+            category=case["category"],
+            object=case["object"],
+            status=status,
+            reason=reason,
+            attempts=len(case["trials"]),
         )
     return dict(
         protocol=protocol,
         complete=counts["missing"] == counts["error"] == 0,
-        attempts=sum(row["attempts"] for row in rows),
+        attempts=sum(row["attempts"] for row in rows.values()),
         counts=counts,
-        cases=rows,
+        cases=[rows[index] for index in sorted(rows)],
     )
 
 

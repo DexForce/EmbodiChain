@@ -26,7 +26,24 @@ reasons for exclusions, and the planned case count. Success metrics cover
 eligible objects. Add `--preflight-only` to write the inventory without starting
 grasp trials.
 
-### Run candidates in parallel arenas
+### Run cases and candidate arenas in parallel
+
+Use `run --workers N` to evaluate up to N cases at once. Each worker owns a
+separate simulation on the same GPU and takes the next object, gripper,
+placement, seed and algorithm combination when ready. The default is one
+worker. Two workers with 256 arenas each can test up to 512 grasps at once
+across two cases.
+
+```bash
+python -m embodichain benchmark grasp-pose-generator run \
+  --suite "$d/suite.yaml" --headless --workers 2 --num-envs 256 --resume \
+  --output outputs/benchmarks/grasp-desk-256
+```
+
+Each active worker needs GPU and host memory for its own scene. Use
+`--workers` to adjust the number of concurrent cases and `--num-envs` to
+size each scene. You can change the worker count when resuming in the same
+output directory. Keep one worker for native window playback.
 
 For each gripper, object, placement, seed and algorithm, `run` freezes up to
 256 candidate poses in rank order. By default, a full set of 256 grasps runs in
@@ -245,7 +262,10 @@ for entered disturbance/hold windows, conditional retention, drops, and the
 at least two objects and complete scores, the report gives 95% object-bootstrap
 intervals and, for multiple methods, paired differences. Timing by hand/category/
 method covers case duration and worker RSS/Torch CUDA memory deltas (medians)
-and maximum Torch peak memory. Suite wall time measures the current invocation.
+and maximum Torch peak memory. The report records the worker count and wall
+time for the current invocation. Per-case timings can include GPU contention
+between workers or come from checkpoints reused by `--resume`. Compare wall
+times on the same suite using fresh output directories to measure throughput.
 
 `trials/v9/<case-hash>.parquet` records one row per observed rank, including
 identity, contact and lift evidence, outcome/failure stage, retention,

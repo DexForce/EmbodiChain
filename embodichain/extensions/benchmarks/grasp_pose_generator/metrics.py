@@ -361,12 +361,17 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
         raise ValueError("Cases and positive bootstrap repetitions are required")
     methods = set()
     population = defaultdict(dict)
-    for case in cases:
+    scene_order = {}
+    for index, case in enumerate(cases):
         obj = (case["category"], case["object"])
         pair = (obj, case["gripper"])
         scene = (pair, case.get("placement", "default"), case.get("seed", 0))
         method = case["algorithm"]
         methods.add(method)
+        # Concurrent cases arrive as they finish. Reduce their trials now, then
+        # aggregate the compact observations in the original suite order.
+        position = case.get("_suite_index", index)
+        scene_order[scene] = min(scene_order.get(scene, position), position)
         if method in population[scene]:
             raise ValueError(f"Duplicate benchmark case {scene} for {method}")
         scores = _case_metrics(case)
@@ -380,7 +385,9 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
         raise ValueError("Cases and positive bootstrap repetitions are required")
     methods = sorted(methods)
     groups = defaultdict(list)
-    for (pair, _, _), observations in population.items():
+    for scene in sorted(population, key=scene_order.__getitem__):
+        pair, _, _ = scene
+        observations = population[scene]
         (category, _), hand = pair
         for key in ((None, None), (hand, None), (None, category), (hand, category)):
             groups[key].append((pair, observations))

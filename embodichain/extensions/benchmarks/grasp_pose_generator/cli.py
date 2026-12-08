@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
 from importlib.metadata import version
 import multiprocessing
 import time
@@ -605,65 +607,104 @@ def _validate_ranks(
         _save(path, case)
 
 
-def _run_individual(jobs, root, args, visual):
-    # Native solver failures can terminate the process. The parent owns the
-    # intended population and retries from atomically committed arena batches.
-    pool = None
-    try:
-        for index, (spec, method, pose_file) in enumerate(jobs, 1):
-            current = copy(args)
-            source = None
-            if pose_file is not None:
-                with pose_file.open() as stream:
-                    lines = (line for line in stream if line.strip())
-                    limit = 1 if visual is not None else _RUN_CANDIDATES
-                    source = [json.loads(line) for line in islice(lines, limit)]
-            if visual is not None:
-                print(
-                    f"Visual check {index}/{len(jobs)}: {spec['gripper']} / {spec['category']} / {spec['object']}",
-                    flush=True,
-                )
-            case = dict(
-                spec,
-                algorithm=method,
-                candidate_source="antipodal" if source is None else "external",
-                count=0,
-                trials=[],
+@dataclass
+class _CaseRun:
+    """Parent-owned inputs and observations retained until the last attempt."""
+
+    index: int
+    spec: dict
+    method: str
+    source: list[dict] | None
+    args: argparse.Namespace
+    case: dict
+    can_retry: bool
+
+
+def _case_runs(jobs, args, visual) -> Iterator[_CaseRun]:
+    """Load external candidates only when a worker is ready for their case."""
+    limit = 1 if visual is not None else _RUN_CANDIDATES
+    for index, (spec, method, pose_file) in enumerate(jobs):
+        source = None
+        if pose_file is not None:
+            with pose_file.open() as stream:
+                lines = (line for line in stream if line.strip())
+                source = [json.loads(line) for line in islice(lines, limit)]
+        if visual is not None:
+            print(
+                f"Visual check {index + 1}/{len(jobs)}: {spec['gripper']} / {spec['category']} / {spec['object']}",
+                flush=True,
             )
-            for _ in range(1 if visual is not None else 2):
-                if pool is None:
-                    pool = ProcessPoolExecutor(
-                        max_workers=1, mp_context=multiprocessing.get_context("spawn")
-                    )
+        case = dict(
+            spec,
+            algorithm=method,
+            candidate_source="antipodal" if source is None else "external",
+            count=0,
+            trials=[],
+        )
+        yield _CaseRun(index, spec, method, source, copy(args), case, visual is None)
+
+
+def _run_individual(jobs, root, args, visual) -> Iterator[dict]:
+    """Schedule independent cases and resume each interrupted case once."""
+    worker_count = min(args.workers, len(jobs))
+    runs = _case_runs(jobs, args, visual)
+    # One persistent spawned executor per slot: a native solver crash can
+    # break that executor without terminating any other in-flight simulations.
+    pools: dict[int, ProcessPoolExecutor] = {}
+    pending: dict[Future, tuple[int, _CaseRun]] = {}
+    context = multiprocessing.get_context("spawn")
+
+    def submit(slot: int, run: _CaseRun) -> None:
+        if slot not in pools:
+            pools[slot] = ProcessPoolExecutor(max_workers=1, mp_context=context)
+        try:
+            future = pools[slot].submit(
+                _run_case, run.spec, run.method, run.source, root, args.output, run.args
+            )
+        except BrokenProcessPool as exc:
+            # A process can also die while idle, before submit returns a future.
+            future = Future()
+            future.set_exception(exc)
+        pending[future] = (slot, run)
+
+    try:
+        for slot in range(worker_count):
+            submit(slot, next(runs))
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                slot, run = pending.pop(future)
                 try:
-                    case = pool.submit(
-                        _run_case,
-                        spec,
-                        method,
-                        source,
-                        root,
-                        args.output,
-                        current,
-                    ).result()
-                    if case["finished"]:
-                        break
+                    run.case = future.result()
                 except Exception as exc:
                     if isinstance(exc, BrokenProcessPool):
-                        pool.shutdown(wait=True)
-                        pool = None
-                    case = dict(
-                        case, finished=False, error=str(exc) or type(exc).__name__
+                        pools.pop(slot).shutdown()
+                    run.case = dict(
+                        run.case, finished=False, error=str(exc) or type(exc).__name__
                     )
-                reason = case.get("error")
-                if not reason:
-                    observed = sum(t["status"] == "ok" for t in case["trials"])
-                    reason = f"missing observations for {case['count'] - observed}/{case['count']} ranks"
-                print(f"{spec['gripper']} / {spec['object']}: {reason}", flush=True)
-                current.resume = True
-            yield case
+                if not run.case["finished"]:
+                    reason = run.case.get("error")
+                    if not reason:
+                        observed = sum(t["status"] == "ok" for t in run.case["trials"])
+                        reason = f"missing observations for {run.case['count'] - observed}/{run.case['count']} ranks"
+                    print(
+                        f"{run.spec['gripper']} / {run.spec['object']}: {reason}",
+                        flush=True,
+                    )
+                    if run.can_retry:
+                        run.can_retry = False
+                        run.args.resume = True
+                        submit(slot, run)
+                        continue
+                if worker_count > 1:
+                    run.case["_suite_index"] = run.index
+                yield run.case
+                next_run = next(runs, None)
+                if next_run is not None:
+                    submit(slot, next_run)
     finally:
-        if pool is not None:
-            pool.shutdown()
+        for pool in pools.values():
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -692,6 +733,15 @@ def main(argv: list[str] | None = None) -> None:
         "--close-wait-steps",
         type=int,
         help="Override the suite's dwell after the closing ramp and before lift.",
+    )
+    run.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help=(
+            "Maximum concurrent case processes (default 1). Each worker uses "
+            "up to --num-envs arenas on the same GPU. Multiple workers require headless mode."
+        ),
     )
     for p in (run, validate):
         p.add_argument(
@@ -722,6 +772,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.num_envs is not None and args.num_envs < 1:
         parser.error("--num-envs must be positive")
+    if args.command == "run" and args.workers < 1:
+        parser.error("--workers must be positive")
     if args.command == "run" and args.preflight_only and args.dextrove_root is None:
         parser.error("--preflight-only requires --dextrove-root")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -759,6 +811,10 @@ def main(argv: list[str] | None = None) -> None:
         args.num_envs = 1 if visual is not None else _RUN_CANDIDATES
     if args.headless is None:
         args.headless = visual is None
+    if args.workers > 1 and not args.headless:
+        parser.error(
+            "Multiple workers require --headless. Use --workers 1 for playback."
+        )
     if visual is not None and args.num_envs != 1:
         parser.error("A visual check runs in a single arena; use --num-envs 1")
     if args.close_wait_steps is not None:
@@ -870,7 +926,7 @@ def main(argv: list[str] | None = None) -> None:
             elif collision_threshold != 0.0:
                 spec["collision_threshold"] = float(collision_threshold)
             jobs.append((spec, method, source))
-    inventory = []
+    inventory = [None] * len(jobs)
     cases = _export_trials(
         args.output, _run_individual(jobs, root, args, visual), inventory
     )
@@ -884,6 +940,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     if visual is not None:
         report = _visual_report(cases, protocol)
+        report["workers"] = min(args.workers, len(jobs))
         report["wall_s"] = time.perf_counter() - started
         _save(args.output / "report.json", report)
         _write_visual_report(args.output, report)
@@ -892,6 +949,7 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit("Incomplete visual checks; retry using --resume")
         return
     report = summarize(cases)
+    report["workers"] = min(args.workers, len(jobs))
     report["protocol"] = protocol
     if dextrove is not None:
         report["dextrove"] = dextrove
