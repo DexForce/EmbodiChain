@@ -33,6 +33,7 @@ import torch
 import numpy as np
 import gymnasium as gym
 
+from embodichain.lab.sim.cfg.deformable import DeformableObjectCfg
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 
 from dataclasses import MISSING, fields
@@ -58,6 +59,9 @@ from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     UsdImportCfg,
     CableObjectCfg,
+    DeformableAttachmentCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
     LightCfg,
 )
 from embodichain.lab.sim.objects import Robot
@@ -327,6 +331,19 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-topology cables declared before simulation preparation."""
     fluid_object: list[FluidObjectCfg] = []
     """Fixed-count fluids owned by the physical environment component."""
+    deformable_object: list[DeformableObjectCfg] = []
+    """Volume and surface deformables declared before simulation preparation."""
+    deformable_attachment: list[DeformableAttachmentCfg] = []
+    """Creation-time body mounts and particle-pair seams between declared assets."""
+
+    particle_seam_release: list[ParticleSeamReleaseCfg] = []
+    """Named controls for releasing ordered seam springs."""
+
+    particle_curve_drive: list[ParticleCurveDriveCfg] = []
+    """Named controls for driving a rigid body along material curves."""
+
+    mpm_metrics: dict = {}
+    """Named material-point evidence used by physical acceptance rules."""
 
     events: Union[object, None] = None
     """Event settings. Defaults to None, in which case no events are applied through the event manager.
@@ -529,7 +546,7 @@ class EmbodiedEnv(BaseEnv):
     - background: Kinematic or Static rigid objects, such as obstacles or landmarks.
     - rigid_object: Dynamic objects that can be interacted with.
     - rigid_object_group: Groups of rigid objects that can be interacted with.
-    - deformable_object(TODO: supported in the future): Deformable volumes or surfaces (cloth) that can be interacted with.
+    - deformable_object: Deformable volumes or surfaces declared by the physical environment.
     - articulation: Articulated objects that can be manipulated, such as doors, drawers, etc.
     - event manager: The event manager is used to manage the events in the environment, such as randomization,
         perturbation, etc.
@@ -1484,6 +1501,8 @@ class EmbodiedEnv(BaseEnv):
                     "rigid_object_group",
                     "cable_object",
                     "fluid_object",
+                    "deformable_object",
+                    "deformable_attachment",
                 )
                 for item in getattr(self.cfg, field)
                 if item.uid is not None
@@ -1765,6 +1784,13 @@ class EmbodiedEnv(BaseEnv):
                     != self._usd_scene_inventory[field]
                 ):
                     raise ValueError(f"USD scene {field} changed since preflight.")
+        for attachment in self.cfg.deformable_attachment:
+            self.sim.add_deformable_attachment(attachment)
+        for control in (
+            *self.cfg.particle_seam_release,
+            *self.cfg.particle_curve_drive,
+        ):
+            self.sim.add_deformable_control(control)
         if self._physical_replay is not None:
             self._physical_replay.prepare_scene(self)
 
@@ -1774,6 +1800,10 @@ class EmbodiedEnv(BaseEnv):
         The events manager applies its functors after physics simulation and rendering,
         and before the observation and reward computation (if applicable).
         """
+        if getattr(self.cfg, "mpm_metrics", None):
+            from .task_program._material_points import _evidence
+
+            _evidence(self).advance(self)
         if self.cfg.events:
             if "interval" in self.event_manager.available_modes:
                 with self._profiler.section("event_interval"):
@@ -4251,6 +4281,8 @@ class EmbodiedEnv(BaseEnv):
             self.sim.add_cable_object(cfg=cfg)
         for cfg in self.cfg.fluid_object:
             self.sim.add_fluid_object(cfg)
+        for cfg in self.cfg.deformable_object:
+            self.sim.add_deformable_object(cfg)
 
     def preview_sensor_data(
         self,

@@ -31,7 +31,10 @@ from embodichain.utils import logger
 from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    alternate_grasp_sample,
     grasp_commands,
+    plan_grasp_motion,
+    validated_alternate_rows,
     handover_adjustment,
     offset_pose,
     reachable_path,
@@ -154,6 +157,34 @@ class HandOverOptions(SkillOptions):
     followed by a later Place call without moving that workflow into Task Engine.
     """
 
+    pickup_prefer_least_joint_motion_within_pair: bool = field(
+        default=False, kw_only=True
+    )
+    """Choose the source hand's side by joint travel within a validated grasp pair.
+
+    Applies when the source picks up the object. An existing hold keeps its
+    attachment. Grasp groups retain their cache quality order.
+    """
+
+    receive_prefer_least_joint_motion: bool = field(default=False, kw_only=True)
+    """Choose the receiving grasp by joint travel among the first 32 reachable validated grasps.
+
+    The receiving arm's joint travel (sum of ``|dq|``) from its current posture to the
+    pre-grasp and on to the grasp ranks the candidates, as
+    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. ``False`` keeps the first
+    reachable grasp in the cache/cost order, which may need the receiving wrist to turn far
+    for an equivalent grasp.
+    """
+
+    receive_prefer_least_joint_motion_within_pair: bool = field(
+        default=False, kw_only=True
+    )
+    """Choose a validated receiving grasp's side by pre-grasp and grasp joint travel.
+
+    The cache's grasp quality order is preserved unless
+    ``receive_prefer_least_joint_motion`` is enabled.
+    """
+
     arm_selection: Literal["nearest", "bound"] = "nearest"
     """How the transfer participant is selected.
 
@@ -191,6 +222,12 @@ class HandOverOptions(SkillOptions):
             )
         if type(self.release_at_target) is not bool:
             raise TypeError("release_at_target must be a bool.")
+        for name in (
+            "pickup_prefer_least_joint_motion_within_pair",
+            "receive_prefer_least_joint_motion_within_pair",
+        ):
+            if type(getattr(self, name)) is not bool:
+                raise TypeError(f"{name} must be boolean.")
         if self.arm_selection not in ("nearest", "bound"):
             raise ValueError("arm_selection must be exactly 'nearest' or 'bound'.")
 
@@ -424,23 +461,9 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         first_root_pose = self._root_link_pose(resources.first.arm, context.env_ids)
         second_root_pose = self._root_link_pose(resources.second.arm, context.env_ids)
-        if options.arm_selection == "bound":
-            # Semantic bindings are authoritative: ``source`` acquires and
-            # ``destination`` receives.  Do not silently invert an explicit
-            # request merely because the object starts nearer the other arm.
-            first_is_handover = torch.ones(
-                self.num_envs,
-                dtype=torch.bool,
-                device=self.device,
-            )
-        else:
-            first_distance = torch.linalg.vector_norm(
-                object_pose[:, :3, 3] - first_root_pose[:, :3, 3], dim=1
-            )
-            second_distance = torch.linalg.vector_norm(
-                object_pose[:, :3, 3] - second_root_pose[:, :3, 3], dim=1
-            )
-            first_is_handover = first_distance <= second_distance
+        first_is_handover = self._source_rows(
+            options, object_pose, first_root_pose, second_root_pose
+        )
 
         # This unified action starts before pickup. Rows where either bound arm
         # already holds an object are therefore ineligible and remain at the
@@ -550,82 +573,20 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 for plan in (first_to_second, second_to_first)
                 if plan.policy_batching is not None
             )
-            if tuple(first_to_second.segment_lengths) != tuple(
-                second_to_first.segment_lengths
-            ):
-                raise ValueError(
-                    "Both HandOver arm assignments must produce matching segment names."
-                )
-            segment_lengths = {
-                name: max(
-                    first_to_second.segment_lengths[name],
-                    second_to_first.segment_lengths[name],
-                )
-                for name in first_to_second.segment_lengths
-            }
-            first_trajectory = self._pad_directional_trajectory(
+            selected = self._merge_direction_rows(
+                first_is_handover,
                 first_to_second,
-                segment_lengths,
-            )
-            second_trajectory = self._pad_directional_trajectory(
                 second_to_first,
-                segment_lengths,
+                reverse_second_roles=True,
             )
-            success = (
-                torch.where(
-                    first_is_handover,
-                    first_to_second.success,
-                    second_to_first.success,
-                )
-                & eligible
-            )
-            full = torch.where(
-                first_is_handover[:, None, None],
-                first_trajectory,
-                second_trajectory,
-            )
-            pose_selector = first_is_handover[:, None, None]
-            first_object_to_eef = torch.where(
-                pose_selector,
-                first_to_second.handover_object_to_eef,
-                second_to_first.receive_object_to_eef,
-            )
-            first_grasp_xpos = torch.where(
-                pose_selector,
-                first_to_second.handover_grasp_xpos,
-                second_to_first.receive_grasp_xpos,
-            )
-            second_object_to_eef = torch.where(
-                pose_selector,
-                first_to_second.receive_object_to_eef,
-                second_to_first.handover_object_to_eef,
-            )
-            second_grasp_xpos = torch.where(
-                pose_selector,
-                first_to_second.receive_grasp_xpos,
-                second_to_first.handover_grasp_xpos,
-            )
-            affordance_samples = {}
-            assignment = first_is_handover.cpu().tolist()
-            for name, first_metadata in first_to_second.affordance_samples.items():
-                second_metadata = second_to_first.affordance_samples[name]
-                selected_rows = [
-                    first_metadata if use_first else second_metadata
-                    for use_first in assignment
-                ]
-                metadata = {}
-                for field in first_metadata | second_metadata:
-                    first = first_metadata.get(field)
-                    second = second_metadata.get(field)
-                    if not isinstance(first, list) and first == second:
-                        metadata[field] = first
-                        continue
-                    values = [source.get(field) for source in selected_rows]
-                    metadata[field] = [
-                        value[row] if isinstance(value, list) else value
-                        for row, value in enumerate(values)
-                    ]
-                affordance_samples[name] = metadata
+            segment_lengths = selected.segment_lengths
+            success = selected.success & eligible
+            full = selected.trajectory
+            first_object_to_eef = selected.handover_object_to_eef
+            first_grasp_xpos = selected.handover_grasp_xpos
+            second_object_to_eef = selected.receive_object_to_eef
+            second_grasp_xpos = selected.receive_grasp_xpos
+            affordance_samples = selected.affordance_samples
 
         first_candidate = HeldObjectState(
             semantics=goal.semantics,
@@ -866,27 +827,139 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             is_positive_part=receive_positive,
             center_axis=receive_center_axis,
             arm=resources.second.arm,
+            start_eef=destination_eef,
             tcp_tolerance_deg=options.receive_approach_tolerance_deg,
             retract=options.grasp_retract_distance,
             pre_grasp_distance=options.pre_grasp_distance,
             on_support=False,
             context=context,
             sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+            least_motion=options.receive_prefer_least_joint_motion,
+            least_motion_within_pair=options.receive_prefer_least_joint_motion_within_pair,
         )
-        destination_grasp = destination_sample.poses
-        if "validated_cache" not in destination_sample.metadata:
-            if options.grasp_retract_distance:
-                destination_grasp = translate_pose_world(
-                    destination_grasp,
-                    -destination_grasp[:, :3, 2] * options.grasp_retract_distance,
-                )
-        grasp_success = destination_sample.success
+        if (
+            "validated_cache" not in destination_sample.metadata
+            and options.grasp_retract_distance
+        ):
+            grasp = destination_sample.poses
+            destination_sample = replace(
+                destination_sample,
+                poses=translate_pose_world(
+                    grasp, -grasp[:, :3, 2] * options.grasp_retract_distance
+                ),
+            )
+        self._report_waypoint_failure(
+            context,
+            "receive_approach_direction",
+            eligible & ~approach_direction_valid,
+            "source and destination roots have no horizontal separation",
+        )
+        self._report_waypoint_failure(
+            context,
+            "receive_grasp",
+            eligible & ~destination_sample.success,
+            "no finite receiving grasp was found",
+        )
+
+        packed_groups = []
+
+        def plan_motion(
+            grasp: torch.Tensor,
+        ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+            success, phases, batching = self._existing_hold_motion(
+                request,
+                context,
+                resources,
+                source_start_qpos,
+                destination_start_qpos,
+                source_eef,
+                source_exchange_eef,
+                destination_eef,
+                grasp,
+            )
+            if batching is not None:
+                packed_groups.append({"stages": ["transfer", "approach"], **batching})
+            return success, phases
+
+        active = eligible & approach_direction_valid
+        destination_sample, success, phases = plan_grasp_motion(
+            destination_sample,
+            plan_motion,
+            active=(
+                active
+                if context.planning_mask is None
+                else active & context.planning_mask
+            ),
+        )
+        success &= active
+        trajectory = torch.cat(tuple(phases.values()), dim=1)
+        received = HeldObjectState(
+            semantics=held.semantics,
+            object_to_eef=pose_inv(exchange_pose) @ destination_sample.poses,
+            grasp_xpos=destination_sample.poses,
+            env_mask=eligible,
+        )
+        return self.build_plan(
+            request,
+            context,
+            success=success,
+            trajectory=TimedTrajectory.from_uniform_step(
+                trajectory,
+                env_ids=context.env_ids,
+                step_dt=context.require_control_dt(),
+            ),
+            expected_effects=StateDelta(
+                held_object_updates={
+                    resources.first.task_state_key: None,
+                    resources.second.task_state_key: received,
+                }
+            ),
+            effect_candidates=StateDelta(
+                held_object_updates={
+                    resources.first.task_state_key: held,
+                    resources.second.task_state_key: received,
+                }
+            ),
+            diagnostics=PlannerDiagnostics(
+                backend=self.planning_services.planner_name,
+                metadata={
+                    "affordance_sample": {
+                        "receive_grasp": {
+                            **destination_sample.metadata,
+                            "control_parts": [resources.second.arm.control_part]
+                            * self.num_envs,
+                        }
+                    },
+                    **(
+                        {"packed_motion_groups": packed_groups} if packed_groups else {}
+                    ),
+                },
+            ),
+            segment_lengths={name: value.shape[1] for name, value in phases.items()},
+            scene_dependency_monitor_until={
+                entity_id: 0
+                for entity_id in self._scene_dependencies(request)
+                if entity_id == goal.semantics.entity_id
+            },
+        )
+
+    def _existing_hold_motion(
+        self,
+        request: ResolvedSkillRequest[HandOverGoal, HandOverOptions],
+        context: PlanningContext,
+        resources: _HandOverResources,
+        source_start_qpos: torch.Tensor,
+        destination_start_qpos: torch.Tensor,
+        source_eef: torch.Tensor,
+        source_exchange_eef: torch.Tensor,
+        destination_eef: torch.Tensor,
+        destination_grasp: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor], dict[str, object] | None]:
+        """Plan transfer, receiving approach, release and retreat from the measured hold."""
+        options = request.skill_options
         destination_pre_grasp = translate_pose_world(
             destination_grasp,
             -destination_grasp[:, :3, 2] * options.pre_grasp_distance,
-        )
-        destination_object_to_eef = torch.bmm(
-            pose_inv(exchange_pose), destination_grasp
         )
         source_retreat_waypoints = self._source_retreat_waypoints(
             source_exchange_eef,
@@ -901,29 +974,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             request.motion_policy.sample_count,
             options,
         )
-        success = (
-            normalize_success_mask(
-                grasp_success,
-                num_envs=self.num_envs,
-                device=self.device,
-                name="HandOver receiving-grasp success",
-            )
-            & approach_direction_valid
-            & eligible
-        )
-        self._report_waypoint_failure(
-            context,
-            "receive_approach_direction",
-            eligible & ~approach_direction_valid,
-            "source and destination roots have no horizontal separation",
-        )
-        self._report_waypoint_failure(
-            context,
-            "receive_grasp",
-            eligible & ~success,
-            "no finite receiving grasp was found",
-        )
-
         paired_transfer = None
         policy_batching = None
         destination_targets = torch.stack(
@@ -962,7 +1012,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 request.motion_policy,
                 context.control_dt,
             )
-        success &= normalize_success_mask(
+        success = normalize_success_mask(
             phase_success,
             num_envs=self.num_envs,
             device=self.device,
@@ -1115,62 +1165,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 ),
             )
         )
-        trajectory = torch.cat([value for _, value in segment_values], dim=1)
-        received = HeldObjectState(
-            semantics=held.semantics,
-            object_to_eef=destination_object_to_eef,
-            grasp_xpos=destination_grasp,
-            env_mask=eligible,
-        )
-        return self.build_plan(
-            request,
-            context,
-            success=success,
-            trajectory=TimedTrajectory.from_uniform_step(
-                trajectory,
-                env_ids=context.env_ids,
-                step_dt=context.require_control_dt(),
-            ),
-            expected_effects=StateDelta(
-                held_object_updates={
-                    resources.first.task_state_key: None,
-                    resources.second.task_state_key: received,
-                }
-            ),
-            effect_candidates=StateDelta(
-                held_object_updates={
-                    resources.first.task_state_key: held,
-                    resources.second.task_state_key: received,
-                }
-            ),
-            diagnostics=PlannerDiagnostics(
-                backend=self.planning_services.planner_name,
-                metadata={
-                    "affordance_sample": {
-                        "receive_grasp": {
-                            **destination_sample.metadata,
-                            "control_parts": [resources.second.arm.control_part]
-                            * self.num_envs,
-                        }
-                    },
-                    **(
-                        {
-                            "packed_motion_groups": [
-                                {"stages": ["transfer", "approach"], **policy_batching}
-                            ]
-                        }
-                        if policy_batching is not None
-                        else {}
-                    ),
-                },
-            ),
-            segment_lengths={name: value.shape[1] for name, value in segment_values},
-            scene_dependency_monitor_until={
-                entity_id: 0
-                for entity_id in self._scene_dependencies(request)
-                if entity_id == goal.semantics.entity_id
-            },
-        )
+        return success, dict(segment_values), policy_batching
 
     @staticmethod
     def _source_retreat_waypoints(
@@ -1291,6 +1286,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         receive: _Participant,
         segment_lengths: dict[str, int],
         active_mask: torch.Tensor,
+        *,
+        selected_grasps: tuple[AffordanceSample, AffordanceSample] | None = None,
     ) -> _DirectionalPlan:
         """Plan one concrete handover-arm to receiving-arm assignment.
 
@@ -1300,6 +1297,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         mode; receiving approaches from its TCP side. The two grasps use opposite
         ends of the SVD-derived longest object axis.
         """
+        requested_lengths = segment_lengths
+        segment_lengths = dict(requested_lengths)
         options = request.skill_options
         state = context
         start_qpos = state.last_qpos.to(device=self.device, dtype=torch.float32)
@@ -1317,39 +1316,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             to_matrix=True,
             env_ids=context.env_ids,
         )
-
-        vertical_mode = (
-            torch.abs(obj_longest_axis[:, 2]) >= self._VERTICAL_MODE_MIN_ABS_Z
-        )
-        vertical_down = torch.tensor(
-            [0.0, 0.0, -1.0],
-            dtype=torch.float32,
-            device=self.device,
-        ).expand(self.num_envs, -1)
-
-        # A dropped object can be almost directly underneath the source TCP.
-        # Inside the pre-grasp clearance, use the farther arm root to keep the
-        # approach on the source side instead of following the small XY offset.
-        tcp_position = handover_start_eef[:, :3, 3]
-        root_position = handover_root_pose[:, :3, 3]
-        object_position = object_pose[:, :3, 3]
-        tcp_distance = torch.linalg.vector_norm(
-            tcp_position[:, :2] - object_position[:, :2], dim=1
-        )
-        root_distance = torch.linalg.vector_norm(
-            root_position[:, :2] - object_position[:, :2], dim=1
-        )
-        use_root = (tcp_distance < options.pre_grasp_distance) & (
-            root_distance > tcp_distance
-        )
-        approach_origin = torch.where(use_root[:, None], root_position, tcp_position)
-        handover_diagonal, handover_diagonal_valid = (
-            self._downward_diagonal_approach_direction(approach_origin, object_position)
-        )
-        handover_direction = torch.where(
-            vertical_mode[:, None], handover_diagonal, vertical_down
-        )
-        handover_direction_valid = ~vertical_mode | handover_diagonal_valid
 
         # SVD axes have arbitrary sign. Selecting the sign whose projected end
         # points toward the pickup TCP makes the physical choice sign-invariant;
@@ -1369,21 +1335,39 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             handover_root_pose,
             receive_root_pose,
         )
-        handover_sample = self._resolve_grasp(
-            affordance,
+        (handover_direction, handover_direction_valid), (
+            receive_direction,
+            receive_direction_valid,
+        ) = self._grasp_approaches(
+            options,
+            obj_longest_axis,
             object_pose,
-            handover_direction,
-            handover.hand.target_id,
-            hand_commands=(handover.hand_open_qpos, handover.hand_grasp_qpos),
-            obj_longest_axis=obj_longest_axis,
-            is_positive_part=handover_is_positive_part,
-            arm=handover.arm,
-            tcp_tolerance_deg=options.pickup_approach_tolerance_deg,
-            retract=options.grasp_retract_distance,
-            pre_grasp_distance=options.pre_grasp_distance,
-            follow_targets=(lifted_object_pose, middle_object_pose),
-            context=context,
-            sample_key=(request.invocation_id or self.skill_id) + ":pickup_grasp",
+            middle_object_pose,
+            handover_root_pose,
+            handover_start_eef,
+            receive_start_eef,
+        )
+        handover_sample = (
+            selected_grasps[0]
+            if selected_grasps is not None
+            else self._resolve_grasp(
+                affordance,
+                object_pose,
+                handover_direction,
+                handover.hand.target_id,
+                hand_commands=(handover.hand_open_qpos, handover.hand_grasp_qpos),
+                obj_longest_axis=obj_longest_axis,
+                is_positive_part=handover_is_positive_part,
+                arm=handover.arm,
+                start_eef=handover_start_eef,
+                tcp_tolerance_deg=options.pickup_approach_tolerance_deg,
+                retract=options.grasp_retract_distance,
+                pre_grasp_distance=options.pre_grasp_distance,
+                follow_targets=(lifted_object_pose, middle_object_pose),
+                context=context,
+                sample_key=(request.invocation_id or self.skill_id) + ":pickup_grasp",
+                least_motion_within_pair=options.pickup_prefer_least_joint_motion_within_pair,
+            )
         )
         handover_grasp_success = handover_sample.success
         handover_grasp = handover_sample.poses
@@ -1416,19 +1400,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         handover_lift_eef[:, :3, :3] = handover_grasp[:, :3, :3]
         handover_middle_eef[:, :3, :3] = handover_grasp[:, :3, :3]
 
-        # Apply the same mode to receiving. The object rotation is unchanged by
-        # lift and middle transfer, so its world-space longest axis is unchanged.
-        receive_diagonal, receive_diagonal_valid = (
-            self._downward_diagonal_approach_direction(
-                receive_start_eef[:, :3, 3], middle_object_pose[:, :3, 3]
-            )
-        )
-        # Keep the receiver wrist outside the source hand's vertical envelope,
-        # including for horizontal objects such as a bar or a lying can.
-        receive_direction = torch.where(
-            receive_diagonal_valid[:, None], receive_diagonal, vertical_down
-        )
-        receive_direction_valid = ~vertical_mode | receive_diagonal_valid
         receive_targets = ()
         if options.release_at_target:
             placed = final_object_pose.clone()
@@ -1436,22 +1407,29 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             above = placed.clone()
             above[:, 2, 3] = middle_object_pose[:, 2, 3]
             receive_targets = (above, placed)
-        receive_sample = self._resolve_grasp(
-            affordance,
-            middle_object_pose,
-            receive_direction,
-            receive.hand.target_id,
-            hand_commands=(receive.hand_open_qpos, receive.hand_grasp_qpos),
-            obj_longest_axis=obj_longest_axis,
-            is_positive_part=~handover_is_positive_part,
-            arm=receive.arm,
-            tcp_tolerance_deg=options.receive_approach_tolerance_deg,
-            retract=options.grasp_retract_distance,
-            pre_grasp_distance=options.pre_grasp_distance,
-            follow_targets=receive_targets,
-            on_support=False,
-            context=context,
-            sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+        receive_sample = (
+            selected_grasps[1]
+            if selected_grasps is not None
+            else self._resolve_grasp(
+                affordance,
+                middle_object_pose,
+                receive_direction,
+                receive.hand.target_id,
+                hand_commands=(receive.hand_open_qpos, receive.hand_grasp_qpos),
+                obj_longest_axis=obj_longest_axis,
+                is_positive_part=~handover_is_positive_part,
+                arm=receive.arm,
+                start_eef=receive_start_eef,
+                tcp_tolerance_deg=options.receive_approach_tolerance_deg,
+                retract=options.grasp_retract_distance,
+                pre_grasp_distance=options.pre_grasp_distance,
+                follow_targets=receive_targets,
+                on_support=False,
+                context=context,
+                sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+                least_motion=options.receive_prefer_least_joint_motion,
+                least_motion_within_pair=options.receive_prefer_least_joint_motion_within_pair,
+            )
         )
         receive_grasp_success = receive_sample.success
         receive_grasp = receive_sample.poses
@@ -1977,7 +1955,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             logger.log_warning(
                 "HandOver planner returned segment lengths that differ from the request."
             )
-        return _DirectionalPlan(
+        planned = _DirectionalPlan(
             success=success,
             trajectory=trajectory,
             segment_lengths=actual_lengths,
@@ -2000,6 +1978,144 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 if policy_batching is not None
                 else None
             ),
+        )
+
+        if selected_grasps is not None:
+            return planned
+        eligible = active_mask & handover_grasp_success & receive_grasp_success
+        if context.planning_mask is not None:
+            eligible &= context.planning_mask
+        eligible &= (
+            handover_direction_valid
+            & receive_direction_valid
+            & lowering_direction_valid
+        )
+        if not (eligible & ~planned.success).any():
+            return planned
+        source_alternate = validated_alternate_rows(handover_sample)
+        receive_alternate = validated_alternate_rows(receive_sample)
+        # Evaluate each remaining combination once on the rows that still need it.
+        for switch_source, switch_receiver in (
+            (True, False),
+            (False, True),
+            (True, True),
+        ):
+            retry_rows = eligible & ~planned.success
+            if switch_source:
+                retry_rows &= source_alternate
+            if switch_receiver:
+                retry_rows &= receive_alternate
+            if not retry_rows.any():
+                continue
+            source = (
+                alternate_grasp_sample(handover_sample, retry_rows)
+                if switch_source
+                else handover_sample
+            )
+            receiver = (
+                alternate_grasp_sample(receive_sample, retry_rows)
+                if switch_receiver
+                else receive_sample
+            )
+            assert source is not None and receiver is not None
+            retried = self._plan_direction(
+                context,
+                request,
+                affordance,
+                object_pose,
+                obj_longest_axis,
+                final_object_pose,
+                handover_root_pose,
+                receive_root_pose,
+                handover,
+                receive,
+                requested_lengths,
+                retry_rows,
+                selected_grasps=(source, receiver),
+            )
+            restored = retried.success & retry_rows
+            if restored.any():
+                planned = self._merge_direction_rows(~restored, planned, retried)
+        return planned
+
+    @classmethod
+    def _merge_direction_rows(
+        cls,
+        choose_first: torch.Tensor,
+        first: _DirectionalPlan,
+        second: _DirectionalPlan,
+        *,
+        reverse_second_roles: bool = False,
+    ) -> _DirectionalPlan:
+        """Adopt complete per-row motions, attachments and metadata at matching boundaries."""
+        if tuple(first.segment_lengths) != tuple(second.segment_lengths):
+            raise ValueError("Both HandOver plans must produce matching segment names.")
+        lengths = {
+            name: max(n, second.segment_lengths[name])
+            for name, n in first.segment_lengths.items()
+        }
+        mask = choose_first[:, None, None]
+        second_source_relation, second_source_grasp = (
+            second.handover_object_to_eef,
+            second.handover_grasp_xpos,
+        )
+        second_receive_relation, second_receive_grasp = (
+            second.receive_object_to_eef,
+            second.receive_grasp_xpos,
+        )
+        if reverse_second_roles:
+            second_source_relation, second_receive_relation = (
+                second_receive_relation,
+                second_source_relation,
+            )
+            second_source_grasp, second_receive_grasp = (
+                second_receive_grasp,
+                second_source_grasp,
+            )
+        affordance_samples = {}
+        assignment = choose_first.cpu().tolist()
+        for name, first_metadata in first.affordance_samples.items():
+            second_metadata = second.affordance_samples[name]
+            selected_rows = [
+                first_metadata if use_first else second_metadata
+                for use_first in assignment
+            ]
+            metadata = {}
+            for field in first_metadata | second_metadata:
+                first_value = first_metadata.get(field)
+                second_value = second_metadata.get(field)
+                if not isinstance(first_value, list) and first_value == second_value:
+                    metadata[field] = first_value
+                    continue
+                values = [source.get(field) for source in selected_rows]
+                metadata[field] = [
+                    value[row] if isinstance(value, list) else value
+                    for row, value in enumerate(values)
+                ]
+            affordance_samples[name] = metadata
+
+        return _DirectionalPlan(
+            success=torch.where(choose_first, first.success, second.success),
+            trajectory=torch.where(
+                mask,
+                cls._pad_directional_trajectory(first, lengths),
+                cls._pad_directional_trajectory(second, lengths),
+            ),
+            segment_lengths=lengths,
+            handover_object_to_eef=torch.where(
+                mask, first.handover_object_to_eef, second_source_relation
+            ),
+            handover_grasp_xpos=torch.where(
+                mask, first.handover_grasp_xpos, second_source_grasp
+            ),
+            receive_object_to_eef=torch.where(
+                mask, first.receive_object_to_eef, second_receive_relation
+            ),
+            receive_grasp_xpos=torch.where(
+                mask, first.receive_grasp_xpos, second_receive_grasp
+            ),
+            affordance_samples=affordance_samples,
+            policy_batching=first.policy_batching,
         )
 
     @staticmethod
@@ -2133,6 +2249,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         is_positive_part: torch.Tensor,
         center_axis: torch.Tensor | None = None,
         arm: JointPositionTarget,
+        start_eef: torch.Tensor,
         pre_grasp_distance: float,
         retract: float = 0.0,
         tcp_tolerance_deg: float | None = None,
@@ -2140,8 +2257,14 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         on_support: bool = True,
         context: PlanningContext,
         sample_key: str,
+        least_motion: bool = False,
+        least_motion_within_pair: bool = False,
     ) -> AffordanceSample:
-        """Sample one grasp after applying the requested object-region filter."""
+        """Sample one grasp after applying the requested object-region filter.
+
+        With ``least_motion`` the validated grasps are ranked by the arm's joint travel to the
+        pre-grasp and grasp (see ``HandOverOptions.receive_prefer_least_joint_motion``).
+        """
         if object_pose.shape != (self.num_envs, 4, 4):
             raise ValueError(
                 "HandOver grasp object_pose must have shape "
@@ -2172,7 +2295,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             )
 
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        labels = validated_label_provider(generator, hand_commands)
+        labels = validated_label_provider(generator, hand_commands, group_variants=True)
         if labels is not None:
             pool = labels(
                 affordance.mesh_vertices,
@@ -2190,15 +2313,57 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             seed = context.last_qpos[:, list(arm.joint_ids)]
             motions = [target @ pose_inv(object_pose) for target in follow_targets]
 
-            def feasible(poses: torch.Tensor) -> torch.Tensor:
+            measure = least_motion or least_motion_within_pair
+
+            def feasible(
+                poses: torch.Tensor,
+            ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
                 approach = offset_pose(poses, -pre_grasp_distance * poses[..., :3, 2])
-                return reachable_path(
+                result = reachable_path(
                     self.robot,
                     arm.control_part,
                     seed,
                     context.env_ids,
                     [approach, poses, *(m[:, None] @ poses for m in motions)],
+                    **({"return_joints": True} if measure else {}),
                 )
+                if not measure:
+                    return result
+                # Reuse the screening's pre-grasp and grasp solutions as ``travel``
+                # would solve them.
+                ok, (pre_qpos, grasp_qpos, *_) = result
+                start = seed[:, None, :].to(pre_qpos)
+                cost = (pre_qpos - start).abs().sum(-1) + (
+                    grasp_qpos - pre_qpos
+                ).abs().sum(-1)
+                return ok, torch.where(ok, cost, torch.full_like(cost, torch.inf))
+
+            def travel(poses: torch.Tensor) -> torch.Tensor:
+                count = poses.shape[1]
+                env_kwargs = (
+                    {"env_ids": context.env_ids} if context.env_ids is not None else {}
+                )
+                approach = offset_pose(poses, -pre_grasp_distance * poses[..., :3, 2])
+                start = seed[:, None, :].expand(-1, count, -1)
+                pre_ok, pre_qpos = self.robot.compute_batch_ik(
+                    pose=approach,
+                    name=arm.control_part,
+                    joint_seed=start,
+                    **env_kwargs,
+                )
+                pre_qpos = pre_qpos.reshape(start.shape).to(start)
+                grasp_ok, grasp_qpos = self.robot.compute_batch_ik(
+                    pose=poses,
+                    name=arm.control_part,
+                    joint_seed=pre_qpos,
+                    **env_kwargs,
+                )
+                grasp_qpos = grasp_qpos.reshape(start.shape).to(start)
+                cost = (pre_qpos - start).abs().sum(-1) + (
+                    grasp_qpos - pre_qpos
+                ).abs().sum(-1)
+                ok = (pre_ok & grasp_ok).reshape(cost.shape).to(cost.device)
+                return torch.where(ok, cost, torch.full_like(cost, torch.inf))
 
             return select_ranked_grasp(
                 pool,
@@ -2207,6 +2372,10 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                reference_pose=lambda: start_eef,
+                tie_break_cost=travel,
+                side_motion_cost=travel if least_motion_within_pair else None,
+                **({"motion_cost": travel} if least_motion else {}),
             )
         candidates = affordance.get_grasp_candidates(
             generator,
@@ -2277,6 +2446,152 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             costs=candidates.costs,
             valid=candidates.valid & middle,
         )
+
+    @staticmethod
+    def _source_rows(
+        options: HandOverOptions,
+        object_pose: torch.Tensor,
+        first_root_pose: torch.Tensor,
+        second_root_pose: torch.Tensor,
+    ) -> torch.Tensor:
+        if options.arm_selection == "bound":
+            # Semantic bindings are authoritative: ``source`` acquires and
+            # ``destination`` receives.  Do not silently invert an explicit
+            # request merely because the object starts nearer the other arm.
+            return torch.ones(
+                len(object_pose),
+                dtype=torch.bool,
+                device=object_pose.device,
+            )
+        first_distance = torch.linalg.vector_norm(
+            object_pose[:, :3, 3] - first_root_pose[:, :3, 3], dim=1
+        )
+        second_distance = torch.linalg.vector_norm(
+            object_pose[:, :3, 3] - second_root_pose[:, :3, 3], dim=1
+        )
+        return first_distance <= second_distance
+
+    def _grasp_approaches(
+        self,
+        options: HandOverOptions,
+        obj_longest_axis: torch.Tensor,
+        object_pose: torch.Tensor,
+        middle_object_pose: torch.Tensor,
+        handover_root_pose: torch.Tensor,
+        handover_start_eef: torch.Tensor,
+        receive_start_eef: torch.Tensor,
+    ) -> tuple[tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]]:
+        """Resolve pickup and receiver approach vectors and their validity masks."""
+        vertical_mode = (
+            torch.abs(obj_longest_axis[:, 2]) >= self._VERTICAL_MODE_MIN_ABS_Z
+        )
+        vertical_down = torch.tensor(
+            [0.0, 0.0, -1.0],
+            dtype=torch.float32,
+            device=self.device,
+        ).expand(self.num_envs, -1)
+
+        # A dropped object can be almost directly underneath the source TCP.
+        # Inside the pre-grasp clearance, use the farther arm root to keep the
+        # approach on the source side instead of following the small XY offset.
+        tcp_position = handover_start_eef[:, :3, 3]
+        root_position = handover_root_pose[:, :3, 3]
+        object_position = object_pose[:, :3, 3]
+        tcp_distance = torch.linalg.vector_norm(
+            tcp_position[:, :2] - object_position[:, :2], dim=1
+        )
+        root_distance = torch.linalg.vector_norm(
+            root_position[:, :2] - object_position[:, :2], dim=1
+        )
+        use_root = (tcp_distance < options.pre_grasp_distance) & (
+            root_distance > tcp_distance
+        )
+        approach_origin = torch.where(use_root[:, None], root_position, tcp_position)
+        handover_diagonal, handover_diagonal_valid = (
+            self._downward_diagonal_approach_direction(approach_origin, object_position)
+        )
+        handover_direction = torch.where(
+            vertical_mode[:, None], handover_diagonal, vertical_down
+        )
+        handover_direction_valid = ~vertical_mode | handover_diagonal_valid
+
+        # Apply the same mode to receiving. The object rotation is unchanged by
+        # lift and middle transfer, so its world-space longest axis is unchanged.
+        receive_diagonal, receive_diagonal_valid = (
+            self._downward_diagonal_approach_direction(
+                receive_start_eef[:, :3, 3], middle_object_pose[:, :3, 3]
+            )
+        )
+        # Keep the receiver wrist outside the source hand's vertical envelope,
+        # including for horizontal objects such as a bar or a lying can.
+        receive_direction = torch.where(
+            receive_diagonal_valid[:, None], receive_diagonal, vertical_down
+        )
+        receive_direction_valid = ~vertical_mode | receive_diagonal_valid
+        return (handover_direction, handover_direction_valid), (
+            receive_direction,
+            receive_direction_valid,
+        )
+
+    def _preview_grasp_approaches(
+        self,
+        request: ResolvedSkillRequest[HandOverGoal, HandOverOptions],
+        context: PlanningContext,
+        *,
+        from_held: bool,
+    ) -> dict[str, tuple[torch.Tensor, float | None]]:
+        """Resolve each hand's approach in a single deployment discovery arena."""
+        options = request.skill_options
+        resources = self._resolve_resources(request)
+        source, receiver = resources.first, resources.second
+        source_root = self._root_link_pose(source.arm, context.env_ids)
+        receiver_root = self._root_link_pose(receiver.arm, context.env_ids)
+        if from_held:
+            direction, valid = self._downward_diagonal_approach_direction(
+                receiver_root[:, :3, 3], source_root[:, :3, 3]
+            )
+            return {
+                receiver.hand.target_id: (
+                    direction[valid],
+                    options.receive_approach_tolerance_deg,
+                )
+            }
+
+        pose = _resolve_object_pose(
+            request.goal.semantics, context, name="handover_object_pose"
+        )
+        if not self._source_rows(options, pose, source_root, receiver_root).item():
+            source, receiver = receiver, source
+            source_root, receiver_root = receiver_root, source_root
+        axis = request.goal.semantics.affordance.get_object_longest_axis(
+            pose, max_points=self._SURFACE_POINT_COUNT
+        )
+        lifted = pose.clone()
+        lifted[:, 2, 3] += options.lift_height
+        middle = self._middle_object_pose(lifted, source_root, receiver_root)
+        start = context.last_qpos.to(device=self.device, dtype=torch.float32)
+        tcp = [
+            self.robot.compute_fk(
+                qpos=start[:, list(arm.joint_ids)],
+                name=arm.control_part,
+                to_matrix=True,
+                env_ids=context.env_ids,
+            )
+            for arm in (source.arm, receiver.arm)
+        ]
+        (pickup, pickup_valid), (receive, receive_valid) = self._grasp_approaches(
+            options, axis, pose, middle, source_root, *tcp
+        )
+        return {
+            source.hand.target_id: (
+                pickup[pickup_valid],
+                options.pickup_approach_tolerance_deg,
+            ),
+            receiver.hand.target_id: (
+                receive[receive_valid],
+                options.receive_approach_tolerance_deg,
+            ),
+        }
 
     @staticmethod
     def _downward_diagonal_approach_direction(

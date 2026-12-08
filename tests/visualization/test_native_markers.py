@@ -57,6 +57,8 @@ class NativeActor:
         self.visible = True
         self.pose = np.eye(4)
         self.scale = (1, 1, 1)
+        parent = SimpleNamespace(get_world_pose=lambda: np.eye(4))
+        self.node = SimpleNamespace(get_parent=lambda: parent)
 
     def set_world_pose(self, pose, sync=True):
         self.pose = pose.copy()
@@ -109,6 +111,9 @@ class Scene:
         assert not self.closed, "must not remove resources after Scene.close()"
         self.removed.append(path)
         self.handles.pop(path).discard()
+
+    def _release_body_spring(self, *, handles: tuple[SpawnedRigidBody, ...]) -> None:
+        """Handle teardown for render-only marker bodies."""
 
     def close(self):
         self.closed = True

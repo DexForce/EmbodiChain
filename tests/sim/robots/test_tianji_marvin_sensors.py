@@ -177,9 +177,9 @@ class TestDexforceW1PikaSensors(TestTianjiMarvinSensors):
             assert abs(float(pose[0, 2, 0])) < 0.01
             assert -0.20 < float(pose[0, 2, 2]) < -0.15
             flange = self.robot.get_link_pose(link_name=f"{side}_ee", to_matrix=True)
-            native_tcp = flange @ torch.as_tensor(
-                self.cfg.solver_cfg[f"{side}_arm"].tcp, dtype=flange.dtype
-            )
+            solver = self.robot.get_solver(f"{side}_arm")
+            assert solver is not None
+            native_tcp = flange @ torch.as_tensor(solver.get_tcp(), dtype=flange.dtype)
             torch.testing.assert_close(pose, native_tcp, atol=2e-5, rtol=0)
             shoulder = self.robot.get_link_pose(
                 link_name=f"shoulder_roll_{side[0]}_j2_link", to_matrix=True

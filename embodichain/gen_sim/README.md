@@ -105,6 +105,82 @@ Model implementations and serving frameworks remain operator-selected; see the
 [deployment and BYOS guide](services/DEPLOYMENT.md) and the versioned
 [HTTP protocol](services/spec/v1/README.md).
 
+### Generate one rigid mesh
+
+Supply one PNG or JPEG image and a single-channel binary mask aligned to the
+image at its original pixel dimensions. Both paths must name regular files.
+8-bit and 16-bit grayscale masks use 0 for background and 1 or 255 for object
+pixels. The mask must contain foreground.
+
+```bash
+embodichain asset-engine generate-mesh \
+  --image image.png --mask object-mask.png --output-root outputs/mesh-001
+```
+
+The command uses the configured `geometry_reconstruction` capability. Set
+`EMBODICHAIN_MODEL_SERVICES_CONFIG` to a model-service configuration file, or
+use the existing discovery and environment settings in the
+[GenSim service guide](services/README.md).
+
+Choose a new output directory. The command waits for the provider's GLB,
+validates it, and calls DexSim's `convert_asset` to create a USD asset. It
+prints the paths to `usd/asset.usda`, `run_manifest.json`, and
+`service_calls.json`. Keep the `usd/` directory together when moving the
+asset so that its relative dependencies resolve.
+
+The USD preserves the GLB's Y-up coordinates and metre units. DexSim authors
+a static, approximate bounding-box collider. The manifest records the provider's
+placement pose and scale separately from the USD geometry, along with input
+paths and SHA-256 hashes, service selection, and the available `request_id`.
+Both standalone commands record filenames containing non-UTF-8 bytes as
+percent-encoded `file:` URIs.
+
+Invalid inputs and existing destinations fail before service contact. A
+generation or conversion failure exits nonzero and retains diagnostics in the
+new run directory. The USD is published after successful validation and conversion.
+
+### Generate one articulated asset
+
+Use `--prompt` for a nonblank description of the object and its movable parts.
+The optional `--image` takes a PNG or JPEG reference image. Pass a fresh
+directory to `--output-root` for each run.
+
+```bash
+embodichain asset-engine generate-articulation \
+  --prompt "A wooden cabinet with a hinged door and a vertical handle" \
+  --output-root outputs/articulation-text-001
+
+python -m embodichain asset-engine generate-articulation \
+  --prompt "A desk lamp with a swiveling base and an adjustable head" \
+  --image lamp.png --output-root outputs/articulation-image-001
+```
+
+The command uses the existing `articulated_generation` role through GenSim
+service discovery. Configure the role through
+`EMBODICHAIN_MODEL_SERVICES_CONFIG` or the existing environment settings.
+See the [articulation service deployment guide](services/DEPLOYMENT.md).
+
+The command waits for the provider and publishes `asset.usdc` after validating
+it as a self-contained articulated asset. It prints the asset path and the
+paths to `run_manifest.json`, `service_calls.json`, and `asset.request.json`
+when request evidence is available. The manifest records the prompt hash,
+the optional image path and hash, the selected service, and the provider's
+`request_id` when available. `service_calls.json` contains calls for this run.
+Use the request ID to identify the provider job when diagnosing a run.
+
+Invalid inputs and existing destinations fail before service contact. A service
+or validation failure exits nonzero and retains the run records and available
+request evidence. The final USDC is published only after successful validation.
+
+### Package a generated asset for DexTrove
+
+Add `--package` to either generation command to also publish
+`asset_package.zip` beside the run records. The manifest lists the ZIP in
+`outputs.package`. The DexSim packager supplies AssetRevision metadata in
+`asset.json`, the canonical `asset.usda` entry point, and its dependencies.
+Rigid mesh packages include the provider GLB at `source/original.glb`.
+Package reports record runtime readiness as unevaluated.
+
 ### Clean a tabletop reference frame
 
 `gensim image clean-robot` accepts a dual-arm head-camera RGB frame with the

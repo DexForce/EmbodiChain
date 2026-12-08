@@ -22,6 +22,7 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+from threading import Barrier
 from types import SimpleNamespace
 import pytest
 from PIL import Image
@@ -119,6 +120,32 @@ def test_profiles_and_concurrent_runs_are_isolated():
     assert [client.closed for client in created] == [1, 1]
 
 
+def test_captures_isolate_concurrent_invocations_on_the_same_service_run():
+    role = "task_interpretation"
+    entered = Barrier(2)
+
+    class ConcurrentChat(Chat):
+        def complete(self, request: ChatRequest) -> ChatResponse:
+            entered.wait(timeout=5)
+            return ChatResponse("ok")
+
+    def complete(run: GenSimServices, model: str) -> list[dict[str, object]]:
+        with run.capture_records() as records:
+            run.get(role).complete(ChatRequest((), model=model))
+        return records
+
+    with (
+        GenSimServices(configured(), injected={role: ConcurrentChat()}) as run,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        first = pool.submit(complete, run, "first")
+        second = pool.submit(complete, run, "second")
+        first_records, second_records = first.result(), second.result()
+        assert [record["model"] for record in first_records] == ["first"]
+        assert [record["model"] for record in second_records] == ["second"]
+        assert {record["model"] for record in run.records()} == {"first", "second"}
+
+
 def test_borrowed_instances_bypass_configuration_and_are_not_closed():
     client = Chat()
     cfg = GenSimServicesCfg(
@@ -155,13 +182,33 @@ def test_partial_initialization_closes_owned_clients_on_failure():
         "test", factory, roles=("task_interpretation", "scene_understanding")
     )
     cfg = configured(roles=("task_interpretation", "scene_understanding"))
-    cfg.profiles["bad"] = {"adapter": "test", "model": "bad"}
+    cfg.profiles["bad"] = {
+        "adapter": "test",
+        "model": "bad",
+        "api_key": "hidden",
+        "base_url": "http://internal",
+    }
     cfg.roles["scene_understanding"] = "bad"
-    with pytest.raises(RuntimeError, match="unhealthy"):
-        with GenSimServices(cfg, registry=registry) as run:
-            run.get("task_interpretation")
-            run.get("scene_understanding")
+    with (
+        pytest.raises(RuntimeError, match="unhealthy"),
+        GenSimServices(cfg, registry=registry) as run,
+        run.capture_records() as records,
+    ):
+        run.get("task_interpretation")
+        run.get("scene_understanding")
     assert [client.closed for client in created] == [1, 1]
+    assert records == [
+        {
+            "role": "scene_understanding",
+            "operation": "initialize",
+            "status": "failed",
+            "error": "RuntimeError",
+            "attempts": 0,
+            "adapter": "test",
+            "model": "bad",
+            "source": "python",
+        }
+    ]
 
 
 def test_role_capability_is_checked_before_factory():
@@ -562,6 +609,135 @@ def test_uncertain_generation_submissions_are_never_retried(tmp_path, kind):
     with pytest.raises(SubmissionUnknown):
         invoke()
     assert session.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "error_code"),
+    [
+        (("timeout", "timeout"), "timeout"),
+        (("transport", "transport"), "transport"),
+        (("timeout", "malformed"), "response"),
+    ],
+    ids=["timeout", "transport", "malformed-after-retry"],
+)
+def test_articulation_generation_records_health_failure(
+    tmp_path: Path, outcomes: tuple[str, ...], error_code: str
+) -> None:
+    import requests
+
+    from embodichain.gen_sim.asset_engine.pipeline._generation import (
+        generate_articulation,
+    )
+    from embodichain.gen_sim.services import (
+        ServiceResponseError,
+        ServiceTimeout,
+        ServiceTransportError,
+    )
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    class Session:
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            outcome = outcomes[len(self.urls)]
+            self.urls.append(url)
+            if outcome == "timeout":
+                raise requests.Timeout("provider timeout")
+            if outcome == "transport":
+                raise requests.ConnectionError("provider unavailable")
+            return SimpleNamespace(content=b"[]", raise_for_status=lambda: None)
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=2,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    error_type = {
+        "timeout": ServiceTimeout,
+        "transport": ServiceTransportError,
+        "response": ServiceResponseError,
+    }[error_code]
+    output = tmp_path / "run"
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        pytest.raises(error_type) as error,
+    ):
+        generate_articulation("a hinged box", output, services=run)
+
+    assert session.urls == ["http://test/health", "http://test/health"]
+    if error_code != "response":
+        assert error.value.attempts == len(session.urls)
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["error"] == error_code
+    assert not (output / "asset.usdc").exists()
+    (record,) = json.loads((output / "service_calls.json").read_text())["calls"]
+    assert record["operation"] == "initialize"
+    assert record["status"] == "failed"
+    assert record["error"] == error_code
+    assert record["attempts"] == len(session.urls)
+
+
+@pytest.mark.parametrize("interrupt", [False, True], ids=["failed", "interrupted"])
+def test_articulation_records_submitted_id_after_polling_failure(
+    tmp_path: Path, interrupt: bool
+) -> None:
+    from embodichain.gen_sim.services import ArticulationRequest, ServiceResponseError
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    request_id = "accepted-articulation"
+
+    def response(payload: dict[str, object]) -> SimpleNamespace:
+        return SimpleNamespace(
+            content=json.dumps(payload).encode(), raise_for_status=lambda: None
+        )
+
+    class Session:
+        posts = 0
+
+        def post(self, url: str, **kwargs: object) -> SimpleNamespace:
+            self.posts += 1
+            return response({"request_id": request_id})
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            if url.endswith("/health"):
+                return response({"ok": True})
+            assert url.endswith(f"/tasks/{request_id}")
+            if interrupt:
+                raise KeyboardInterrupt
+            return response({"status": "failed", "error": "provider diagnostic"})
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=3,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    expected = KeyboardInterrupt if interrupt else ServiceResponseError
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        run.capture_records() as records,
+        pytest.raises(expected),
+    ):
+        run.get(role).generate(
+            ArticulationRequest("a hinged box", tmp_path / "box.usdc")
+        )
+
+    (record,) = records
+    assert session.posts == 1
+    assert record["request_id"] == request_id
+    assert record["status"] == "failed"
+    assert not record["artifacts"]
 
 
 def test_contract_import_has_no_configuration_or_provider_side_effects():
@@ -1058,6 +1234,7 @@ def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
     service = run.get("task_interpretation")
     run.close()
     from embodichain.gen_sim.services import ServiceError
+    from embodichain.gen_sim.services.runtime import validate_service_record_destination
 
     with pytest.raises(ServiceError, match="closed"):
         service.complete(ChatRequest(()))
@@ -1065,44 +1242,71 @@ def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
     bundle.mkdir()
     (bundle / "integration_fingerprint.json").write_text("{}")
     with pytest.raises(ServiceConfigurationError, match="sealed"):
+        validate_service_record_destination(bundle / "fresh" / "service_calls.json")
+    assert not (bundle / "fresh").exists()
+    with pytest.raises(ServiceConfigurationError, match="sealed"):
         run.write_records(bundle / "service_calls.json")
 
 
-@pytest.mark.parametrize("outcome", ["poll_failure", "malformed_response"])
-def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
+@pytest.mark.parametrize(
+    "outcome", ["succeeded", "poll_failure", "download_failure", "malformed_response"]
+)
+def test_geometry_job_records_request_id_without_resubmitting(tmp_path, outcome):
     from embodichain.gen_sim.services.adapters.normalized import GeometryAdapter
-    from embodichain.gen_sim.services import ServiceResponseError, SubmissionUnknown
+    from embodichain.gen_sim.services import ServiceResponseError
 
     image = tmp_path / "input.png"
     Image.new("RGB", (2, 2)).save(image)
 
     class Response:
+        def __init__(self, payload, content=b""):
+            self.payload = payload
+            self.content = content
+
         def raise_for_status(self):
             pass
 
         def json(self):
-            return (
-                {"status": "waiting", "request_id": "accepted"}
-                if outcome == "poll_failure"
-                else {"unexpected": True}
-            )
+            if self.payload is None:
+                raise ValueError("malformed task JSON")
+            return self.payload
 
     class Session:
         posts = 0
 
         def post(self, *args, **kwargs):
             self.posts += 1
-            return Response()
+            if outcome == "malformed_response":
+                return Response({"unexpected": True})
+            return Response({"status": "waiting", "request_id": "accepted"})
 
-        def get(self, *args, **kwargs):
-            class InvalidTaskResponse:
-                def raise_for_status(self):
-                    pass
-
-                def json(self):
-                    raise ValueError("malformed task JSON")
-
-            return InvalidTaskResponse()
+        def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return Response({"ok": True})
+            if url.endswith("/tasks/accepted"):
+                if outcome == "poll_failure":
+                    return Response(None)
+                return Response(
+                    {
+                        "status": "succeeded",
+                        "ok": True,
+                        "result": {
+                            "objects": [
+                                {
+                                    "name": "one",
+                                    "mesh": "/one.glb",
+                                    "rotation_quaternion_wxyz": [1, 0, 0, 0],
+                                    "translation": [0, 0, 0],
+                                    "scale": [1, 1, 1],
+                                }
+                            ]
+                        },
+                    }
+                )
+            assert url.endswith("/one.glb")
+            return Response(
+                {}, b"invalid" if outcome == "download_failure" else b"glTF"
+            )
 
         def close(self):
             pass
@@ -1116,9 +1320,24 @@ def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
         generate_objects_path="/objects",
         session=session,
     )
-    expected = SubmissionUnknown if outcome == "poll_failure" else ServiceResponseError
-    with pytest.raises(expected):
-        client.reconstruct(GeometryRequest(image, (("one", image),), tmp_path))
+    role = "geometry_reconstruction"
+    with GenSimServices(configured(roles=(role,)), injected={role: client}) as run:
+        geometry = run.get(role)
+        request = GeometryRequest(image, (("one", image),), tmp_path)
+        if outcome == "succeeded":
+            assert geometry.reconstruct(request).objects[0].mesh_path.is_file()
+        else:
+            expected = (
+                SubmissionUnknown if outcome == "poll_failure" else ServiceResponseError
+            )
+            with pytest.raises(expected):
+                geometry.reconstruct(request)
+        (record,) = run.records()
+
+    assert record["status"] == ("succeeded" if outcome == "succeeded" else "failed")
+    assert record.get("request_id") == (
+        None if outcome == "malformed_response" else "accepted"
+    )
     assert session.posts == 1
 
 

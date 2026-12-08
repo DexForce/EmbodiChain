@@ -2,14 +2,15 @@
 
 This directory groups technical-report assets, comparison experiment scaffolds,
 and shared execution/reporting designs. For existing runnable benchmarks and
-CLI usage, start with the [upstream benchmark guide](https://github.com/DexForce/EmbodiChain/blob/f179b5558fa17df06f172f0b1e4e4f81df63be74/scripts/benchmark/README.md).
+CLI usage, start with the [benchmark guide](../README.md).
 
 ## Technical report comparison layout
 
 The L/R/P/G/D families follow
-[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). This change
-creates their directory scaffold and ownership notes. The shared framework remains planned. The local DexUni physics suite adds
-experiment orchestration, platform adapters and offline reporting within these owners.
+[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). This directory
+contains the runnable R-04 and 3D Gaussian Splatting rendering experiments,
+the DexUni physics suite, and demonstration scripts. It also provides the
+layout for future technical-report experiments.
 
 ```text
 scripts/benchmark/tech_reports/
@@ -45,8 +46,8 @@ scripts/benchmark/tech_reports/
 | Series | Comparison script owner | Input owner | Initial work |
 | --- | --- | --- | --- |
 | L | [loading](loading/README.md) | `assets/loading/` | One representative loading experiment. |
-| R | [rendering](rendering/README.md) | `assets/rendering/` | R-04 batched camera rendering, then R-03/R-05/R-06/R-09. |
-| P | [physics](physics/README.md) | `assets/physics/` | One representative physics experiment. |
+| R | [rendering](rendering/README.md) | `assets/rendering/` | R-04 batched camera rendering and 3D Gaussian Splatting, HLOD, and relighting. |
+| P | [physics](physics/README.md) | `assets/physics/` | [DexUni experimental suite](physics/experiments/dexuni/README.md). |
 | G | [expert_generation](expert_generation/README.md) | `assets/expert_generation/` | G-03 expert trajectory generation, then G-04. |
 | D | [demonstrations](demonstrations/README.md) | `assets/demonstrations/` | D-03 assembly from existing results and evidence. |
 
@@ -57,11 +58,10 @@ use Python-compatible names for future script modules. Each platform runs in
 its own process and Python environment with frozen versions, matched inputs,
 and explicit comparison conditions.
 
-The planned [core](core/README.md) owns shared run/measurement contracts; the
-planned [reporting](reporting/README.md) owns simulator-free result rebuilding.
-R-04 and G-03 remain planned end-to-end slices. Other experiment folders are
-reserved for incremental implementation. Empty directories are tracked with
-`.gitkeep`; they contain no runnable placeholder scripts or invented results.
+The planned [core](core/README.md) owns shared run and measurement contracts.
+The planned [reporting](reporting/README.md) owns simulator-free result
+rebuilding. R-04 and DexUni already have their own runners and offline reports.
+Empty directories reserve space for incremental experiments.
 
 Existing `../motion_generation/`, `../atomic_skill/`, `../rl/`,
 `../task_program/`, [offscreen rendering](../rendering/README.md), and other
@@ -83,10 +83,10 @@ its directory conventions, publishing process, and published input-bundle index.
 The [download design](assets/DOWNLOAD_DESIGN.md) defines future shared
 benchmark input preparation, revision pinning, cache behavior, and provenance.
 
-These conventions and the proposed download helper are owned by the benchmark
-scripts. The general helper and unified asset CLI remain design only. DexUni provides
-an explicit [published-artifact download command](physics/experiments/dexuni/SETUP.md)
-using the same official endpoint, pinned revisions and external Hub cache.
+R-04 prepares its pinned bundle in the experiment entry point. DexUni provides
+a [download command](physics/experiments/dexuni/SETUP.md) that uses the official
+endpoint, a pinned revision, and the external Hub cache. The asset guide
+describes the proposed shared downloader and asset CLI.
 
 ## Local DexUni results and entry points
 
@@ -126,4 +126,4 @@ Current plans and task descriptions live under `physics/experiments/dexuni/`.
 are retained there as history; the old root workspace has been removed.
 
 See [environment and data setup](physics/experiments/dexuni/SETUP.md) for the
-required adaptation PR, independent platform environments and portability limits.
+independent platform environments and portability limits.

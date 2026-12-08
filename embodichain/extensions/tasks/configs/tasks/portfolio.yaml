@@ -29,6 +29,10 @@ hand_over: {purpose: showcase}
 repeated_pick_place: {purpose: showcase}
 blocks_ranking_rgb: {purpose: showcase}
 pour_water: {purpose: showcase, featured: [franka_fluid]}
+cut_bread: {purpose: showcase}
+pour_rice: {purpose: showcase}
+roll_dough: {purpose: showcase}
+scoop_sand: {purpose: showcase}
 stack_blocks_two:
   purpose: showcase
   overrides: {policy_cobotmagic: research}

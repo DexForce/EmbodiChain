@@ -5,6 +5,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'pyproject.toml'
+      - 'docker/profiles/py311.in'
+      - 'docker/profiles/py312.in'
       - 'embodichain/data_pipeline/**'
       - 'embodichain/cli/dataset.py'
       - 'embodichain/cli/main.py'
@@ -87,18 +89,18 @@ jobs:
       - name: Install the Python-selected SDK with the normal resolver
         shell: bash -l {0}
         run: |
+          set -euo pipefail
+          python_version='${{ matrix.python }}'
+          profile="py${python_version//./}"
+          dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$profile.in")"
           python -m pip install uv==0.12.5
-          uv venv --python '${{ matrix.python }}' /tmp/lerobot-compat
-          # uv 0.12.5 cannot unpack the DexSim 0.6.1rc1 CPython 3.12 wheel.
-          if [[ '${{ matrix.python }}' == '3.12' ]] && dexsim_wheel=$(grep -F 'dexsim_engine-0.6.1rc1-cp312-' docker/profiles/py312.in); then
-            python -m pip --python /tmp/lerobot-compat/bin/python --isolated install \
-              --no-deps --trusted-host pyp.open3dv.site "$dexsim_wheel"
-          fi
+          uv venv --python "$python_version" /tmp/lerobot-compat
           uv pip install --python /tmp/lerobot-compat/bin/python \
             --torch-backend cpu --index-strategy unsafe-best-match \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
-            -e . pytest \
+            --allow-insecure-host pyp.open3dv.site:2345 \
+            -e . pytest "$dexsim_wheel" \
             'torch==${{ matrix.torch }}' \
             'torchvision==${{ matrix.torchvision }}' \
             'torchcodec==${{ matrix.torchcodec }}' \

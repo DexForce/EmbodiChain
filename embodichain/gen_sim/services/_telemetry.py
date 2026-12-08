@@ -14,14 +14,23 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Per-call counters shared by adapters without global mutable client state."""
+"""Per-call telemetry shared by adapters without mutable client state."""
 
 from __future__ import annotations
 from contextvars import ContextVar
 
 __all__: list[str] = []
 attempts: ContextVar[int] = ContextVar("gensim_service_attempts", default=0)
+provider_request_id: ContextVar[str | None] = ContextVar(
+    "gensim_service_request_id", default=None
+)
 
 
 def record_attempt() -> None:
     attempts.set(attempts.get() + 1)
+
+
+def record_request_id(value: object) -> None:
+    """Capture an available provider request identifier for call records."""
+    if isinstance(value, str) and value:
+        provider_request_id.set(value)

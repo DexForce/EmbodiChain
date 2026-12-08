@@ -139,19 +139,6 @@ class CameraTest:
         assert data["position"].dtype == torch.float32, "Position data type mismatch"
         assert data["mask"].dtype == torch.int32, "Mask data type mismatch"
 
-    def test_local_pose_with_env_ids(self):
-        env_ids = [0, 1, 2]
-
-        pose = (
-            torch.eye(4, device=self.sim.device).unsqueeze(0).repeat(len(env_ids), 1, 1)
-        )
-        pose[:, 2, 3] = 2.0
-
-        self.camera.set_local_pose(pose, env_ids=env_ids)
-
-        # Verify the local pose for specified env_ids
-        assert torch.allclose(self.camera.get_local_pose(to_matrix=True)[env_ids], pose)
-
     def test_attach_to_parent(self):
         art_path = get_data_path(ART_PATH)
         assert os.path.isfile(art_path)
@@ -184,20 +171,6 @@ class CameraTest:
         torch.testing.assert_close(
             self.camera.get_local_pose(to_matrix=True).cpu(), expected_pose
         )
-
-    def test_set_intrinsics(self):
-        # Define new intrinsic parameters
-        new_intrinsics = (
-            torch.tensor(
-                [500.0, 500.0, 320.0, 240.0],
-                device=self.sim.device,
-            )
-            .unsqueeze(0)
-            .repeat(FULL_NUM_ENVS, 1)
-        )
-
-        # Set new intrinsic parameters for all environments
-        self.camera.set_intrinsics(new_intrinsics)
 
     def teardown_method(self):
         """Clean up resources after each test method."""
@@ -532,6 +505,10 @@ def test_camera_native_batch_selection_reset_and_owned_reads(stereo, input_devic
         torch.testing.assert_close(camera.get_local_pose(to_matrix=True), expected)
         torch.testing.assert_close(camera.get_arena_pose(to_matrix=True), expected)
         torch.testing.assert_close(snapshot, initial)
+        camera.set_local_pose(expected[[0, 2]], env_ids=[2, 0])
+        torch.testing.assert_close(
+            camera.get_local_pose(to_matrix=True), expected[[2, 1, 0]]
+        )
         left = torch.tensor(
             [[50.0, 54.0, 14.0, 13.0], [60.0, 64.0, 15.0, 12.0]], device=input_device
         )
@@ -584,6 +561,19 @@ def test_camera_native_batch_selection_reset_and_owned_reads(stereo, input_devic
                 torch.testing.assert_close(
                     matrix[:, 0, 0], torch.tensor(expected_focal, device=sim.device)
                 )
+        # Full-batch vector intrinsics can also specify a different focal length per eye.
+        full_left = torch.cat((left, left[:1]))
+        if stereo:
+            full_right = full_left + 1
+            camera.set_intrinsics(full_left, right_intrinsics=full_right)
+            left_k, right_k = camera.get_intrinsics()
+            torch.testing.assert_close(
+                right_k[:, 0, 0], full_right[:, 0].to(sim.device)
+            )
+        else:
+            camera.set_intrinsics(full_left)
+            left_k = camera.get_intrinsics()
+        torch.testing.assert_close(left_k[:, 0, 0], full_left[:, 0].to(sim.device))
     finally:
         sim.destroy()
         SimulationManager.flush_cleanup_queue()

@@ -1,0 +1,37 @@
+program_id: roll_dough
+instruction: Flatten a dough volume in two passes with a passive roller.
+targets: {}
+program:
+- segment: first_pass
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.move_end_effector
+      arguments:
+        target: first_pass
+  validators:
+  - kind: condition
+    ref: first_pass
+- segment: second_pass
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.move_end_effector
+      arguments:
+        target: second_pass
+  validators:
+  - kind: condition
+    ref: passive_rotation
+- segment: lift_and_settle
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.move_end_effector
+      arguments:
+        target: lift_and_settle
+  validators:
+  - kind: condition
+    ref: rolling_complete

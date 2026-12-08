@@ -64,6 +64,10 @@ Manufacturers
      - ``SharpaWaveCfg``
      - Standalone left/right hand with 22 independent source joints.
    * - :doc:`DexForce <dexforce/index>`
+     - :doc:`DexForce H1 <dexforce/h1>`
+     - ``DexforceH1Cfg``
+     - Bipedal humanoid with 31 controlled joints and numerical wrist FK/IK.
+   * - :doc:`DexForce <dexforce/index>`
      - :doc:`Dexforce W1 <dexforce/w1>`
      - ``DexforceW1Cfg``
      - Dual 7-DOF arms, versioned assets, and optional hands and grippers.
@@ -127,6 +131,14 @@ Manufacturers
      - :doc:`UR family <universal_robots/ur_robot>`
      - ``URRobotCfg``
      - UR3, UR3e, UR5, UR5e, UR10, and UR10e with analytic IK.
+   * - :doc:`X-Humanoid <x_humanoid/index>`
+     - :doc:`Tianyi 2.0 Pro <x_humanoid/tianyi2_pro>`
+     - ``XHumanoidTianyi2ProCfg``
+     - 21-joint wheeled humanoid with dual-arm wrist FK/IK and a fixed chassis.
+   * - :doc:`X-Humanoid <x_humanoid/index>`
+     - :doc:`Tiangong 3.0 V3 <x_humanoid/tiangong3>`
+     - ``XHumanoidTiangong3Cfg``
+     - 31-joint bipedal humanoid with dual-arm TCP FK/IK and a fixed pelvis.
 
 .. toctree::
    :maxdepth: 2
@@ -156,6 +168,7 @@ Manufacturers
    tianji/index
    unitree/index
    universal_robots/index
+   x_humanoid/index
 
 End-effector Assets
 -------------------

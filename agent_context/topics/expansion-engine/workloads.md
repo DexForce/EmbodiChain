@@ -208,7 +208,9 @@ Feedback is local to one workload run.
 
 Task-facing expansion configs select `scene_sampling.strategy` (`bounded_pose`
 or `workspace_joint`) independently of `scheduling.policy` (`fifo` or
-`task_pose_coverage`). Absent settings preserve the legacy bounded sampler.
+`task_pose_coverage`). `workspace_joint` screens the pick policy's authored
+`fixed_object_to_eef` grasp, so it rejects `prefer_least_joint_motion`, which
+may execute that grasp's half-turn twin. Absent settings preserve the legacy bounded sampler.
 `engine.nominal_seed` optionally fixes the authored scene reset independently of
 the expansion seed. Without it, both retain the historical shared seed. Runtime
 candidate streams and proposal streams still use the expansion seed/ordinal;

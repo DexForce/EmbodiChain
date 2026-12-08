@@ -2580,6 +2580,7 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
     from types import SimpleNamespace
     from embodichain.lab.gym.envs.task_program._grasp_preparation import (
         _prepare_program_grasps,
+        _program_grasp_inputs,
     )
     from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
     from embodichain.lab.sim.atomic_skills.control import (
@@ -2630,7 +2631,11 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
             )
 
     templates = _skill_option_templates(registered=True)
-    templates["vendor.inspect"] = PickUpOptions(grasp_variant="mirrored")
+    templates["vendor.inspect"] = PickUpOptions(
+        grasp_variant="mirrored",
+        approach_direction=torch.tensor([1.0, 0.0, 0.0]),
+        approach_alignment_max_angle=torch.pi / 6,
+    )
     compiler, engine = _compiler(
         registry,
         registered=True,
@@ -2645,6 +2650,7 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
     left_cache.precompute.return_value = tmp_path / "left.pt"
     right_cache.precompute.return_value = tmp_path / "right.pt"
     host_engine = Mock(wraps=engine)
+    host_engine.skill_implementations = engine.skill_implementations
     host_engine.grasp_pose_generators = {
         "left_hand": SimpleNamespace(validated_labels=left_cache),
         "right_hand": SimpleNamespace(validated_labels=right_cache),
@@ -2669,6 +2675,13 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
     program.preflight_analyses.return_value = (
         SimpleNamespace(calls=calls, analysis_id="test", source_path=("test",)),
     )
+    inspected, _, _ = _program_grasp_inputs(assembly, program, for_visualization=True)
+    approach = inspected.approach
+    torch.testing.assert_close(
+        approach.directions,
+        torch.tensor([1.0, 0.0, 0.0]).expand_as(approach.directions),
+    )
+    assert approach.tcp_tolerance_deg == pytest.approx(30)
     assert list(_prepare_program_grasps(assembly, program, output_dir=tmp_path)) == [
         ("left_hand", "cube", left_cache.precompute.return_value),
         ("right_hand", "large_cube", right_cache.precompute.return_value),

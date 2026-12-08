@@ -1,0 +1,49 @@
+{
+  "name": "MicroDuck Motion Lab",
+  "units": "m",
+  "floor_bounds": [-3.35, -2.4, 3.35, 2.1],
+  "wall_y": 1.40,
+  "wall_height": 3.30,
+  "zones": {
+    "floor": {
+      "title": "MOTION FLOOR",
+      "purpose": "Sit, rise, roll and jump",
+      "finish": "rubber",
+      "accent": "e5ba80",
+      "pad": [-1.20, -0.73, 1.48, 0.72],
+      "motions": ["walk", "velstand", "getup", "sit", "pick", "roll", "jump", "flamingo", "crouch"]
+    },
+    "ball": {
+      "title": "BALL COURT",
+      "purpose": "Kick and balance",
+      "finish": "rubber",
+      "accent": "a8d3c9",
+      "pad": [-0.83, -0.72, 2.26, 0.72],
+      "motions": ["kick-left", "kick-right", "basketball"]
+    },
+    "roller": {
+      "title": "ROLLER LANE",
+      "purpose": "Glide and crouch",
+      "finish": "sprint",
+      "accent": "eac18a",
+      "pad": [-1.00, -0.52, 2.10, 0.51],
+      "motions": ["roller", "roller-crouch", "swizzle"]
+    },
+    "air": {
+      "title": "AIR LAB",
+      "purpose": "Gap jump and elevated landing",
+      "finish": "rubber",
+      "accent": "dfac72",
+      "pad": [-1.68, -0.83, 2.12, 0.84],
+      "motions": ["long-jump", "backflip"]
+    },
+    "climb": {
+      "title": "CLIMB BAY",
+      "purpose": "Wall brace and ladder climb",
+      "finish": "rubber",
+      "accent": "b2d9cf",
+      "pad": [-1.20, -0.69, 1.64, 0.75],
+      "motions": ["chimney-enter", "chimney-climb", "chimney-exit", "desk-climb", "desk-getup"]
+    }
+  }
+}

@@ -29,10 +29,21 @@
    consumes the USD file without GenSim manifests or private state restoration.
    Runtime staging assets are removed after export. These files represent a
    scene, not a complete `EmbodiedEnv` deployment.
-6. The Asset Engine CLI is a separate ingest path. `asset_engine/cli/start.py` sets
-   `PYOPENGL_PLATFORM=egl`, builds `JsonStore` and `ParserManager`, then calls
-   `ingest_one_asset()`.
-7. Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
+6. `asset_engine/pipeline/_generation.py` calls `geometry_reconstruction` for
+   `asset-engine generate-mesh` and `articulated_generation` for
+   `asset-engine generate-articulation`. After the configured service run,
+   `asset_engine/pipeline/_delivery.py` prepares the staged local outputs. It
+   uses DexSim `convert_asset` for rigid `usd/asset.usda` and its relative
+   dependencies. That USD keeps the GLB's Y-up metre frame and adds a static
+   approximate box collider. Articulation publishes validated, self-contained
+   `asset.usdc`. For either command, `--package` adds `asset_package.zip`
+   with canonical `asset.usda` and AssetRevision metadata. The run manifest
+   records input hashes, service selection, the available `request_id`, terminal
+   outcome, and output paths. For rigid assets it also records provider pose
+   and scale. Failure retains records and available `asset.request.json` evidence.
+7. `asset_engine/cli/start.py` sets `PYOPENGL_PLATFORM=egl` for asset ingest,
+   builds `JsonStore` and `ParserManager`, then calls `ingest_one_asset()`.
+   Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
    branches hash and archive the source in a UUID asset directory. The direct-copy branch
    copies raw input and saves immediately; only the unified mesh branch normalizes the mesh,
    injects semantic/user extras, runs parser capabilities, and then saves asset/registry JSON

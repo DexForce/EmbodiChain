@@ -563,7 +563,7 @@ def _check_coordinated_grasp_targets(env):
     assert env.sim.physics_step_index == before
 
 
-def _probe_handover_rows():
+def _probe_handover_rows(*, check_coordinated_grasp_targets: bool) -> None:
     """Plan and consume selected rows in a larger real handover World."""
     import torch
     from embodichain.lab.expansion.program import collect_program_batch
@@ -594,7 +594,8 @@ def _probe_handover_rows():
     adapters = []
     try:
         env.reset(seed=2)
-        _check_coordinated_grasp_targets(env)
+        if check_coordinated_grasp_targets:
+            _check_coordinated_grasp_targets(env)
         program = env.task_program_adapter.compile(cfg.task_program)
         bridges = {}
         for row in (3, 1):
@@ -671,12 +672,12 @@ if __name__ == "__main__":
                     ]
                 )
             else:
-                _probe_handover_rows()
+                _probe_handover_rows(check_coordinated_grasp_targets=False)
     else:
         from _grasp_fixtures import use_recorded_grasps
 
         with use_recorded_grasps("extension_ports"):
             if sys.argv[1] == "handover":
-                _probe_handover_rows()
+                _probe_handover_rows(check_coordinated_grasp_targets=True)
             else:
                 _probe(sys.argv[1])

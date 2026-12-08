@@ -16,11 +16,14 @@ Public asset repository: [DexForceAI/embodichain_reports](https://huggingface.co
 
 This repository stores report-specific benchmark inputs, published measurement
 artifacts, figures, and videos for EmbodiChain technical reports.
-The [asset index](index.json) records published input bundles.
-The [DexUni release](physics/dexuni/publication.json) pins its dataset revision;
-its [setup guide](../physics/experiments/dexuni/SETUP.md) describes input downloads.
-This DexUni release intentionally excludes videos and complete result archives. The [download design](DOWNLOAD_DESIGN.md) still
-describes a future general helper and unified benchmark CLI.
+The checked-in [asset index](index.json) records the published input bundles
+for the DexUni release. The dataset index provides the inventory at each
+published revision.
+The [R-04 rendering experiment](../rendering/README.md#r-04-batched-camera-rendering)
+downloads its pinned Preview V4 inputs. The [DexUni release](physics/dexuni/publication.json)
+pins the runtime inputs, with download commands in the
+[setup guide](../physics/experiments/dexuni/SETUP.md). The
+[download design](DOWNLOAD_DESIGN.md) describes the proposed shared interface.
 
 ## Ownership
 
@@ -55,18 +58,15 @@ demonstrations/
 ```
 
 These match the L/R/P/G/D families in
-[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). Put future
-experiment-specific material under the appropriate family and experiment ID;
-shared definitions belong in `shared/`. Reserved directories retain Git
-placeholders; DexUni adds actual small input
-definitions and publication metadata. Source organization remains separate from
-the dataset layout below; do not publish `.gitkeep` files.
+[issue #679](https://github.com/DexForce/EmbodiChain/issues/679). Store
+experiment-specific material under the appropriate family and experiment ID,
+with reusable definitions in `shared/`. Keep Git placeholder files in the
+source tree. The dataset uses the report layout below.
 
 Large input binaries remain in the selected asset repository and download to
 the external cache. Generated run artifacts and reports belong in
-`outputs/benchmarks/`. DexUni bundle IDs and hashes are recorded in the
-publication indexes. Results and videos are not input bundles; this release
-does not publish them as downloadable archives.
+`outputs/benchmarks/`. DexUni publishes its runtime inputs, readable reports,
+and JSON/CSV evidence. Videos and complete result archives remain local.
 
 ## Layout
 
@@ -82,21 +82,18 @@ reports/<report-id>/
   videos/...
 ```
 
-The first published report is `reports/dexuni-physics-2026-10-27/`.
-Hugging Face may also maintain repository metadata such as
-`.gitattributes`.
+The DexUni report is available under `reports/dexuni-physics-2026-10-27/`.
+Hugging Face may also maintain repository metadata such as `.gitattributes`.
 
 ## Access
 
 The dataset is public and supports anonymous downloads. Publishing changes
-requires an account or token with write access to this repository. For the
-project's existing `huggingface_hub>=0.35.3,<1.0` dependency, publishers can use
-`hf auth login` or provide `HF_TOKEN` through the execution environment.
+requires an account or token with write access to this repository. Publishers
+can use `hf auth login` or provide `HF_TOKEN` through the execution environment.
 Credentials must not be written into report files, commands recorded in reports,
 or benchmark provenance. Downloads use `https://huggingface.co` directly.
 
-A client can retrieve the current index without logging in using the existing
-Hugging Face SDK; this is not the proposed EmbodiChain download helper:
+This Hugging Face SDK example reads the current published index anonymously.
 
 ```python
 from huggingface_hub import HfApi, hf_hub_download
