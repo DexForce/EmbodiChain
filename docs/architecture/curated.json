@@ -4318,10 +4318,10 @@
       "provenance": "source-reviewed",
       "evidence": [
         {
-          "path": "pyproject.toml",
+          "path": "packaging/extensions/pyproject.toml",
           "symbol": "<document>",
-          "start_line": 79,
-          "end_line": 80,
+          "start_line": 21,
+          "end_line": 22,
           "excerpt": "[project.entry-points.\"embodichain.tasks\"]\nofficial_tasks = \"embodichain.extensions.tasks\""
         },
         {
