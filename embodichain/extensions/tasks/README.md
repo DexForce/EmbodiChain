@@ -29,6 +29,12 @@ embodichain list-task --all --export-html task-inventory.html
 
 The CLI lists all discovered tasks when called without flags. The default HTML gallery features starting deployments. Purpose describes the intended workflow. Training recipes and expert demonstrations have separate evidence requirements; checkpoint performance belongs to the evaluated deployment and conditions.
 
+## External reproduction bundles
+
+The [GenSim Task20 reproduction guide](configs/tasks/manipulation/gensim_task20/README.md)
+indexes the published Franka, UR10 and Tianji bundles and their archived run
+instructions. These bundles are not installed task deployments.
+
 ## DexUni task deployments
 
 Select the `dexuni` entry in `embodichain show-task <key>`. Each entry points
