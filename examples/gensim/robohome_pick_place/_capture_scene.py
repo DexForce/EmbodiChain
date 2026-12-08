@@ -33,6 +33,7 @@ from embodichain.lab.sim.cfg import (
     LightCfg,
 )
 from embodichain.lab.sim.sensors import CameraCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 
 def main(root: Path) -> None:
@@ -41,6 +42,7 @@ def main(root: Path) -> None:
         SimulationManagerCfg(
             headless=True,
             enable_ground_plane=False,
+            visualization=VisualizationCfg(backend="none"),
             render_cfg=RenderCfg(
                 renderer="rt",
                 spp=32,
