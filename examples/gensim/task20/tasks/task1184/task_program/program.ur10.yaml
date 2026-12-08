@@ -1,0 +1,198 @@
+program_id: gensim_task1184_ur10
+instruction: Press the stop button once and give the speed knob one coarse turn. Then put the
+  blue bottle, followed by the cup, from the work area into the equipment tray.
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.press
+        arguments:
+          object: control_box_001__stop_button
+        resources:
+          primary: right
+    instruction: Press control_box_001__stop_button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: unsupported
+        ref: configured_native_control_affordance
+        required: true
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.twist
+        arguments:
+          object: control_box_001::speed_selector
+        resources:
+          primary: right
+    instruction: Turn control_box_001::speed_selector.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: unsupported
+        ref: configured_native_control_affordance
+        required: true
+  - kind: segment
+    name: step_02__call_34
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bottle_001
+        resources:
+          primary: left
+        grasp: bottle_001_grasp
+    instruction: Pick up bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bottle_001
+        inside: inside__service_tray_001__bottle_001
+        resources:
+          primary: left
+    instruction: Place bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_04__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_04__above_bottle
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: cup_001
+          reference: service_tray_001
+          target: task1184_clear_bottle_before_cup
+        resources:
+          primary: left
+    instruction: Move the held cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_04__orient_cup_above_tray
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        resources:
+          primary: left
+        arguments:
+          object: cup_001
+          target: task1184_cup_upright_above_tray
+          reference: service_tray_001
+    instruction: Move the held cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_04__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: cup_001
+        inside: inside__service_tray_001__cup_001
+        resources:
+          primary: left
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: bottle_001
+      preset: task1184.bottle_001_in_service_tray
+    - kind: wait_stable
+      entity: cup_001
+      preset: task1184.cup_001_in_service_tray
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
+targets: {}

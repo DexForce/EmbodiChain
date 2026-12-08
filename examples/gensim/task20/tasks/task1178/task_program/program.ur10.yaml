@@ -1,0 +1,179 @@
+program_id: gensim_task1178_ur10
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: cup_001
+          reference: cup_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: cup_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610235]
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable.before_tray
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: water_bottle_001
+        resources:
+          primary: left
+        grasp: water_bottle_001_grasp
+    instruction: Pick up water_bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: water_bottle_001
+          reference: bottle_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: water_bottle_001
+      reference: bottle_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610237]
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: water_bottle_001
+      preset: gen_sim.step_02__call_02.stable.before_tray
+    instruction: Place water_bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.coordinated_transport
+        arguments:
+          object: serving_tray_001
+          target: step_03_coordinated_target
+        resources:
+          left: left
+          right: right
+    instruction: Carry with both arms serving_tray_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+    - kind: wait_stable
+      entity: water_bottle_001
+      preset: gen_sim.step_02__call_02.stable
+    - kind: wait_stable
+      entity: serving_tray_001
+      preset: gen_sim.step_03__call_01.stable
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
+instruction: Move the blue plastic cup from the green tray with two loop handles onto the coaster,
+  and place the transparent plastic bottle with a white cap on the bottle mat. Finally, use both
+  arms to carry the empty tray to the tray storage mat at the side and set it down.

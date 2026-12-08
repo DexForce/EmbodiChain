@@ -1,0 +1,331 @@
+repository: DexForceAI/embodichain_data
+revision: e49ccb9bca0a5ab5fb6f6afdab1db97aa6b731a7
+root: gen_sim_assets/task20
+archives:
+  task1171:
+    path: franka/task1171-reproduction-f3b68e10b.tar.zst
+    sha256: 853364db962c57e73190b3de85578c9aeedebb7d26ff1d7ae647646a1cb977e2
+  task1172:
+    path: franka/task1172-reproduction-f3b68e10b.tar.zst
+    sha256: ca507fd270b8ad68effb3d57df605f8633e043a0dfea9be1c11298b5766d3d87
+  task1173:
+    path: franka/task1173-reproduction-f3b68e10b.tar.zst
+    sha256: 7789f5a2abee59f543a522c5dfcf4a581c09fd0c65de598f57c92098f5747bcc
+  task1174:
+    path: franka/task1174-reproduction-f3b68e10b.tar.zst
+    sha256: 0d9242f7c48fb6a56bf4c1f83df947f944db376629dab60e94641d8739a75c41
+  task1175:
+    path: franka/task1175-reproduction-f3b68e10b.tar.zst
+    sha256: 3dac6f85f88cb3870c798b46127d9adbdff34ba6b65bb81100216d3886d24028
+  task1176:
+    path: franka/task1176-reproduction-f3b68e10b.tar.zst
+    sha256: 1422464293c012b6fe50e24ea05f6e2f5ba20f8384853c066cc9fdb36e9facfd
+  task1177:
+    path: franka/task1177-reproduction-f3b68e10b.tar.zst
+    sha256: 5e55cac80b004a794abb7e2d73a356818b683656327c62f9fcea560e3adf59f0
+  task1178:
+    path: franka/task1178-reproduction-f3b68e10b.tar.zst
+    sha256: c9786950cd871b96ab5856498601b067e202ed6caa620b66191c208c54082707
+  task1179:
+    path: franka/task1179-reproduction-f3b68e10b.tar.zst
+    sha256: 5f31fb8e234ce917e7e577ef89d86ccfb6478a605841cd8d94650538576465b9
+  task1180:
+    path: franka/task1180-reproduction-f3b68e10b.tar.zst
+    sha256: 2b24f8c1d7edda079785a4e7c939d51b1f683f5089c513d43e7515582de8377f
+  task1181:
+    path: franka/task1181-reproduction-f3b68e10b.tar.zst
+    sha256: 00d972f2d31ea38f563e181dd41e97eee592bdb8b5f0cb69874ffbe28a8e3dcd
+  task1182:
+    path: franka/task1182-reproduction-f3b68e10b.tar.zst
+    sha256: 4053bae0cb9a47d47efeefee9c2707fe10d1f0da9054da422c3c36176b83c2e0
+  task1183:
+    path: franka/task1183-reproduction-f3b68e10b.tar.zst
+    sha256: f51380d9cbd71b57dae6245d2b52162a625f334ab1ab30a8a91645e963577d85
+  task1184:
+    path: franka/task1184-reproduction-f3b68e10b.tar.zst
+    sha256: 2b9f146433aa94886d5eb0ae860f3dbf823db5ce0258ee89c8ab14de7305184f
+  task1185:
+    path: franka/task1185-reproduction-f3b68e10b.tar.zst
+    sha256: 45ac185bcc03efcd3323a4fab0f4938913673e115191bd470093bb02a5f28d8b
+  task1186:
+    path: franka/task1186-reproduction-2c422afc6.tar.zst
+    sha256: 7e6017d0791cde6feea868db830fdb4e17639104710f1343897491c909c464a1
+  task1187:
+    path: franka/task1187-reproduction-f3b68e10b.tar.zst
+    sha256: c06a52e8d19478272c364c5ebcb3874215a5d3d3cdaec4b4410f902228ce2a7a
+  task1188:
+    path: franka/task1188-reproduction-f3b68e10b.tar.zst
+    sha256: c0ad7a0793c062479a234fe6418832880bf776c9f9558f1b685356379fdf0512
+  task1189:
+    path: franka/task1189-reproduction-f3b68e10b.tar.zst
+    sha256: 01d225c08b3d9bdc3ea88d1c3009c68605c2b371cf39c109c2e39905d4a4798f
+  task1190-franka:
+    path: franka/task1190-reproduction-2c422afc6.tar.zst
+    sha256: e261d84adc82807a3da16d3a84962d56fbcf718aa44c4e5b908a37f95caafad0
+  task1190-tianji:
+    path: tianji/task1190-reproduction-2c422afc6.tar.zst
+    sha256: e3a68f59618d0049f9520b29d80eec6947fba3feb8363844059511bd5e3ddc54
+  task1190-ur10:
+    path: ur10/task1190-reproduction-2c422afc6.tar.zst
+    sha256: a2e8fb4149245b3ed07d1f459e874623327d5f612d4467713272cad25f417011
+tasks:
+  task1171:
+    franka:
+      archive: task1171
+      config: tasks/task1171/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1171-franka-handoff-park-v2/task.yaml
+    ur10:
+      archive: task1171
+      config: tasks/task1171/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1171-ur10-handoff-park-v5/task.yaml
+    tianji:
+      archive: task1171
+      config: tasks/task1171/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1171-tianji-handoff-park-v2/task.yaml
+  task1172:
+    franka:
+      archive: task1172
+      config: tasks/task1172/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1172-franka-cohort60-v10/task.yaml
+    ur10:
+      archive: task1172
+      config: tasks/task1172/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1172-ur10-cohort60-v17/task.yaml
+    tianji:
+      archive: task1172
+      config: tasks/task1172/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1172-tianji-cohort60-v26/task.yaml
+  task1173:
+    franka:
+      archive: task1173
+      config: tasks/task1173/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1173-franka-main-v3/task.yaml
+    ur10:
+      archive: task1173
+      config: tasks/task1173/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1173-ur10-main-v3/task.yaml
+    tianji:
+      archive: task1173
+      config: tasks/task1173/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1173-tianji-main-v4/task.yaml
+  task1174:
+    franka:
+      archive: task1174
+      config: tasks/task1174/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1174-franka-cohort60-v3/task.yaml
+    ur10:
+      archive: task1174
+      config: tasks/task1174/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1174-ur10-cohort60-v9/task.yaml
+    tianji:
+      archive: task1174
+      config: tasks/task1174/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1174-tianji-cohort60-v13/task.yaml
+  task1175:
+    franka:
+      archive: task1175
+      config: tasks/task1175/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1175-franka-cohort60-v8/task.yaml
+    ur10:
+      archive: task1175
+      config: tasks/task1175/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-40b13729c/1175-ur10-cohort60-v9/task.yaml
+    tianji:
+      archive: task1175
+      config: tasks/task1175/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1175-tianji-cohort60-v12-paced-escape/task.yaml
+  task1176:
+    franka:
+      archive: task1176
+      config: tasks/task1176/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1176-franka-cohort60-v18-commanded-park/task.yaml
+    ur10:
+      archive: task1176
+      config: tasks/task1176/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1176-ur10-cohort60-v15-measured-cube/task.yaml
+    tianji:
+      archive: task1176
+      config: tasks/task1176/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1176-tianji-cohort60-v39-cube-fallback/task.yaml
+  task1177:
+    franka:
+      archive: task1177
+      config: tasks/task1177/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1177-franka-cohort60-v5/task.yaml
+    ur10:
+      archive: task1177
+      config: tasks/task1177/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1177-ur10-cohort60-v14/task.yaml
+    tianji:
+      archive: task1177
+      config: tasks/task1177/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1177-tianji-cohort60-v19/task.yaml
+  task1178:
+    franka:
+      archive: task1178
+      config: tasks/task1178/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1178-franka-cohort60-v6/task.yaml
+    ur10:
+      archive: task1178
+      config: tasks/task1178/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1178-ur10-cohort60-v10/task.yaml
+    tianji:
+      archive: task1178
+      config: tasks/task1178/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1178-tianji-cohort60-v12/task.yaml
+  task1179:
+    franka:
+      archive: task1179
+      config: tasks/task1179/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1179-franka-cohort60-v6/task.yaml
+    ur10:
+      archive: task1179
+      config: tasks/task1179/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1179-ur10-cohort60-v4/task.yaml
+    tianji:
+      archive: task1179
+      config: tasks/task1179/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1179-tianji-cohort60-v14/task.yaml
+  task1180:
+    franka:
+      archive: task1180
+      config: tasks/task1180/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1180-franka-cohort60-v20/task.yaml
+    ur10:
+      archive: task1180
+      config: tasks/task1180/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1180-ur10-cohort60-v18/task.yaml
+    tianji:
+      archive: task1180
+      config: tasks/task1180/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1180-tianji-cohort60-v7/task.yaml
+  task1181:
+    franka:
+      archive: task1181
+      config: tasks/task1181/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1181-franka-cohort60-v17/task.yaml
+    ur10:
+      archive: task1181
+      config: tasks/task1181/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1181-ur10-cohort60-v12/task.yaml
+    tianji:
+      archive: task1181
+      config: tasks/task1181/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1181-tianji-cohort60-v51/task.yaml
+  task1182:
+    franka:
+      archive: task1182
+      config: tasks/task1182/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1182-franka-main-v6/task.yaml
+    ur10:
+      archive: task1182
+      config: tasks/task1182/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1182-ur10-main-v3/task.yaml
+    tianji:
+      archive: task1182
+      config: tasks/task1182/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1182-tianji-main-v5/task.yaml
+  task1183:
+    franka:
+      archive: task1183
+      config: tasks/task1183/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1183-franka-cohort60-v9/task.yaml
+    ur10:
+      archive: task1183
+      config: tasks/task1183/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1183-ur10-cohort60-v2/task.yaml
+    tianji:
+      archive: task1183
+      config: tasks/task1183/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1183-tianji-cohort60-v4/task.yaml
+  task1184:
+    franka:
+      archive: task1184
+      config: tasks/task1184/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1184-franka-cohort60-v3/task.yaml
+    ur10:
+      archive: task1184
+      config: tasks/task1184/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1184-ur10-cohort60-v19/task.yaml
+    tianji:
+      archive: task1184
+      config: tasks/task1184/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-4a6ed2305/1184-tianji-cohort60-v9/task.yaml
+  task1185:
+    franka:
+      archive: task1185
+      config: tasks/task1185/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1185-franka-cohort60-v8/task.yaml
+    ur10:
+      archive: task1185
+      config: tasks/task1185/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1185-ur10-cohort60-v7/task.yaml
+    tianji:
+      archive: task1185
+      config: tasks/task1185/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1185-tianji-cohort60-v12/task.yaml
+  task1186:
+    franka:
+      archive: task1186
+      config: tasks/task1186/task.franka.yaml
+      source_config: payload/candidates/center-table-handoff-rise-first/franka/task.yaml
+    ur10:
+      archive: task1186
+      config: tasks/task1186/task.ur10.yaml
+      source_config: payload/candidates/local-retime/ur10/task.yaml
+    tianji:
+      archive: task1186
+      config: tasks/task1186/task.tianji.yaml
+      source_config: payload/candidates/tip-smooth-traverse/tianji/task.yaml
+  task1187:
+    franka:
+      archive: task1187
+      config: tasks/task1187/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1187-franka-handoff-park-v3/task.yaml
+    ur10:
+      archive: task1187
+      config: tasks/task1187/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1187-ur10-handoff-park-v2/task.yaml
+    tianji:
+      archive: task1187
+      config: tasks/task1187/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1187-tianji-handoff-park-v2/task.yaml
+  task1188:
+    franka:
+      archive: task1188
+      config: tasks/task1188/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-f3b68e10b/1188-franka-cohort60-v8/task.yaml
+    ur10:
+      archive: task1188
+      config: tasks/task1188/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-f3b68e10b/1188-ur10-cohort60-v15/task.yaml
+    tianji:
+      archive: task1188
+      config: tasks/task1188/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-f3b68e10b/1188-tianji-cohort60-v33/task.yaml
+  task1189:
+    franka:
+      archive: task1189
+      config: tasks/task1189/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1189-franka-main-v5/task.yaml
+    ur10:
+      archive: task1189
+      config: tasks/task1189/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1189-ur10-handoff-park-v6/task.yaml
+    tianji:
+      archive: task1189
+      config: tasks/task1189/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-b6e99af10/1189-tianji-handoff-park-v2/task.yaml
+  task1190:
+    franka:
+      archive: task1190-franka
+      config: tasks/task1190/task.franka.yaml
+      source_config: task20-minute-park-20261128/cases/main-2c422afc6/1190-franka-cohort60-v83/task.yaml
+    ur10:
+      archive: task1190-ur10
+      config: tasks/task1190/task.ur10.yaml
+      source_config: task20-minute-park-20261128/cases/main-4c4c0c7c9/1190-ur10-cohort60-v32/task.yaml
+    tianji:
+      archive: task1190-tianji
+      config: tasks/task1190/task.tianji.yaml
+      source_config: task20-minute-park-20261128/cases/main-2c422afc6/1190-tianji-cohort60-v76/task.yaml

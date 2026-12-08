@@ -1,0 +1,13 @@
+id: GenSimTask1188TianjiCandidate-v0
+seed: 0
+environment:
+  component: ../../assets/task1188/task20-minute-park-20261128/cases/main-4c4c0c7c9/1188-tianji-cohort60-v2/environment.yaml
+embodiment:
+  component: ../../assets/task1188/task20-minute-park-20261128/cases/main-f3b68e10b/1188-tianji-cohort60-v33/embodiment.yaml
+task_program:
+  program: task_program/program.tianji.yaml
+  integration: task_program/integration.tianji.yaml
+  execution_policy: ../../assets/task1188/task20-minute-park-20261128/cases/main-f3b68e10b/1188-tianji-cohort60-v33/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

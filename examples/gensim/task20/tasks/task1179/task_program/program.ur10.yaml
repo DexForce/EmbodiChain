@@ -1,0 +1,222 @@
+program_id: gensim_task1179_ur10
+targets:
+  step_03_return_target:
+    kind: pose
+    position: [0.25, 0.24, 0.7555147409439087]
+    quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bowl_001
+        resources:
+          primary: right
+        grasp: bowl_001_grasp
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bowl_001
+        inside: inside__service_tray_001__bowl_001
+        resources:
+          primary: right
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    validators: []
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: task1179.bowl_001_settled_early
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: cup_001
+        inside: inside__service_tray_001__cup_001
+        resources:
+          primary: left
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators: []
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: task1179.cup_001_settled_early
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: kettle_001
+        resources:
+          primary: right
+        grasp: kettle_001_grasp
+    instruction: Pick up kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.pour
+        arguments:
+          object: kettle_001
+        resources:
+          primary: right
+    instruction: Tilt kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: kettle_001
+          reference: table
+          relation: 'on'
+        resources:
+          primary: right
+    validators: &id001
+    - kind: object_near_target
+      object: kettle_001
+      target: step_03_return_target
+      position_tolerance: 0.06
+    instruction: Place kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: task1179.bowl_001_settled
+    - kind: wait_stable
+      entity: cup_001
+      preset: task1179.cup_001_settled
+    - kind: wait_stable
+      entity: kettle_001
+      preset: task1179.kettle_001_settled
+    validators: *id001
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
+instruction: Place the bowl and the paper cup into the meal preparation tray. Pick up the kettle
+  and perform one pouring motion toward the bowl in the tray, then return the kettle upright and
+  put it back in its original position.

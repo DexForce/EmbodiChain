@@ -1,0 +1,335 @@
+program_id: gensim_task1180_ur10
+instruction: First, move the cup in front of the cabinet onto the coaster to clear space for operating
+  the drawer. Then open the cutlery drawer, place the wooden spoon from the countertop inside,
+  and finally close the drawer.
+targets:
+  spoon_release_above_drawer_lip:
+    kind: scene_relative
+    entity: box_001__drawer
+    frame: parent
+    position: [0.0, -0.084, 0.17281469683791234]
+    quaternion_xyzw: [0.16451328123629014, 0.12924481770345062, 0.7036483057435431, -0.6790509695287331]
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: left_precup_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: left_precup_clearance
+        resources:
+          primary: left
+    instruction: Move the end effector to left_precup_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: cup_001
+          reference: cup_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_clear_for_drawer
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_preopen_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_preopen_clearance
+        resources:
+          primary: right
+    instruction: Move the end effector to right_preopen_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: box_001__handle_grip
+          position: -0.14
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.15200000000000002
+      maximum_position: -0.128
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_clear_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_open_drawer
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_open_drawer.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_park_clear_of_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.15200000000000002
+      maximum_position: -0.128
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: spoon_001
+        resources:
+          primary: right
+        grasp: spoon_001_grasp
+    instruction: Pick up spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: spoon_above_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: spoon_001
+          target: spoon_above_open_drawer
+          reference: box_001__drawer
+        resources:
+          primary: right
+    instruction: Move the held spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: spoon_001
+        resources:
+          primary: right
+        at:
+          kind: target_ref
+          target: spoon_release_above_drawer_lip
+    instruction: Place spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: right_park_to_seed_closure
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_preclose_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_preclose_clearance
+        resources:
+          primary: right
+    instruction: Move the end effector to right_preclose_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: box_001__handle_grip
+          position: 0.0
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_closed
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_pad_final
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

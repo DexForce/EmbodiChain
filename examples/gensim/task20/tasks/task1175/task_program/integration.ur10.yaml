@@ -1,0 +1,248 @@
+integration_id: gensim_task1175_ur10_candidate
+program_id: gensim_task1175_ur10
+requires:
+  scene_contract: gen_sim_task1175_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1175_scene_v1
+  registry_id: gen_sim_task1175_scene_registry
+  rigid_objects:
+  - entity_id: ball_001
+    simulation_uid: ball_001
+    dynamics: dynamic
+    semantic_type: ball
+    affordances:
+    - entity_id: ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -0.0, 1.0]
+  - entity_id: can_001
+    simulation_uid: can_001
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: can_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -1.0, 0.0]
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: jar_001
+    simulation_uid: jar_001
+    dynamics: dynamic
+    semantic_type: jar
+    affordances:
+    - entity_id: jar_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  articulations:
+  - entity_id: cabinet_001
+    simulation_uid: cabinet_001
+  links:
+  - entity_id: gen_sim.collision_link.cabinet_001.cabinet
+    articulation_id: cabinet_001
+    native_link_name: cabinet
+  - entity_id: gen_sim.collision_link.cabinet_001.lower_drawer
+    articulation_id: cabinet_001
+    native_link_name: lower_drawer
+  - entity_id: cabinet_001__upper_drawer
+    articulation_id: cabinet_001
+    native_link_name: upper_drawer
+    affordances:
+    - entity_id: inside__cabinet_001__can_001__part_2e6b4e3759d56e44
+      kind: container
+      native_name: inside__cabinet_001__can_001__part_2e6b4e3759d56e44
+      object_target_pose: [0.8660254037844389, -1.9229626863835643e-16, -0.49999999999999956,
+        -0.047, -0.49999999999999956, 1.110223024625156e-16, -0.8660254037844389, -0.065, 2.220446049250313e-16,
+        1.0, 0.0, 0.32888000065088274, 0.0, 0.0, 0.0, 1.0]
+      release_clearance: 0.0
+    - entity_id: inside__cabinet_001__bottle_001__part_2e6b4e3759d56e44
+      kind: container
+      native_name: inside__cabinet_001__bottle_001__part_2e6b4e3759d56e44
+      object_target_pose: [-0.8660254037844389, -0.49999999999999956, 0.0, 0.048, 0.49999999999999956,
+        -0.8660254037844389, 0.0, -0.055, 0.0, 0.0, 1.0, 0.3088800015449524, 0.0, 0.0, 0.0, 1.0]
+      release_clearance: 0.0
+  - entity_id: cabinet_001__handle_grip
+    articulation_id: cabinet_001
+    native_link_name: drawer_handle
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    slide:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.16
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.075
+      cartesian_approach: true
+    simulation.park:
+      kind: move_joints
+    simulation.articulation_link_slide:
+      kind: slide
+      approach_distance: 0.1
+      hand_interp_steps: 12
+      preshape_fraction: 0.85
+      release_retreat_distance: 0.065
+      approach_along_grasp_axis: true
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object: *id001
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: articulation_link_slide
+    articulation_id: cabinet_001
+    articulation_simulation_uid: cabinet_001
+    link_entity_id: cabinet_001__handle_grip
+    translation_axis: [0, 1, 0]
+    target_pose_mode: snapshot
+    joint_target:
+      joint_name: upper_drawer_slide
+      axis_sign: 1
+  - kind: move_held_object
+    routes:
+    - object_id: can_001
+      target_id: can_001_above_upper_drawer
+      pose:
+        kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose: [0.8660254037844389, -1.9229626863835643e-16, -0.49999999999999956, -0.047,
+          -0.49999999999999956, 1.110223024625156e-16, -0.8660254037844389, -0.065, 2.220446049250313e-16,
+          1.0, 0.0, 0.5068800006508827, 0.0, 0.0, 0.0, 1.0]
+      waypoints:
+      - kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose: [0.8660254037844389, -1.9229626863835643e-16, -0.49999999999999956, -0.047,
+          -0.49999999999999956, 1.110223024625156e-16, -0.8660254037844389, -0.235, 2.220446049250313e-16,
+          1.0, 0.0, 0.5068800006508827, 0.0, 0.0, 0.0, 1.0]
+    - object_id: bottle_001
+      target_id: bottle_001_above_upper_drawer
+      pose:
+        kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose: [-0.8660254037844389, -0.49999999999999956, 0.0, 0.048, 0.49999999999999956,
+          -0.8660254037844389, 0.0, -0.055, 0.0, 0.0, 1.0, 0.46688000154495235, 0.0, 0.0, 0.0,
+          1.0]
+      waypoints:
+      - kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose: [-0.8660254037844389, -0.49999999999999956, 0.0, 0.048, 0.49999999999999956,
+          -0.8660254037844389, 0.0, -0.235, 0.0, 0.0, 1.0, 0.4668800015449524, 0.0, 0.0, 0.0,
+          1.0]
+  settle_presets:
+    drawer_open:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: upper_drawer_slide
+      target: -0.162
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    drawer_closed:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: upper_drawer_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    can_001_inside_closed_drawer:
+      kind: placement
+      entity: can_001
+      reference: cabinet_001__upper_drawer
+      local_axis: &id002 [0, -1, 0]
+      axis_direction_free: true
+      minimum_alignment: 0.9961946980917455
+      displacement: [0.06499999999999999, -0.047000000000000014, 0.2968800006508827]
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05
+    can_ready_for_switch:
+      kind: placement
+      entity: can_001
+      reference: cabinet_001__upper_drawer
+      local_axis: *id002
+      axis_direction_free: true
+      minimum_alignment: 0.9961946980917455
+      displacement: [0.06499999999999999, -0.047000000000000014, 0.2968800006508827]
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05
+      duration: 0.5
+    bottle_001_inside_closed_drawer:
+      kind: placement
+      entity: bottle_001
+      reference: cabinet_001__upper_drawer
+      local_axis: [0, 0, 1]
+      axis_direction_free: false
+      minimum_alignment: 0.9961946980917455
+      displacement: [0.055000000000000014, 0.04799999999999999, 0.2568800015449524]
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05

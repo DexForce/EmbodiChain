@@ -1,0 +1,192 @@
+integration_id: gensim_task1182_ur10_candidate
+program_id: gensim_task1182_ur10
+requires:
+  scene_contract: gen_sim_task1182_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1182_scene_v1
+  registry_id: gen_sim_task1182_scene_registry
+  rigid_objects:
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+  - entity_id: measuring_cup_001
+    simulation_uid: measuring_cup_001
+    dynamics: dynamic
+    semantic_type: measuring_cup
+    affordances:
+    - entity_id: measuring_cup_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -1.0, 0.0]
+  - entity_id: mouse_pad_001
+    simulation_uid: mouse_pad_001
+    dynamics: dynamic
+    semantic_type: mouse_pad
+    affordances:
+    - entity_id: mouse_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_tray_001
+    simulation_uid: service_tray_001
+    dynamics: dynamic
+    semantic_type: tray
+    affordances:
+    - entity_id: service_tray_001_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__service_tray_001__bowl_001
+      kind: container
+      native_name: inside__service_tray_001__bowl_001
+      object_target_pose: [1.0, 0.0, 0.0, -0.041042040238012244, 0.0, 1.0, 0.0, 0.03947710165312784,
+        0.0, 0.0, 1.0, 0.011585423558950425, 0.0, 0.0, 0.0, 1.0]
+      release_clearance: 0.12
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.housing
+    articulation_id: bell_001
+    native_link_name: housing
+  - entity_id: gen_sim.collision_link.bell_001.plunger
+    articulation_id: bell_001
+    native_link_name: plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.05
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.pour:
+      kind: pour
+      dwell_duration: 0.3
+      rotate_angle: 1.0471975512
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: pour
+    object_id: measuring_cup_001
+    target:
+      receiver_id: bowl_001
+      source_mouth_pose:
+        position: [-0.005777067970484495, -0.06794775277376175, 0.09895692020654678]
+        quaternion_xyzw: [0, 0, 0, 1]
+      receiver_mouth_pose:
+        position: [0.0, 0.0, 0.04979252442717552]
+        quaternion_xyzw: [0, 0, 0, 1]
+      receiver_radius: 0.04359999895095826
+      mouth_radius: 0.008
+  - kind: place_relative
+    routes:
+    - object_id: measuring_cup_001
+      reference_entity_id: mouse_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.060895754210650924]
+    - object_id: measuring_cup_001
+      reference_entity_id: table
+      relation: 'on'
+      world_displacement: [0.27, 0.26, 0.7935346150398255]
+  - kind: park
+  settle_presets:
+    gen_sim.step_03__call_02.stable:
+      kind: supported_placement
+      entity: measuring_cup_001
+      reference: mouse_pad_001
+      displacement: [0.0, 0.0, 0.020895754210650923]
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1182_pad_support
+    bowl_001_in_tray:
+      kind: supported_region
+      entity: bowl_001
+      reference: service_tray_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1182_tray_support
+    measuring_cup_001_returned_to_table:
+      kind: supported_placement
+      entity: measuring_cup_001
+      reference: table
+      displacement: [0.27, 0.26, 0.7535346150398254]
+      position_tolerance: 0.05
+      support_tolerance: 0.03
+      com_tolerance: 0.03
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1182_return_support

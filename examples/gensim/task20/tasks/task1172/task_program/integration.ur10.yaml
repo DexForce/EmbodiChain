@@ -1,0 +1,230 @@
+integration_id: gensim_task1172_ur10_candidate
+program_id: gensim_task1172_ur10
+requires:
+  scene_contract: gen_sim_task1172_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1172_scene_v1
+  registry_id: gen_sim_task1172_scene_registry
+  rigid_objects:
+  - entity_id: apple_001
+    simulation_uid: apple_001
+    dynamics: dynamic
+    semantic_type: apple
+    affordances:
+    - entity_id: apple_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: fruit_plate_001
+    simulation_uid: fruit_plate_001
+    dynamics: dynamic
+    semantic_type: pan
+    affordances:
+    - entity_id: fruit_plate_001_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__fruit_plate_001__apple_001
+      kind: container
+      native_name: inside__fruit_plate_001__apple_001
+      object_target_pose: [1.0, 0.0, 0.0, 0.04392930235796124, 0.0, 1.0, 0.0, 0.0011389847314249365,
+        0.0, 0.0, 1.0, 0.008088903592539064, 0.0, 0.0, 0.0, 1.0]
+      release_clearance: 0.045
+    - entity_id: inside__fruit_plate_001__orange_001
+      kind: container
+      native_name: inside__fruit_plate_001__orange_001
+      object_target_pose: [1.0, 0.0, 0.0, -0.044720113448683596, 0.0, 1.0, 0.0, -0.011697509370916811,
+        0.0, 0.0, 1.0, 0.008041264791041614, 0.0, 0.0, 0.0, 1.0]
+      release_clearance: 0.045
+  - entity_id: orange_001
+    simulation_uid: orange_001
+    dynamics: dynamic
+    semantic_type: orange
+    affordances:
+    - entity_id: orange_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubiks_cube_001
+    simulation_uid: rubiks_cube_001
+    dynamics: dynamic
+    semantic_type: rubiks_cube
+    affordances:
+    - entity_id: rubiks_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: dining_table
+    affordances: []
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: cabinet_001
+    simulation_uid: cabinet_001
+  - entity_id: service_bell_001
+    simulation_uid: service_bell_001
+  links:
+  - entity_id: gen_sim.collision_link.cabinet_001.cabinet
+    articulation_id: cabinet_001
+    native_link_name: cabinet
+  - entity_id: gen_sim.collision_link.service_bell_001.housing
+    articulation_id: service_bell_001
+    native_link_name: housing
+  - entity_id: gen_sim.collision_link.service_bell_001.plunger
+    articulation_id: service_bell_001
+    native_link_name: plunger
+  - entity_id: cabinet_001__drawer
+    articulation_id: cabinet_001
+    native_link_name: drawer
+  - entity_id: cabinet_001__handle_grip
+    articulation_id: cabinet_001
+    native_link_name: drawer_handle
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    slide:
+      primary: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.12
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.08
+    simulation.park:
+      kind: move_joints
+    simulation.articulation_link_slide:
+      kind: slide
+      approach_distance: 0.18
+      hand_interp_steps: 12
+      preshape_fraction: 0.8
+      release_retreat_distance: 0.0
+      approach_along_grasp_axis: true
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: articulation_link_slide
+    articulation_id: cabinet_001
+    articulation_simulation_uid: cabinet_001
+    link_entity_id: cabinet_001__handle_grip
+    translation_axis: [0.0, 1.0, 0.0]
+    target_pose_mode: snapshot
+    joint_target:
+      joint_name: drawer_slide
+      axis_sign: 1
+  - kind: move_end_effector
+    routes:
+    - target_id: task1172_drawer_outward_clearance
+      poses:
+      - [-0.8663040280615628, -1.8141798899031728e-05, -0.4995170974403043, 0.2310729157924652,
+        -3.758476759952968e-05, 0.9999999988771291, 2.886395032412779e-05, 0.12001443654298782,
+        0.49951709635576697, 4.3779190450846204e-05, -0.8663040277706702, 0.9092465782165527,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.8663040280615628, -1.8141798899031728e-05, -0.4995170974403043, 0.2910729157924652,
+        -3.758476759952968e-05, 0.9999999988771291, 2.886395032412779e-05, 0.12001443654298782,
+        0.49951709635576697, 4.3779190450846204e-05, -0.8663040277706702, 0.9342465782165528,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.8663040280615628, -1.8141798899031728e-05, -0.4995170974403043, 0.34007291579246524,
+        -3.758476759952968e-05, 0.9999999988771291, 2.886395032412779e-05, 0.12001443654298782,
+        0.49951709635576697, 4.3779190450846204e-05, -0.8663040277706702, 1.0142465782165528,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.8663040280615628, -1.8141798899031728e-05, -0.4995170974403043, 0.34407291579246524,
+        -3.758476759952968e-05, 0.9999999988771291, 2.886395032412779e-05, 0.12001443654298782,
+        0.49951709635576697, 4.3779190450846204e-05, -0.8663040277706702, 1.1542465782165527,
+        0.0, 0.0, 0.0, 1.0]
+  settle_presets:
+    task1172.drawer_open:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: drawer_slide
+      target: -0.19
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    task1172.drawer_closed:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: drawer_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    task1172.apple_placed:
+      kind: supported_region
+      entity: apple_001
+      reference: fruit_plate_001
+      duration: 0.6
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1172_apple_001_plate_contact
+    task1172.apple_001_in_plate:
+      kind: supported_region
+      entity: apple_001
+      reference: fruit_plate_001
+      duration: 3.0
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1172_apple_001_plate_contact
+    task1172.orange_001_in_plate:
+      kind: supported_region
+      entity: orange_001
+      reference: fruit_plate_001
+      duration: 3.0
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1172_orange_001_plate_contact
+  grasp_pose_generator_overrides:
+    right_eef:
+      max_candidates: 64
