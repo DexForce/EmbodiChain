@@ -23,6 +23,7 @@ from zipfile import ZipFile
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from setuptools import Distribution
 from setuptools.command.build_py import build_py
@@ -69,7 +70,7 @@ def test_docker_locks_match_core_dexsim_requirement() -> None:
         wheel_name = Path(urlsplit(requirements[0].url).path).name
         package_name, version, _, tags = parse_wheel_filename(wheel_name)
         assert canonicalize_name(package_name) == "dexsim-engine"
-        assert version in core.specifier
+        assert core.specifier == SpecifierSet(f"=={version}")
         assert any(tag.interpreter == f"cp{profile[2:]}" for tag in tags)
 
 
@@ -231,37 +232,6 @@ def test_project_metadata_has_no_direct_dependencies() -> None:
     ]
 
     assert direct_dependencies == []
-
-
-@pytest.mark.parametrize(
-    ("version", "supported"),
-    [
-        ("0.6.0.dev11491", False),
-        ("0.6.0rc1", False),
-        ("0.6.0rc2", False),
-        ("0.6.0", False),
-        ("0.6.1rc1", True),
-        ("0.6.1", True),
-        ("0.6.1+b817b5c59", True),
-        ("0.7.0", True),
-        ("0.7.0+local", True),
-        ("0.7.1", False),
-    ],
-)
-def test_dexsim_dependency_accepts_supported_builds(
-    version: str, supported: bool
-) -> None:
-    requirements = [
-        Requirement(value)
-        for value in _read_project_metadata()["project"]["dependencies"]
-    ]
-    dexsim_requirement = next(
-        requirement
-        for requirement in requirements
-        if requirement.name.replace("_", "-") == "dexsim-engine"
-    )
-
-    assert dexsim_requirement.specifier.contains(version) is supported
 
 
 def test_wheel_metadata_accepts_index_dependencies(tmp_path: Path) -> None:
