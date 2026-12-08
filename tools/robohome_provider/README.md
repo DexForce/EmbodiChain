@@ -2,19 +2,12 @@
 
 This Linux plugin calls a separately installed RoboHome checkout through its public launcher. It publishes GenSim rigid scene v1. The worker has been exercised with RoboHome efcdac134940671bcfcd8675af619d88aa3fbc87 and the GenSim external-provider workflow. No upstream code or furniture assets are distributed in this package.
 
-## Install and run
+## Install
 
 In the EmbodiChain GenSim environment, install the adapter from the repository root with `python -m pip install ./tools/robohome_provider`. The optional upstream installation needs its own supervisor, Blender and supervisor site packages. From the upstream checkout run `scripts/setup_env.sh python3.10` for a shell-only installation. The default supervisor and Blender executable names are `python3.10` and `blender`. Configure absolute paths when using a separate environment.
 
-Run the native integration example from the repository root with a fresh output directory:
-
-```bash
-python tools/robohome_provider/examples/cup_tray.py /path/to/output \
-    --embodichain "$PWD" \
-    --robohome /path/to/external/RoboHome
-```
-
-The example builds the bundled one-bedroom shell with seed 42. Its locally authored GLBs provide a table, cup and tray. An EmbodiChain RT camera renders the task view. The example measures visible bounding boxes using native instance masks and injects scripted task interpretation, grounding and plan responses. Then it submits the task-conditioned request through the installed provider, qualifies the actual package, prepares a trusted dual-UR5 deployment and executes it. The default fixture uses a supplied top-down cup grasp. `--sampled-grasp` exercises native label preparation and automatic selection. Execution reports retain failed attempts.
+The [RoboHome cup-on-tray example](../../examples/gensim/robohome_pick_place/README.md)
+uses the installed adapter to generate a scene and execute a dual-UR5 task.
 
 ## Run configuration
 
@@ -44,4 +37,4 @@ Select `mode: furnished` and pass `release_sha256`, the digest of the configured
 
 `generated_scene.json` indexes the USDZ prims, local Y-up GLBs, poses, physical parameters and artifact digests. `home_semantics.json` retains the original metric plan, source/world translation, source physics, shell connectivity, entity mapping and fixture collision-check result. The world origin is the center of the selected living room. House geometry and furniture are immobile bodies. Doors use fixed saved-pose proxies for v1. Small local task assets may be dynamic with declared mass and per-body local collision boxes. The source connectivity describes the original shell. Task fixture checks detect inter-body penetration, not embodiment-specific reachability or whole-home navigation success.
 
-The reference is offline RGB generated from the candidate, and the demo uses it as the input of the second run. The upstream furnish branch accepts role descriptions and preserves the GenSim reference identity. Native task qualification is responsible for matching actual roles and detecting infeasible placements. The currently implemented floorplan input is a record in a metric plan library. The adapter keeps upstream case logs and never represents a missing furnished release as a successful furnished job.
+The upstream furnish branch accepts role descriptions and preserves the GenSim reference identity. Native task qualification is responsible for matching actual roles and detecting infeasible placements. The currently implemented floorplan input is a record in a metric plan library. The adapter keeps upstream case logs and never represents a missing furnished release as a successful furnished job.

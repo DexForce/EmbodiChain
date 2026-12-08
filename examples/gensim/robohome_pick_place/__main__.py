@@ -16,17 +16,15 @@
 
 """Build a local cup/tray fixture, render its own RGB, and execute a GenSim pilot.
 
-Usage: python examples/cup_tray.py OUTPUT --embodichain PATH --robohome PATH
+Select this example with `embodichain run-example gensim/robohome_pick_place`.
 Requires the adapter entry point installed in the active GenSim environment.
 """
 
 from __future__ import annotations
 import argparse
 from collections import deque
-import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -232,7 +230,7 @@ def main() -> None:
     subprocess.run(
         [
             sys.executable,
-            str(Path(__file__).with_name("capture_scene.py")),
+            str(Path(__file__).with_name("_capture_scene.py")),
             str(root / "preview"),
         ],
         check=True,

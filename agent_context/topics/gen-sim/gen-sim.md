@@ -52,7 +52,9 @@ or automatic retry loop.
 
 Run configuration forwards provider options into the hashed request and records
 the job reference before waiting. The command guide covers timeouts, completed
-scene reuse and optional native grasp-label preparation.
+scene reuse and optional native grasp-label preparation. The
+[RoboHome cup-on-tray example](../../../examples/gensim/robohome_pick_place/README.md)
+exercises the external-provider workflow through native task execution.
 
 Owned transports close when the run exits; explicit legacy clients and supplied
 service runs remain caller-owned. Chat requests own their stateless transport.

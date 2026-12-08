@@ -221,7 +221,9 @@ the number of physically validated candidates. An empty pool can still prevent
 execution.
 
 The optional [RoboHome provider](../../tools/robohome_provider/README.md)
-runs an externally installed generator and includes a native cup-on-tray example.
+runs an externally installed generator. The
+[RoboHome cup-on-tray example](../../examples/gensim/robohome_pick_place/README.md)
+uses it for scene generation and native task execution.
 
 ## Generate, bind and execute
 
