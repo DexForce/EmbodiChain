@@ -11,6 +11,7 @@ Choose a workflow
 
 * :doc:`asset_engine` prepares an existing mesh for simulation.
 * :doc:`scene_engine` generates or edits a scene from an image.
+* :doc:`scene_providers` uses an installed third-party generator in a GenSim run.
 * :doc:`task_engine` turns an instruction and image into a semantic task graph.
 
 For execution, continue with :doc:`Task Program </overview/task_program/index>`
@@ -147,5 +148,6 @@ observations, and recording belong to the simulation and Gym layers.
 
    Asset Engine <asset_engine.md>
    Scene Engine <scene_engine.md>
+   External scene providers <scene_providers.md>
    Task Engine <task_engine.md>
    Model services <model_services.md>

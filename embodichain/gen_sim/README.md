@@ -198,10 +198,10 @@ and every decoded RGB pixel outside `robot-mask.png`. The camera support
 must resolve to an unambiguous bottom-edge component. An edit that leaves all
 detected robot pixels unchanged fails without publishing `input.png`.
 
-External whole-scene generators use the independent
-`embodichain.gensim_scene_providers` contract. Public operations in
-`embodichain.gen_sim.workflow` publish a Task Plan and scene requirements, retain
-durable provider job identities, validate a provider-neutral generated scene,
+[External whole-scene generators](../../docs/source/features/generative_sim/scene_providers.md)
+use the independent `embodichain.gensim_scene_providers` contract. Public
+operations in `embodichain.gen_sim.workflow` publish a Task Plan and scene
+requirements, retain durable provider job identities, validate a provider-neutral generated scene,
 publish a structured qualification report, and prepare an execution-ready
 deployment. The default remains the in-package Scene Engine; an external provider
 must be selected explicitly and never silently falls back. Simulation execution
