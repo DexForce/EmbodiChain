@@ -1404,8 +1404,19 @@ def test_workflow_hands_verified_hybrid_scene_objects_to_generation(
     monkeypatch.setattr(_run_binding, "_load_runtime", lambda cfg: (None, None, None))
     with GenSimServices(GenSimServicesCfg()) as services:
         with pytest.raises(RuntimeError, match="stop before generation"):
-            _run(run_cfg.replace(task=plan_root), services=services)
+            _run(
+                run_cfg.replace(
+                    task=plan_root,
+                    scene_provider={
+                        "id": "probe",
+                        "profile": {},
+                        "options": {"seed": 42},
+                    },
+                ),
+                services=services,
+            )
     (request,) = requests
+    assert request.options == {"seed": 42}
     assert request.task_spec_path == run_cfg.output / "task" / "task_spec_v1.json"
     assert request.task_spec_sha256 == plan["artifacts"]["task_spec_v1.json"]
     assert (
@@ -2305,3 +2316,20 @@ def test_repeated_coordinated_release_has_unique_routes(run_cfg, different_pose)
     assert len(routes) == (2 if different_pose else 1)
     selectors = {(r["object_id"], r["target_id"]) for r in routes}
     assert len(selectors) == len(routes)
+
+
+def test_provider_timeout_preserves_recoverable_job(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from embodichain.gen_sim import _workflow
+    from embodichain.gen_sim.scene_providers import SceneJobRef, SceneJobStatus
+
+    job = SceneJobRef("external", "job-1", "a" * 64)
+    provider = SimpleNamespace(inspect=lambda ref: SceneJobStatus(ref, "running"))
+    ticks = iter((5.0, 7.0))
+    monkeypatch.setattr(
+        _workflow, "time", SimpleNamespace(monotonic=lambda: next(ticks))
+    )
+    with pytest.raises(TimeoutError, match="job-1"):
+        _workflow._wait_for_scene_job(provider, job, tmp_path, 1)
+    assert json.loads((tmp_path / "scene_job_ref.json").read_text()) == job.to_dict()
+    assert json.loads((tmp_path / "scene_job.json").read_text())["status"] == "running"

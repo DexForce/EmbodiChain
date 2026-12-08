@@ -139,6 +139,8 @@ scene generation, native binding and configured Task Program execution through
 The [scripted GenSim reproduction](gensim/scripted_pick_place/README.md) rebuilds
 fixed table/cube inputs and executes the same binding/deployment workflow,
 preserving the measured pickup/placement verdict, graph frontend and wall time.
+The [RoboHome cup-on-tray example](gensim/robohome_pick_place/README.md) runs
+scene generation and native pick-and-place with the optional RoboHome provider.
 
 The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
 compares a stopped duration objective with autograd optimization of free path

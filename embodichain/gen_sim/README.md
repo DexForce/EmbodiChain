@@ -198,14 +198,32 @@ and every decoded RGB pixel outside `robot-mask.png`. The camera support
 must resolve to an unambiguous bottom-edge component. An edit that leaves all
 detected robot pixels unchanged fails without publishing `input.png`.
 
-External whole-scene generators use the independent
-`embodichain.gensim_scene_providers` contract. Public operations in
-`embodichain.gen_sim.workflow` publish a Task Plan and scene requirements, retain
-durable provider job identities, validate a provider-neutral generated scene,
+[External whole-scene generators](../../docs/source/features/generative_sim/scene_providers.md)
+use the independent `embodichain.gensim_scene_providers` contract. Public
+operations in `embodichain.gen_sim.workflow` publish a Task Plan and scene
+requirements, retain durable provider job identities, validate a provider-neutral generated scene,
 publish a structured qualification report, and prepare an execution-ready
 deployment. The default remains the in-package Scene Engine; an external provider
 must be selected explicitly and never silently falls back. Simulation execution
 continues through the ordinary task runner.
+
+For an external provider, `scene_provider.profile` configures its installation and
+`scene_provider.options` supplies JSON request options (included in the request
+hash). Pin generation inputs by content. GenSim writes `scene_job_ref.json` on
+submission and polls queued/running jobs until completion or
+`scene_wait_timeout_s` (default 7200). A timeout leaves the provider job
+available for inspection, resumption or explicit cancellation. `--scene` also
+accepts a validated provider publication containing `generated_scene.json`.
+
+Set `prepare_grasps: true` to run the native affordance precomputation against
+the prepared deployment before execution. Inspect `grasp_preparation.log` for
+the number of physically validated candidates. An empty pool can still prevent
+execution.
+
+The optional [RoboHome provider](../../tools/robohome_provider/README.md)
+runs an externally installed generator. The
+[RoboHome cup-on-tray example](../../examples/gensim/robohome_pick_place/README.md)
+uses it for scene generation and native task execution.
 
 ## Generate, bind and execute
 
