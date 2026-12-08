@@ -142,6 +142,8 @@ def test_list_robot_dispatch_reads_installed_catalogs(
         "RoboPartyRPO",
         "RoboPartyRP1",
         "RoboPartyRPHand",
+        "XHumanoidTianyi2Pro",
+        "XHumanoidTiangong3",
         "DualArmRobot",
         "ur3",
         "ur3e",
