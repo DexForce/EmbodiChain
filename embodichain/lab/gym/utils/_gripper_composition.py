@@ -281,6 +281,8 @@ def _expand_grippers(
                 "sample_count",
                 "approach_direction_samples",
                 "approach_deviation_angle",
+                "validation_approach_directions",
+                "validation_physics_config",
                 "max_candidates",
                 "center_mode",
                 "tcp_symmetry",

@@ -31,6 +31,8 @@ backend.
 | ur5 | ur5_dh_pgi_140_80 | default or newton | `task.ur5.yaml` |
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
+| so101_follower | so101_follower | default | `task.so101_follower.yaml` |
+| so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140 | dual_ur10_robotiq_arg2f_140 | default | `task.dual_ur10_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140_gensim | dual_ur10_robotiq_arg2f_140_gensim | default | `task.dual_ur10_robotiq_arg2f_140_gensim.yaml` |
@@ -105,6 +107,28 @@ for the hand receiving it. Either hand can use joint travel independently.
 When the source already holds the object, its attachment stays fixed.
 `receive_prefer_least_joint_motion` also reranks the receiving hand's shortlist.
 All these options reuse the same paired labels.
+
+## SO101 grasp generation
+
+Both SO101 deployments share `task_program/program.workbench.yaml` and
+`task_program/execution_policy.so101.yaml`. Each deployment sets its placement
+poses and validator thresholds in `task_program.program.overrides`.
+
+The SO101 deployments use the integrated fixed and rotating fingers, with an
+independent contact frame and the source `gripper_frame_link` TCP. GraspKit
+generates antipodal candidates for the task's downward approach. The labeler
+tests closure and retention before `PickUp` ranks the reachable poses. Run
+both stages on CUDA.
+
+```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym_config "$task"
+```
+
+For DexUni, set `task` to `task.so101_follower.dexuni.yaml` in the same directory.
+Prepare its labels separately so the validator uses the DexUni contact solver
+and the same 0.5 ms solver step as the task.
 
 ## Configured trajectory expansion
 

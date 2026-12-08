@@ -65,7 +65,11 @@ from embodichain.toolkits.graspkit.pg_grasp import (
     ParallelJawGraspCollisionCfg,
 )
 from embodichain.utils.nms import pose_nms_indices
-from .config import VALIDATION_REVISION, GraspSamplingCfg
+from .config import (
+    VALIDATION_REVISION,
+    GraspSamplingCfg,
+    _normalize_validation_directions,
+)
 
 __all__ = ["label_grasps"]
 
@@ -119,6 +123,8 @@ def _label_scene_inputs(
 ) -> tuple[RigidObjectCfg, str | ParallelJawGripperCfg, dict]:
     """Build the validator's target, hand and trial settings for labeling or replay."""
     hand, options = _resolve_hand(config["gripper"], urdf)
+    if "validation_physics_config" in config:
+        options["physics_config"] = config["validation_physics_config"]
     rigid = dict(config.get("rigid", {}))
     if (
         rigid.get("body_type", "dynamic") != "dynamic"
@@ -186,7 +192,9 @@ def _generator(v, urdf, sampling, clearance, *, generator_settings=None):
     )
 
 
-def _directions(rng, count):
+def _directions(rng, count, requested: object = None) -> torch.Tensor:
+    if requested is not None:
+        return torch.from_numpy(_normalize_validation_directions(requested))
     # u points from the grasp towards the upper hemisphere; -u is hand travel.
     z = rng.uniform(0, 1, count)
     phi = rng.uniform(0, 2 * np.pi, count)
@@ -701,7 +709,9 @@ def _validate_and_save(
             state.update(
                 fingerprint=fingerprint,
                 directions=_directions(
-                    np.random.default_rng(direction_seed), sampling.directions
+                    np.random.default_rng(direction_seed),
+                    sampling.directions,
+                    config.get("validation_approach_directions"),
                 ),
             )
             _save(manifest, state)

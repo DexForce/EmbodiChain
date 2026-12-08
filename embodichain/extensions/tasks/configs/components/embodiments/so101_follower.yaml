@@ -1,0 +1,61 @@
+embodiment_id: so101_follower
+simulation:
+  class_type: SO101Follower
+  solver_cfg:
+    arm:
+      # The prescribed top-down poses lie within the five-axis arm's workspace.
+      is_only_position_constraint: false
+      pos_eps: 0.0015
+      rot_eps: 0.035
+      max_iterations: 120
+      num_samples: 8
+  joint_drive_props:
+    stiffness: {arm: 85.0, eef: 15.0}
+    damping: {arm: 3.0, eef: 0.6}
+    max_effort: {arm: 3.35, eef: 1.3}
+  link_attrs:
+    finger_friction:
+      link_names_expr: [gripper_link, moving_jaw_so101_v1_link]
+      attrs:
+        material_props:
+          static_friction: 1.5
+          dynamic_friction: 1.5
+sensor: []
+skill_profile:
+  contract_id: single_arm_parallel_gripper
+  profile_id: so101_follower
+  evaluation_links:
+    first_grasp_finger: gripper_link
+    second_grasp_finger: moving_jaw_so101_v1_link
+  resources:
+    - resource_id: primary_manipulator
+      endpoints:
+        - endpoint_id: motion
+          control_part: arm
+          capabilities: [kinematics.batch_inverse, kinematics.forward, motion.cartesian_pose]
+        - endpoint_id: grasp
+          control_part: eef
+          capabilities: [interaction.grasp]
+          gripper: eef
+  command_presets: []
+  runtime_services:
+    grasp_pose_generators:
+      eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 8192
+        max_candidates: 24
+        approach_deviation_angle: 0.035
+        point_spacing: 0.006
+        tcp_symmetry: none
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts: [eef]
+      open_qpos: [0.65]
+      minimum_displacement: 0.20
+grippers:
+  eef:
+    class_type: SO101Follower
+    mode: existing
+    component_type: arm
+    motion_part: arm
+    control_part: eef
