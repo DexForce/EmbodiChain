@@ -55,21 +55,21 @@ Training configurations are task-local: PushCube uses ``embodichain/extensions/t
 .. dropdown:: Example: train_config.json
    :icon: code
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
       :language: json
       :linenos:
 
 .. dropdown:: Example: train_config.yaml (CartPole)
    :icon: code
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
       :language: yaml
       :linenos:
 
 .. dropdown:: Example: train_apg.yaml (PointMass)
    :icon: code
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
       :language: yaml
       :linenos:
 

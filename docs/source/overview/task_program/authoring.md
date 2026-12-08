@@ -174,7 +174,7 @@ The Stack Two Blocks example refers to the named `lifted` condition from its
 selected evaluation component. Its contract makes the validator result an
 outcome of `lift_block`.
 
-```{literalinclude} ../../../../embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.measured.yaml
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task_program/program.measured.yaml
 :language: yaml
 :start-at: - segment: lift_block
 :end-before: - segment: stack_block

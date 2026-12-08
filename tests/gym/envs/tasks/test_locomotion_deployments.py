@@ -42,6 +42,7 @@ import pytest
 
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.sim import cfg as sim_cfg
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 
 _TASKS = (
@@ -108,8 +109,9 @@ def test_packaged_deployment_and_agent_config_agree(
     directory = Path("extensions/src/embodichain/extensions/tasks/configs/tasks") / task
     suffix = "" if backend == "default" else ".newton"
     path = directory / f"env{suffix}.yaml"
+    agent_path = directory / f"agents/ppo{suffix}.yaml"
     raw = load_config(str(path))
-    agent = load_config(str(directory / f"agents/ppo{suffix}.yaml"))
+    agent = load_config(agent_path)
     assert raw["physics"] == backend
     assert "physics_config_by_backend" not in raw
     cfg = config_to_cfg(
@@ -177,7 +179,10 @@ def test_packaged_deployment_and_agent_config_agree(
             }
     else:
         assert agent["trainer"]["renderer"] == cfg.sim_cfg.render_cfg.renderer
-    assert Path(agent["trainer"]["gym_config"]).resolve() == path.resolve()
+    gym_config = resolve_config_path(
+        agent["trainer"]["gym_config"], base_dir=agent_path.parent
+    )
+    assert gym_config.resolve() == path.resolve()
     assert set(agent) == {"trainer", "policy", "algorithm"}
     assert agent["policy"]["initial_action_std"] > 0
 
