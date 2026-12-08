@@ -153,8 +153,9 @@ class LoweredPlan:
         annotations: Per node object, reference, relation and intent, in the
             form the deployment binder reads from a template-route plan.
         grounding: Logical scene objects to match against the generated scene.
-        hints: Per node details that only a later geometric binding can use,
-            such as a named grip site.
+        hints: Per node details for the geometric binding, such as the part
+            a joint call operates. A grip site named by the source is kept here
+            for the record; binding does not use it.
         report: One row per source step: its status (``lowered``,
             ``approximated``, ``absorbed`` or ``unsupported``), the calls it
             became, what those calls only approximate, notes, and for an
@@ -1001,8 +1002,8 @@ def lower_authoring_plan(
                     )
                     if grip_sites:
                         approximations.append(
-                            "the grip site is a hint; the grasp is chosen from the "
-                            "object's validated grasps"
+                            "the grip site is recorded but not used; the grasp is "
+                            "chosen from the object's validated grasps"
                         )
                     if arguments.get("parallel_group"):
                         approximations.append(
