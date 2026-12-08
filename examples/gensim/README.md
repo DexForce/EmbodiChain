@@ -1,5 +1,8 @@
 # Image-to-execution GenSim workflow
 
+For the 20 released Task Program scenes, the [Task20 YAML migration candidates](task20/README.md)
+show the standard launcher configuration and the remaining native validation gates.
+
 For the fixed-input dual-UR5 table/cube reproduction, use the
 [scripted pick/place example](scripted_pick_place/README.md). It requires no live
 model services, rebuilds its inputs/deployment in each new process, and saves

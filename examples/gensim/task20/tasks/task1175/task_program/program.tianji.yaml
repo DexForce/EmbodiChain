@@ -1,0 +1,307 @@
+program_id: gensim_task1175_tianji
+instruction: Open the upper drawer and place the can, followed by the transparent plastic bottle
+  with a white cap, from the countertop into it. Finally, close the same drawer. The can only
+  needs to have its long axis vertical; either end may face up, and it does not need to be turned
+  right side up. The plastic bottle must be placed upright with its opening facing up.
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: right_reorient_before_upper_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_reorient_before_upper_drawer
+        resources:
+          primary: right
+    instruction: Move the end effector to right_reorient_before_upper_drawer.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: cabinet_001__handle_grip
+          position: -0.1607
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: upper_drawer_slide
+      minimum_position: -0.17400000000000002
+      maximum_position: -0.15
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: lower_drawer_slide
+      minimum_position: -0.004
+      maximum_position: 0.004
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_clear_after_upper_drawer_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_after_upper_drawer_open
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_after_upper_drawer_open.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_park_before_can
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: can_001
+        resources:
+          primary: left
+        grasp: can_001_grasp
+    instruction: Pick up can_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: can_001_above_upper_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: can_001
+          target: can_001_above_upper_drawer
+          reference: cabinet_001__upper_drawer
+        resources:
+          primary: left
+    instruction: Move the held can_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_04
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: can_001
+        inside: inside__cabinet_001__can_001__part_2e6b4e3759d56e44
+        resources:
+          primary: left
+    instruction: Place can_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_06
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: can_001
+      preset: can_ready_for_switch
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bottle_001
+        resources:
+          primary: right
+        grasp: bottle_001_grasp
+    instruction: Pick up bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: bottle_001_above_upper_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: bottle_001
+          target: bottle_001_above_upper_drawer
+          reference: cabinet_001__upper_drawer
+        resources:
+          primary: right
+    instruction: Move the held bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_04
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bottle_001
+        inside: inside__cabinet_001__bottle_001__part_2e6b4e3759d56e44
+        resources:
+          primary: right
+    instruction: Place bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_06
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: cabinet_001__handle_grip
+          position: 0.0
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: drawer_closed
+    validators: &id001
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: upper_drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: lower_drawer_slide
+      minimum_position: -0.004
+      maximum_position: 0.004
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: bottle_001
+      preset: bottle_001_inside_closed_drawer
+    validators: *id001
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

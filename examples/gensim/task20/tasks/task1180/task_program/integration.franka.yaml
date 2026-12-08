@@ -1,0 +1,272 @@
+integration_id: gensim_task1180_franka_candidate
+program_id: gensim_task1180_franka
+requires:
+  scene_contract: gen_sim_task1180_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1180_scene_v1
+  registry_id: gen_sim_task1180_scene_registry
+  rigid_objects:
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cube_001
+    simulation_uid: cube_001
+    dynamics: dynamic
+    semantic_type: cube
+    affordances:
+    - entity_id: cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cube_002
+    simulation_uid: cube_002
+    dynamics: dynamic
+    semantic_type: cube
+    affordances:
+    - entity_id: cube_002_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_pad_001
+    simulation_uid: cup_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: cup_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon_001
+    simulation_uid: spoon_001
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  - entity_id: tray_001
+    simulation_uid: tray_001
+    dynamics: dynamic
+    semantic_type: tray
+    affordances:
+    - entity_id: tray_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  - entity_id: box_001
+    simulation_uid: box_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.bell_base
+    articulation_id: bell_001
+    native_link_name: bell_base
+  - entity_id: gen_sim.collision_link.bell_001.plunger
+    articulation_id: bell_001
+    native_link_name: plunger
+  - entity_id: gen_sim.collision_link.box_001.cabinet
+    articulation_id: box_001
+    native_link_name: cabinet
+  - entity_id: box_001__drawer
+    articulation_id: box_001
+    native_link_name: drawer
+    affordances:
+    - entity_id: inside__box_001__spoon_001__part_a1330cbe4afc4384
+      kind: container
+      native_name: inside__box_001__spoon_001__part_a1330cbe4afc4384
+      object_target_pose: [0.0237117578908774, 0.9979543707345859, -0.05937024902643112, 0.0031204819096787156,
+        -0.07593806262799463, -0.05741741977372472, -0.9954580104408393, 0.008090734087109933,
+        -0.9968305589126121, 0.028112521022916448, 0.07442125354833051, 0.07398071070187895, 0.0,
+        0.0, 0.0, 1.0]
+      release_clearance: 0.0
+  - entity_id: box_001__handle_grip
+    articulation_id: box_001
+    native_link_name: drawer_handle
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    slide:
+      primary: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.08
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.018
+      cartesian_approach: false
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    simulation.articulation_link_slide:
+      kind: slide
+      approach_distance: 0.1
+      hand_interp_steps: 12
+      preshape_fraction: 0.85
+      release_retreat_distance: 0.065
+      approach_along_grasp_axis: true
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object: *id001
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: cup_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.05152566737961024]
+  - kind: articulation_link_slide
+    articulation_id: box_001
+    articulation_simulation_uid: box_001
+    link_entity_id: box_001__handle_grip
+    translation_axis: [0, 1, 0]
+    target_pose_mode: snapshot
+    joint_target:
+      joint_name: drawer_slide
+      axis_sign: 1
+  - kind: move_held_object
+    routes:
+    - object_id: spoon_001
+      target_id: spoon_above_open_drawer
+      pose:
+        kind: scene_entity
+        entity_id: box_001__drawer
+        relative_pose: [0.0237117578908774, 0.9979543707345859, -0.05937024902643112, 0.0031204819096787156,
+          -0.07593806262799463, -0.05741741977372472, -0.9954580104408393, 0.008090734087109933,
+          -0.9968305589126121, 0.028112521022916448, 0.07442125354833051, 0.28098071070187897,
+          0.0, 0.0, 0.0, 1.0]
+      waypoints:
+      - kind: scene_entity
+        entity_id: box_001__drawer
+        relative_pose: [0.0237117578908774, 0.9979543707345859, -0.05937024902643112, 0.42394521832466125,
+          -0.07593806262799463, -0.05741741977372472, -0.9954580104408393, -0.22852395474910736,
+          -0.9968305589126121, 0.028112521022916448, 0.07442125354833051, 0.28098071070187897,
+          0.0, 0.0, 0.0, 1.0]
+      - kind: scene_entity
+        entity_id: box_001__drawer
+        relative_pose: [0.0237117578908774, 0.9979543707345859, -0.05937024902643112, 0.21353285011717,
+          -0.07593806262799463, -0.05741741977372472, -0.9954580104408393, -0.11021661033099872,
+          -0.9968305589126121, 0.028112521022916448, 0.07442125354833051, 0.28098071070187897,
+          0.0, 0.0, 0.0, 1.0]
+      preserve_current_object_orientation: true
+  - kind: move_end_effector
+    routes:
+    - target_id: right_preopen_clearance
+      poses:
+      - [-0.8064264684862953, 1.741662737891854e-15, -0.5913343816528783, 0.23000000417232513,
+        7.788407666162436e-09, 1.0, -1.0621359339331841e-08, 0.05999991297721863, 0.5913343816528783,
+        -1.3170898538472731e-08, -0.8064264684862953, 1.090000033378601, 0.0, 0.0, 0.0, 1.0]
+    - target_id: right_clear_open_drawer
+      poses:
+      - [-0.8354342579841614, -0.09867832064628601, -0.5406593084335327, 0.348606675863266, -0.05869312584400177,
+        0.9941427707672119, -0.09075270593166351, -0.08724865317344666, 0.5464476346969604, -0.04408491030335426,
+        -0.836332380771637, 0.855695366859436, 0.0, 0.0, 0.0, 1.0]
+    - target_id: left_precup_clearance
+      poses:
+      - [-0.9448275327191548, 0.32293182021282557, -0.05491787422931206, 0.22200000178813933,
+        0.32348019609593265, 0.9462342261814661, -0.0011627280419942276, 0.150361105799675, 0.051589690341890475,
+        -0.01886342219201041, -0.9984901978255142, 1.044683575630188, 0.0, 0.0, 0.0, 1.0]
+    - target_id: right_preclose_clearance
+      poses:
+      - [-0.8064264684862952, 1.9151350854895346e-15, -0.5913343816528783, 0.31499999046325683,
+        7.788407825756996e-09, 1.0, -1.0621359228309537e-08, 0.0199999138712883, 0.5913343816528783,
+        -1.3170898538472685e-08, -0.806426468486295, 1.0399999618530273, 0.0, 0.0, 0.0, 1.0]
+  settle_presets:
+    cup_pad_final:
+      kind: supported_region
+      entity: cup_001
+      reference: cup_pad_001
+      support_contract_revision: 1
+      support_sensor: &id002
+        uid: task1180_cup_pad_contact
+      local_axis: &id003 [0, 0, 1]
+      minimum_alignment: 0.98
+      duration: 3.0
+    cup_clear_for_drawer:
+      kind: supported_region
+      entity: cup_001
+      reference: cup_pad_001
+      support_contract_revision: 1
+      support_sensor: *id002
+      local_axis: *id003
+      minimum_alignment: 0.98
+      duration: 0.5
+    drawer_open:
+      kind: joint_position_and_stability
+      entity: box_001
+      joint: drawer_slide
+      target: -0.14
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    drawer_closed:
+      kind: joint_position_and_stability
+      entity: box_001
+      joint: drawer_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003

@@ -1,0 +1,13 @@
+id: GenSimTask1174FrankaCandidate-v0
+seed: 0
+environment:
+  component: ../../assets/task1174/task20-minute-park-20261128/cases/1174-franka-cohort60-v2/1174-franka-zup/environment.yaml
+embodiment:
+  component: ../../assets/task1174/task20-minute-park-20261128/cases/1174-franka-cohort60-v2/embodiment.yaml
+task_program:
+  program: task_program/program.franka.yaml
+  integration: task_program/integration.franka.yaml
+  execution_policy: ../../assets/task1174/task20-minute-park-20261128/cases/main-40b13729c/1174-franka-cohort60-v3/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

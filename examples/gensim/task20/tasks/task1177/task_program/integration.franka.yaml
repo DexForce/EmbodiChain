@@ -1,0 +1,255 @@
+integration_id: gensim_task1177_franka_candidate
+program_id: gensim_task1177_franka
+requires:
+  scene_contract: gen_sim_task1177_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1177_scene_v1
+  registry_id: gen_sim_task1177_scene_registry
+  rigid_objects:
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+  - entity_id: heat_pad_001
+    simulation_uid: heat_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: heat_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: oven_mitt_001
+    simulation_uid: oven_mitt_001
+    dynamics: dynamic
+    semantic_type: oven_mitt
+    affordances:
+    - entity_id: oven_mitt_001_grasp
+      kind: antipodal_grasp
+  - entity_id: paper_cup_001
+    simulation_uid: paper_cup_001
+    dynamics: dynamic
+    semantic_type: paper_cup
+    affordances:
+    - entity_id: paper_cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubiks_cube_001
+    simulation_uid: rubiks_cube_001
+    dynamics: dynamic
+    semantic_type: rubiks_cube
+    affordances:
+    - entity_id: rubiks_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  - entity_id: water_bottle_001
+    simulation_uid: water_bottle_001
+    dynamics: dynamic
+    semantic_type: water_bottle
+    affordances:
+    - entity_id: water_bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: toaster_oven_001
+    simulation_uid: toaster_oven_001
+  links:
+  - entity_id: gen_sim.collision_link.toaster_oven_001.button_1
+    articulation_id: toaster_oven_001
+    native_link_name: button_1
+  - entity_id: gen_sim.collision_link.toaster_oven_001.button_2
+    articulation_id: toaster_oven_001
+    native_link_name: button_2
+  - entity_id: gen_sim.collision_link.toaster_oven_001.glass_door
+    articulation_id: toaster_oven_001
+    native_link_name: glass_door
+  - entity_id: gen_sim.collision_link.toaster_oven_001.housing
+    articulation_id: toaster_oven_001
+    native_link_name: housing
+  - entity_id: toaster_oven_001::temperature_knob
+    articulation_id: toaster_oven_001
+    native_link_name: temperature_knob
+  - entity_id: toaster_oven_001__oven_rack
+    articulation_id: toaster_oven_001
+    native_link_name: oven_rack
+profile:
+  defaults:
+    pick_up:
+      primary: right
+    place:
+      primary: right
+    slide:
+      primary: right
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 24
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 60
+      lift_height: 0.05
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 4
+      preserve_current_object_orientation: true
+      cartesian_approach: true
+      approach_lift_height: 0.08
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.articulation_link_slide:
+      kind: slide
+      approach_distance: 0.1
+      hand_interp_steps: 12
+      preshape_fraction: 0.85
+      release_retreat_distance: 0.04
+      approach_along_grasp_axis: true
+      push_approach_offset: [0.11, 0.0, 0.1]
+    simulation.twist:
+      kind: twist
+      hand_interp_steps: 12
+      pre_grasp_distance: 0.1
+      twist_waypoint_count: 16
+      twist_angle: 0.65
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: place_relative
+    routes:
+    - object_id: bowl_001
+      reference_entity_id: heat_pad_001
+      relation: 'on'
+      world_displacement: [-0.052511494517326354, -0.005447623968124392, 0.041]
+  - kind: twist
+    object_affordances:
+    - object: toaster_oven_001::temperature_knob
+      affordance: campaign_twist_surface
+  - kind: articulation_link_slide
+    articulation_id: toaster_oven_001
+    articulation_simulation_uid: toaster_oven_001
+    link_entity_id: toaster_oven_001__oven_rack
+    translation_axis: [0, 1, 0]
+    target_pose_mode: snapshot
+    joint_target:
+      joint_name: rack_slide
+      axis_sign: 1
+  - kind: move_end_effector
+    routes:
+    - target_id: right_clear_knob_for_rack
+      poses:
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.14094676652428736, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.16993654077251855, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 0.8635578789386921, 0.0, 0.0, 0.0, 1.0]
+    - target_id: right_clear_open_rack
+      poses:
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.22094676447603495, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.16993654077251855, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 0.768557878938692, 0.0, 0.0, 0.0, 1.0]
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.22094676447603495, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.16993654077251855, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 0.883557878938692, 0.0, 0.0, 0.0, 1.0]
+    - target_id: right_clear_closed_oven_then_park
+      poses:
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.2326574337589868, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.15493654908502352, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 0.838268565893048, 0.0, 0.0, 0.0, 1.0]
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.2726574337589868, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.1279365490850235, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 0.928268565893048, 0.0, 0.0, 0.0, 1.0]
+      - [0.707106869543563, 5.960464080634331e-08, -0.7071066928295183, 0.2796574337589868, 1.1686522123118005e-09,
+        -0.9999999999999966, -8.312504946437056e-08, 0.09493654908502351, -0.7071066928295209,
+        5.795193169788604e-08, -0.7071068695435607, 1.0232685658930478, 0.0, 0.0, 0.0, 1.0]
+    - target_id: right_exit_pad_to_close
+      poses:
+      - [-0.07159492373466492, 0.9973681569099426, -0.01143309473991394, 0.14015094137191772,
+        0.9974303245544434, 0.07161995768547058, 0.0017963190330192447, 0.4775398826599121, 0.0026104263961315155,
+        -0.011275114491581917, -0.9999329447746277, 0.8831490330696106, 0.0, 0.0, 0.0, 1.0]
+      - [0.6218122410604516, 0.6600265538500568, -0.42156195876786234, 0.236, 0.662269316481198,
+        -0.7304629545624244, -0.16680295099146214, 0.326, -0.41802977084761034, -0.17546743351616945,
+        -0.8913261414658178, 0.954, 0.0, 0.0, 0.0, 1.0]
+      - [0.7071069447433446, 4.1723249651070707e-07, -0.7071065333359803, 0.21586350636087098,
+        2.782641699254979e-07, -0.9999999403953325, -3.1179170312017634e-07, 0.1699365962726555,
+        -0.7071065754828558, 2.370766839459631e-08, -0.7071069868901994, 0.843557842310053, 0.0,
+        0.0, 0.0, 1.0]
+  settle_presets:
+    rack_open:
+      kind: joint_position_and_stability
+      entity: toaster_oven_001
+      joint: rack_slide
+      target: -0.1599999979517476
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    rack_closed:
+      kind: joint_position_and_stability
+      entity: toaster_oven_001
+      joint: rack_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    bowl_before_return:
+      kind: supported_region
+      entity: bowl_001
+      reference: heat_pad_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: bowl_001_on_heat_pad_001
+      local_axis: [0, 0, 1]
+      minimum_alignment: 0.98
+      duration: 0.48
+    bowl_final:
+      kind: supported_region
+      entity: bowl_001
+      reference: heat_pad_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: bowl_001_on_heat_pad_001
+      local_axis: [0, 0, 1]
+      minimum_alignment: 0.98
+      duration: 3.0

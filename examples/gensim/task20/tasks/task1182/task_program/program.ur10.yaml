@@ -1,0 +1,205 @@
+program_id: gensim_task1182_ur10
+targets:
+  step_01_return_target:
+    kind: pose
+    position: [0.27, 0.26, 0.7535346150398254]
+    quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+instruction: Complete the following three operations in order. Here, the coaster refers to the
+  gray rectangular cloth mat beside the tray, called a mouse pad in the scene. 1. Pick up the
+  measuring cup and perform one pouring motion toward the white bowl. Return the measuring cup
+  upright, put it back in its original position, and release it. 2. Pick up the white bowl, place
+  it in the meal preparation tray, and release it. This step moves the white bowl, not the measuring
+  cup. 3. Pick up the measuring cup again, place it on the coaster beside the tray, and release
+  it.
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: measuring_cup_001
+        resources:
+          primary: right
+        grasp: measuring_cup_001_grasp
+    instruction: Pick up measuring_cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.pour
+        arguments:
+          object: measuring_cup_001
+        resources:
+          primary: right
+    instruction: Tilt measuring_cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: measuring_cup_001
+          reference: table
+          relation: 'on'
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_target
+      object: measuring_cup_001
+      target: step_01_return_target
+      position_tolerance: 0.06
+    post:
+    - kind: wait_stable
+      entity: measuring_cup_001
+      preset: measuring_cup_001_returned_to_table
+    instruction: Place measuring_cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bowl_001
+        resources:
+          primary: right
+        grasp: bowl_001_grasp
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bowl_001
+        inside: inside__service_tray_001__bowl_001
+        resources:
+          primary: right
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: measuring_cup_001
+        resources:
+          primary: right
+        grasp: measuring_cup_001_grasp
+    instruction: Pick up measuring_cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: measuring_cup_001
+          reference: mouse_pad_001
+          relation: 'on'
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_relative_target
+      object: measuring_cup_001
+      reference: mouse_pad_001
+      displacement: [0.0, 0.0, 0.020895754210650923]
+      position_tolerance: 0.1
+    instruction: Place measuring_cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: measuring_cup_001
+      preset: gen_sim.step_03__call_02.stable
+    - kind: wait_stable
+      entity: bowl_001
+      preset: bowl_001_in_tray
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

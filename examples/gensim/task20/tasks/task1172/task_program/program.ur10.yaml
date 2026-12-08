@@ -1,0 +1,248 @@
+program_id: gensim_task1172_ur10
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: cabinet_001__handle_grip
+          position: -0.184
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: right_clear_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: task1172_drawer_outward_clearance
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    instruction: Move the end effector to task1172_drawer_outward_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: right_park_after_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: task1172.drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: left
+        grasp: apple_001_grasp
+    instruction: Pick up apple_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        inside: inside__fruit_plate_001__apple_001
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: task1172.apple_placed
+    instruction: Place apple_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: left
+        grasp: orange_001_grasp
+    instruction: Pick up orange_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        inside: inside__fruit_plate_001__orange_001
+        resources:
+          primary: left
+    instruction: Place orange_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: left_park_after_fruit
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.articulation_link_slide
+        arguments:
+          handle: cabinet_001__handle_grip
+          position: 0.0
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: task1172.drawer_closed
+    instruction: Slide.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: both_arms_parked
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: task1172.apple_001_in_plate
+    - kind: wait_stable
+      entity: orange_001
+      preset: task1172.orange_001_in_plate
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
+instruction: Open the drawer, take out the apple, and place it in the fruit plate to the left
+  of the drawer. Then place the orange on the table in the same fruit plate. Finally, close the
+  drawer.

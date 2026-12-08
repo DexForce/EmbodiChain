@@ -1,0 +1,13 @@
+id: GenSimTask1182Ur10Candidate-v0
+seed: 0
+environment:
+  component: ../../assets/task1182/task20-minute-park-20261128/cases/1182-ur10-main-v2/1182-ur10-toppra-pour-zup/environment.yaml
+embodiment:
+  component: ../../assets/task1182/task20-campaign-20261127/cases/1182-ur10-toppra-pour-raw/embodiment.yaml
+task_program:
+  program: task_program/program.ur10.yaml
+  integration: task_program/integration.ur10.yaml
+  execution_policy: ../../assets/task1182/task20-minute-park-20261128/cases/main-4a6ed2305/1182-ur10-main-v3/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

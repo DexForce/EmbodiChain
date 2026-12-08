@@ -1,0 +1,181 @@
+integration_id: gensim_task1173_franka_candidate
+program_id: gensim_task1173_franka
+requires:
+  scene_contract: gen_sim_task1173_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1173_scene_v1
+  registry_id: gen_sim_task1173_scene_registry
+  rigid_objects:
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: coffee_pot_001
+    simulation_uid: coffee_pot_001
+    dynamics: dynamic
+    semantic_type: coffee_pot
+    affordances:
+    - entity_id: coffee_pot_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -0.0, 1.0]
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: mousepad_001
+    simulation_uid: mousepad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: mousepad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubiks_cube_001
+    simulation_uid: rubiks_cube_001
+    dynamics: dynamic
+    semantic_type: rubiks_cube
+    affordances:
+    - entity_id: rubiks_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.base_and_bell
+    articulation_id: bell_001
+    native_link_name: base_and_bell
+  - entity_id: bell_001__button_plunger
+    articulation_id: bell_001
+    native_link_name: button_plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.05
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.pour:
+      kind: pour
+      dwell_duration: 0.3
+      rotate_angle: 1.0471975512
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+    simulation.press:
+      kind: press
+      approach_distance: 0.08
+      press_distance: 0.016000000052154066
+      hand_interp_steps: 12
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: pour
+    object_id: coffee_pot_001
+    target:
+      receiver_id: cup_001
+      source_mouth_pose:
+        position: [0.050892895087599754, -1.2234930181875825e-05, 0.07939102128148079]
+        quaternion_xyzw: [0, 0, 0, 1]
+      receiver_mouth_pose:
+        position: [0.0, -3.8895756006240845e-05, 0.1156744435429573]
+        quaternion_xyzw: [0, 0, 0, 1]
+      receiver_radius: 0.04356036186218262
+      mouth_radius: 0.008
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: mousepad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.05171891134232282]
+    - object_id: coffee_pot_001
+      reference_entity_id: table
+      relation: 'on'
+      world_displacement: [0.26, 0.2, 0.7696614646911621]
+  - kind: park
+  - kind: press
+    object_affordances:
+    - object: bell_001__button_plunger
+      affordance: campaign_press_surface
+  settle_presets:
+    gen_sim.step_01__call_02.stable:
+      kind: supported_placement
+      entity: cup_001
+      reference: mousepad_001
+      displacement: [0.0, 0.0, 0.01171891134232282]
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1173_pad_support
+    coffee_pot_001_returned_to_table:
+      kind: supported_placement
+      entity: coffee_pot_001
+      reference: table
+      displacement: [0.26, 0.2, 0.7296614646911621]
+      position_tolerance: 0.05
+      support_tolerance: 0.03
+      com_tolerance: 0.03
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1173_return_support
