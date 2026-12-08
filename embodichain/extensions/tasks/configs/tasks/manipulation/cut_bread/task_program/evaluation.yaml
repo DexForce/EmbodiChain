@@ -1,0 +1,50 @@
+graph:
+  roots:
+  - intact
+  - split_once
+  - split_twice
+  - cutting_complete
+  rules:
+    intact:
+      kind: scalar_range
+      bindings:
+        value: material_points/bread/pieces
+      params:
+        minimum: 1
+        maximum: 1
+    split_once:
+      kind: scalar_range
+      bindings:
+        value: material_points/bread/pieces
+      params:
+        minimum: 2
+        maximum: 2
+    split_twice:
+      kind: scalar_range
+      bindings:
+        value: material_points/bread/pieces
+      params:
+        minimum: 3
+        maximum: 3
+    coherent_pieces:
+      kind: scalar_range
+      bindings:
+        value: material_points/bread/min_piece
+      params:
+        minimum: 0.1
+        maximum: 1
+    conserved_mass:
+      kind: scalar_range
+      bindings:
+        value: material_points/bread/mass
+      params:
+        minimum: 0.25815742529512675
+        maximum: 0.2581625884952647
+    cutting_complete:
+      kind: all
+      refs:
+      - split_twice
+      - coherent_pieces
+      - conserved_mass
+final_acceptance:
+- cutting_complete

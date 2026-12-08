@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 from email.parser import Parser
+from importlib.util import find_spec
 from pathlib import Path
 import shutil
 import subprocess
@@ -175,6 +176,11 @@ def _install_benchmark(workspace: Path) -> Path:
             or any(Path(entry).glob("*.dist-info"))
         )
     ]
+    # The SDK may have been resolved by a setuptools editable finder in the
+    # caller. Keep that dependency importable in the isolated wheel probes.
+    sdk = find_spec("dexsim")
+    if sdk is not None and sdk.origin is not None:
+        dependency_paths.append(str(Path(sdk.origin).parent.parent.resolve()))
     (site_packages / "test_dependencies.pth").write_text(
         "\n".join(dependency_paths) + "\n"
     )

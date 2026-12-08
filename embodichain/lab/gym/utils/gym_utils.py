@@ -718,6 +718,9 @@ def config_to_cfg(
         RigidObjectGroupCfg,
         ArticulationCfg,
         CableObjectCfg,
+        DeformableAttachmentCfg,
+        ParticleCurveDriveCfg,
+        ParticleSeamReleaseCfg,
         LightCfg,
         RenderCfg,
         physics_cfg_for_backend,
@@ -1072,11 +1075,55 @@ def config_to_cfg(
         env_cfg.light.indirect = config["light"].get("indirect", None)
 
     # Fluids use one typed declaration path for inline and component scenes.
-    from embodichain.lab.sim.cfg import FluidObjectCfg
+    from embodichain.lab.sim.cfg import (
+        FluidObjectCfg,
+        SurfaceDeformableObjectCfg,
+        VolumeDeformableObjectCfg,
+    )
 
     env_cfg.fluid_object = [
         FluidObjectCfg.from_dict(item) for item in config.get("fluid_object", [])
     ]
+    deformable_types = {
+        "volume": VolumeDeformableObjectCfg,
+        "surface": SurfaceDeformableObjectCfg,
+    }
+    for item in config.get("deformable_object", []):
+        kind = item.get("deformable_type", "volume")
+        if kind not in deformable_types:
+            raise ValueError(f"Unknown deformable object type {kind!r}.")
+        deformable = deformable_types[kind].from_dict(item)
+        if deformable.source is not None:
+            deformable.source.file_path = get_data_path(deformable.source.file_path)
+        model = deformable.model or deformable
+        resolve_shape_paths(getattr(model, "shape", None))
+        resolve_shape_paths(getattr(model, "visual_shape", None))
+        env_cfg.deformable_object.append(deformable)
+    env_cfg.deformable_attachment = [
+        DeformableAttachmentCfg(**item)
+        for item in config.get("deformable_attachment", ())
+    ]
+    env_cfg.particle_seam_release = [
+        ParticleSeamReleaseCfg(**item)
+        for item in config.get("particle_seam_release", ())
+    ]
+    env_cfg.particle_curve_drive = [
+        ParticleCurveDriveCfg(**item) for item in config.get("particle_curve_drive", ())
+    ]
+    if "mpm_metrics" in config:
+        from embodichain.lab.gym.envs.task_program._material_points import (
+            _decode_metrics,
+        )
+        from embodichain.lab.sim.cfg.deformable import MaterialPointModelCfg
+
+        env_cfg.mpm_metrics = _decode_metrics(
+            config["mpm_metrics"],
+            uids={
+                asset.uid
+                for asset in env_cfg.deformable_object
+                if isinstance(asset.model, MaterialPointModelCfg)
+            },
+        )
     for visual_dict in config.get("visual_object", []):
         visual = VisualObjectCfg.from_dict(visual_dict)
         resolve_asset_paths(visual)

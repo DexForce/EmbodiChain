@@ -392,6 +392,16 @@ contract above. The lowerer declares `requires_unoccupied_slots = ("primary",)`,
 so grounding rejects the call with `unoccupied_resource_required` when the bound
 manipulator holds a verified object in any eligible environment.
 
+The configured `material_slice` route grounds the same Cartesian call. It
+selects a semantic cuboid support and a native cuttable volume. The live support
+pose and material particle bounds locate each slice fraction. The blade link
+and cutting edge come from the volume's cohesion binding. Blade poses become
+TCP samples through the mounted tool transform. The cut deployment preserves
+these samples on the control grid with sequential IK and checks the robot's
+joint speed limits. Later slices align the original material footprint to the
+remaining connected piece. Task Programs qualify each completed slice with
+material measurements from the same cohesion graph.
+
 Container affordances may declare a local-z release clearance while retaining
 their original semantic target for final acceptance.
 
@@ -450,16 +460,9 @@ narrowing. When omitted, runtime assembly scopes the embodiment service to the
 selected scene's graspable rigid objects, so reusable embodiments do not name
 task-local objects.
 
-Deployment embodiment robot installation overrides are restricted to `uid`,
-`init_pos`, `init_rot`, and `init_qpos`, plus bounded task calibration.
-`joint_drive_props.stiffness` and `damping` may replace finite, nonnegative
-values of entries the component already names, and
-`grippers.<instance>.commands.open` or `grasp` may replace a declared hand's
-command with positions for every native hand joint within the hand limits.
-New drive entries, other drive fields and structural hand changes are
-rejected. Sensor membership remains owned by the embodiment; the separate
-UID-keyed `camera_overrides` permits only explicitly declared ordinary-camera
-calibration, under the
+Deployments can apply bounded embodiment overrides for robot installation,
+mounted tools, and physical calibration. The separate UID-keyed
+`camera_overrides` selects declared ordinary cameras. Both selectors follow the
 [physical composition contract](../env-framework/configuration.md#reusable-gym-deployment-components).
 Task grasp-generator overrides
 are similarly allowlisted. This gives one embodiment to many tasks and one
@@ -530,6 +533,12 @@ catalog, receives `object_or_link` instead.
 Use `corner_containment_in_object` to check object-local points against a
 region in another rigid object's measured frame. Asymmetric points can check
 which face leads when placing an object at an oriented target.
+
+For material-point deployments, `simulation.mpm_metrics` declares named
+observations per material volume. Bind scalar rules to
+`material_points/<uid>/<metric>` for a mass fraction in a region, slab
+thickness, footprint overlap, material mass, cohesive fragment count or
+passive joint travel. Rigid frame references in a region are physical UIDs.
 
 ### Segment acceptance contracts
 
