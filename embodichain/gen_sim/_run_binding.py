@@ -1911,6 +1911,7 @@ def _bind_deployment(
         }
 
     holders: dict[str, str] = {}
+    handover_resources: set[str] = set()
     # Open above the support to avoid wedging a finger against it. The landing
     # validators below retain the original measured resting pose.
     release_clearance = cfg.binding["release_clearance"]
@@ -2014,6 +2015,7 @@ def _bind_deployment(
             # This physical duration is converted on the native control grid.
             options[key].setdefault("release_settle_duration", 0.4)
         if cid == "hand_over":
+            handover_resources.update(call["resources"].values())
             options[key].setdefault("release_at_target", False)
             options[key].setdefault("arm_selection", "bound")
             if (
@@ -2771,6 +2773,27 @@ def _bind_deployment(
                 "unencoded_statements": _unencoded_statements(plan),
             },
         )
+    if (
+        handover_resources
+        and "handover_pose" in cfg.binding
+        and "hand_over" not in additions.get("grounding_providers", {})
+        and not configured_services.get("handover_pose_providers")
+        and not profile.get("runtime_services", {}).get("handover_pose_providers")
+    ):
+        # Opt-in default for an embodiment and run that configure no hand-over
+        # pose: the planned exchange never happens below the arm roots.
+        from ._handover_pose import _arm_root_midpoint_provider
+
+        configured_services["handover_pose_providers"] = [
+            _arm_root_midpoint_provider(
+                runtime["embodiment"]["simulation"],
+                profile,
+                sorted(handover_resources),
+            )
+        ]
+        additions.setdefault("grounding_providers", {})[
+            "hand_over"
+        ] = "simulation.configured_handover_pose"
     program = build_program_declaration(graph, scene_id, bindings=segment_bindings)
     program["instruction"] = plan["instruction"]
     integration = {

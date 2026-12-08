@@ -282,7 +282,13 @@ rounds this duration upward to the actual control grid. Explicit
 options are explicitly supplied, the longer hold applies. External nominal
 sources retain their authored timing. The gate measures opening before retract,
 terminal verification measures separation, and the original resting-position
-and stability validators remain unchanged.
+and stability validators remain unchanged. `binding.handover_pose:
+arm_root_midpoint` (off by default) covers a planned hand-over when neither the
+embodiment nor the run declares a hand-over pose provider: GenSim then declares one
+at the midpoint of the two arms' root links, located through fixed joints in the
+robot's initial pose. A GenSim hand-over leaves the receiver holding the object, so
+HandOver takes only a minimum exchange height from this pose and places the
+exchange between the arm roots itself.
 
 Further optional run fields: `task` reuses a published task-plan directory instead
 of planning, after verifying its artifacts and that it planned the same instruction
