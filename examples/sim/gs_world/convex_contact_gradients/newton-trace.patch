@@ -1,0 +1,153 @@
+--- a/newton/_src/geometry/simplex_solver.py
++++ b/newton/_src/geometry/simplex_solver.py
+@@ -54,9 +54,11 @@
+     """Return the sum of absolute coordinates, an upper bound on the length [m]."""
+     return wp.abs(x[0]) + wp.abs(x[1]) + wp.abs(x[2])
+
+
+-def create_solve_closest_distance(support_func: Any, _support_funcs: Any = None):
++def create_solve_closest_distance(
++    support_func: Any, _support_funcs: Any = None, *, capture_simplex: Any = None
++):
+     """
+     Factory function to create GJK distance solver with specific support and center functions.
+
+     Storage Convention for Simplex Vertices (Mat83f):
+@@ -75,15 +77,18 @@
+         _support_funcs: Pre-built support functions tuple from
+             :func:`create_support_map_function`. When provided, these are reused
+             instead of creating new ones, allowing multiple solvers to share
+             compiled support code.
++        capture_simplex: Optional experimental callback receiving the active
++            simplex, barycentric weights, usage mask, and data provider.
+
+     Returns:
+         ``solve_closest_distance`` wrapper function.  The core function is
+         available as ``solve_closest_distance.core`` for callers that want to
+         handle the relative-frame transform themselves.
+     """
+
++    capture_enabled = capture_simplex is not None
+     if _support_funcs is not None:
+         _support_map_b, minkowski_support, geometric_center = _support_funcs
+     else:
+         _support_map_b, minkowski_support, geometric_center = create_support_map_function(support_func)
+@@ -322,9 +327,11 @@
+         mask = wp.uint32(15)  # 0b1111
+         return zero, bc, mask
+
+     @wp.func
+-    def simplex_get_closest(v: Mat83f, barycentric: wp.vec4, usage_mask: wp.uint32) -> tuple[wp.vec3, wp.vec3]:
++    def simplex_get_closest(
++        v: Mat83f, barycentric: wp.vec4, usage_mask: wp.uint32, data_provider: Any
++    ) -> tuple[wp.vec3, wp.vec3]:
+         """Get closest points on both shapes."""
+         point_a = wp.vec3(0.0, 0.0, 0.0)
+         point_b = wp.vec3(0.0, 0.0, 0.0)
+
+@@ -337,8 +344,10 @@
+             # Reconstruct point A from B and BtoA
+             point_a = point_a + bc_val * (vertex.B + vertex.BtoA)
+             point_b = point_b + bc_val * vertex.B
+
++        if wp.static(capture_enabled):
++            capture_simplex(v, barycentric, usage_mask, data_provider)
+         return point_a, point_b
+
+     @wp.func
+     def solve_closest_distance_core(
+@@ -435,16 +444,20 @@
+                             geom_a, geom_b, near_normal, orientation_b, position_b, extend, data_provider
+                         )
+                         support_plane = wp.dot(near_normal, support.BtoA)
+                         if support_plane <= 0.0 and dist_sq <= EPSILON * EPSILON:
+-                            point_a, point_b = simplex_get_closest(simplex_v, simplex_barycentric, simplex_usage_mask)
++                            point_a, point_b = simplex_get_closest(
++                                simplex_v, simplex_barycentric, simplex_usage_mask, data_provider
++                            )
+                             if support_plane < 0.0:
+                                 # At the origin tolerance, preserve the certified plane gap.
+                                 return True, point_a, point_b, near_normal, -support_plane
+                             return False, point_a, point_b, near_normal, 0.0
+                 if simplex_usage_mask != wp.uint32(0) and dist_sq <= EPSILON * EPSILON:
+                     # Origin reached without a separating/supporting plane.
+-                    point_a, point_b = simplex_get_closest(simplex_v, simplex_barycentric, simplex_usage_mask)
++                    point_a, point_b = simplex_get_closest(
++                        simplex_v, simplex_barycentric, simplex_usage_mask, data_provider
++                    )
+                     return False, point_a, point_b, wp.vec3(0.0), 0.0
+                 # Separation alone does not certify distance convergence.
+                 # Refine rather than accepting the current witnesses.
+                 duplicate_epsilon = EPSILON
+@@ -545,16 +558,20 @@
+             new_v = closest
+
+             if not success:
+                 # Shapes are overlapping
+-                point_a, point_b = simplex_get_closest(simplex_v, simplex_barycentric, simplex_usage_mask)
++                point_a, point_b = simplex_get_closest(
++                    simplex_v, simplex_barycentric, simplex_usage_mask, data_provider
++                )
+                 return False, point_a, point_b, wp.vec3(0.0), 0.0
+
+             v = new_v
+             dist_sq = wp.length_sq(v)
+
+         # Compute closest points first
+-        point_a, point_b = simplex_get_closest(simplex_v, simplex_barycentric, simplex_usage_mask)
++        point_a, point_b = simplex_get_closest(
++            simplex_v, simplex_barycentric, simplex_usage_mask, data_provider
++        )
+
+         if dist_sq < COLLIDE_EPSILON * COLLIDE_EPSILON:
+             near_normal = wp.normalize(-v)
+             support = minkowski_support(geom_a, geom_b, near_normal, orientation_b, position_b, extend, data_provider)
+--- a/newton/_src/geometry/mpr.py
++++ b/newton/_src/geometry/mpr.py
+@@ -207,9 +207,11 @@
+     solve.cooperative = cooperative
+     return solve
+
+
+-def create_solve_mpr(support_func: Any, _support_funcs: Any = None, depth_certificate: Any = None):
++def create_solve_mpr(
++    support_func: Any, _support_funcs: Any = None, depth_certificate: Any = None, *, capture_portal: Any = None
++):
+     """
+     Factory function to create MPR solver with specific support and center functions.
+
+     Args:
+@@ -225,8 +227,10 @@
+             ``certificate(a, b, rotation, position, provider, hint)`` returns
+             ``(normal, depth, verified)``, and ``certificate.cooperative`` is
+             the block-cooperative variant used by the split refinement
+             kernel. MPR itself stays shape-agnostic.
++        capture_portal: Optional experimental callback receiving a valid
++            terminal portal and its barycentric weights and data provider.
+
+     Returns:
+         ``solve_mpr`` wrapper function.  The core function is available as
+         ``solve_mpr.core`` for callers that want to handle the relative-frame
+@@ -236,8 +240,9 @@
+         refine overlaps whose witnesses are not or for which the depth
+         certificate applies.
+     """
+
++    capture_enabled = capture_portal is not None
+     if _support_funcs is not None:
+         _support_map_b, _minkowski_support, geometric_center = _support_funcs
+     else:
+         _support_map_b, _minkowski_support, geometric_center = create_support_map_function(support_func)
+@@ -520,8 +525,12 @@
+                         # A valid portal can still land on a deeper face than
+                         # the caller's bound. Reuse its interior ball to retry
+                         # along the bounded direction without losing witnesses.
+                         next_seed = portal_retry_seed(v0, v1, v2, v3, normal, seed)
++
++                    if wp.static(capture_enabled):
++                        if valid:
++                            capture_portal(v1, v2, v3, wp.vec3(alpha, beta, gamma), data_provider)
+
+                 return hit, point_a, point_b, normal, penetration, next_seed, valid
+
+             # Determine what region of the wedge the origin is in

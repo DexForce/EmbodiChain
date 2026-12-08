@@ -107,6 +107,19 @@ sphere–sphere and sphere–box pairs selected by Newton's primitive collision
 query. It returns body-local points and surface offsets, world normals and
 signed gaps, with first-order body-pose gradients on the active contact branch.
 The caller owns collision selection and consumes the geometry within its solver.
+Its opt-in sphere–convex-hull path uses an exterior point–hull GJK query to
+select a feature from the sphere center. Warp differentiates the projection
+onto the selected feature in the hull frame. Rows without a valid exterior
+feature use the support mask to signal fallback to the caller.
+
+The private `sim.diff._newton_convex_contacts` prototype replays validated
+GJK simplexes or MPR portals for selected convex-hull pairs. It uses optional
+Newton tracing callbacks to capture the support vertices. Its contact points
+and normals receive replay gradients, and the signed gap uses Newton's
+native kinematics adjoint. The method mask identifies replayed rows and
+native fallback rows.
+The [GS-World convex contact example](../../../examples/sim/gs_world/convex_contact_gradients/README.md)
+provides the pinned Newton trace patch and focused validation commands.
 
 ## Source of truth
 

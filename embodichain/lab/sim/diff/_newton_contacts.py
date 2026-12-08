@@ -36,6 +36,7 @@ __all__: list[str] = []
 
 _SPHERE = wp.constant(int(GeoType.SPHERE))
 _BOX = wp.constant(int(GeoType.BOX))
+_HULL = wp.constant(int(GeoType.CONVEX_MESH))
 
 
 class _ContactGeometry(NamedTuple):
@@ -66,6 +67,27 @@ def _sphere_box(
     )
 
 
+@wp.func
+def _sphere_hull(
+    sphere: wp.transform,
+    radius: float,
+    hull: wp.transform,
+    origin: wp.vec3,
+    tangent_a: wp.vec3,
+    tangent_b: wp.vec3,
+) -> tuple[float, wp.vec3, wp.vec3]:
+    center = wp.transform_get_translation(sphere)
+    local_center = wp.transform_point(wp.transform_inverse(hull), center)
+    delta = local_center - origin
+    witness = origin + wp.dot(delta, tangent_a) * tangent_a
+    witness = witness + wp.dot(delta, tangent_b) * tangent_b
+    toward_hull = witness - local_center
+    distance = wp.length(toward_hull)
+    normal = wp.transform_vector(hull, toward_hull / distance)
+    midpoint = 0.5 * (center + radius * normal + wp.transform_point(hull, witness))
+    return distance - radius, midpoint, normal
+
+
 @wp.kernel
 def _eval_pairs(
     body_q: wp.array[wp.transform],
@@ -75,6 +97,8 @@ def _eval_pairs(
     shape_transform: wp.array[wp.transform],
     shape_scale: wp.array[wp.vec3],
     shape_margin: wp.array[float],
+    hull_features: wp.array2d[wp.vec3],
+    hull_valid: wp.array[int],
     points: wp.array2d[wp.vec3],
     offsets: wp.array2d[wp.vec3],
     normals: wp.array[wp.vec3],
@@ -105,6 +129,26 @@ def _eval_pairs(
     elif type_a == _BOX and type_b == _SPHERE:
         distance, midpoint, normal = _sphere_box(pose_b, radius_b, pose_a, scale_a)
         normal = -normal
+    elif row < hull_valid.shape[0] and hull_valid[row] != 0:
+        if type_a == _SPHERE:
+            distance, midpoint, normal = _sphere_hull(
+                pose_a,
+                radius_a,
+                pose_b,
+                hull_features[row, 0],
+                hull_features[row, 1],
+                hull_features[row, 2],
+            )
+        else:
+            distance, midpoint, normal = _sphere_hull(
+                pose_b,
+                radius_b,
+                pose_a,
+                hull_features[row, 0],
+                hull_features[row, 1],
+                hull_features[row, 2],
+            )
+            normal = -normal
     else:
         return
 
@@ -135,7 +179,11 @@ def _constant(array: wp.array) -> wp.array:
 class _EvaluateContacts(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: Any, body_q: torch.Tensor, pairs: torch.Tensor, model: newton.Model
+        ctx: Any,
+        body_q: torch.Tensor,
+        pairs: torch.Tensor,
+        model: newton.Model,
+        include_convex_hull: bool,
     ) -> tuple[torch.Tensor, ...]:
         ctx.device = body_q.device
         requires_grad = ctx.needs_input_grad[0]
@@ -147,6 +195,13 @@ class _EvaluateContacts(torch.autograd.Function):
                 requires_grad=requires_grad,
             )
             pair_wp = wp.from_torch(pairs.contiguous().clone(), dtype=wp.vec2i)
+            if include_convex_hull:
+                from ._newton_hull_features import _select_features
+
+                hull_features, hull_valid = _select_features(model, pose_wp, pair_wp)
+            else:
+                hull_features = wp.empty((0, 3), dtype=wp.vec3, device=model.device)
+                hull_valid = wp.empty(0, dtype=int, device=model.device)
             points = wp.zeros(
                 (count, 2),
                 dtype=wp.vec3,
@@ -176,6 +231,8 @@ class _EvaluateContacts(torch.autograd.Function):
                             _constant(model.shape_transform),
                             _constant(model.shape_scale),
                             _constant(model.shape_margin),
+                            hull_features,
+                            hull_valid,
                         ],
                         outputs=[*outputs, supported],
                         device=model.device,
@@ -196,7 +253,7 @@ class _EvaluateContacts(torch.autograd.Function):
         normal_grad: torch.Tensor | None,
         distance_grad: torch.Tensor | None,
         _supported_grad: torch.Tensor | None,
-    ) -> tuple[torch.Tensor, None, None]:
+    ) -> tuple[torch.Tensor, None, None, None]:
         with _stream_scope(ctx.device):
             ctx.tape.zero()
             seeds = {
@@ -209,11 +266,15 @@ class _EvaluateContacts(torch.autograd.Function):
                 if grad is not None
             }
             ctx.tape.backward(grads=seeds)
-            return wp.to_torch(ctx.pose_wp.grad).clone(), None, None
+            return wp.to_torch(ctx.pose_wp.grad).clone(), None, None, None
 
 
 def _newton_primitive_contacts(
-    model: newton.Model, body_q: torch.Tensor, pairs: torch.Tensor
+    model: newton.Model,
+    body_q: torch.Tensor,
+    pairs: torch.Tensor,
+    *,
+    include_convex_hull: bool = False,
 ) -> _ContactGeometry:
     """Evaluate primitive geometry for selected pairs in their supplied order.
 
@@ -221,15 +282,17 @@ def _newton_primitive_contacts(
         model: Finalized Newton model with stable shape topology and parameters.
         body_q: Float32 body transforms in Newton model order, shaped (B, 7).
         pairs: Int32 shape indices from the collision query, shaped (N, 2).
+        include_convex_hull: Enable sphere–hull contact geometry from GJK
+            support features while the sphere center is outside the hull.
 
     Returns:
         Body-local skeleton points and surface offsets, world normals pointing
         from shape A to B, and signed distances including the shape margins.
-        The support mask selects sphere-sphere and sphere-box rows. Geometry
-        for unsupported rows is zero. The collision set is held fixed.
+        The support mask selects sphere–sphere, sphere–box and, when enabled,
+        valid sphere–hull rows. Geometry for other rows is zero.
 
-    The input pairs must come from Newton's primitive narrow phase. The
-    derivatives are local to the current contact feature and pose.
+    Pair selection comes from Newton's collision query. Derivatives are local
+    to the current contact feature and pose.
     """
     if body_q.shape != (model.body_count, 7) or body_q.dtype != torch.float32:
         raise ValueError("Expected float32 Newton body poses with shape (B, 7).")
@@ -241,4 +304,6 @@ def _newton_primitive_contacts(
         raise ValueError("Newton contact inputs and model must share a device.")
     if not torch.is_grad_enabled():
         body_q = body_q.detach()
-    return _ContactGeometry(*_EvaluateContacts.apply(body_q, pairs, model))
+    return _ContactGeometry(
+        *_EvaluateContacts.apply(body_q, pairs, model, include_convex_hull)
+    )

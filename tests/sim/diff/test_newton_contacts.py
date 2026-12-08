@@ -132,3 +132,77 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
     torch.testing.assert_close(reversed_geometry.offsets, actual.offsets.flip(1))
     torch.testing.assert_close(reversed_geometry.normal, -actual.normal)
     torch.testing.assert_close(reversed_geometry.distance, actual.distance)
+
+
+@pytest.mark.parametrize(
+    "center",
+    [
+        pytest.param((0.0, 0.116, 0.0), id="face-diagonal"),
+        pytest.param((0.449, 0.113, 0.07), id="edge"),
+    ],
+)
+def test_sphere_hull_gradients_match_equivalent_box(
+    center: tuple[float, float, float],
+) -> None:
+    support = pytest.importorskip("newton._src.geometry.support_function")
+    if not hasattr(support, "_support_map_convex_mesh_exhaustive"):
+        pytest.skip(
+            "Requires the Newton convex support functions used by the prototype"
+        )
+
+    builder = newton.ModelBuilder()
+    half_extents = (0.42, 0.08, 0.21)
+    mesh = newton.Mesh.create_box(
+        *half_extents,
+        duplicate_vertices=False,
+        compute_normals=False,
+        compute_uvs=False,
+        compute_inertia=False,
+    )
+    hull = builder.add_shape_convex_hull(-1, mesh=mesh)
+    box = builder.add_shape_box(
+        -1, hx=half_extents[0], hy=half_extents[1], hz=half_extents[2]
+    )
+    # Both cases put the center outside the hull and the sphere surface inside it.
+    body = builder.add_body()
+    sphere = builder.add_shape_sphere(body, radius=0.05)
+    model = builder.finalize(device="cpu")
+    hull_pair = torch.tensor([[sphere, hull]], dtype=torch.int32)
+    box_pair = torch.tensor([[sphere, box]], dtype=torch.int32)
+    pose = torch.tensor([[*center, 0.0, 0.0, 0.0, 1.0]], requires_grad=True)
+    direction = torch.tensor([[0.3, -0.4, 0.5, 0.0, 0.0, 0.0, 0.0]])
+
+    actual = _newton_primitive_contacts(
+        model, pose, hull_pair, include_convex_hull=True
+    )
+    expected = _newton_primitive_contacts(model, pose.detach(), box_pair)
+    assert actual.supported.item()
+    for field, expected_field in zip(actual[:4], expected[:4], strict=True):
+        torch.testing.assert_close(field, expected_field, atol=3.0e-6, rtol=0.0)
+
+    flipped = _newton_primitive_contacts(
+        model, pose, hull_pair.flip(1), include_convex_hull=True
+    )
+    torch.testing.assert_close(flipped.points, actual.points.flip(1))
+    torch.testing.assert_close(flipped.normal, -actual.normal)
+
+    def point_and_normal(geometry: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        return torch.cat((geometry[0][0, 1], geometry[2][0]))
+
+    step = 2.0e-4
+    plus = _newton_primitive_contacts(model, pose.detach() + step * direction, box_pair)
+    minus = _newton_primitive_contacts(
+        model, pose.detach() - step * direction, box_pair
+    )
+    expected_directional = (point_and_normal(plus) - point_and_normal(minus)) / (
+        2 * step
+    )
+    actual_directional = torch.stack(
+        [
+            (torch.autograd.grad(value, pose, retain_graph=True)[0] * direction).sum()
+            for value in point_and_normal(actual)
+        ]
+    )
+    torch.testing.assert_close(
+        actual_directional, expected_directional, atol=4.0e-3, rtol=2.0e-3
+    )
