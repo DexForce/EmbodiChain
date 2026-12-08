@@ -1,0 +1,290 @@
+integration_id: gensim_task1181_franka_candidate
+program_id: gensim_task1181_franka
+requires:
+  scene_contract: gen_sim_task1181_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1181_scene_v1
+  registry_id: gen_sim_task1181_scene_registry
+  rigid_objects:
+  - entity_id: ball_001
+    simulation_uid: ball_001
+    dynamics: dynamic
+    semantic_type: ball
+    affordances:
+    - entity_id: ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -0.0, 1.0]
+  - entity_id: bottle_pad_001
+    simulation_uid: bottle_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: bottle_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: mat_001
+    simulation_uid: mat_001
+    dynamics: dynamic
+    semantic_type: mat
+    affordances:
+    - entity_id: mat_001_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon_001
+    simulation_uid: spoon_001
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -1.0, 0.0]
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: dining_table
+    affordances: []
+  - entity_id: toy_cube_001
+    simulation_uid: toy_cube_001
+    dynamics: dynamic
+    semantic_type: toy_cube
+    affordances:
+    - entity_id: toy_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: utensil_pad_001
+    simulation_uid: utensil_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: utensil_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: push_button_001
+    simulation_uid: push_button_001
+  links:
+  - entity_id: gen_sim.collision_link.push_button_001.button
+    articulation_id: push_button_001
+    native_link_name: button
+  - entity_id: gen_sim.collision_link.push_button_001.housing
+    articulation_id: push_button_001
+    native_link_name: housing
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    hand_over:
+      source: left
+      destination: right
+    axis_align:
+      primary: left
+    coordinated_pickment:
+      left: left
+      right: right
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    place: *id001
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 24
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    hand_over:
+      kind: hand_over
+      pre_grasp_distance: 0.15
+      lift_height: 0.0
+      hand_interp_steps: 16
+      hold_steps: 8
+      retreat_steps: 36
+      retreat_distance: 0.1
+      receive_pick_object_part: center
+      release_at_target: false
+      arm_selection: bound
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 24
+      lift_height: 0.2419803101084528
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.2419803101084528
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: [0.0, -0.08, 0.773304557800293]
+    final_quaternion_xyzw: [0.7071067812, 0.0, 0.0, 0.7071067812]
+  registered_semantic_lowerers:
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: mat_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.0517278507584706]
+    - object_id: bottle_001
+      reference_entity_id: bottle_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.05152566737961024]
+    - object_id: spoon_001
+      reference_entity_id: utensil_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.05152566737961026]
+  - kind: move_held_object
+    routes:
+    - object_id: bottle_001
+      target_id: step_02__call_02__staging_target
+      pose:
+        kind: pose
+        position: [-0.01, 0.15, 0.834304576716]
+        quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+    - object_id: spoon_001
+      target_id: step_03__call_02__staging_target
+      pose:
+        kind: pose
+        position: [0.09, 0.285, 0.834304576716]
+        quaternion_xyzw: [0.045538838677952075, -0.005223978722942492, 0.11384762189533539, 0.9924402466682528]
+  - kind: park
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 128
+    right_eef:
+      max_candidates: 128
+  settle_presets:
+    terminal_cup_001:
+      kind: supported_placement
+      entity: cup_001
+      reference: mat_001
+      displacement: &id002 [0.0, 0.0, 0.011727850758470599]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_cup_001_on_pad
+      com_tolerance: 0.003
+      duration: 3.0
+    early_cup_001:
+      kind: supported_placement
+      entity: cup_001
+      reference: mat_001
+      displacement: *id002
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_cup_001_on_pad
+      com_tolerance: 0.003
+      duration: 0.64
+    terminal_bottle_001:
+      kind: supported_placement
+      entity: bottle_001
+      reference: bottle_pad_001
+      displacement: &id003 [0.0, 0.0, 0.01152566737961024]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_bottle_001_on_pad
+      com_tolerance: 0.003
+      duration: 3.0
+    early_bottle_001:
+      kind: supported_placement
+      entity: bottle_001
+      reference: bottle_pad_001
+      displacement: *id003
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_bottle_001_on_pad
+      com_tolerance: 0.003
+      duration: 0.64
+    terminal_spoon_001:
+      kind: supported_placement
+      entity: spoon_001
+      reference: utensil_pad_001
+      displacement: &id004 [0.0, 0.0, 0.011525667379610255]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_spoon_001_on_pad
+      com_tolerance: 0.003
+      duration: 3.0
+    early_spoon_001:
+      kind: supported_placement
+      entity: spoon_001
+      reference: utensil_pad_001
+      displacement: *id004
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_spoon_001_on_pad
+      com_tolerance: 0.003
+      duration: 0.64

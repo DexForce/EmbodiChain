@@ -1,0 +1,183 @@
+integration_id: gensim_task1183_ur10_candidate
+program_id: gensim_task1183_ur10
+requires:
+  scene_contract: gen_sim_task1183_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1183_scene_v1
+  registry_id: gen_sim_task1183_scene_registry
+  rigid_objects:
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+  - entity_id: paper_cup_001
+    simulation_uid: paper_cup_001
+    dynamics: dynamic
+    semantic_type: paper_cup
+    affordances:
+    - entity_id: paper_cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: plastic_bottle_001
+    simulation_uid: plastic_bottle_001
+    dynamics: dynamic
+    semantic_type: plastic_bottle
+    affordances:
+    - entity_id: plastic_bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubber_ball_001
+    simulation_uid: rubber_ball_001
+    dynamics: dynamic
+    semantic_type: rubber_ball
+    affordances:
+    - entity_id: rubber_ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon_001
+    simulation_uid: spoon_001
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: work_pad_001
+    simulation_uid: work_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: work_pad_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: timer_001
+    simulation_uid: timer_001
+  links:
+  - entity_id: gen_sim.collision_link.timer_001.housing
+    articulation_id: timer_001
+    native_link_name: housing
+  - entity_id: timer_001__start_button
+    articulation_id: timer_001
+    native_link_name: start_button
+  - entity_id: timer_001::timer_dial
+    articulation_id: timer_001
+    native_link_name: timer_dial
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 16
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 3
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.085
+    simulation.park:
+      kind: move_joints
+    simulation.press:
+      kind: press
+      hand_interp_steps: 12
+      approach_distance: 0.08
+      press_distance: 0.01306527596629761
+    simulation.twist:
+      kind: twist
+      hand_interp_steps: 12
+      pre_grasp_distance: 0.1
+      twist_waypoint_count: 16
+      twist_angle: -0.65
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: place_relative
+    routes:
+    - object_id: bowl_001
+      reference_entity_id: work_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.011525667379610244]
+    - object_id: spoon_001
+      reference_entity_id: work_pad_001
+      relation: 'on'
+      world_displacement: [-1.9999355148514475e-05, -0.10397385782562193, 0.011525667379610255]
+  - kind: park
+  - kind: press
+    object_affordances:
+    - object: timer_001__start_button
+      affordance: campaign_press_surface
+  - kind: twist
+    object_affordances:
+    - object: timer_001::timer_dial
+      affordance: campaign_twist_surface
+  settle_presets:
+    gen_sim.step_01__call_02.stable:
+      kind: supported_placement
+      entity: bowl_001
+      reference: work_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610244]
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1183_bowl_001_terminal
+    gen_sim.step_02__call_02.stable:
+      kind: supported_placement
+      entity: spoon_001
+      reference: work_pad_001
+      displacement: [-1.9999355148514475e-05, -0.10397385782562193, 0.011525667379610255]
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1183_spoon_001_terminal
