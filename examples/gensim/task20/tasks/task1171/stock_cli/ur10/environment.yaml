@@ -1,0 +1,538 @@
+max_episodes: 1
+max_episode_steps: 30000
+num_envs: 1
+arena_space: 2.5
+physics: default
+physics_config:
+  enable_ccd: true
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_objects_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: rubiks_cube_001
+        - uid: paper_cup_001
+        - uid: plastic_bottle_001
+        - uid: wooden_cube_001
+        - uid: tray_001
+        - uid: can_001
+        - uid: cup_pad_001
+        min_steps: 10
+        max_steps: 600
+        check_interval_steps: 2
+        required_stable_checks: 3
+        timeout_behavior: raise
+  extensions: {}
+  dataset:
+    stock_cli_diagnostics:
+      func: LeRobotRecorder
+      mode: save
+      save_failed_episodes: true
+      params:
+        save_path: examples/gensim/task20/runs/task1171-ur10/diagnostics
+        use_videos: false
+environment_id: task1171_ur10_main_environment
+simulation:
+  light:
+    direct:
+    - uid: main_light
+      color:
+      - 0.6
+      - 0.6
+      - 0.6
+      intensity: 30.0
+      init_pos:
+      - 0.5
+      - 0.0
+      - 3.0
+  background:
+  - uid: table
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/14ff5b9bdf3a58c463e541ed20208ba8cc35b7892110dae54dc389ce2e66fbd7-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_hull
+    init_pos:
+    - 0.0
+    - 0.0
+    - 0.0
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: kinematic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object:
+  - uid: rubiks_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/ebf21fb2e3757bcfacfcdb7c7c19b8d06ac8feb0d3a7dbfa4739b6ddc7463a5a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.39011317363470316
+    - -0.624759208504057
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - 123.70598391405608
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - -0.554931312880444
+      - -0.8318961701948069
+      - 0.0
+      - -0.39011317363470316
+    - - 0.831896170194807
+      - -0.554931312880444
+      - 0.0
+      - -0.624759208504057
+    - - 0.0
+      - 0.0
+      - 1.0000000000000002
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: paper_cup_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/d4cc0fb8f9e3c2c253c5975f2d0248d266c140da6c2b7eb04646640d545aea74-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.18
+    - 0.35
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.18
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - 0.35
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: plastic_bottle_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-minute-park-20261128/cases/1171-ur10-main-v10/1171-ur10-zup/bottle-planar-source-base-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_hull
+    init_pos:
+    - 0.2
+    - -0.4
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        sleep_threshold: 0.0
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.2
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.4
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: wooden_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/346ba2803935a5aa0694545173901428b338dda52225f5b9d32073a6b860f3d5-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.408644252495739
+    - 0.6652362620156328
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -56.55754362841182
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 0.5510992140635395
+      - 0.8344397259590108
+      - 0.0
+      - -0.408644252495739
+    - - -0.8344397259590108
+      - 0.5510992140635396
+      - 0.0
+      - 0.6652362620156328
+    - - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: tray_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/f7df4c51ce9c382f2f882f2c362df5d6601fd69fdad1d5036f72acfe787f06aa-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.17
+    - -0.04
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - -0.17
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.04
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: can_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/023b800cfff2c6411cc6d05f778335174d441dbb7786fd441a0d733a98d414da-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.23
+    - -0.42
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        sleep_threshold: 0.0
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - -0.23
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.42
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: cup_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1171/task20-campaign-20261127/native-assets/f83e1fa43e397a66e70c643236b8e04553680f7a43b64946c9fd3b59fcdc794c-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.2
+    - -0.05
+    - 0.668169902802
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.2
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.05
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.668169902802
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object_group: []
+  articulation:
+  - uid: desk_bell_001
+    fpath: ../../../../assets/task1171/task20-campaign-20261127/sources/ur10/task1171/bundle/source_scene/articulated_assets/desk_bell_001/desk_bell_001.usdc
+    init_pos:
+    - -0.2127044879150945
+    - 0.6014618513932529
+    - 0.668219215858
+    init_rot:
+    - -0.015870158939038814
+    - -0.09203604981104012
+    - 129.29534755938852
+    body_scale:
+    - 0.657849237671
+    - 0.657849237671
+    - 0.657849237671
+    center_xy:
+    - -0.3507399453961984
+    - -0.4285372540426825
+    asset_physics_mode: overlay
+    init_local_pose:
+    - - -0.6333172173236176
+      - -0.7738918900563629
+      - 0.0008029610576808087
+      - -0.2127044879150945
+    - - 0.7738906395227136
+      - -0.6333176657757579
+      - -0.0014185469576237428
+      - 0.6014618513932529
+    - - 0.001606331408928385
+      - -0.00027698616540471673
+      - 0.9999986714881519
+      - 0.668219215858
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    root_props:
+      fixed_base: true
+    build_pk_chain: false
+render_cfg:
+  renderer: no-render
+demo_max_attempts: 1

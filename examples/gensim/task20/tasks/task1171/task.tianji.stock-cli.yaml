@@ -1,0 +1,13 @@
+id: GenSimTask1171TianjiCupClearanceStockCli-v0
+seed: 0
+environment:
+  component: stock_cli/tianji/environment.yaml
+embodiment:
+  component: stock_cli/tianji/embodiment.yaml
+task_program:
+  program: stock_cli/tianji/program.yaml
+  integration: stock_cli/tianji/integration.yaml
+  execution_policy: ../../assets/task1171/task20-minute-park-20261128/cases/main-40b13729c/1171-tianji-handoff-park-v2/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

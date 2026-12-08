@@ -1,8 +1,11 @@
 # GenSim Task20 YAML migration candidates
 
-The [Task1171 / Franka stock-CLI sample](tasks/task1171/README.md) is an
-opt-in deployment with its own measured criteria. It does not replace the
-original acceptance guards on the 60 migration candidates below.
+The opt-in stock-CLI deployments for [Task1171 / Franka](tasks/task1171/README.md),
+[Task1171 / UR10 and Tianji](tasks/task1171/STOCK-CLI-DEMOS.md),
+[Task1172](tasks/task1172/STOCK-CLI-DEMOS.md), and
+[Task1173](tasks/task1173/STOCK-CLI-DEMOS.md) have separate reproduction
+instructions. They do not replace the original acceptance guards on the 60
+migration candidates below.
 
 This review suite covers tasks 1171 through 1190 on Franka, UR10, and Tianji.
 The deployments use the ordinary `embodichain run-task` configuration loader.
@@ -31,9 +34,10 @@ On the earlier unmodified base `4542b867e1b229d955824d08d707c14edfaf450c`
 with DexSim `0.6.1rc1`, a standard-CLI smoke attempt on Task1181 / Franka
 reached the first Pick after reset. The available archived cache files did
 not match the requested grasp key. It stopped during grasp preparation with
-zero control steps. No native rollout was repeated after updating the base.
+zero control steps. This was evidence for the original Task1181 / Franka
+selector only, not the opt-in demonstrations above.
 
-Every deployment has a required `original_full_task_native_acceptance`
+Every original migration candidate has a required `original_full_task_native_acceptance`
 outcome marked `unsupported`. This makes the draft fail closed until the
 original native acceptance is expressed and verified. A `call_effect` with
 `assurance: projected` records command completion, not measured contact. When
@@ -43,7 +47,7 @@ individual waits as one common physical window. Keep the original duration,
 contact, load-bearing support, release, and final-pose criteria when replacing
 these guards.
 
-The `press` and `twist` calls in seven tasks require native affordance
+The original `press` and `twist` calls in seven tasks require native affordance
 bindings supplied by the archived runner but not present in the declarative
 input. Those entries are reviewable and statically valid, but not ready for a
 stock native attempt. They keep the original control action rather than
@@ -137,3 +141,61 @@ The last command requests one attempt through the YAML collection policy. It
 can report an unavailable outcome by design; use the diagnostic trace to
 find the binding, motion, or evidence that is still missing. Do not remove an
 unsupported-outcome guard without replacing it with the required evidence.
+
+## Stage short Tianji paths
+
+The opt-in Task1172 and Task1173 Tianji configs resolve to shortened asset
+paths to avoid a DexSim path-length assertion. First verify and extract that
+task's archive from `sources.yaml` as above. From the repository root, stage
+the same input bytes and keep the robot dependencies' relative paths:
+
+```bash
+(
+  set -eu
+  suite="examples/gensim/task20"
+  task="${TASK20_TASK:-1172}"  # Set TASK20_TASK=1173 for Task1173.
+  short="$(mktemp -d /tmp/t20.XXXXXX)"
+  python - "$suite/assets/task$task" \
+    "$suite/tasks/task$task/stock_cli/tianji/short-assets.yaml" "$short" <<'PY'
+from hashlib import file_digest
+import json
+from pathlib import Path
+from shutil import copyfile
+import sys
+
+import yaml
+
+assets, spec, short = map(Path, sys.argv[1:])
+assets = assets.resolve(strict=True)
+spec = yaml.safe_load(spec.read_bytes())
+integrity = json.loads((assets / "integrity.json").read_bytes())
+
+def copy_verified(source, destination):
+    origin = (assets / source).resolve(strict=True)
+    target = (short / destination).resolve()
+    if not (origin.is_relative_to(assets) and target.is_relative_to(short)):
+        raise ValueError(f"Asset escapes the staging roots: {source}")
+    with origin.open("rb") as stream:
+        actual = file_digest(stream, "sha256").hexdigest()
+    if actual != integrity[source]:
+        raise ValueError(f"Archive member checksum differs: {source}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(origin, target)
+
+for destination, source in spec["scene_files"].items():
+    copy_verified(source, destination)
+
+robot = Path(spec["robot_directory"])
+members = [source for source in integrity if Path(source).is_relative_to(robot)]
+if not members:
+    raise ValueError(f"No robot dependencies in the archive manifest: {robot}")
+for source in members:
+    copy_verified(source, Path("r") / Path(source).relative_to(robot))
+PY
+  mkdir -p "$suite/assets/stock_cli_inputs"
+  ln -sT "$short" "$suite/assets/stock_cli_inputs/task$task-tianji"
+)
+```
+
+This only prepares assets. No motion is generated or replayed by the staging
+step. The link is under the ignored `assets/` directory and is not a PR file.
