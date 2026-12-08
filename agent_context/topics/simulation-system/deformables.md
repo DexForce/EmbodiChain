@@ -65,7 +65,11 @@ points, or a named array from a registered asset, and per-particle physics.
 Spawn lowers it to `MPMDesc`, and DexUni selects
 MJMPM from scene content. The installed SDK must support DexUni MJMPM before
 the declaration is admitted. The solver grid belongs to
-`solver_cfg.particle_options.mpm_options`. Read world-space nodes through
+`solver_cfg.particle_options.mpm_options`. Published AOT wheels require a
+compiled combination of grid type, strain basis, collider basis, and particle
+transfer. AOT requires a positive `max_active_cell_count` and
+`separate_worlds: true`. Sparse grids also require zero `grid_padding`.
+Read world-space nodes through
 `data.nodal_pos_w` or `data.nodal_state_w`. Viser publishes these nodes as
 point clouds. The resolved native MJMPM solver restores material history for
 the selected arenas while preserving the global clock. EmbodiChain

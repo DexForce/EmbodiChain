@@ -44,7 +44,7 @@ def main() -> None:
         not np.isfinite(args.viscosity) or args.viscosity < 0
     ):
         parser.error("viscosity must be finite and nonnegative")
-    scene = DemoScene("chute_fill")
+    scene = DemoScene("chute_fill", collider_basis="pic512")
     viscosity = (
         scene.material["viscosity"] if args.viscosity is None else args.viscosity
     )

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -44,9 +45,9 @@ __all__ = ["DemoScene", "open_view", "preview_material"]
 
 
 class DemoScene:
-    """Read the authored geometry, material points, and solver settings once."""
+    """Load demo assets and allow an explicit override of the collider basis."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, *, collider_basis: str | None = None) -> None:
         from dexsim.engine.newton_physics import DexUniSolverCfg
         from pxr import Usd, UsdGeom
 
@@ -86,9 +87,12 @@ class DemoScene:
 
         self.pose = np.asarray(self.spec["pose"], dtype=np.float32)
         self.material: dict[str, float] = self.spec["material"]
-        settings = dict(self.spec["simulation"])
+        settings = deepcopy(self.spec["simulation"])
         self.steps: int = settings.pop("steps")
         self.enable_ground_plane: bool = settings.pop("enable_ground_plane")
+        if collider_basis is not None:
+            options = settings["solver_cfg"]["particle_options"]["mpm_options"]
+            options["collider_basis"] = collider_basis
         self.physics = NewtonPhysicsCfg(device="cuda:0", **settings)
 
     def path(self, key: str) -> Path:

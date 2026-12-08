@@ -51,7 +51,7 @@ def main() -> None:
         not np.isfinite(args.friction) or args.friction < 0
     ):
         parser.error("friction must be finite and nonnegative")
-    scene = DemoScene("sand_collapse")
+    scene = DemoScene("sand_collapse", collider_basis="pic512")
     friction = scene.material["friction"] if args.friction is None else args.friction
     visualization = visualization_cfg_from_args(args)
     headless = args.headless or visualization.backend != "none"

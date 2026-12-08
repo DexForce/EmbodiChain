@@ -4035,7 +4035,13 @@ def test_mjmpm_scene_restores_only_selected_arena(tmp_path: Path) -> None:
                 solver_cfg={
                     "solver_type": "dexuni",
                     "particle_options": {
-                        "mpm_options": {"voxel_size": 0.04, "separate_worlds": True}
+                        "mpm_options": {
+                            "voxel_size": 0.04,
+                            "separate_worlds": True,
+                            # Published AOT wheels compile this bounded profile.
+                            "collider_basis": "S2",
+                            "max_active_cell_count": 4096,
+                        }
                     },
                 },
             ),
