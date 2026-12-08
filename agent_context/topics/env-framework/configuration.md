@@ -130,9 +130,11 @@ an embodiment's simulation robot and sensor suite while keeping its events,
 observations, objects, and Python demo logic task-local. Ordinary component
 paths resolve relative to the runnable config that declares them
 (conventionally `task.<embodiment>.yaml`). References starting with
-`embodichain/extensions/tasks/configs/` resolve through the imported SDK's
-configs, including from an external deployment or installed wheel. Same-named CWD files do not
-override these selections. Both component resolvers reuse
+`embodichain/extensions/tasks/configs/` resolve to the official task configs
+in the checkout or the matching optional `embodichain-extensions` distribution.
+The imported SDK's package search path also covers an extension wheel installed
+alongside an editable core. Same-named CWD files do not override these selections.
+Both component resolvers reuse
 `resolve_config_path(..., base_dir=owner_directory)`. Calling that public helper
 without `base_dir` retains its ordinary filesystem/CWD behavior.
 Component-owned fields and their
@@ -262,7 +264,7 @@ The dual-UR5 and Marvin embodiments also own the shared `cam_high`
 view; Marvin retains its robot-owned wrist cameras. Their `left` / `right`
 resources expose primary/secondary manipulator aliases as composite resources
 with the same physical leaves, so both program naming conventions retain
-physical conflict detection. See `embodichain/extensions/tasks/README.md` for
+physical conflict detection. See `extensions/src/embodichain/extensions/tasks/README.md` for
 the supported task/deployment matrix and qualification boundaries.
 
 Gym copies the selected robot configuration
@@ -344,6 +346,15 @@ env = make("MyTask-v1", cfg=my_cfg)
 
 Or via gymnasium: `gym.make("MyTask-v1")`.
 
+### External task packages
+
+Declare an `embodichain.tasks` entry point in the external project's
+`pyproject.toml` and point it to the package that imports its task registrations.
+Place runnable resources under that package's `configs/tasks/` tree and
+declare them as package data for catalog discovery. The standalone
+[external task template](../../../templates/external_task/README.md) exercises
+installation, task discovery, and a CPU rollout using the core distribution.
+
 ### Listing registered tasks
 
 `embodichain list-task` calls `discover_task_packages()` and prints a stable
@@ -415,7 +426,7 @@ See [execution](execution.md) for the separate result authority and reset contra
 Use the `/add-task-env` skill. It first selects one of two registration paths:
 
 1. Import-backed handwritten or RL tasks add a task-named module at
-   `embodichain/extensions/tasks/<category-path>/<task>.py`, keep
+   `extensions/src/embodichain/extensions/tasks/<category-path>/<task>.py`, keep
    `@register_env("<GymId>")` and `__all__` there, and add a runnable config.
 2. Supported configuration-defined manipulation RL deployments omit the Python
    module and declare `rl_task`; see the configuration-owned RL contract above.

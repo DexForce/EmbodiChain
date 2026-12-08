@@ -250,9 +250,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         ),
     )
     if arguments and arguments[0] == "motion-generation":
-        from embodichain.extensions.benchmarks.motion_generation.cli import (
-            add_parser_arguments,
-        )
+        try:
+            from embodichain.extensions.benchmarks.motion_generation.cli import (
+                add_parser_arguments,
+            )
+        except ModuleNotFoundError as error:
+            if error.name != "embodichain.extensions":
+                raise
+            motion_generation_parser.error(
+                "Install the official extensions with pip install 'embodichain[extensions]'."
+            )
 
         add_parser_arguments(motion_generation_parser)
     motion_generation_parser.set_defaults(func=_run_motion_generation_cli)

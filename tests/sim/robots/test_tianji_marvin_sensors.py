@@ -147,7 +147,7 @@ class TestDexforceW1PikaSensors(TestTianjiMarvinSensors):
     def _robot_cfg(self):
         component = (
             Path(__file__).parents[3]
-            / "embodichain/extensions/tasks/configs/components/embodiments"
+            / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments"
             / "dexforce_w1_030_pika.yaml"
         )
         physical = resolve_gym_components(

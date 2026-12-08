@@ -36,7 +36,7 @@ assets and a CUDA-capable simulation device. Install the presentation tools if
 needed, and the optional LeRobot SDK for offline collection/loading:
 
 ```bash
-python -m pip install -e .
+python scripts/install_dev.py
 python -m pip install tensorboard viser imageio imageio-ffmpeg
 python -m pip install 'lerobot==0.4.4'
 ```

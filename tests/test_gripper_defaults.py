@@ -822,7 +822,7 @@ def test_w1_pika_partial_prefixes_match_assembled_hand_names():
 
     source = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/components/embodiments/dexforce_w1_030_pika.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/dexforce_w1_030_pika.yaml"
     )
     declaration = yaml.safe_load(source.read_text())
     declaration["simulation"]["urdf_cfg"]["component_prefix"] = [

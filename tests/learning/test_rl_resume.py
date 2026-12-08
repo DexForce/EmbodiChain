@@ -1101,7 +1101,7 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
 
     source = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
     raw = yaml.safe_load(source.read_text())
     if export_resources:

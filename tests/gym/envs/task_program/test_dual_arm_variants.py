@@ -30,7 +30,8 @@ from embodichain.lab.gym.utils.registration import get_env_spec
 from embodichain.utils.utility import load_config
 
 _CONFIG_ROOT = (
-    Path(__file__).resolve().parents[4] / "embodichain/extensions/tasks/configs"
+    Path(__file__).resolve().parents[4]
+    / "extensions/src/embodichain/extensions/tasks/configs"
 )
 _VARIANTS = ("dual_ur5_dh_pgi_140_80", "tianji_marvin")
 _BASELINES = (

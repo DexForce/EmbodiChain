@@ -26,6 +26,7 @@ Semantic Calls and their scene/profile/effect contracts live inside
 | Concern | Source of truth |
 |---|---|
 | Stable public language API | `embodichain/lab/task_program/__init__.py` |
+| Installed deployment inspector | `embodichain task-program inspect` → `embodichain/cli/task_program.py` |
 | Schema and AST values | `embodichain/lab/task_program/language/schema.py` |
 | Offline planning call contracts shared with configured lowerers | `embodichain/lab/task_program/language/semantic_contracts.py` |
 | Strict decoding and reference validation | `embodichain/lab/task_program/language/decoder.py` |
@@ -165,19 +166,19 @@ not by Task Program or Gym.
 ## Find a configured deployment
 
 Use `embodichain list-task` and the task-local `catalog.yaml` / runnable YAML
-under `embodichain/extensions/tasks/configs/tasks/` for current IDs, embodiments
+under `extensions/src/embodichain/extensions/tasks/configs/tasks/` for current IDs, embodiments
 and available deployments. The catalog implementation is
 `embodichain/cli/_task_catalog.py`; this overview does not maintain a second
 inventory of IDs or backend-specific defaults.
 
 For a minimal projected workflow, start with
-[repeated pick/place](../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md).
+[repeated pick/place](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md).
 For measured handover, inspect the selected deployment and execution policy in
-`embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`. The
+`extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`. The
 [Task Program recovery examples](../../../examples/sim/task_program/recovery/README.md)
 record injected faults, plan and workflow recovery, and measured acceptance.
 For fixed real-motion source binding and qualified expansion, use
-`embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.yaml`.
+`extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.yaml`.
 It selects three real-source prototypes through verified asset references and
 the existing Real2Sim recorder owner; the example rebuilds sources from the same templates.
 Assurance belongs to that policy, not the task name or backend. Read the

@@ -64,14 +64,14 @@ docker run --rm --gpus all -it --shm-size 8g -e EMBODICHAIN_ENV=py311 \
 Use `EMBODICHAIN_ENV=py312` for the other environment; `py312` is the image
 default. CI explicitly activates `py311`.
 
-The images contain the EmbodiChain wheel built from the source revision in
+The images contain the core and official extension wheels built from the source revision in
 [VALIDATION.md](VALIDATION.md). For source development, mount your checkout as
 above and install it into the selected environment. Select the checkout's
 dependency locks, which may be newer than the image's bundled locks:
 
 ```bash
 export EMBODICHAIN_CONSTRAINTS_DIR="$PWD/docker/locks"
-python -m pip install -e '.[gensim]' \
+python scripts/install_dev.py --extra gensim -- \
   -c "$EMBODICHAIN_CONSTRAINTS_DIR/$CONDA_DEFAULT_ENV.txt" \
   --index-url https://pypi.org/simple \
   --extra-index-url https://download.pytorch.org/whl/cu128 \

@@ -33,8 +33,9 @@ return merge_robot_cfg(cfg, init_dict)
 
 ## Two Layouts
 
-Concrete configs live in the `embodichain/extensions/robots/` import package, bundled
-with the core distribution/version. Generic robot runtime, configuration,
+Concrete configs live under `extensions/src/embodichain/extensions/robots/`.
+The optional `embodichain-extensions` distribution provides them as
+`embodichain.extensions.robots`. Generic robot runtime, configuration,
 solvers, and composition stay in `embodichain/lab/sim/`.
 
 | Layout | When | Files |
@@ -109,8 +110,8 @@ must match the matching `control_parts` entry (the test stub asserts this).
 
 5. **Keep `from_dict` as the 3-line template** — do not reimplement it.
 6. **Add `__all__` and register** the class in
-   `embodichain/extensions/robots/_catalog.py`, then add its lazy export to
-   `embodichain/extensions/robots/__init__.py` (`_EXPORTS` and `__all__`):
+   `extensions/src/embodichain/extensions/robots/_catalog.py`, then add its lazy export to
+   `extensions/src/embodichain/extensions/robots/__init__.py` (`_EXPORTS` and `__all__`):
 
    ```python
    # Catalog entry; importing the catalog must not import the robot module.
@@ -213,8 +214,8 @@ Do not copy those semantic declarations into the robot class.
 
 **File locations:**
 
-- Config: `embodichain/extensions/robots/<vendor>/<model>.py` or `<vendor>/<model>/`
-- Catalog / lazy exports: `embodichain/extensions/robots/_catalog.py`, `embodichain/extensions/robots/__init__.py`
+- Config: `extensions/src/embodichain/extensions/robots/<vendor>/<model>.py` or `<vendor>/<model>/`
+- Catalog / lazy exports: `extensions/src/embodichain/extensions/robots/_catalog.py`, `extensions/src/embodichain/extensions/robots/__init__.py`
 - Shared resolver: `embodichain/robot_registry.py`
 - Docs: `docs/source/resources/robot/<vendor>/<model>.md` and the owning index
 - Tests: `tests/sim/objects/test_robot_cfg.py`

@@ -28,11 +28,11 @@ from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _ROBOT_ENTRYPOINTS = (
-    "embodichain/extensions/robots/agilex/cobotmagic/cfg.py",
-    "embodichain/extensions/robots/franka/panda.py",
-    "embodichain/extensions/robots/universal_robots/ur_robot.py",
+    "extensions/src/embodichain/extensions/robots/agilex/cobotmagic/cfg.py",
+    "extensions/src/embodichain/extensions/robots/franka/panda.py",
+    "extensions/src/embodichain/extensions/robots/universal_robots/ur_robot.py",
     "embodichain/lab/sim/robots/dual_arm.py",
-    "embodichain/extensions/robots/dexforce/w1/cfg.py",
+    "extensions/src/embodichain/extensions/robots/dexforce/w1/cfg.py",
 )
 
 
@@ -81,11 +81,11 @@ def test_robot_entrypoint_selects_newton_backend(
         [relative_path, "--physics", "newton"],
     )
 
-    original_path_entry = sys.path[0]
+    original_path = sys.path[:]
     try:
         runpy.run_path(_REPOSITORY_ROOT / relative_path, run_name="__main__")
     finally:
-        sys.path[0] = original_path_entry
+        sys.path[:] = original_path
 
     assert isinstance(captured["physics_cfg"], NewtonPhysicsCfg)
     assert captured["device"] is None

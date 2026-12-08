@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
 
 __all__ = ["resolve_config_path"]
@@ -67,6 +68,11 @@ def resolve_config_path(
     if ".." in relative_path.parts:
         raise ValueError(f"Config path must stay within the package: {relative_path}")
 
-    # Bind packaged configs to the same checkout or wheel as the imported SDK.
-    sdk_root = Path(__file__).resolve().parents[2]
-    return sdk_root / _OFFICIAL_TASK_CONFIGS / relative_path
+    # Use the extension package's origin so editable finders and wheels agree.
+    extension = find_spec("embodichain.extensions")
+    extension_root = (
+        Path(extension.origin).resolve().parent
+        if extension is not None and extension.origin is not None
+        else Path(__file__).resolve().parents[1] / "extensions"
+    )
+    return extension_root / "tasks/configs" / relative_path

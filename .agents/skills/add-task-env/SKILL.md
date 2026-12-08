@@ -59,11 +59,13 @@ Resolve from the prompt or nearby conventions:
 - intended embodiment variants; and
 - selected solution routes.
 
-Organize by task identity, never by solution method. Use:
+Organize by task identity, never by solution method. Use the
+[external task template](../../../templates/external_task/README.md) for a
+standalone distribution. Official tasks use the following paths.
 
 ```text
-embodichain/extensions/tasks/<category_path>/<task_name>.py
-embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/
+extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py
+extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/
 ```
 
 Keep a single task Python entry point flat at `<task_name>.py`. Do not create a
@@ -127,7 +129,7 @@ deployment. Use separate environment files for backend-specific settings.
 ### Optional Python entry point
 
 Create
-`embodichain/extensions/tasks/<category_path>/<task_name>.py` when the
+`extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py` when the
 route requires import-owned behavior or registration:
 
 - an environment-only registered Gym task;

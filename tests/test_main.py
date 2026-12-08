@@ -61,6 +61,7 @@ EXPECTED_COMMANDS = {
     "search-scene-feasibility",
     "asset-engine",
     "task-engine",
+    "task-program",
     "train-rl",
     "train-sl",
     "preview-scene",

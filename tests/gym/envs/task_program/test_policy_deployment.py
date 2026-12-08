@@ -34,7 +34,7 @@ from embodichain.lab.task_program.integrations.progress import (
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _TASK = (
     _REPO_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
 )
 
 

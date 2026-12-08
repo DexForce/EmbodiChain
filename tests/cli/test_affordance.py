@@ -76,7 +76,7 @@ def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:
     """Offline labeling must keep the physics reset event and omit the video camera."""
     deployment = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     with (
         patch(
@@ -101,7 +101,7 @@ def test_label_grasps_loads_the_cohort_program_from_its_expansion_preset(
 ) -> None:
     task_dir = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     task = load_config(task_dir / "task.franka.yaml")
     for group in ("environment", "task_program"):

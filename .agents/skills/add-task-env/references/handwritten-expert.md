@@ -8,8 +8,8 @@ scripted/handwritten demonstration.
 ## Owned files
 
 ```text
-embodichain/extensions/tasks/<category_path>/<task_name>.py
-embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/
+extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py
+extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/
 tests/gym/envs/tasks/test_<task_name>.py
 ```
 
@@ -97,6 +97,6 @@ use the project's resource markers and clean up `SimulationManager`.
 
 Reference implementations:
 
-- `embodichain/extensions/tasks/manipulation/tableware/blocks_ranking_rgb.py`
-- `embodichain/extensions/tasks/manipulation/tableware/stack_blocks_two.py`
+- `extensions/src/embodichain/extensions/tasks/manipulation/tableware/blocks_ranking_rgb.py`
+- `extensions/src/embodichain/extensions/tasks/manipulation/tableware/stack_blocks_two.py`
 - `embodichain/lab/gym/envs/demo.py`

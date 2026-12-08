@@ -48,7 +48,7 @@ from embodichain.lab.gym.utils.registration import get_env_spec
 _ROOT = Path(__file__).resolve().parents[3]
 _CONFIG = (
     _ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml"
 )
 
 
@@ -671,7 +671,7 @@ def test_falling_is_failure_only_in_configured_deployment(monkeypatch):
 def _program_reward_config():
     path = (
         _ROOT
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
     raw = yaml.safe_load(path.read_text())
     raw["rl_task"]["reward_composition"] = {

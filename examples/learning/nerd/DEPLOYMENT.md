@@ -9,14 +9,13 @@ runtime and execution checks behind this example.
 ## Prepare the environment and exports
 
 Run from the repository root in an environment with the project's dependencies
-installed. Refresh bundled extension mappings if needed:
+installed. Refresh the official extensions and the `nerd` solver entry point.
 
 ```bash
-python -m pip install -e . --no-deps
+python scripts/install_dev.py -- --no-deps
 ```
 
-This command registers the bundled packages and `nerd` entry point; it does not
-install missing dependencies. The checked CUDA runtime used Python 3.12,
+The checked CUDA runtime used Python 3.12,
 Torch 2.11.0+cu128 and SDK 0.6.0rc2. Native NeRD also supports CPU tensors;
 the complete CUDA execution described below was checked separately from CPU
 unit coverage. Physical state and model weights use float32.

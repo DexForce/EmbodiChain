@@ -104,7 +104,7 @@ def test_dirty_check_checks_index_and_worktree_independently(seed):
     [
         ("pkg", "pkg"),
         (
-            "embodichain/extensions/models/dynamics/nerd",
+            "extensions/src/embodichain/extensions/models/dynamics/nerd",
             "embodichain.extensions.models.dynamics.nerd",
         ),
     ],

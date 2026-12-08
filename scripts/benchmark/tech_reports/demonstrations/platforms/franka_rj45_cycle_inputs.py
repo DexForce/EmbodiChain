@@ -41,7 +41,9 @@ __all__ = [
     "scene_inputs",
 ]
 
-_TASK_PACKAGE = Path(__file__).resolve().parents[5] / "embodichain/extensions/tasks"
+_TASK_PACKAGE = (
+    Path(__file__).resolve().parents[5] / "extensions/src/embodichain/extensions/tasks"
+)
 _TASK = _TASK_PACKAGE / "configs/tasks/manipulation/cable/franka_rj45_cycle"
 TASK_CONFIG = _TASK / "task.franka.yaml"
 TASK_ID = "franka_rj45_cycle"

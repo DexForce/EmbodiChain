@@ -27,7 +27,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 import yaml
 
-_CONFIGS = Path(__file__).resolve().parents[5] / "embodichain/extensions/tasks/configs"
+_CONFIGS = (
+    Path(__file__).resolve().parents[5]
+    / "extensions/src/embodichain/extensions/tasks/configs"
+)
 _TASK = _CONFIGS / "tasks/manipulation/cable/franka_rope_wrap"
 TASK_CONFIG = _TASK / "task.franka.yaml"
 JOINT_NAMES = (

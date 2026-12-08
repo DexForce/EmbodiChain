@@ -61,18 +61,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+extensions = ["embodichain-extensions"]
 mcp = ["mcp>=2,<3"]
 geometry = [
   # Optional mesh inputs for pure numerical geometry; no simulation/FCL backend.
   "trimesh>=4.9",
 ]
 rigidformer = [
+  "embodichain-extensions",
   "einops>=0.8.1",
   "roma==1.5.4",
   "pyarrow>=15",
   "trimesh>=4.9",
 ]
 policy-deploy = [
+  "embodichain-extensions",
   # ORT 1.27+ defaults to CUDA 13; EmbodiChain's supported stack uses CUDA 12.
   "onnxruntime-gpu>=1.20,<1.27",
 ]
@@ -95,21 +98,7 @@ gensim = [
 # decomposition, benchmarks, and workspace cache management.
 embodichain = "embodichain.__main__:main"
 
-[project.entry-points."dexsim.newton_solvers"]
-nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
-worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
-
-[project.entry-points."embodichain.tasks"]
-official_tasks = "embodichain.extensions.tasks"
-
-[project.entry-points."embodichain.robots"]
-official = "embodichain.extensions.robots._catalog:ROBOT_CONFIGS"
-
-[project.entry-points."embodichain.sensors"]
-VLP16 = "embodichain.extensions.sensors.vlp16:VLP16_REGISTRATION"
-
 [project.entry-points."embodichain.assets"]
-official_robots = "embodichain.extensions.robots._asset_catalog:ROBOT_ASSETS"
 official_rl = "embodichain.data.assets.rl_assets:_ASSET_CATALOG"
 
 [tool.uv.sources]

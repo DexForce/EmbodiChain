@@ -243,7 +243,11 @@ jobs:
         shell: bash
         run: |
           TARGET_REF="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref != '' && inputs.ref || 'main' }}"
-          pip install -e ".[gensim]" \
+          install=(python -m pip install -e ".[gensim]")
+          if [[ -f scripts/install_dev.py ]]; then
+            install=(python scripts/install_dev.py --extra gensim --)
+          fi
+          "${install[@]}" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \

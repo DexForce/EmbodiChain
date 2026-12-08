@@ -26,11 +26,14 @@ full_pr_if = [
   "pyproject.toml",
   "setup.py",
   "MANIFEST.in",
+  "packaging/**",
   "VERSION",
   "embodichain/VERSION",
   ".github/**",
   ".ci/**",
   "scripts/ci/**",
+  "scripts/install_dev.py",
+  "scripts/stage_extensions.py",
   "agent_context/MAP.yaml",
 ]
 
@@ -275,7 +278,7 @@ risk = "medium"
 [[rules]]
 id = "robot-system"
 paths = [
-  "embodichain/extensions/robots/**",
+  "extensions/src/embodichain/extensions/robots/**",
   "embodichain/lab/sim/robots/**",
   "embodichain/lab/sim/objects/robot.py",
 ]
@@ -327,7 +330,7 @@ id = "task-program"
 paths = [
   "embodichain/lab/task_program/**",
   "embodichain/lab/gym/envs/task_program/**",
-  "embodichain/extensions/tasks/**",
+  "extensions/src/embodichain/extensions/tasks/**",
 ]
 tests = [
   "tests/lab/task_program/**",
@@ -335,6 +338,19 @@ tests = [
   "tests/test_task_program_package_data.py",
 ]
 resource_hints = ["sim", "gpu"]
+risk = "medium"
+
+[[rules]]
+id = "task-package-installation"
+paths = [
+  "templates/external_task/**",
+  "embodichain/lab/gym/utils/registration.py",
+  "embodichain/cli/_task_catalog.py",
+  "embodichain/cli/list_task.py",
+  "embodichain/cli/show_task.py",
+  "embodichain/cli/task_program.py",
+]
+tests = ["tests/test_task_program_package_data.py"]
 risk = "medium"
 
 [[rules]]

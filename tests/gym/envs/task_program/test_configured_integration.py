@@ -136,7 +136,8 @@ from embodichain.toolkits.graspkit.pg_grasp import (
 
 _REPOSITORY_ROOT = Path(__file__).parents[4]
 _CONFIG_DIRECTORY = (
-    _REPOSITORY_ROOT / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    _REPOSITORY_ROOT
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _TABLEWARE_CONFIG_DIRECTORY = _CONFIG_DIRECTORY / "tableware"
 _TASKS = {

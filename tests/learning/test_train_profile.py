@@ -229,7 +229,7 @@ def test_training_snapshot_round_trips_program_overrides(tmp_path: Path) -> None
 
     source = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
         / "repeated_pick_place/task.so101_follower.yaml"
     )
     snapshot = tmp_path / "gym.yaml"

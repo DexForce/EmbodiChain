@@ -77,9 +77,11 @@ def _asset_specs() -> dict[str, dict[str, str]]:
     for category, modules in _CATEGORY_MODULES.items():
         for module_name in modules:
             module = import_module(module_name)
-            for name, cls in inspect.getmembers(module, inspect.isclass):
+            # Read concrete definitions without resolving forwarded aliases.
+            for name, cls in vars(module).items():
                 if (
                     not name.startswith("_")
+                    and inspect.isclass(cls)
                     and issubclass(cls, open3d.data.DownloadDataset)
                     and cls is not open3d.data.DownloadDataset
                     and cls.__module__ == module_name

@@ -1227,7 +1227,7 @@ def test_ranking_size_accepts_placements_along_rotated_middle_block() -> None:
 
     config = load_config(
         Path(__file__).resolve().parents[4]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware"
         / "blocks_ranking_size/task_program/program.dexuni.yaml"
     )
     placements = [

@@ -52,7 +52,8 @@ DEFAULT_MANIFEST = ".ci/test-impact.toml"
 DEFAULT_MAP = "agent_context/MAP.yaml"
 TEST_ROOT = "tests"
 _GLOB_CHARS = "*?["
-_SOURCE_ROOTS = ("embodichain", "scripts", "examples", "tests")
+_EXTENSION_SOURCE_ROOT = Path("extensions/src")
+_SOURCE_ROOTS = ("embodichain", _EXTENSION_SOURCE_ROOT, "scripts", "examples", "tests")
 _DOC_PATTERNS = (
     "docs/**",
     "docs/scripts/**",
@@ -363,6 +364,8 @@ def _module_name(path: Path, root: Path) -> tuple[str, bool] | None:
         return None
     if relative.suffix != ".py":
         return None
+    if relative.is_relative_to(_EXTENSION_SOURCE_ROOT):
+        relative = relative.relative_to(_EXTENSION_SOURCE_ROOT)
     parts = list(relative.with_suffix("").parts)
     is_package = parts[-1] == "__init__"
     if is_package:
@@ -645,7 +648,7 @@ def _content_risk(changed: Sequence[ChangedPath], diff_text: str | None = None) 
             path = _normalize_path(path_value)
             if path.endswith("/__init__.py") or path in {
                 "embodichain/__init__.py",
-                "embodichain/extensions/tasks/__init__.py",
+                "extensions/src/embodichain/extensions/tasks/__init__.py",
             }:
                 risk = "high"
     return risk

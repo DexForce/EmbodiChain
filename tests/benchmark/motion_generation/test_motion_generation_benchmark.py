@@ -845,7 +845,7 @@ def test_nmg_cli_overrides_reach_every_nmg_row():
     # A checkpoint supplied on the command line must reach the paired row too;
     # otherwise its availability check skips it and no comparison runs.
     suite = load_suite(
-        "embodichain/extensions/benchmarks/motion_generation/suites/motion_panda_free_space_smoke.yaml"
+        "extensions/src/embodichain/extensions/benchmarks/motion_generation/suites/motion_panda_free_space_smoke.yaml"
     )
     _apply_overrides(suite, nmg_onnx_path="/tmp/policy.onnx", nmg_pos_eps=0.02)
     rows = {
@@ -862,7 +862,7 @@ def test_nmg_cli_overrides_reach_every_nmg_row():
 )
 def test_free_space_suites_pair_a_nominal_and_a_retimed_nmg_row(suite_name):
     suite = load_suite(
-        f"embodichain/extensions/benchmarks/motion_generation/suites/{suite_name}.yaml"
+        f"extensions/src/embodichain/extensions/benchmarks/motion_generation/suites/{suite_name}.yaml"
     )
     rows = {
         spec.id: bool(spec.config.get("retime", False))

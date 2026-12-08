@@ -107,7 +107,7 @@ APIs remain in `compute.kinematics` and `learning.layers`.
 - `embodichain/lab/gym/envs/differentiable_env.py`
 - `embodichain/lab/sim/cfg/simulation.py`
 - `embodichain/lab/sim/diff/`
-- `embodichain/extensions/tasks/special/franka_reach_apg.py`
+- `extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py`
 
 ## Focused validation
 

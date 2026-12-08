@@ -79,11 +79,15 @@ def test_repository_manifest_selectors_resolve() -> None:
     ("source_path", "expected_selector"),
     [
         (
-            "embodichain/extensions/robots/franka/panda.py",
+            "extensions/src/embodichain/extensions/robots/franka/panda.py",
             "tests/sim/robots/test_entrypoints.py",
         ),
         (
-            "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.json",
+            "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.json",
+            "tests/test_task_program_package_data.py",
+        ),
+        (
+            "templates/external_task/pyproject.toml",
             "tests/test_task_program_package_data.py",
         ),
         (

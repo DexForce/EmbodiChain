@@ -43,7 +43,7 @@ from embodichain.utils.utility import load_config
 
 _CONFIGS = (
     Path(__file__).parents[4]
-    / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _TASKS = (
     ("repeated_pick_place", 6),

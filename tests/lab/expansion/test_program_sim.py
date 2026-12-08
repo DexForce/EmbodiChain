@@ -37,7 +37,7 @@ def _probe(source: str = "task_program") -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     if source == "task_program_newton":
         path = root / "examples/expansion/engine/task.newton.yaml"
