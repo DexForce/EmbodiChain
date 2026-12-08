@@ -1,0 +1,336 @@
+program_id: gensim_task1171_ur10
+targets: {}
+instruction: Stand the can lying on its side upright and place it in the tray. Then
+  place the plastic bottle in the same tray. Finally, place the paper cup on the coaster
+  beside the tray.
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: can_contact
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: can_contact
+        resources:
+          primary: can_free_arm
+    instruction: Approach the side-lying can at the calibrated grasp.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_pinched
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: can_jaw_close
+    instruction: Close the fingers on the can.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_lift
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: can_lift
+        resources:
+          primary: can_free_arm
+    instruction: Lift the pinched can away from the table.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_turn_and_transfer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: can_turn_and_transfer
+        resources:
+          primary: can_free_arm
+    instruction: Stand the can upright and transfer it over the tray.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_seat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: can_seat
+        resources:
+          primary: can_free_arm
+    instruction: Lower the upright can to its tray location.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_released
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: can_jaw_open
+    instruction: Release the upright can in the tray.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: can_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: can_withdraw
+        resources:
+          primary: can_free_arm
+    instruction: Withdraw and verify that the can stays in the tray.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: can_001
+      preset: can_001_inside_tray
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: plastic_bottle_001
+        resources:
+          primary: left
+        grasp: plastic_bottle_001_grasp
+    instruction: Pick up plastic_bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__upright_bottle_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: plastic_bottle_001
+          target: step_03_upright_bottle_hover
+          reference: tray_001
+        resources:
+          primary: left
+    instruction: Move the held plastic_bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: plastic_bottle_001
+        inside: inside__tray_001__plastic_bottle_001
+        resources:
+          primary: left
+    instruction: Place plastic_bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: handoff__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_contact
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: cup_contact
+        resources:
+          primary: cup_free_arm
+    instruction: Reach the calibrated location on the paper cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_jaw_close
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: cup_jaw_close
+    instruction: Close the right fingers around the cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_transfer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: cup_transfer
+        resources:
+          primary: cup_free_arm
+    instruction: Lift the cup and carry it to the coaster.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_seat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: cup_seat
+        resources:
+          primary: cup_free_arm
+    instruction: Set the upright cup on the coaster.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_jaw_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: cup_jaw_open
+    instruction: Release the cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: cup_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: cup_withdraw
+        resources:
+          primary: cup_free_arm
+    instruction: Withdraw from the coaster without disturbing the cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: paper_cup_001
+      preset: gen_sim.step_04__call_02.stable
+    - kind: wait_stable
+      entity: can_001
+      preset: can_001_inside_tray
+    - kind: wait_stable
+      entity: plastic_bottle_001
+      preset: plastic_bottle_001_inside_tray
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
