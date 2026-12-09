@@ -1,0 +1,32 @@
+program_id: robotwin_place_mouse_pad
+instruction: There is a dark grey computer mouse to the right of the middle of the table and a green mat on the
+  right side of the table, close to the robot, at the lower right corner of the picture. Use the right arm only.
+  Pick up the mouse and place it on the green mat. Then release it, so that the mouse lies on the mat at the end.
+targets: {}
+program:
+- segment: pick_mouse
+  steps:
+    pick:
+      object: mouse
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: mouse
+      minimum_lift: 0.03
+- segment: place_mouse_on_mat
+  steps:
+    place:
+      object: mouse
+      'on': mat
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: mouse
+  validators:
+  - object_near_relative_target:
+      object: mouse
+      reference: mat
+      displacement: [0.0, 0.0, 0.0035]
+      position_tolerance: 0.012

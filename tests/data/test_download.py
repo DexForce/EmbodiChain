@@ -78,6 +78,8 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
             "FrankaRopePads",
             "RoboPartyRP1",
             "RoboPartyRPO",
+            "XHumanoidTianyi2Pro",
+            "XHumanoidTiangong3",
         }:
             assert not hasattr(import_module("embodichain.data.assets." + legacy), name)
             assert not hasattr(assets, name)
@@ -248,6 +250,8 @@ def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> 
         "AgibotG2",
         "RoboPartyRP1",
         "RoboPartyRPO",
+        "XHumanoidTianyi2Pro",
+        "XHumanoidTiangong3",
     }.issubset(names)
     assert names == sorted(set(names))
     assert all(not name.startswith("_") for name in names)

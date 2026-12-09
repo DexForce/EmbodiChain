@@ -310,9 +310,10 @@ or source-image crops, rather than observations after each proposed call.
 
 ## Continue to execution
 
-1. Give the scene provider `scene_requirements.json`: distinguish what must
-   hold initially from what the scene must support later. An instruction to
-   place fruit on a tray is not a request to start with fruit already on it.
+1. Give the [scene provider](scene_providers.md) `scene_requirements.json` and
+   distinguish what must hold initially from what the scene must support later.
+   For a task that places fruit on a tray, the initial scene must provide the
+   fruit and an accessible tray. The task establishes the final placement.
 2. Call `qualify_task_scene` with the published plan, matching scene, trusted
    runtime and policy. Inspect `scene_qualification.json` for its verdict,
    logical-to-native bindings and issues.

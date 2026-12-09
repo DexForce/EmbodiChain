@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from ._kinematic_replay import _KinematicReplayFactory, _decode_kinematic_replay
 from ._trajectory_phase import _TrajectoryPhaseFactory, _decode_trajectory_phase
+from ._material_slice import _MaterialSliceFactory
 from ._configured_measurements import _EpisodeMeasurementPlan, _decode_measurement_plan
 from ._configured_controls import (
     _OpenDoorLinkBinding,
@@ -2534,6 +2535,8 @@ def _decode_grasp_generator(
                 "max_opening_width",
                 "approach_direction_samples",
                 "approach_deviation_angle",
+                "validation_approach_directions",
+                "validation_physics_config",
                 "max_candidates",
                 "center_mode",
                 "angle_weight",
@@ -2632,6 +2635,38 @@ def _decode_grasp_generator(
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
+    validation_directions = None
+    if "validation_approach_directions" in config:
+        direction_path = f"{path}.validation_approach_directions"
+        validation_directions = tuple(
+            _finite_tuple(value, path=f"{direction_path}[{index}]", expected_length=3)
+            for index, value in enumerate(
+                _sequence(config["validation_approach_directions"], path=direction_path)
+            )
+        )
+        if not validation_directions or any(
+            not any(row) for row in validation_directions
+        ):
+            raise ValueError(f"{direction_path} must contain nonzero directions.")
+    physics_path = f"{path}.validation_physics_config"
+    validation_physics = dict(
+        _mapping(
+            config.get("validation_physics_config", {}),
+            path=physics_path,
+            required=frozenset(),
+            optional=frozenset({"num_substeps", "solver_cfg"}),
+        )
+    )
+    if "num_substeps" in validation_physics:
+        validation_physics["num_substeps"] = _integer(
+            validation_physics["num_substeps"],
+            path=f"{physics_path}.num_substeps",
+            minimum=1,
+        )
+    if "solver_cfg" in validation_physics and not isinstance(
+        validation_physics["solver_cfg"], Mapping
+    ):
+        raise TypeError(f"{physics_path}.solver_cfg must be a mapping.")
     return _AntipodalGraspPoseGeneratorFactory(
         model_id=defaults["model_id"],
         gripper_json=json.dumps(defaults, sort_keys=True, allow_nan=False),
@@ -2682,6 +2717,8 @@ def _decode_grasp_generator(
         ),
         center_mode=center_mode,
         tcp_symmetry=tcp_symmetry,
+        validation_approach_directions=validation_directions,
+        validation_physics_config=deepcopy(validation_physics) or None,
         **ranking_weights,
         filter_ground_collision=(
             _boolean(
@@ -2816,6 +2853,7 @@ def _decode_registered_lowerer(
     | _CoordinatedTransportLowererFactory
     | _MoveHeldObjectLowererFactory
     | _MoveEndEffectorLowererFactory
+    | _MaterialSliceFactory
     | _ParkLowererFactory
     | RoutedMoveHeldObjectLowererFactory
     | _PourLowererFactory
@@ -2829,6 +2867,59 @@ def _decode_registered_lowerer(
         return _decode_trajectory_phase(value, path=path)
     if isinstance(value, Mapping) and value.get("kind") == "kinematic_joint_replay":
         return _decode_kinematic_replay(value, path=path)
+    if isinstance(value, Mapping) and value.get("kind") == "material_slice":
+        motion_parameters = (
+            "approach_clearance",
+            "retract_clearance",
+            "support_clearance",
+            "draw_distance",
+            "separation_distance",
+            "contact_speed",
+            "transit_speed",
+        )
+        cfg = _mapping(
+            value,
+            path=path,
+            required=frozenset(
+                {
+                    "kind",
+                    "support_id",
+                    "material_uid",
+                    "slice_fractions",
+                    *motion_parameters,
+                }
+            ),
+        )
+        fractions = tuple(
+            _real(item, path=f"{path}.slice_fractions", minimum=0.0, maximum=1.0)
+            for item in _sequence(
+                cfg["slice_fractions"], path=f"{path}.slice_fractions"
+            )
+        )
+        if (
+            not fractions
+            or any(not 0 < item < 1 for item in fractions)
+            or any(b <= a for a, b in zip(fractions, fractions[1:]))
+        ):
+            raise ValueError(
+                f"{path}.slice_fractions must increase strictly between 0 and 1."
+            )
+        motion = {
+            name: _real(
+                cfg[name], path=f"{path}.{name}", minimum=0.0, strict_minimum=True
+            )
+            for name in motion_parameters
+        }
+        if motion["retract_clearance"] < motion["approach_clearance"]:
+            raise ValueError(
+                f"{path}.retract_clearance must cover the approach height."
+            )
+        return _MaterialSliceFactory(
+            support_id=_identifier(cfg["support_id"], path=f"{path}.support_id"),
+            material_uid=_identifier(cfg["material_uid"], path=f"{path}.material_uid"),
+            slice_fractions=fractions,
+            **motion,
+        )
     if isinstance(value, Mapping) and value.get("kind") in {
         "press",
         "twist",
@@ -3438,6 +3529,7 @@ class _DecodedRuntimeServices:
         | _CoordinatedTransportLowererFactory
         | _MoveHeldObjectLowererFactory
         | _MoveEndEffectorLowererFactory
+        | _MaterialSliceFactory
         | _ParkLowererFactory
         | RoutedMoveHeldObjectLowererFactory
         | _PourLowererFactory
@@ -3953,6 +4045,12 @@ def _decode_evaluation(
                     ):
                         raise ValueError(f"Invalid fluid evaluation field {field!r}.")
                     native = field
+                elif field.startswith("material_points/"):
+                    if len(field.split("/")) != 3 or not all(field.split("/")):
+                        raise ValueError(
+                            f"Invalid material-point evaluation field {field!r}."
+                        )
+                    native = field
                 elif field.startswith("deformables/"):
                     from embodichain.lab.evaluation._deformable import (
                         _centroid_selection,
@@ -4159,6 +4257,8 @@ def _decode_configured_task_program_integration(
                         "center_mode",
                         "angle_weight",
                         "center_weight",
+                        "validation_approach_directions",
+                        "validation_physics_config",
                     }
                     and value is None
                 )

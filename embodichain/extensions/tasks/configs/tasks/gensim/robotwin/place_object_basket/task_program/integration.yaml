@@ -1,0 +1,98 @@
+integration_id: robotwin_place_object_basket_v1
+program_id: robotwin_place_object_basket
+requires:
+  scene_contract: robotwin_place_object_basket
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_object_basket
+  registry_id: robotwin_place_object_basket
+  rigid_objects:
+  - entity_id: work_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: yellow_basket
+    simulation_uid: obj_110_basket
+    dynamics: dynamic
+    semantic_type: basket
+    affordances:
+    - entity_id: inside__yellow_basket__blue_toy_car
+      kind: container
+      native_name: near_half
+      is_default: true
+      object_target_pose: [-0.997259, -0.000202, -0.073986, -0.066799, -0.000182, 1.0, -0.000279, 0.144995, 0.073986,
+        -0.000265, -0.997259, 0.002013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: basket_grasp
+      kind: antipodal_grasp
+  - entity_id: blue_toy_car
+    simulation_uid: obj_057_toycar
+    dynamics: dynamic
+    semantic_type: toy_car
+    affordances:
+    - entity_id: car_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, 1.0, 0.0]
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.06
+      fixed_object_to_eef:
+        position: [0.0, 0.158, -0.005]
+        rotation_matrix: [[1.0, 0.0, 0.0], [0.0, -0.5, -0.866025404], [0.0, 0.866025404, -0.5]]
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: true
+    simulation.axis_align:
+      kind: axis_align
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      target_axis: [0.0, 0.0, 1.0]
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.5
+      lift_height: 0.12
+      approach_lift_height: 0.05
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: yellow_basket
+      target_id: table
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [0.02, -0.0782, 0.8121]
+        quaternion_xyzw: [0.5, 0.5, 0.5, 0.5]
+  - kind: park
+  - kind: axis_align
+    object_ids: [blue_toy_car]

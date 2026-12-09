@@ -399,6 +399,10 @@ def _physical_generated_scene(
             "asset_physics_mode": "preserve",
             "source_pose_mode": "preserve",
         }
+        # The SDK preserves the physical USD. The affordance labeler also
+        # needs the authored rigid parameters when building its validation scene.
+        if value["physics"].get("attrs"):
+            item["attrs"] = deepcopy(value["physics"]["attrs"])
         category = (
             "background"
             if value["physics"].get("body_type", value.get("body_type", "dynamic"))

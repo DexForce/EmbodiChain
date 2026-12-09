@@ -205,6 +205,7 @@ def test_asset_reset_restores_selected_environment_material(asset_type):
     asset.device = torch.device("cpu")
     asset.cfg = SimpleNamespace(
         attrs=MagicMock(),
+        model=None,
         init_local_pose=None,
         init_pos=(0.0, 0.0, 0.0),
         init_rot=(0.0, 0.0, 0.0),
