@@ -558,22 +558,37 @@ class SuiteCfg:
             if track.scenario == "affordance_reaching":
                 _validate_affordance_reaching_track(track)
         for nmg in (spec for spec in self.planners if spec.adapter == "nmg_onnx"):
-            expected_waypoints = nmg.config.get("num_waypoints")
-            if expected_waypoints is not None:
-                _positive_int(expected_waypoints, name="NMG num_waypoints")
-            for field, default in (
-                ("steps_per_waypoint", 30),
-                ("max_steps", 150),
-            ):
-                _positive_int(
-                    nmg.config.get(field),
-                    name=f"NMG {field}",
-                    default=default,
+            unknown = set(nmg.config) - {
+                "provider",
+                "provider_config",
+                "retime",
+                "model_revision",
+            }
+            if unknown:
+                raise ValueError(
+                    f"NMG unsupported configuration fields: {sorted(unknown)}"
                 )
-            if float(nmg.config.get("pos_eps", 0.01)) <= 0.0:
-                raise ValueError("NMG pos_eps must be > 0.")
-            if float(nmg.config.get("rot_eps", 0.1)) <= 0.0:
-                raise ValueError("NMG rot_eps must be > 0.")
+            provider = nmg.config.get("provider_config", {})
+            if not isinstance(provider, Mapping):
+                raise TypeError("NMG provider_config must be a mapping")
+            task = provider.get("task_config", {})
+            if not isinstance(task, Mapping):
+                raise TypeError("NMG provider_config.task_config must be a mapping")
+            for field, default in (("goal_capacity", 12), ("steps_per_goal", 30)):
+                _positive_int(task.get(field), name=f"NMG {field}", default=default)
+            for field, default in (
+                ("position_tolerance_m", 0.01),
+                ("orientation_tolerance_rad", 0.1),
+                ("joint_tolerance_rad", 0.01),
+            ):
+                value = task.get(field, default)
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or value <= 0
+                ):
+                    raise ValueError(f"NMG {field} must be finite and > 0.")
 
 
 def _resolve_tracks(data: dict[str, Any]) -> list[TrackCfg]:

@@ -56,14 +56,13 @@ from embodichain.lab.sim.atomic_skills import (
     TaskState,
 )
 from embodichain.lab.sim.motion.motion_generator import MotionGenCfg, MotionGenerator
+from embodichain.planner_registry import resolve_planner_type
 from embodichain.lab.sim.motion.planners import (
     BasePlannerCfg,
     CuroboAutoGenCfg,
     CuroboPlannerCfg,
     CuroboWorldCfg,
-    NeuralPlannerCfg,
     ToppraPlannerCfg,
-    TrapezoidalPlannerCfg,
 )
 from embodichain.lab.task_program.compiler.lowering import (
     RegisteredSemanticLowerer,
@@ -186,14 +185,6 @@ class _OwnedGripEvidenceProvider(_OwnedEffectEvidenceProvider):
             self._scope_guard()
 
 
-_PLANNER_CFG_TYPES: Mapping[str, type[BasePlannerCfg]] = {
-    "curobo": CuroboPlannerCfg,
-    "neural": NeuralPlannerCfg,
-    "toppra": ToppraPlannerCfg,
-    "trapezoidal": TrapezoidalPlannerCfg,
-}
-
-
 def _planner_cfg_from_config(
     value: Mapping[str, object] | None,
     *,
@@ -216,12 +207,7 @@ def _planner_cfg_from_config(
     planner_type = value.get("type")
     if type(planner_type) is not str or not planner_type:
         raise ValueError("planner_config.type must be a non-empty string.")
-    cfg_type = _PLANNER_CFG_TYPES.get(planner_type)
-    if cfg_type is None:
-        raise ValueError(
-            f"planner_config.type {planner_type!r} is unsupported; "
-            f"supported types are {sorted(_PLANNER_CFG_TYPES)}."
-        )
+    _, cfg_type = resolve_planner_type(planner_type)
     options = value.get("config", {})
     if not isinstance(options, Mapping):
         raise TypeError("planner_config.config must be a mapping.")
@@ -1151,7 +1137,7 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             engine=engine,
         )
 
-        from .cable import _CableLowerer, _CableRuntime
+        from .cable import _CableLowerer
 
         cable_lowerers = tuple(
             value for value in lowerers if isinstance(value, _CableLowerer)

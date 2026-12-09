@@ -21,7 +21,11 @@ as optional path samples. Warping applies keyframe offsets to a trajectory."""
 
 from __future__ import annotations
 
-from .toppra import retime_joint_paths
+from .toppra import (
+    retime_joint_paths,
+    retime_joint_paths_at_arrivals,
+    retime_synchronized_joint_paths,
+)
 from .stability import PositionRangeMonitor
 from .floating import resample_floating_trajectory
 from .interpolation import (
@@ -40,6 +44,8 @@ from .warping import sort_and_padding_key_frame, warp_trajectory_qpos
 
 __all__ = [
     "retime_joint_paths",
+    "retime_joint_paths_at_arrivals",
+    "retime_synchronized_joint_paths",
     "PositionRangeMonitor",
     "resample_floating_trajectory",
     "differentiate_positions",

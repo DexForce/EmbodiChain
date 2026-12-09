@@ -18,20 +18,124 @@
 
 from __future__ import annotations
 
+import builtins
 import json
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+from unittest.mock import Mock
 
 import numpy as np
-from pathlib import Path
-from unittest.mock import Mock
-import xml.etree.ElementTree as ET
-
 import pytest
 
 from embodichain.toolkits.urdf_assembly import URDFAssemblyManager
-from embodichain.toolkits.urdf_assembly.signature import URDFAssemblySignatureManager
-from embodichain.toolkits.urdf_assembly.mesh import URDFMeshManager
 from embodichain.toolkits.urdf_assembly.component import URDFComponentManager
+from embodichain.toolkits.urdf_assembly.file_writer import URDFFileWriter
+from embodichain.toolkits.urdf_assembly.mesh import URDFMeshManager
 from embodichain.toolkits.urdf_assembly.sensor import URDFSensorManager
+from embodichain.toolkits.urdf_assembly.signature import URDFAssemblySignatureManager
+
+
+def _intercept_partial_write(monkeypatch: pytest.MonkeyPatch, on_partial) -> None:
+    """Run a callback after a real, flushed partial text write."""
+    original_open = builtins.open
+
+    class PartialWrite:
+        def __init__(self, stream):
+            self.stream = stream
+            self.first_write = True
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def write(self, text):
+            if not self.first_write:
+                return self.stream.write(text)
+            self.first_write = False
+            split = max(1, len(text) // 2)
+            count = self.stream.write(text[:split])
+            self.stream.flush()
+            on_partial()
+            return count + self.stream.write(text[split:])
+
+    def intercepted_open(file, mode="r", *args, **kwargs):
+        stream = original_open(file, mode, *args, **kwargs)
+        return PartialWrite(stream) if mode == "w" else stream
+
+    monkeypatch.setattr(builtins, "open", intercepted_open)
+
+
+def test_urdf_readers_see_complete_document_during_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "robot.urdf"
+    original = b'<robot name="original"><link name="base"/></robot>'
+    output.write_bytes(original)
+    partial_written, finish_write = Event(), Event()
+
+    def pause_after_partial_write():
+        partial_written.set()
+        assert finish_write.wait(timeout=10), "reader did not release writer"
+
+    _intercept_partial_write(monkeypatch, pause_after_partial_write)
+    replacement = ET.fromstring('<robot name="replacement"><link name="new"/></robot>')
+    writer = URDFFileWriter()
+    header = '<?xml version="1.0"?>\n<!-- deterministic header -->\n'
+    monkeypatch.setattr(writer, "generate_header", lambda *_: header)
+
+    with output.open("rb") as prior_reader, ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(writer.write_urdf, replacement, str(output))
+        try:
+            assert partial_written.wait(
+                timeout=10
+            ), "writer did not reach partial write"
+            # The reader is intentionally independent of the writer's synchronization.
+            visible = output.read_bytes()
+            assert visible == original
+            assert ET.fromstring(visible).get("name") == "original"
+        finally:
+            finish_write.set()
+        pending.result(timeout=10)
+        assert prior_reader.read() == original
+
+    published = output.read_text()
+    assert published.startswith(header)
+    assert ET.fromstring(published).get("name") == "replacement"
+    assert ET.fromstring(published).find("link").get("name") == "new"
+    assert set(tmp_path.iterdir()) == {output}
+
+
+@pytest.mark.parametrize("failure_point", ["partial_write", "replace"])
+def test_failed_urdf_publication_preserves_previous_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_point: str
+) -> None:
+    output = tmp_path / "robot.urdf"
+    original = b'<robot name="original"><link name="base"/></robot>'
+    output.write_bytes(original)
+    failure = OSError("injected publication failure")
+
+    def fail(*_):
+        raise failure
+
+    if failure_point == "partial_write":
+        _intercept_partial_write(monkeypatch, fail)
+    else:
+        monkeypatch.setattr("os.replace", fail)
+
+    with pytest.raises(OSError, match="injected publication failure") as caught:
+        URDFFileWriter().write_urdf(
+            ET.Element("robot", name="replacement"), str(output)
+        )
+
+    assert caught.value is failure
+    assert output.read_bytes() == original
+    assert ET.parse(output).getroot().get("name") == "original"
+    assert set(tmp_path.iterdir()) == {output}
 
 
 def test_dual_arm_assembly_restores_declared_obj_materials(

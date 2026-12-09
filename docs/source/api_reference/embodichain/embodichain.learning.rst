@@ -11,6 +11,7 @@ embodichain.learning
       rl
       sl
       dynamics
+      inference
 
 Reinforcement Learning
 ----------------------

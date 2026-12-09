@@ -16,8 +16,9 @@ collection belong to their hosts.
 | Cartesian geometry and scalar timing | `embodichain/lab/sim/motion/planners/se3.py`, `bezier.py`, `_scalar_time_law.py`, `_blend_constraints.py` in that directory |
 | Sampled Cartesian geometry → timing → robot IK | `embodichain/lab/sim/motion/planners/_cartesian_profiles.py` (internal adapter) |
 | Collision planning and scene conversion | `embodichain/lab/sim/motion/planners/curobo/` |
-| NMG policy rollout and export metadata | `embodichain/lab/sim/motion/planners/neural_planner.py` |
-| NMG ONNX loading and single-step observation gradients | `embodichain/extensions/models/policy/nmg.py` |
+| Neural provider scene routing and retiming | `embodichain/lab/sim/motion/planners/neural_planner.py` |
+| Public provider contracts and registration | `embodichain/neural_planning.py`, `embodichain/planner_registry.py` |
+| Generic ONNX/PT2 graph execution | `embodichain/learning/inference/`; [inference contract](../learning-inference/learning-inference.md) |
 | Installable evaluation suites and external planner adapters | `embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |

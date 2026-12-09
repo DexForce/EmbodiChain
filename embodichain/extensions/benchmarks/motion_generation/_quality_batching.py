@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from embodichain.lab.sim.motion.planners.neural_planner import NeuralPlanner
+from embodichain.compute.trajectory import differentiate_positions
 from embodichain.lab.sim.motion.planners.utils import PlanResult, normalize_success_mask
 
 from .config import stable_hash
@@ -98,11 +98,15 @@ def split_result(result: PlanResult, row: int, *, retimed: bool) -> PlanResult:
         "policy_rollout_positions": trace[row : row + 1, :native_length].clone(),
         "policy_rollout_lengths": lengths[row : row + 1].clone(),
     }
+    for name in (
+        "waypoint_indices",
+        "policy_waypoint_indices",
+        "policy_completion_indices",
+    ):
+        value = getattr(result, name)
+        if value is not None:
+            updates[name] = value[row : row + 1].clone()
     if result.positions is not None:
-        for name in ("waypoint_indices", "policy_waypoint_indices"):
-            value = getattr(result, name)
-            if value is not None:
-                updates[name] = value[row : row + 1].clone()
         if result.dt is None:
             raise ValueError("Quality batch output requires timing.")
         if retimed:
@@ -120,10 +124,11 @@ def split_result(result: PlanResult, row: int, *, retimed: bool) -> PlanResult:
         if not retimed:
             # In a packed output the row's last native state was an interior
             # sample followed by holds. Restore standalone one-sided stencils.
-            updates["velocities"], updates["accelerations"] = (
-                NeuralPlanner._compute_vel_acc_via_finite_diff(
-                    updates["positions"], updates["dt"]
-                )
+            updates["velocities"] = differentiate_positions(
+                updates["positions"], updates["dt"]
+            )
+            updates["accelerations"] = differentiate_positions(
+                updates["positions"], updates["dt"], order=2
             )
     if result.constraint_report is not None:
         updates["constraint_report"] = {

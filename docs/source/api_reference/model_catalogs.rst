@@ -16,21 +16,16 @@ generation and original-repository comparison runners belong to the
 Neural Motion Generator
 -----------------------
 
-``embodichain.extensions.models.policy.nmg`` evaluates standalone NMG models
-with a batched FP32 observation-to-action interface. ONNX Runtime evaluates an
-ONNX export for inference. An exported PyTorch program retains
-first-order observation gradients with frozen actor weights. Both formats
-carry normalization and observation metadata. See the :doc:`NMG model guide
-</resources/models/policy/nmg>` for supported configurations, weight downloads and examples.
+Complete NMG planning is provided by the optional NMG package through
+``embodichain.planner_registry``. NMG owns its verified model bundles, physical
+input preprocessing and online/offline task runtime. EmbodiChain's
+``NeuralPlanner`` routes scene requests to that provider; the generic
+``embodichain.learning.inference.TensorGraphExecutor`` executes named-tensor
+ONNX/PT2 graphs without NMG task semantics. The former model-library NMG loader
+and flat observation contract are removed.
 
-.. currentmodule:: embodichain.extensions.models.policy.nmg
-
-.. autosummary::
-
-   NeuralMotionGenerator
-
-.. autoclass:: NeuralMotionGenerator
-   :members: from_onnx, from_checkpoint, forward
+See the :doc:`NMG integration guide </resources/models/policy/nmg>` for explicit
+bundle requirements and the :doc:`public provider APIs <public_api>`.
 
 NeRD public entry points
 -------------------------

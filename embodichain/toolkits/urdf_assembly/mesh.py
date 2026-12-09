@@ -23,6 +23,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from embodichain.toolkits.urdf_assembly._publication import staged_path
 from embodichain.toolkits.urdf_assembly.logging_utils import (
     URDFAssemblyLogger,
 )
@@ -88,7 +89,7 @@ class URDFMeshManager:
             original_mesh_path = os.path.normpath(original_mesh_path)
 
         # Debug information
-        self.logger.debug(f"Processing mesh file:")
+        self.logger.debug("Processing mesh file:")
         self.logger.debug(f"  URDF path: {base_urdf_path}")
         self.logger.debug(f"  URDF dir: {urdf_dir}")
         self.logger.debug(f"  Mesh reference: {mesh_file_name}")
@@ -139,45 +140,54 @@ class URDFMeshManager:
 
         new_mesh_path = os.path.join(target_dir, os.path.basename(mesh_file_name))
 
+        copied = False
         try:
-            shutil.copyfile(original_mesh_path, new_mesh_path)
+            # Readers may still use a previously published URDF while another
+            # process rebuilds it. Finish dependencies and OBJ rewrites before
+            # making this complete mesh visible at its existing final name.
+            with staged_path(new_mesh_path) as temporary:
+                shutil.copyfile(original_mesh_path, temporary)
+                copied = True
+                if mesh_file_name.lower().endswith(".obj"):
+                    self._copy_obj_materials(Path(original_mesh_path), temporary)
+                if mesh_file_name.lower().endswith(".dae"):
+                    self._copy_dae_textures(Path(original_mesh_path), Path(target_dir))
             self.logger.debug(f"Copied mesh: {original_mesh_path} -> {new_mesh_path}")
-        except Exception as e:
-            self.logger.error(f"Failed to copy mesh file: {e}", exc_info=True)
+        except Exception:
+            if copied:
+                # Dependency or publication failure must abort the staged mesh.
+                raise
+            self.logger.exception("Failed to copy mesh file")
             return mesh_file_name
 
-        if mesh_file_name.lower().endswith(".obj"):
-            self._copy_obj_materials(Path(original_mesh_path), Path(new_mesh_path))
-
-        # Handle DAE's texture dependency
-        if mesh_file_name.lower().endswith(".dae"):
-            try:
-                dae_tree = ET.parse(original_mesh_path)
-                dae_root = dae_tree.getroot()
-                ns = {}
-                if "}" in dae_root.tag:
-                    ns["c"] = dae_root.tag.split("}")[0].strip("{")
-                    image_tags = dae_root.findall(".//c:image", ns)
-                else:
-                    image_tags = dae_root.findall(".//image")
-                for image in image_tags:
-                    init_from = (
-                        image.find("c:init_from", ns) if ns else image.find("init_from")
-                    )
-                    if init_from is not None and init_from.text:
-                        tex_filename = os.path.basename(init_from.text)
-                        original_tex_path = os.path.join(
-                            os.path.dirname(original_mesh_path), tex_filename
-                        )
-                        if os.path.exists(original_tex_path):
-                            new_tex_path = os.path.join(target_dir, tex_filename)
-                            shutil.copyfile(original_tex_path, new_tex_path)
-            except Exception as e:
-                self.logger.warning(
-                    f"Failed to parse DAE texture dependency: {e}", exc_info=True
-                )
-
         return os.path.join(sub_folder, comp_name, os.path.basename(mesh_file_name))
+
+    @staticmethod
+    def _copy_resource(source: Path, destination: Path) -> None:
+        with staged_path(destination) as temporary:
+            shutil.copyfile(source, temporary)
+
+    def _copy_dae_textures(self, source: Path, target_dir: Path) -> None:
+        try:
+            dae_root = ET.parse(source).getroot()
+        except Exception as e:
+            self.logger.warning(
+                f"Failed to parse DAE texture dependency: {e}", exc_info=True
+            )
+            return
+        ns = {}
+        if "}" in dae_root.tag:
+            ns["c"] = dae_root.tag.split("}")[0].strip("{")
+            image_tags = dae_root.findall(".//c:image", ns)
+        else:
+            image_tags = dae_root.findall(".//image")
+        for image in image_tags:
+            init_from = image.find("c:init_from", ns) if ns else image.find("init_from")
+            if init_from is not None and init_from.text:
+                tex_filename = os.path.basename(init_from.text)
+                original = source.parent / tex_filename
+                if original.exists():
+                    self._copy_resource(original, target_dir / tex_filename)
 
     def _copy_obj_materials(self, source: Path, destination: Path) -> None:
         """Copy the material libraries declared by the source OBJ."""
@@ -223,7 +233,7 @@ class URDFMeshManager:
 
                 target = destination.parent / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(material, target)
+                self._copy_resource(material, target)
 
             if relocated != references:
                 names = " ".join(

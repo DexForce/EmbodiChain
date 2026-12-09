@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import math
-import sys
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -59,8 +58,8 @@ from embodichain.extensions.benchmarks.motion_generation.metrics.trajectory impo
     match_ordered_waypoints,
 )
 from embodichain.extensions.benchmarks.motion_generation import (
-    scenarios as _scenarios,
-)  # noqa: F401
+    scenarios as _scenarios,  # noqa: F401
+)
 from embodichain.extensions.benchmarks.motion_generation.models import (
     AlgorithmRole,
     BenchmarkCase,
@@ -753,6 +752,30 @@ def test_suite_stated_velocity_limit_overrides_a_placeholder_asset():
     assert outcome.velocity_limit_violation is True
 
 
+def _model_spec(
+    joints=7,
+    capacity=12,
+    modalities=("joint", "position", "orientation", "pose"),
+    batch_size_range=(1, 8),
+):
+    from embodichain.neural_planning import NeuralModelSpec
+
+    return NeuralModelSpec(
+        identity="a" * 64,
+        joint_names=tuple(f"joint{i}" for i in range(joints)),
+        lower=(-2.0,) * joints,
+        upper=(2.0,) * joints,
+        reference_link="base",
+        reference_offset=(0, 0, 0, 0, 0, 0, 1),
+        tcp_link="tool",
+        tcp_offset=(0, 0, 0, 0, 0, 0, 1),
+        modalities=modalities,
+        window_capacity=1,
+        goal_capacity=capacity,
+        batch_size_range=batch_size_range,
+    )
+
+
 def _nmg_adapter(**config):
     """Build an NMG adapter against a stub context, without loading a policy."""
     from embodichain.extensions.benchmarks.motion_generation.config import (
@@ -781,10 +804,17 @@ def _nmg_adapter(**config):
         joint_velocity_limit_rad_s=config.pop("velocity_limit", None),
         joint_acceleration_limit_rad_s2=config.pop("acceleration_limit", 10.0),
     )
+    preflight = config.pop("preflight", True)
+    config.setdefault(
+        "provider_config", {"bundle_path": "/fixture/bundle", "format": "weights"}
+    )
     spec = PlannerSpecCfg(
         id="nmg", adapter="nmg_onnx", role="candidate", enabled=True, config=config
     )
-    return NmgOnnxAdapter(spec, context)
+    adapter = NmgOnnxAdapter(spec, context)
+    if preflight:
+        adapter._provider_preflight = (_model_spec(), None)
+    return adapter
 
 
 def test_nmg_rows_declare_timing_by_whether_they_retime():
@@ -844,26 +874,27 @@ def test_nmg_retiming_requires_a_suite_acceleration_limit():
 def test_nmg_cli_overrides_reach_every_nmg_row():
     # A checkpoint supplied on the command line must reach the paired row too;
     # otherwise its availability check skips it and no comparison runs.
-    suite = load_suite(
-        "embodichain/extensions/benchmarks/motion_generation/suites/motion_panda_free_space_smoke.yaml"
+    suite = load_suite("motion_panda_free_space_smoke")
+    _apply_overrides(
+        suite, nmg_bundle_path="/tmp/bundle", nmg_format="pt2", nmg_pos_eps=0.02
     )
-    _apply_overrides(suite, nmg_onnx_path="/tmp/policy.onnx", nmg_pos_eps=0.02)
     rows = {
-        spec.id: (spec.config["onnx_model_path"], spec.config["pos_eps"])
+        spec.id: (
+            spec.config["provider_config"]["bundle_path"],
+            spec.config["provider_config"]["task_config"]["position_tolerance_m"],
+        )
         for spec in suite.planners
         if spec.adapter == "nmg_onnx"
     }
     assert set(rows) == {"nmg", "nmg_retimed"}
-    assert rows["nmg"] == rows["nmg_retimed"] == ("/tmp/policy.onnx", 0.02)
+    assert rows["nmg"] == rows["nmg_retimed"] == ("/tmp/bundle", 0.02)
 
 
 @pytest.mark.parametrize(
     "suite_name", ["motion_panda_free_space_coverage", "motion_panda_free_space_smoke"]
 )
 def test_free_space_suites_pair_a_nominal_and_a_retimed_nmg_row(suite_name):
-    suite = load_suite(
-        f"embodichain/extensions/benchmarks/motion_generation/suites/{suite_name}.yaml"
-    )
+    suite = load_suite(suite_name)
     rows = {
         spec.id: bool(spec.config.get("retime", False))
         for spec in suite.planners
@@ -1291,190 +1322,125 @@ def test_nmg_precision_and_external_accuracy_are_independently_configurable():
 
     assert suite.protocol.position_threshold_m == pytest.approx(0.02)
     assert suite.protocol.rotation_threshold_rad == pytest.approx(0.10)
-    assert nmg.config["pos_eps"] == pytest.approx(0.03)
-    assert nmg.config["rot_eps"] == pytest.approx(0.20)
+    assert nmg.config["provider_config"]["task_config"][
+        "position_tolerance_m"
+    ] == pytest.approx(0.03)
+    assert nmg.config["provider_config"]["task_config"][
+        "orientation_tolerance_rad"
+    ] == pytest.approx(0.20)
 
 
-def test_nmg_model_revision_is_derived_from_runtime_model_path():
-    from embodichain.extensions.benchmarks.motion_generation.config import (
-        PlannerSpecCfg,
-    )
-    from embodichain.extensions.benchmarks.motion_generation.planners.base import (
-        PlannerContext,
-    )
-    from embodichain.extensions.benchmarks.motion_generation.planners.nmg_onnx import (
-        NmgOnnxAdapter,
-    )
-
-    adapter = NmgOnnxAdapter(
-        PlannerSpecCfg(
-            id="nmg",
-            adapter="nmg_onnx",
-            role="candidate",
-            config={"onnx_model_path": "/models/unified-k3.onnx"},
-        ),
-        PlannerContext(
-            robot=Mock(),
-            control_part="arm",
-            device=torch.device("cpu"),
-            sample_interval=1,
-        ),
-    )
-
-    assert adapter.metadata.model_revision == "unified-k3"
+def test_nmg_model_revision_is_the_verified_manifest_identity():
+    adapter = _nmg_adapter()
+    assert adapter.metadata.model_revision == "a" * 64
 
 
-@pytest.mark.parametrize(
-    "device,providers,cuda_use_tf32,provider_options",
-    [
-        ("cpu", ["CPUExecutionProvider"], None, None),
-        (
-            "cuda:3",
-            ["CUDAExecutionProvider", "CPUExecutionProvider"],
-            False,
-            [{"device_id": "3", "use_tf32": "0"}, {}],
-        ),
-    ],
-    ids=["host_provider", "explicit_device_ordinal"],
-)
-def test_nmg_uses_onnx_dimensions_for_case_selection_and_retimed_construction(
-    tmp_path, monkeypatch, device, providers, cuda_use_tf32, provider_options
+@pytest.mark.parametrize("format", ["weights", "pt2", "onnx"])
+def test_nmg_provider_capabilities_control_case_selection_and_retiming(
+    monkeypatch, format
 ):
     from embodichain.extensions.benchmarks.motion_generation.planners import nmg_onnx
 
-    model = tmp_path / "policy.onnx"
-    model.touch()
-    session = Mock()
-    session.get_modelmeta.return_value = SimpleNamespace(
-        custom_metadata_map={
-            "nmg.num_controlled_joints": "6",
-            "nmg.num_waypoints": "12",
-        }
+    model = _model_spec(joints=6, capacity=12)
+    provider = SimpleNamespace(model_spec=model, close=Mock())
+    factory = Mock(return_value=provider)
+    monkeypatch.setattr(nmg_onnx, "create_neural_provider", factory)
+    generator = Mock(
+        return_value=SimpleNamespace(planner=SimpleNamespace(model_spec=model))
     )
-    load_session = Mock(return_value=session)
-    monkeypatch.setitem(
-        sys.modules,
-        "onnxruntime",
-        SimpleNamespace(
-            SessionOptions=SimpleNamespace,
-            GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL=1),
-            InferenceSession=load_session,
-        ),
-    )
-    build_motion_generator = Mock()
-    monkeypatch.setattr(nmg_onnx, "MotionGenerator", build_motion_generator)
+    monkeypatch.setattr(nmg_onnx, "MotionGenerator", generator)
     adapter = _nmg_adapter(
-        onnx_model_path=str(model),
-        onnx_providers=providers,
-        onnx_cuda_use_tf32=cuda_use_tf32,
+        preflight=False,
         retime=True,
+        provider="fixture",
+        provider_config={"bundle_path": "/fixture/bundle", "format": format},
     )
-    adapter.context = replace(adapter.context, device=torch.device(device))
     adapter.context.robot.get_qvel_limits.return_value = torch.full((1, 6), 2.62)
 
-    def case_with_waypoints(count: int) -> BenchmarkCase:
+    def case_with_waypoints(count):
         return replace(
             _case(),
             num_waypoints=count,
             start_qpos=torch.zeros(1, 6),
-            target_waypoints=torch.eye(4).reshape(1, 1, 4, 4).repeat(1, count, 1, 1),
+            target_waypoints=torch.eye(4).repeat(1, count, 1, 1),
             reference_qpos=torch.zeros(1, count, 6),
         )
 
     assert adapter.supports_case(case_with_waypoints(12)) == (True, None)
     supported, reason = adapter.supports_case(case_with_waypoints(13))
-    assert supported is False
-    assert reason is not None
-    assert "at most 12" in reason
-    assert "not truncated or split" in reason
-
+    assert (
+        not supported and "at most 12" in reason and "not truncated or split" in reason
+    )
     assert adapter.availability() == (True, None)
     adapter.build()
-    load_session.assert_called_once()
-    assert load_session.call_args.kwargs["providers"] == providers
-    assert load_session.call_args.kwargs.get("provider_options") == provider_options
-    planner_cfg = build_motion_generator.call_args.args[0].planner_cfg
-    assert planner_cfg.num_arm_joints is None
-    assert planner_cfg.num_waypoints is None
-    assert planner_cfg.constraints["velocity"] == pytest.approx([2.62] * 6)
+    factory.assert_called_once()
+    assert factory.call_args.args[0] == "fixture"
+    assert factory.call_args.args[1]["format"] == format
+    assert factory.call_args.kwargs["device"] == torch.device("cpu")
+    provider.close.assert_called_once()
+    config = generator.call_args.args[0].planner_cfg
+    assert config.provider == "fixture"
+    assert config.provider_config["trajectory"]["constraints"][
+        "velocity"
+    ] == pytest.approx([2.62] * 6)
+    assert "constraints" not in adapter.spec.config["provider_config"].get(
+        "trajectory", {}
+    )
+    assert adapter.fixed_batch_size is None
+
+
+def test_nmg_missing_provider_is_an_explicit_error(monkeypatch):
+    from embodichain.extensions.benchmarks.motion_generation.planners import nmg_onnx
+
+    monkeypatch.setattr(
+        nmg_onnx,
+        "create_neural_provider",
+        Mock(side_effect=RuntimeError("provider package missing")),
+    )
+    adapter = _nmg_adapter(preflight=False)
+    available, reason = adapter.availability()
+    assert not available and "provider package missing" in reason
+    with pytest.raises(RuntimeError, match="provider package missing"):
+        adapter.build()
 
 
 @pytest.mark.parametrize(
-    "modalities,translation,supported",
-    [
-        (["position"], None, True),
-        (["position"], (0.0, 0.0, 0.0), True),
-        (["position"], (0.0, 0.0, 1.0e-8), True),
-        (["position"], (0.0, 0.0, 0.1), False),
-        (["joint", "position"], (-0.1, 0.0, 0.0), False),
-        (["pose", "position"], (0.0, 0.1, 0.0), False),
-        (["joint", "orientation", "pose"], (0.1, 0.0, 0.0), True),
-    ],
+    "modality,supported",
+    [("joint", True), ("pose", True), ("position", False), ("orientation", False)],
 )
-def test_nmg_case_support_respects_position_only_tcp_origin_requirement(
-    modalities: list[str],
-    translation: tuple[float, float, float] | None,
-    supported: bool,
-) -> None:
-    transform = None
-    if translation is not None:
-        tcp_pose = torch.eye(4)
-        # A rotation between coincident TCP origins remains representable.
-        tcp_pose[:2, :2] = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
-        tcp_pose[:3, 3] = torch.tensor(translation)
-        transform = tcp_pose.tolist()
-    adapter = _nmg_adapter(runtime_tcp_from_policy_tcp=transform)
-    waypoint_count = len(modalities)
+def test_nmg_case_support_uses_declared_provider_modalities(modality, supported):
+    adapter = _nmg_adapter()
+    adapter._provider_preflight = (_model_spec(modalities=("joint", "pose")), None)
     case = replace(
         _case(),
-        num_waypoints=waypoint_count,
-        target_waypoints=torch.eye(4).repeat(1, waypoint_count, 1, 1),
-        reference_qpos=torch.zeros(1, waypoint_count, 7),
         case_parameters={
             "motion_validity": "ordered_constraint_waypoints",
-            "constraint_modalities": modalities,
+            "constraint_modalities": [modality],
         },
     )
-
-    actual_supported, reason = adapter.supports_case(case)
-
-    assert actual_supported is supported
-    if supported:
-        assert reason is None
-    else:
-        assert reason is not None
-        assert "TCP origins" in reason
+    actual, reason = adapter.supports_case(case)
+    assert actual is supported
+    assert (reason is None) is supported
 
 
-def test_nmg_case_budget_is_thirty_steps_per_waypoint():
-    from embodichain.extensions.benchmarks.motion_generation.config import (
-        PlannerSpecCfg,
+def test_nmg_forwards_complete_horizon_configuration_without_per_case_truncation(
+    monkeypatch,
+):
+    from embodichain.extensions.benchmarks.motion_generation.planners import nmg_onnx
+
+    generator = Mock(
+        return_value=SimpleNamespace(planner=SimpleNamespace(model_spec=_model_spec()))
     )
-    from embodichain.extensions.benchmarks.motion_generation.planners.base import (
-        PlannerContext,
+    monkeypatch.setattr(nmg_onnx, "MotionGenerator", generator)
+    task = {"goal_capacity": 12, "steps_per_goal": 30}
+    adapter = _nmg_adapter(
+        provider_config={"bundle_path": "/fixture/bundle", "task_config": task}
     )
-    from embodichain.extensions.benchmarks.motion_generation.planners.nmg_onnx import (
-        NmgOnnxAdapter,
+    adapter.build()
+    assert (
+        generator.call_args.args[0].planner_cfg.provider_config["task_config"] == task
     )
-
-    adapter = NmgOnnxAdapter(
-        PlannerSpecCfg(
-            id="nmg",
-            adapter="nmg_onnx",
-            role="candidate",
-            config={"num_waypoints": 5, "steps_per_waypoint": 30, "max_steps": 150},
-        ),
-        PlannerContext(
-            robot=Mock(),
-            control_part="arm",
-            device=torch.device("cpu"),
-            sample_interval=1,
-        ),
-    )
-
-    assert adapter._case_max_steps(replace(_case(), num_waypoints=1)) == 30
-    assert adapter._case_max_steps(replace(_case(), num_waypoints=3)) == 90
-    assert adapter._case_max_steps(replace(_case(), num_waypoints=5)) == 150
+    assert not hasattr(nmg_onnx.NeuralPlanOptions(), "max_steps")
 
 
 def test_nmg_joint_case_uses_joint_constraint_waypoints():
@@ -1493,7 +1459,12 @@ def test_nmg_joint_case_uses_joint_constraint_waypoints():
             id="nmg",
             adapter="nmg_onnx",
             role="candidate",
-            config={"num_waypoints": 5},
+            config={
+                "provider_config": {
+                    "bundle_path": "/fixture/bundle",
+                    "task_config": {"goal_capacity": 5},
+                }
+            },
         ),
         PlannerContext(
             robot=Mock(),
@@ -1516,6 +1487,7 @@ def test_nmg_joint_case_uses_joint_constraint_waypoints():
         case_parameters={"motion_validity": "ordered_joint_waypoints"},
     )
 
+    adapter._provider_preflight = (_model_spec(), None)
     supported, reason = adapter.supports_case(joint_case)
     result = adapter.plan(joint_case)
 
@@ -1698,7 +1670,12 @@ def test_nmg_rejects_unknown_motion_validity():
             id="nmg",
             adapter="nmg_onnx",
             role="candidate",
-            config={"num_waypoints": 5},
+            config={
+                "provider_config": {
+                    "bundle_path": "/fixture/bundle",
+                    "task_config": {"goal_capacity": 5},
+                }
+            },
         ),
         PlannerContext(
             robot=Mock(),
@@ -2501,18 +2478,18 @@ def test_nmg_precision_rejects_non_positive_values(override):
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("num_waypoints", 0),
-        ("steps_per_waypoint", -1),
-        ("max_steps", 0),
-        ("max_steps", 1.5),
-        ("steps_per_waypoint", True),
+        ("goal_capacity", 0),
+        ("steps_per_goal", -1),
+        ("steps_per_goal", 0),
+        ("goal_capacity", 1.5),
+        ("steps_per_goal", True),
     ],
 )
 def test_nmg_rollout_budgets_must_be_positive_integers(field, value):
     suite = load_suite("motion_panda_free_space_smoke")
     nmg = next(spec for spec in suite.planners if spec.adapter == "nmg_onnx")
     nmg.id = "renamed_nmg_candidate"
-    nmg.config[field] = value
+    nmg.config["provider_config"]["task_config"][field] = value
 
     with pytest.raises((TypeError, ValueError), match=rf"NMG {field}"):
         suite.validate_benchmark()

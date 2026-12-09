@@ -216,106 +216,60 @@ Aggregate limit summaries do not replace per-joint utilization/validity for
 heterogeneous limits. Validate reports, geometry and padding together in
 `tests/sim/motion/planners/test_trapezoidal_planner.py`.
 
-### Neural policy adapter
+### Neural provider adapter
 
-`embodichain.extensions.models.policy.nmg.NeuralMotionGenerator` returns raw
-actions from NMG model artifacts. The ORT backend loads `.onnx`, verifies an
-explicit SHA256 before loading, and uses the `policy-deploy` extra. The
-PyTorch backend loads a trusted `.pt2`
-archive with `from_checkpoint()`, verifies its digest and preserves input
-autograd through the upstream graph with frozen actor weights. The two backends
-share the model observation layout. `NeuralPlanner` uses ORT, reads the
-joint count and constraint capacity from the ONNX metadata, and verifies
-the observation layout and fingerprint before rollout. Explicit dimension
-fields only assert compatibility with the export. The planner loads model
-extensions when it initializes a policy.
-The NMG benchmark adapter caches the exported dimensions before case selection
-using the same execution providers and CUDA options as rollout. It uses the
-capacity to classify oversized cases and checks retiming against the exported
-joint count. The timed construction loads the execution backend through
-`MotionGenerator`. Retimed Atomic Skill benchmark requests receive the
-suite's native limits through the adapter's planning-options hook.
-The CUDA ORT path binds Torch observation and action buffers on the same
-device. The host ORT interface checks that each input row has one action row.
-Canonicalized XYZW observations use the first significant X/Y/Z component
-around a half-turn to keep float32 FK roundoff from flipping their sign.
+`NeuralPlannerCfg` contains an explicit provider name and `provider_config`.
+`embodichain.planner_registry` owns planner/config registration and optional
+provider factories; MotionGenerator and Task Program use this same registry.
+`embodichain.neural_planning` defines physical tensor requests, owned outputs,
+model capabilities, named scene bindings and generic trajectory settings.
+Missing providers fail explicitly. The old flat observation and policy loader
+are removed; no v1 artifact compatibility is promised.
 
-With `batch_control_parts=True`, `MotionGenerator.generate_multi_part()` can
-route independent named-arm requests to `NeuralPlanner.plan_multi_part()`.
-The shared actor receives arm-major `A * B` rows, while each named-arm FK call
-retains its original `B` scene rows. Valid goal counts, step budgets, completion
-and failure masks remain independent. Results split back into ordinary per-arm
-plans; another arm's terminal padding is removed before retiming. Fixed-batch
-exports must fit the packed batch. `PlanResult.policy_batching` records actual
-scene/arm/actor batch sizes and shared forward calls, not a speed estimate.
-CUDA arithmetic is owned by ONNX Runtime's provider options, independently of
-Torch's TF32 flags. `onnx_cuda_use_tf32=None` preserves historical provider
-defaults; an explicit Boolean fixes that option. The expanded Franka benchmark
-disables TF32 consistently across its NMG configurations to limit batch-size
-dependent numerical differences. Check actual selected provider options when
-validating CUDA parity; CPU equality alone does not establish it.
-The CUDA execution provider's `device_id` follows the planner's runtime device
-ordinal within `CUDA_VISIBLE_DEVICES`. Quality workers on separate devices must
-retain this binding; setting Torch's current device alone does not bind ORT.
+NMG registers `nmg.integrations.embodichain.register_provider()` or its installed
+entry point. Its configuration supplies `bundle_path`, artifact `format`, an
+optional trusted manifest SHA256, `task_config`, `bindings` and `trajectory`.
+The NMG bundle owns control/feature semantics; NeuralMotionGenerator alone owns
+closed-loop progress, rewards/arrival rules, previous actions and termination.
+EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
+mapping. A position-only target cannot imply orientation for a translated TCP;
+the scene boundary rejects that ambiguity.
 
-Callers must establish independence before grouping requests. HandOver can batch
-ready transport/receiver plans while retaining serial execution stages;
-CoordinatedPlacement groups its simultaneous approaches. Dependencies and
-execution order remain task-owned. Other backends and historical neural configs
-use sequential facade fallback for the same ready group. Both independent
-requests are evaluated before the task's failure gate, including when the first
-placing arm fails; dependent phases and command execution remain blocked.
-Grouping a request does not imply a packed backend. Atomic benchmark
-`packed_motion_groups` diagnostics
-record groups actually planned, so an enabled flag alone does not prove batching
-ran when a prior stage failed.
+`scene_transforms(control_part)` returns owned policy-from-world matrices for
+the selected rows and the runtime-TCP-from-policy-TCP matrix. It applies the
+same routing checks as planning. Different solver/model TCP links require a
+fixed-joint path in the assembled `Robot.cfg.fpath` URDF; a movable connection
+is rejected. Use this inspection to validate external frame contracts instead
+of supplying duplicate transform constants to the planner.
 
-Direct `NeuralPlanner.plan_multi_part(..., synchronize_waypoints=True)` pairs
-equally many targets for two disjoint arms with the same rollout budget.
-Each environment advances after both TCP or joint constraints are met. A
-reached arm holds while its partner moves, with one `2 * B` actor call per
-rollout step. The position limits apply per environment. TOPPRA times the
-concatenated joint path under each arm's effective limits. Both results carry
-the same `dt`, `waypoint_indices` and success mask.
-The planner validates the two targets at each common output sample. Failed
-rows hold their start, and the per-arm `policy_waypoint_indices` and rollout
-prefixes retain the original arrival and waiting history. This mode supplies
-paired timing for fixed-base, independent joint chains. Collision validation
-and constraints on a shared payload belong to the caller's task plan.
+`NeuralPlanner.model_spec` exposes joint names, supported modalities, complete
+goal capacity, visible window capacity and batch limits. Named parts pack
+compatible model rows with explicit `(part, scene_row)` identity. Multi-part
+requests always synchronize corresponding goal boundaries; an early arm holds
+while its partner advances. Retiming concatenates joint paths and limits for
+one shared time law through `compute.trajectory`. Collision and payload
+constraints remain task-owned.
 
-Raw rollouts integrate one joint delta per policy step on the nominal
-`NeuralPlannerCfg.dt`. A `constraints` mapping on `NeuralPlanOptions` or
-`NeuralPlannerCfg` selects TOPPRA timing. Each control part intersects its
-request with configured limits, generic motion budgets, and the effective
-robot speed caps in joint order. A stationary joint can have a zero
-acceleration bound. Tensor constraints are detached and copied when options
-or configuration are constructed. The solve resamples the path and recomputes
-poses. With both mappings omitted, the planner returns the nominal rollout
-even when an Atomic Skill supplies a default acceleration budget.
+`NeuralPlanOptions.constraints` or provider trajectory constraints opt into
+retiming; otherwise the output uses a nominal policy-step interval. Limits
+remain in controlled-joint order and intersect valid Robot speed caps.
+`policy_rollout_positions`/`policy_rollout_lengths` retain initial point and
+valid raw prefixes. `policy_waypoint_indices` identifies individual first
+arrivals, `policy_completion_indices` identifies shared raw completion, and
+`waypoint_indices` indexes completion in returned (possibly retimed) positions.
+Do not compare indices from different trajectories. `policy_batching` reports
+actual packing/forward counts, not a performance improvement claim.
 
-`PlanResult.policy_rollout_positions` and `policy_rollout_lengths` retain the
-original policy states and per-row valid prefixes before retiming. Sample zero
-is the initial state; padded terminal holds do not represent further controls.
-The facade preserves these diagnostics even if output samples change or the
-output plan fails. External completion-step evaluation must match constraints
-on those original states, independently of planner success and retimed output.
-
-Runtime/training frame differences must be expressed through explicit policy
-frame and TCP transforms. A shared single-arm policy can serve both arms of a
-fixed-base assembly through `policy_frame_from_world_by_control_part`; every
-requested arm must have an entry. The selected transform applies to targets,
-rollout FK, and retimed arrival checks. Each ONNX observation describes one arm.
-Acceptance uses the caller's runtime TCP origin even when the actor observes
-an offset policy TCP. Undo the right-hand tool transform when measuring
-position error; orientation error can move the two origins differently.
-The same acceptance rule applies after retiming, without changing policy
-observations or configured tolerances.
-Target/FK quaternions follow the shared
-[simulation convention](../simulation-system/simulation-system.md); do not
-convert a value twice. Failed waypoint convergence retains native rollout
-samples through the capability described above. Validate export metadata and
-batched behavior in `test_neural_planner.py` and `test_neural_batched.py` under
-`tests/sim/motion/planners/`.
+The benchmark retains its `nmg_onnx` method key while accepting explicit bundle
+formats. Its preflight constructs/closes a public provider and caches its model
+specification; no private policy or ONNX observation metadata is inspected.
+Complete goal capacity controls support checks, independently of the model
+window. The benchmark owns case identities, scoring and retiming budgets.
+Raw and retimed results remain distinct rows. Examples require a supplied
+bundle and do not invent a released checkpoint. Validate the provider facade in
+`tests/sim/motion/planners/test_neural_provider.py`, generic graph execution in
+`tests/learning/inference/test_executor.py`, and the real NMG integration in its
+own repository.
 
 ### cuRobo backend and import isolation
 
@@ -384,6 +338,22 @@ the repeated final knot. They share the Warp solver with the planner helper
 below, which explicitly selects PCHIP instead. Both boundaries validate path
 lengths before integer narrowing.
 
+`compute.trajectory.retime_joint_paths_at_arrivals()` accepts explicit ordered
+source indices and returns the same six tensors plus remapped arrival indices.
+Only those boundaries stop; source knots inside each phase keep PCHIP geometry
+and remain in the samples without becoming extra stops. Repeated configurations
+at distinct arrival indices retain positive-time visits. Failed rows have zero
+length and -1 arrivals. The time-spacing argument is an upper bound, not an exact
+control clock; boundary acceleration comes from the incoming phase and may jump.
+
+`retime_synchronized_joint_paths()` concatenates named parts' joint columns and
+limits into one solve, then restores their original dimensions. All inputs must
+already share the source sample grid, valid prefix and arrival table; callers own
+event correspondence and waiting holds. Parts may have different joint counts
+and signed limits. All outputs share one read-only clock, validity and event map;
+failure in any part fails the synchronized row. Do not retime independently and
+combine timestamps afterwards. These operators own no NMG task or scene state.
+
 `toppra_planner.py::retime_joint_paths()` is the shared entry point for
 re-parameterizing an already-planned joint path under velocity and acceleration
 limits, used by planners that emit geometry without executable timing. It keeps
@@ -426,6 +396,13 @@ shorter successful rows hold their endpoint with zero derivatives and zero dt.
 `retime_to_control_grid()`. Zero-time position changes are invalid; repeated-time
 unchanged samples may represent padding/junctions. Time resampling preserves
 first-arrival offset and total duration but does not certify motion limits.
+`differentiate_positions(..., path_lengths=..., order=1|2)` ignores excluded
+padding and zeros its output. First derivatives use nonuniform central and
+one-sided endpoint slopes. Second derivatives use local quadratic curvature,
+with the nearest three valid samples at each endpoint; short or zero-time
+stencils yield zero acceleration. Units are rad/s and rad/s² for joint radians.
+Benchmark quality-row restoration uses this public function, including its
+nonuniform-time rules, rather than NeuralPlanner's private finite differences.
 
 Control-grid retiming requires zero first-arrival intervals. It rounds each
 row's duration up to the destination clock, samples uniform source-path phase,
