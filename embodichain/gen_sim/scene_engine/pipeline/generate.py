@@ -220,6 +220,7 @@ def _generate_scene_assets(
             source_image_audit=source_image_audit,
             image_generation_client=ImageFacade(services),
             image_segmentation_client=SegmentationFacade(services),
+            services=services,
         )
     finally:
         geometry_generation_client.close()  # Kill the session to avoid resource leaks.

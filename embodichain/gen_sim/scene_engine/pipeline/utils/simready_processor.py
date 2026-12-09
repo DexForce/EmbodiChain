@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 import json
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -51,6 +52,9 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.scene_layout_utils import (
 )
 from embodichain.gen_sim.services.compat import VisionClient
 from embodichain.gen_sim.services.errors import ServiceError
+
+if TYPE_CHECKING:
+    from embodichain.gen_sim.services.runtime import GenSimServices
 from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor_utils import (
     DEFAULT_NEEDED_LAYOUT,
     compute_uniform_xy_scale_for_target,
@@ -131,7 +135,12 @@ def _finite_float(value: object) -> float | None:
 
 
 class SimReadyProcessor:
-    """Create SimReady GLBs and layouts for scene objects."""
+    """Create SimReady GLBs and layouts for scene objects.
+
+    ``vlm_client`` answers the scale and pose questions of VLM transforms.
+    ``services`` resolves the ``asset_physics`` role that estimates each rigid
+    asset's mass and friction; without it, assets keep the default physics.
+    """
 
     def __init__(
         self,
@@ -143,6 +152,7 @@ class SimReadyProcessor:
         debug_output_root: str | Path | None = None,
         config: SimReadyProcessorConfig | None = None,
         vlm_client: VisionClient | None = None,
+        services: GenSimServices | None = None,
     ) -> None:
         self.scene = scene
         self.coarse_layout_by_id = coarse_layout_by_id
@@ -160,6 +170,7 @@ class SimReadyProcessor:
         self.simready_assets_layout: list[dict[str, object]] | None = None
         self.config = config if config is not None else SimReadyProcessorConfig()
         self.vlm_client = vlm_client
+        self.services = services
         if (
             self.config.use_vlm_scale
             or self.config.use_vlm_rotation
@@ -201,7 +212,7 @@ class SimReadyProcessor:
         every outcome is recorded in ``asset_physics.json`` beside the other
         SimReady debug data.
         """
-        services = getattr(self.vlm_client, "services", None)
+        services = self.services
         records: dict[str, dict[str, object]] = {}
         for asset in self.scene.assets:
             physics = asset.physics

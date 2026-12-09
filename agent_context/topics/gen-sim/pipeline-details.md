@@ -75,9 +75,10 @@
   physics as dynamic; it is distinct from the general asset-ingest pipeline. Rigid assets
   take mass and friction from the `asset_physics` inference the asset parser also uses
   (`asset_engine/parser/_physics_inference.py`), given the description and the generated
-  bounding box; the mass applies whatever mode the answer names, friction only when it
-  is given. Without a usable mass an asset keeps the light default, and
-  `debug/asset_physics.json` records each outcome.
+  bounding box; the role resolves through the `services` the generation entry point
+  passes down, never through the vision client. The mass applies whatever mode the
+  answer names, friction only when it is given. Without services or a usable mass an
+  asset keeps the light default, and `debug/asset_physics.json` records each outcome.
 - Parser capabilities should be idempotent. `ParserManager` runs the selected sequence
   and records `status.parsed` after completion; it does not skip recorded stages.
   The CLI creates a new UUID for each invocation rather than resuming by source hash.

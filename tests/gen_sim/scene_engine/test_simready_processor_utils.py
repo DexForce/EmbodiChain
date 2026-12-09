@@ -414,7 +414,13 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         coarse_root / "bottle_001.glb"
     )
 
+    # The physics role comes from the supplied service container, never from
+    # a vision client's own attribute of that name.
+    container = object()
+    vision = SimpleNamespace(services={"profile": "the client's own"})
+
     def infer(description: str, *, services: object) -> dict[str, object]:
+        assert services is container
         # The model sees the measured size beside the description.
         assert description == (
             f"{asset.description}\nMeasured size (bounding box, largest side "
@@ -468,9 +474,8 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         },
         coarse_geometry_root=coarse_root,
         simready_geometry_root=tmp_path / "simready",
-        vlm_client=(
-            None if outcome == "no_services" else SimpleNamespace(services=object())
-        ),
+        vlm_client=vision,
+        services=None if outcome == "no_services" else container,
     )
 
     processor.process_assets()
