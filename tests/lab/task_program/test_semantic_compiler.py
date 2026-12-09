@@ -2560,6 +2560,78 @@ def test_registered_lowerer_cannot_replace_owned_contracts(
         compiler.ground(workflow, 0, _context(registry))
 
 
+def test_configured_press_point_compiles_with_its_measured_stroke() -> None:
+    """A press point's own stroke reaches the press through its target.
+
+    The selected preset owns the press options, so the compiler grounds the
+    configured lowerer's goal and keeps the preset's options unchanged.
+    """
+    from embodichain.lab.sim.atomic_skills import Press, PressAffordance, PressOptions
+    from embodichain.lab.task_program.integrations.configured import (
+        _decode_registered_lowerer,
+    )
+
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["simulation.press"] = PressOptions()
+    profile = _profile(preset=_preset("safe", skill_option_templates=templates))
+    manifest = SemanticIntegrationManifest(
+        scene=SceneManifest.from_registry(registry),
+        robot_profile=profile,
+        call_catalog=builtin_semantic_call_catalog().with_descriptor(
+            SemanticCallDescriptor(
+                call_id="simulation.press",
+                spec_type=RegisteredSemanticCall,
+                target_descriptor=Press.descriptor(),
+            )
+        ),
+    )
+    engine = _engine(profile)
+    factory = _decode_registered_lowerer(
+        dict(
+            kind="press",
+            press_points=[
+                dict(
+                    object="cube",
+                    press_axis=[0, 0, -1],
+                    press_position=[0, 0, 0.01],
+                    press_distance=0.013,
+                ),
+                dict(object="table", press_axis=[0, 0, -1], press_position=[0, 0, 0]),
+            ],
+        ),
+        path="lowerer",
+    )
+    compiler = SemanticCallCompiler(
+        manifest.bind(registry, engine),
+        registered_lowerers=(
+            factory.create(
+                simulation=None,
+                robot=engine.robot,
+                scene_registry=registry,
+                engine=engine,
+            ),
+        ),
+    )
+    workflow = compiler.analyze(
+        tuple(
+            RegisteredSemanticCall(
+                call_id="simulation.press", arguments=dict(object=object_id)
+            )
+            for object_id in ("cube", "table")
+        )
+    )
+
+    for index, stroke in enumerate((0.013, None)):
+        invocation = compiler.ground(workflow, index, _context(registry)).invocation
+        affordance = invocation.goal.semantics.affordance
+        assert type(affordance) is PressAffordance
+        assert affordance.press_distance == (
+            None if stroke is None else pytest.approx(stroke)
+        )
+        assert invocation.skill_options.press_distance == PressOptions().press_distance
+
+
 def test_workflow_is_factory_owned_and_cannot_cross_compilers() -> None:
     registry, _ = _scene_registry()
     first, _ = _compiler(registry)

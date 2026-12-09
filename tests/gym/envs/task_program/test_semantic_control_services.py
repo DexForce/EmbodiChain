@@ -195,11 +195,11 @@ def test_press_lowerer_builds_an_explicit_press_point_without_a_joint():
         )
 
     bell = lower("bell")
-    # A point without its own stroke presses with the call's options.
-    assert bell.skill_options is None
     key = lower("key")
-    assert key.skill_options.press_distance == pytest.approx(0.013)
-    assert key.skill_options.approach_distance == template.approach_distance
+    # The preset owns the options; a point's own stroke rides on its target.
+    assert bell.skill_options is None and key.skill_options is None
+    assert bell.goal.semantics.affordance.press_distance is None
+    assert key.goal.semantics.affordance.press_distance == pytest.approx(0.013)
     goal = bell.goal
     assert type(goal) is PressGoal
     affordance = goal.semantics.affordance

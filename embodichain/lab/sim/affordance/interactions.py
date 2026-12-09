@@ -834,6 +834,14 @@ class PressAffordance(Affordance):
     )
     """Local contact point; inferred from articulation geometry when omitted."""
 
+    press_distance: float | None = field(default=None, kw_only=True)
+    """Stroke this part is pressed by along :attr:`press_axis`, in meters.
+
+    A part whose travel is known, such as one measured from its joint, carries
+    it here, and the press uses it in place of ``PressOptions.press_distance``.
+    When omitted, the options' distance applies.
+    """
+
     def __post_init__(self) -> None:
         if (
             not isinstance(self.press_axis, torch.Tensor)
@@ -844,6 +852,18 @@ class PressAffordance(Affordance):
         if torch.linalg.vector_norm(self.press_axis) <= 1.0e-6:
             raise ValueError("PressAffordance.press_axis must be non-zero.")
         self.press_axis = self.press_axis.clone()
+        if self.press_distance is not None:
+            if (
+                isinstance(self.press_distance, bool)
+                or not isinstance(self.press_distance, Real)
+                or not math.isfinite(self.press_distance)
+                or self.press_distance <= 0.0
+            ):
+                raise ValueError(
+                    "PressAffordance.press_distance must be a positive finite "
+                    "number or None."
+                )
+            self.press_distance = float(self.press_distance)
         if self.press_position is not None:
             self.press_position = _validate_local_point(
                 self.press_position, "PressAffordance.press_position"
