@@ -1,0 +1,239 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1176-ur10-cohort60-v13/environment.yaml
+  resolved_sha256: 6db2092a7f6883d21356de5ce30ff7d15c2fbcefb03a223c716c399e537ee5a0
+  changes:
+  - at: [max_episode_steps]
+    value: 3200
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1176-ur10/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1176-ur10-cohort60-v13/embodiment.yaml
+  resolved_sha256: 86ea41f900fe1ef8c7896e790d110a98e06cf6b6a33432133e7cdae0686c4ebc
+  changes:
+  - at: [simulation, control_parts, safe_confirmation_closed_hand]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_left_preshape]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_left_grip]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_left_loosen]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_left_open]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_preshape]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_grip]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_loosen]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_wooden_block_arm]
+    value: [right_Joint1, right_Joint2, right_Joint3, right_Joint4, right_Joint5, right_Joint6]
+  - at: [simulation, solver_cfg, right_wooden_block_arm]
+    value:
+      class_type: URSolver
+      ur_type: ur10
+      root_link_name: right_base_link
+      end_link_name: right_ee_link
+      tcp:
+      - [-0.6130489309293801, -0.7900347239948861, -0.004017856227914076, 0.009153882075706323]
+      - [0.789932902918827, -0.6128684223184363, -0.019957600335350188, -0.014421467397835385]
+      - [0.013304780065034627, -0.015408822383128922, 0.999792754034648, 0.18973220375477395]
+      - [0.0, 0.0, 0.0, 1.0]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1176_button_pad
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [left_inner_finger_pad, left_right_inner_finger_pad]
+    - articulation_uid: safe_001
+      link_name_list: [lock_button]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1176_left_handle_pad_1
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [left_inner_finger_pad]
+      - articulation_uid: safe_001
+        link_name_list: [drawer_handle]
+    - sensor_type: ContactSensor
+      uid: task1176_left_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [left_right_inner_finger_pad]
+      - articulation_uid: safe_001
+        link_name_list: [drawer_handle]
+    - sensor_type: ContactSensor
+      uid: task1176_right_handle_pad_1
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_left_inner_finger_pad]
+      - articulation_uid: safe_001
+        link_name_list: [drawer_handle]
+    - sensor_type: ContactSensor
+      uid: task1176_right_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_inner_finger_pad]
+      - articulation_uid: safe_001
+        link_name_list: [drawer_handle]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: safe_confirmation_closed_hand
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: safe_confirmation_closed_hand
+        command_preset: safe_confirmation_closed_hand
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_left_preshape
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_left_preshape
+        command_preset: drawer_left_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_left_grip
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_left_grip
+        command_preset: drawer_left_grip
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_left_loosen
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_left_loosen
+        command_preset: drawer_left_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_left_open
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_left_open
+        command_preset: drawer_left_open
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_preshape
+        command_preset: drawer_right_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_grip
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_grip
+        command_preset: drawer_right_grip
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_loosen
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_loosen
+        command_preset: drawer_right_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_open
+        command_preset: drawer_right_open
+        capabilities: [motion.joint_position]
+    - resource_id: right_wooden_block
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_wooden_block_arm
+        command_preset: right_wooden_block_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: safe_confirmation_closed_hand
+      control_part: safe_confirmation_closed_hand
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_left_preshape
+      control_part: drawer_left_preshape
+      commands:
+        park: [0.595, -0.595, 0.595, -0.595, -0.595, 0.595]
+    - preset_id: drawer_left_grip
+      control_part: drawer_left_grip
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_left_loosen
+      control_part: drawer_left_loosen
+      commands:
+        park: [0.595, -0.595, 0.595, -0.595, -0.595, 0.595]
+    - preset_id: drawer_left_open
+      control_part: drawer_left_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - preset_id: drawer_right_preshape
+      control_part: drawer_right_preshape
+      commands:
+        park: [0.46199999999999997, -0.46199999999999997, 0.46199999999999997, -0.46199999999999997, -0.46199999999999997,
+          0.46199999999999997]
+    - preset_id: drawer_right_grip
+      control_part: drawer_right_grip
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_right_loosen
+      control_part: drawer_right_loosen
+      commands:
+        park: [0.595, -0.595, 0.595, -0.595, -0.595, 0.595]
+    - preset_id: drawer_right_open
+      control_part: drawer_right_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - preset_id: right_wooden_block_postures
+      control_part: right_wooden_block_arm
+      commands:
+        park: [3.141592653589793, -2.0707963267948966, 1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 0.0]

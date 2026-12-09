@@ -8,7 +8,7 @@
 | UR10 | 71.32 s | 0.652 rad | 162.96 mm | 10.05 mm |
 | Tianji | 105.68 s | 0.558 rad | 219.50 mm | 7.73 mm |
 
-原速完整录像可见旋钮转动、拉托架、取碗到隔热垫、推回托架及合理终态。三种构型的托架都在原闭合容差内，碗底完整在垫内，并由本轮轨迹核对。原严格入口及历史结果不变，原整题严格条件仍不可用。
+原速完整录像可见旋钮转动、拉托架、取碗到隔热垫、推回托架及合理终态。三种构型的托架都在原闭合容差内，碗底完整在垫内，并由本轮轨迹核对。原严格验收判据及历史结果不变，原整题严格条件仍不可用。
 
 ## 配置要点
 
@@ -19,7 +19,7 @@
 
 ## 复跑
 
-从 [来源清单](../../sources.yaml) 取得 Task1177 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-candidate)核对 SHA-256，并在 `examples/gensim/task20/assets/task1177` 保留原路径。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1177`，用 `stock_cli/tianji/short-assets.yaml` 按原哈希准备资产和机器人。保留碰撞及 USD 依赖，不向 Git 上传资产、轨迹、标签或视频。
+从 [来源清单](../../sources.yaml) 取得 Task1177 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，并在 `examples/gensim/task20/assets/task1177` 保留原路径。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1177`，用 `stock_cli/tianji/short-assets.yaml` 按原哈希准备资产和机器人。保留碰撞及 USD 依赖，不向 Git 上传资产、轨迹、标签或视频。
 
 运行前设置独立数据、标签、日志和轨迹路径，检查 RAM、GPU 和共同准入锁；运行时整机 `MemAvailable` 不大于 2 GiB，只停止本次执行的进程树。
 
@@ -29,6 +29,7 @@ config="examples/gensim/task20/tasks/task1177/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1177
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 python -m embodichain.lab.scripts.run_task \
   --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \

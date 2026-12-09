@@ -1,0 +1,139 @@
+environment:
+  base: task20-minute-park-20261128/cases/1171-tianji-main-v6/1171-tianji-zup/environment.yaml
+  resolved_sha256: c3423f41360ad642c967378ef2107f8a10dee4e6f9de85691b2f668b6371b820
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1171-tianji/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-light-20261126/task1171/main-native/embodiment.yaml
+  resolved_sha256: 9048cddc4649b2a48d30b692eb3ee7f77918b540830bfd5ab1716d2fa928c79c
+  changes:
+  - at: [simulation, control_parts, bottle_close]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, bottle_open]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, cup_close]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, cup_open]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: bottle_pad_1
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [plastic_bottle_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [left_hand_finger_1_link]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: bottle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [plastic_bottle_001]
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [left_hand_finger_2_link]
+    - sensor_type: ContactSensor
+      uid: cup_pad_1
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [paper_cup_001]
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_1_link]
+    - sensor_type: ContactSensor
+      uid: cup_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [paper_cup_001]
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_2_link]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: bottle_free_arm
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: left_arm_postures
+    - resource_id: bottle_close
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: bottle_close
+        command_preset: bottle_close
+        capabilities: [motion.joint_position]
+    - resource_id: bottle_open
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: bottle_open
+        command_preset: bottle_open
+        capabilities: [motion.joint_position]
+    - resource_id: cup_free_arm
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: right_arm_postures
+    - resource_id: cup_close
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: cup_close
+        command_preset: cup_close
+        capabilities: [motion.joint_position]
+    - resource_id: cup_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: cup_open
+        command_preset: cup_open
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: bottle_close
+      control_part: bottle_close
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: bottle_open
+      control_part: bottle_open
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: cup_close
+      control_part: cup_close
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: cup_open
+      control_part: cup_open
+      commands:
+        park: [0.0, 0.0]

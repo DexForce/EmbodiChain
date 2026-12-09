@@ -1,0 +1,71 @@
+environment:
+  base: task20-minute-park-20261128/cases/1173-tianji-main-v3/1173-tianji-toppra-pour-zup/environment.yaml
+  resolved_sha256: 8dbab02f37909e10f5b99da9ee78789e5a87cce52eb20e3cd54fd4b257ae1e68
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1173-tianji/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-campaign-20261127/cases/1173-tianji-toppra-pour-raw/embodiment.yaml
+  resolved_sha256: 2412c49bd6a9a1ca0384b62c4b7ce395cf94b41c1cf563e0f6b98490484fa9a0
+  changes:
+  - at: [simulation, control_parts, bell_closed_hand]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: bell_touch_button_plunger
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [left_hand_finger_1_link, left_hand_finger_2_link]
+    - articulation_uid: bell_001
+      link_name_list: [button_plunger]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: bell_touch_base_and_bell
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [left_hand_finger_1_link, left_hand_finger_2_link]
+      - articulation_uid: bell_001
+        link_name_list: [base_and_bell]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: bell_closed_hand
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: bell_closed_hand
+        command_preset: bell_closed_hand
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: bell_closed_hand
+      control_part: bell_closed_hand
+      commands:
+        park: [-0.05, -0.05]

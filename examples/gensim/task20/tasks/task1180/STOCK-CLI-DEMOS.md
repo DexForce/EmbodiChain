@@ -19,7 +19,11 @@
 
 ## 复跑
 
-从[来源清单](../../sources.yaml)取得 Task1180 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-candidate)核对 SHA-256，并在 `examples/gensim/task20/assets/task1180` 保留旧布局。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1180` 与 `stock_cli/tianji/short-assets.yaml`。所需 USD 依赖及碰撞网格同源保留；仓库补丁不含资产、标签、轨迹或录像。
+从[来源清单](../../sources.yaml)取得 Task1180 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，并在 `examples/gensim/task20/assets/task1180` 保留旧布局。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1180` 与 `stock_cli/tianji/short-assets.yaml`。所需 USD 依赖及碰撞网格同源保留；仓库补丁不含资产、标签、轨迹或录像。
+
+保留下载的 `input.tar.zst` 并完成 Tianji 短路径准备。下方准备命令校验归档，将归档中的场景与机器人底稿加上 `inputs.yaml` 的本题差异，写入被 Git 忽略的输入目录。三份入口仍由标准 CLI 直接加载。
+
+对照之前的实跑时，同时保留当时核对过的碰撞网格缓存。Franka 在空缓存重建后曾停在杯垫接触支撑检查；使用原通过回执中校验过的碰撞输入后，从初态复跑完整 31 段。不放宽原支撑或终态门槛。
 
 为每个构型设置独立数据、日志和标签目录；仿真和录像使用两个窗口的共享资源准入锁和进程树监控。整机 `MemAvailable <= 2 GiB` 时仅停止本次进程树。三构型已配置固定抓姿，不需生成新标签。
 
@@ -29,6 +33,7 @@ config="examples/gensim/task20/tasks/task1180/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1180
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 python -m embodichain.lab.scripts.run_task \
   --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \

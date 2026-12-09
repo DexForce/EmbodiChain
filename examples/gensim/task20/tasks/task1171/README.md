@@ -9,9 +9,8 @@ The sample requires three seconds of native support for the upright can on
 the table before the second grasp. Its terminal checks verify three seconds
 of native support per object, in separate windows. It uses the calibrated
 release and support tolerances in `task_program/integration.franka.stock-cli.yaml`.
-This is distinct from the archived acceptance contract. The original
-`task.franka.yaml` candidate and its required original-acceptance and
-shared-window outcomes remain unchanged.
+This is distinct from the archived acceptance contract. The sample does not
+qualify its original full-task acceptance or shared-support window.
 
 ## Prepare and run
 

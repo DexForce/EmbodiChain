@@ -1,0 +1,106 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/environment.yaml
+  resolved_sha256: 1cd2106b60e3b111e9bb65dcdb6652a33d070c7c42ac6e86c0f3e9b7a8c8e0d6
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1178-tianji/diagnostics
+          use_videos: false
+  - at: [simulation, rigid_object, 4, init_pos, 2]
+    value: 0.737826210978
+  - at: [simulation, rigid_object, 4, init_local_pose, 2, 3]
+    value: 0.737826210978
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/embodiment.yaml
+  resolved_sha256: e1a9a25c892ebf628c67b93f0aa223177cb7a64fd2704b7e89f916131be6b7b0
+  changes:
+  - at: [simulation, control_parts, left_bottle_arm]
+    value: [SHOULDER_PITCH_L_J1, SHOULDER_ROLL_L_J2, ELBOW_PITCH_L_J3, ELBOW_YAW_L_J4, WRIST_PITCH_L_J5, WRIST_YAW_L_J6,
+      WRIST_ROLL_L_J7]
+  - at: [simulation, solver_cfg, left_bottle_arm]
+    value:
+      class_type: SSIKSolver
+      urdf_path: null
+      joint_names: null
+      end_link_name: left_hand_tool_link
+      root_link_name: left_arm_base
+      tcp:
+      - [-0.8191671298875649, 0.5687299935944874, 0.07423885571439959, 0.13491122579028536]
+      - [0.5687333923588194, 0.8221956986875094, -0.023163796661756535, 0.0007061931693015074]
+      - [-0.07421281377092676, 0.023247095426577196, -0.9969714292929508, -0.03845374479312324]
+      - [0.0, 0.0, 0.0, 1.0]
+      ik_nearest_weight: null
+      user_qpos_limits: null
+      backend: warp
+      geometry_mode: strict
+      axis_alignment_tolerance: 1.0e-05
+      srs_search: seed_local
+      rr_search: fixed
+      num_samples: 128
+      position_tolerance: 1.0e-05
+      rotation_tolerance: 1.0e-05
+      max_joint_step: null
+      chunk_size: 512
+      reference_artifact: null
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1178_tray_left
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [serving_tray_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [left_hand_finger_1_link, left_hand_finger_2_link]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1178_tray_right
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [serving_tray_001]
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_1_link, right_hand_finger_2_link]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: left_bottle
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_bottle_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: left_bottle_postures
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+      members: [left]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: left_bottle_postures
+      control_part: left_bottle_arm
+      commands:
+        park: [-1.5875022065801416, 1.2248796197752276, 1.0822212035745409, -2.3307274153917774, 0.5068066018093935,
+          0.8471975511965976, -1.3707963267948964]

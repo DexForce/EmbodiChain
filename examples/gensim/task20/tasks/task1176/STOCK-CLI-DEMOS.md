@@ -8,7 +8,7 @@
 | UR10 | 110.12 s | 196.00 mm | 0.16 mm | 8.00 mm |
 | Tianji | 107.00 s | 131.61 mm | 5.17 mm | 8.00 mm |
 
-三种构型的原速完整录像均可见两件物品依次入屉、完成关屉、确认键单次接触和回弹；位置由本轮轨迹核对。演示没有改动原严格入口或其历史结果，不宣称通过仍不可用的原整题严格验收。
+三种构型的原速完整录像均可见两件物品依次入屉、完成关屉、确认键单次接触和回弹；位置由本轮轨迹核对。演示不改变原严格验收判据或历史结果，不宣称通过仍不可用的原整题严格验收。
 
 ## 配置要点
 
@@ -18,7 +18,7 @@
 
 ## 复跑
 
-从 [来源清单](../../sources.yaml) 取得 Task1176 的归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-candidate)核对 SHA-256 并保留旧路径到 `examples/gensim/task20/assets/task1176`。Tianji 另按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1176`，利用 `stock_cli/tianji/short-assets.yaml` 将确切资产按归档完整性清单复制至短路径。保持 USD 相对依赖和碰撞几何，不向 Git 写入资产、标签、轨迹或视频。
+从 [来源清单](../../sources.yaml) 取得 Task1176 的归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256 并保留旧路径到 `examples/gensim/task20/assets/task1176`。Tianji 另按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1176`，利用 `stock_cli/tianji/short-assets.yaml` 将确切资产按归档完整性清单复制至短路径。保持 USD 相对依赖和碰撞几何，不向 Git 写入资产、标签、轨迹或视频。
 
 使用独立的可写数据根、日志、标签与记录路径。运行前检查整机内存、GPU 和共同准入锁；运行时整机 `MemAvailable` 不大于 2 GiB 时只停止本次执行的进程树。
 
@@ -28,6 +28,7 @@ config="examples/gensim/task20/tasks/task1176/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1176
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 python -m embodichain.lab.scripts.run_task \
   --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \

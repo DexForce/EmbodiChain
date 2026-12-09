@@ -8,7 +8,7 @@
 | UR10 | 52.12 s | 3.50 / 0.00 mm | 0.95° | 1.62 mm |
 | Tianji | 57.04 s | 3.50 / 0.00 mm | 0.58° | 0.55 mm |
 
-左手把蓝杯放到机器垫，右手按蓝键并撤离，再取同一个杯子放进服务托盘并归位。Franka 第二次取杯后托垫侧移，但仍留在机器前方，杯未翻倒。演示不声称有实际液体流动；原整题严格条件仍不可用，原入口及历史结果不变。
+左手把蓝杯放到机器垫，右手按蓝键并撤离，再取同一个杯子放进服务托盘并归位。Franka 第二次取杯后托垫侧移，但仍留在机器前方，杯未翻倒。演示不声称有实际液体流动；原整题严格条件仍不可用，不改判原验收条件和历史结果。
 
 ## 配置要点
 
@@ -29,6 +29,7 @@ config="examples/gensim/task20/tasks/task1174/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1174
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 python -m embodichain.lab.scripts.run_task \
   --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \

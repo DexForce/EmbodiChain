@@ -1,0 +1,121 @@
+environment:
+  base: task20-minute-park-20261128/cases/1172-ur10-cohort60-v3/environment.yaml
+  resolved_sha256: 8687d8f63c3942979b7becbd8f036a1ba420042739001548efae53364a1d0074
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1172-ur10/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/1172-ur10-cohort60-v3/embodiment.yaml
+  resolved_sha256: 41766be9883bd65917f1a69ee968e29831e882b003a1942a9877976ec0002f9e
+  changes:
+  - at: [simulation, control_parts, drawer_hand_preshape]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_hand_close]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_hand_loosen]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_hand_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, sensors]
+    value: []
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: drawer_handle_pad_1
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [right_left_inner_finger_pad]
+    - articulation_uid: cabinet_001
+      link_name_list: [drawer_handle]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: drawer_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_inner_finger_pad]
+      - articulation_uid: cabinet_001
+        link_name_list: [drawer_handle]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: drawer_contact_arm
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: drawer_hand_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_preshape
+        command_preset: drawer_hand_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_close
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_close
+        command_preset: drawer_hand_close
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_loosen
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_loosen
+        command_preset: drawer_hand_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_open
+        command_preset: drawer_hand_open
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: drawer_hand_preshape
+      control_part: drawer_hand_preshape
+      commands:
+        park: [0.5599999999999999, -0.5599999999999999, 0.5599999999999999, -0.5599999999999999, -0.5599999999999999,
+          0.5599999999999999]
+    - preset_id: drawer_hand_close
+      control_part: drawer_hand_close
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_hand_loosen
+      control_part: drawer_hand_loosen
+      commands:
+        park: [0.5599999999999999, -0.5599999999999999, 0.5599999999999999, -0.5599999999999999, -0.5599999999999999,
+          0.5599999999999999]
+    - preset_id: drawer_hand_open
+      control_part: drawer_hand_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

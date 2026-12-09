@@ -17,7 +17,7 @@
 
 ## 复跑
 
-从[来源清单](../../sources.yaml)取得 Task1179 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-candidate)核对 SHA-256，在 `examples/gensim/task20/assets/task1179` 保留旧归档布局。Tianji 依[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1179` 和 `stock_cli/tianji/short-assets.yaml`；碰撞网格和 USD 依赖不替换。
+从[来源清单](../../sources.yaml)取得 Task1179 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，在 `examples/gensim/task20/assets/task1179` 保留旧归档布局。Tianji 依[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1179` 和 `stock_cli/tianji/short-assets.yaml`；碰撞网格和 USD 依赖不替换。
 
 设置独立数据、日志和标签目录。仿真和渲染使用共享串行资源准入及进程树监控；整机 `MemAvailable <= 2 GiB` 时仅停止本次进程树。三构型使用已配置的固定抓姿，不运行标签生成。
 
@@ -27,6 +27,7 @@ config="examples/gensim/task20/tasks/task1179/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1179
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 python -m embodichain.lab.scripts.run_task \
   --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \

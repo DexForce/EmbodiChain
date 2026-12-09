@@ -1,0 +1,101 @@
+environment:
+  base: task20-minute-park-20261128/cases/1179-ur10-cohort60-v2/environment.yaml
+  resolved_sha256: b9f554cac9f8b50eb2b2e97fec0c36d29d5a0e185bba4016f22dba696002954c
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1179-ur10/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/1179-ur10-cohort60-v2/embodiment.yaml
+  resolved_sha256: c1d8e5228c4b283367d6456213dc7b716c4cef39a0e92eae01e3565e38259452
+  changes:
+  - at: [simulation, control_parts, right_bowl_arm]
+    value: [right_Joint1, right_Joint2, right_Joint3, right_Joint4, right_Joint5, right_Joint6]
+  - at: [simulation, control_parts, left_cup_arm]
+    value: [left_Joint1, left_Joint2, left_Joint3, left_Joint4, left_Joint5, left_Joint6]
+  - at: [simulation, solver_cfg, right_bowl_arm]
+    value:
+      class_type: URSolver
+      ur_type: ur10
+      root_link_name: right_base_link
+      end_link_name: right_ee_link
+      tcp:
+      - [-0.9975737963861327, 0.06892583025260463, -0.009785228037616804, 0.002896696037969498]
+      - [-0.068914884946161, -0.9976214868426626, -0.0014517653710685462, -0.0013896339954798187]
+      - [-0.009862017877514664, -0.000773895228294461, 0.9999510696476902, 0.17925133548845495]
+      - [0.0, 0.0, 0.0, 1.0]
+  - at: [simulation, solver_cfg, left_cup_arm]
+    value:
+      class_type: URSolver
+      ur_type: ur10
+      root_link_name: left_base_link
+      end_link_name: left_ee_link
+      tcp:
+      - [-0.9994619354409165, -0.03265895437263593, -0.003038470665217542, 0.0038000567275685826]
+      - [0.03267308478569835, -0.9994549315240371, -0.0047232809432889095, -0.002393079895385146]
+      - [-0.0028825570738267806, -0.004820015722874241, 0.9999842290322124, 0.20061545681070803]
+      - [0.0, 0.0, 0.0, 1.0]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1179_kettle_hold
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [kettle_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_bowl
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_bowl_arm
+        command_preset: right_bowl_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+    - resource_id: left_cup
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_cup_arm
+        command_preset: left_cup_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+      members: [left]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_bowl_postures
+      control_part: right_bowl_arm
+      commands:
+        park: [3.141592653589793, -1.5707963267948966, 1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 0.0]
+    - preset_id: left_cup_postures
+      control_part: left_cup_arm
+      commands:
+        park: [3.141592653589793, -1.5707963267948966, 1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 0.0]

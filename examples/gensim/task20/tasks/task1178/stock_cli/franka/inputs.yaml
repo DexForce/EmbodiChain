@@ -1,0 +1,84 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v6/environment.yaml
+  resolved_sha256: 8344a477191f6f0013d2880e3165bdacf3386c61354c5fb2197248291066ec09
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1178-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/embodiment.yaml
+  resolved_sha256: f30e5c12f9168fbf46d6f36864a8c0ad8d016516edd21a10219eaf547359adbe
+  changes:
+  - at: [simulation, control_parts, left_bottle_arm]
+    value: [left_fr3_joint1, left_fr3_joint2, left_fr3_joint3, left_fr3_joint4, left_fr3_joint5, left_fr3_joint6, left_fr3_joint7]
+  - at: [simulation, solver_cfg, left_bottle_arm]
+    value:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: left_fr3_link8
+      root_link_name: left_base
+      tcp:
+      - [0.5633554274006818, -0.8250598700655468, 0.04366775956720095, -0.002318643016376037]
+      - [0.8182277087399119, 0.5644609315349983, 0.1090287733622489, -0.00016807768059439723]
+      - [-0.11460400982701158, -0.025691780359985587, 0.9930789763928674, 0.37389033460617066]
+      - [0.0, 0.0, 0.0, 1.0]
+      num_samples: 15
+      pos_eps: 0.005
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1178_tray_left
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [serving_tray_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [left_inner_finger_pad, left_right_inner_finger_pad]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1178_tray_right
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [serving_tray_001]
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: left_bottle
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_bottle_arm
+        command_preset: left_bottle_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+      members: [left]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: left_bottle_postures
+      control_part: left_bottle_arm
+      commands:
+        park: [0.0, -0.569, 0.0, -2.81, 0.0, 3.037, 0.0]

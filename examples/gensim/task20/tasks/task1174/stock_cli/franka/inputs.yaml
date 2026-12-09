@@ -1,0 +1,82 @@
+environment:
+  base: task20-minute-park-20261128/cases/1174-franka-cohort60-v2/1174-franka-zup/environment.yaml
+  resolved_sha256: dd4f0aaf263c50cecab260d7648d6794a7456c7c6a34560117cd6a4a7d99c9a0
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1174-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/1174-franka-cohort60-v2/embodiment.yaml
+  resolved_sha256: d3b8a2842c76383c7745e9288982cac627cb04a9d9bf132aac4546f1363be02f
+  changes:
+  - at: [simulation, control_parts, brew_closed_hand]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_cup_open_hand]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: brew_touch_brew_button
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+    - articulation_uid: coffee_machine_001
+      link_name_list: [brew_button]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: brew_touch_housing
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+      - articulation_uid: coffee_machine_001
+        link_name_list: [housing]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: brew_closed_hand
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: brew_closed_hand
+        command_preset: brew_closed_hand
+        capabilities: [motion.joint_position]
+    - resource_id: right_cup_open_hand
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_cup_open_hand
+        command_preset: right_cup_open_hand
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: brew_closed_hand
+      control_part: brew_closed_hand
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: right_cup_open_hand
+      control_part: right_cup_open_hand
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

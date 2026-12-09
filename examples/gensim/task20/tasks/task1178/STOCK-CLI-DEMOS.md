@@ -8,7 +8,7 @@
 | UR10 | 125.44 s | 58.47 mm | 365.95 mm | 137 / 138 |
 | Tianji | 176.24 s | 62.45 mm | 355.24 mm | 125 / 125 |
 
-离台帧指托盘比起始至少高 20 mm 的帧。完整原速录像看得到两个取放和真实双臂搬运，且三件物品的原单件支持检查在归位后通过。原共用严格支撑窗和原整题严格条件仍不可用；原严格入口与历史结果不改。没有把视频变速来匹配旧演示。
+离台帧指托盘比起始至少高 20 mm 的帧。完整原速录像看得到两个取放和真实双臂搬运，且三件物品的原单件支持检查在归位后通过。原共用严格支撑窗和原整题严格条件仍不可用；原严格验收判据与历史结果不改。没有把视频变速来匹配旧演示。
 
 ## 配置要点
 
@@ -19,7 +19,7 @@
 
 ## 复跑
 
-从 [来源清单](../../sources.yaml) 取得 Task1178 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-candidate)核对 SHA-256，并在 `examples/gensim/task20/assets/task1178` 保留旧目录。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1178` 与 `stock_cli/tianji/short-assets.yaml`。所需 USD 依赖和碰撞网格同源保留，不向 Git 写入资产、标签、轨迹或录像。
+从 [来源清单](../../sources.yaml) 取得 Task1178 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，并在 `examples/gensim/task20/assets/task1178` 保留旧目录。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1178` 与 `stock_cli/tianji/short-assets.yaml`。所需 USD 依赖和碰撞网格同源保留，不向 Git 写入资产、标签、轨迹或录像。
 
 设置独立数据、日志和标签目录。标签生成、仿真和渲染都需共享资源准入及进程树监控，整机 `MemAvailable` 不大于 2 GiB 时只停止自己的进程树。
 
@@ -29,6 +29,7 @@ config="examples/gensim/task20/tasks/task1178/task.${robot}.stock-cli.yaml"
 root="$(mktemp -d)"
 export EMBODICHAIN_DATA_ROOT="$root/data"
 mkdir -p "$root/labels"
+python examples/gensim/task20/prepare_stock_cli.py 1178
 python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
 # Franka / UR10 为相同的盘体与夹爪接口准备标准标签；Tianji 的配置已含定标配对。
 if [ "$robot" != tianji ]; then
