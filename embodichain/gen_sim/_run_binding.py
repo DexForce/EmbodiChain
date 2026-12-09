@@ -1099,12 +1099,14 @@ def _clear_landing_xy(
     vertices: Any,
     preferred: Any,
     occupied: list[tuple[float, float, float]],
+    within: Any = None,
 ) -> tuple[float, float, bool]:
     """Return the point over a reference top nearest ``preferred`` clear of landings.
 
     All values are in the reference frame. An object landing at a clear point
     keeps its footprint radius, plus that of each earlier landing, from every
-    earlier landing centre; the point stays over the reference's planar hull.
+    earlier landing centre; the point stays over the reference's planar hull,
+    and over the part of it in ``within`` when that region reaches the hull.
     ``preferred`` itself is returned when it is already clear. When no point
     over the reference is clear, the point that overlaps earlier landings
     least is returned instead.
@@ -1134,6 +1136,8 @@ def _clear_landing_xy(
     if clearance(x, y) >= 0.0:
         return x, y, True
     hull = MultiPoint(np.asarray(reference.vertices)[:, :2]).convex_hull
+    if within is not None and not hull.intersection(within).is_empty:
+        hull = hull.intersection(within)
     # Buffer polygons inscribe circles; expand so no arc loses clearance.
     taken = unary_union(
         [
@@ -1192,7 +1196,8 @@ def _placement(
             default it keeps its scene orientation.
         preferred_xy: World XY where the object's footprint centre should
             land, replacing the robot-side preference.
-        region: Planar world region the footprint centre must land in.
+        region: Planar world region the footprint centre must land in; the
+            free landing is chosen inside it.
         closest_landing: When given, a reference without a measured landing
             region that holds the object does not reject the placement: the
             object is set down over the reference top at the preferred point,
@@ -1205,8 +1210,8 @@ def _placement(
 
     Raises:
         ValueError: If the reference is not level, has no measured landing
-            region (without ``closest_landing``), or the free landing falls
-            outside ``region``.
+            region (without ``closest_landing``), or has no free landing in
+            ``region``.
     """
     import numpy as np
     from scipy.spatial.transform import Rotation
@@ -1249,8 +1254,23 @@ def _placement(
         low, high = ref.bounds
         inset = np.minimum(0.15, 0.25 * (high - low)[:2])
         preferred[:2] = np.clip(local[:2], low[:2] + inset, high[:2] - inset)
+    landing_region = None
+    if region is not None:
+        from shapely.affinity import affine_transform
+
+        # The footprint centre must land in the world region: map the region
+        # to where the object origin may land in the reference frame, so the
+        # landing is chosen inside it rather than only checked afterwards.
+        inverse = np.linalg.inv(reference_rotation[:2, :2])
+        offset = (
+            -inverse @ np.asarray(reference_entry["init_pos"], dtype=float)[:2]
+            - footprint_center
+        )
+        landing_region = affine_transform(region, [*inverse[0], *inverse[1], *offset])
     try:
-        landing = select_container_landing(ref, vertices, preferred, occupied=occupied)
+        landing = select_container_landing(
+            ref, vertices, preferred, occupied=occupied, within=landing_region
+        )
         failure = "it has no measured planar landing region"
     except ValueError as error:
         if closest_landing is None:
@@ -1265,7 +1285,9 @@ def _placement(
         # reference top, as on a support smaller than the object or one
         # without a planar top, or over the nearest point of the top clear of
         # earlier landings, or else where it overlaps them least.
-        *point, clear = _clear_landing_xy(ref, vertices, preferred[:2], occupied)
+        *point, clear = _clear_landing_xy(
+            ref, vertices, preferred[:2], occupied, landing_region
+        )
         high = ref.bounds[1]
         landing = np.array([*point, high[2] - vertices[:, 2].min()], dtype=float)
         closest_landing.append(

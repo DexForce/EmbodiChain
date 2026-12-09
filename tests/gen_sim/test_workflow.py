@@ -3150,6 +3150,50 @@ def test_closest_landing_keeps_clear_of_earlier_landings(tmp_path: Path) -> None
     assert len(notes) == 2
 
 
+def test_region_landing_is_chosen_inside_the_region(tmp_path: Path) -> None:
+    """A second cube for the left strip lands beside the first, not past it.
+
+    The table spans world Y in [-0.3, 0.3]; the region keeps Y <= -0.1. The
+    first cube lands at (0.45, -0.14). The free point nearest the preferred
+    (0.45, -0.12) lies across the region boundary, but free space remains
+    inside the region.
+    """
+    from shapely.geometry import box
+
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    scene = json.loads((export / "scene_config.json").read_text())
+    entries = {
+        entry["uid"]: entry for entry in (*scene["background"], *scene["rigid_object"])
+    }
+    region = box(0.15, -0.3, 0.75, -0.1)
+    occupied: list[tuple[float, float, float]] = []
+    for uid, preferred in (("cube_a", (0.45, -0.14)), ("cube_b", (0.45, -0.12))):
+        _placement(
+            entries[uid],
+            entries["table"],
+            export,
+            occupied,
+            preferred_xy=preferred,
+            region=region,
+        )
+
+    (a_x, a_y, a_radius), (b_x, b_y, b_radius) = occupied
+    # Landings are in the table frame, centred at (0.45, 0).
+    assert (a_x + 0.45, a_y) == pytest.approx((0.45, -0.14), abs=1e-6)
+    assert b_y <= -0.1 + 1e-6
+    assert math.hypot(b_x - a_x, b_y - a_y) >= a_radius + b_radius
+
+
 def test_closest_landing_without_room_overlaps_earlier_landings_least(
     tmp_path: Path,
 ) -> None:
