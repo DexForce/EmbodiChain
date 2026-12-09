@@ -174,20 +174,15 @@ workflow, panel behavior, and option reference.
 
 ## Deformable objects
 
-Cloth and soft bodies require dynamic vertex updates and are intentionally
-sampled independently from rigid-body poses:
+Cloth and tetrahedral soft bodies use the live DexSim render vertices and
+triangle topology. Viser rebuilds the browser mesh when a new vertex sample
+arrives, at up to `soft_body_fps`.
 
-- **Cloth** uses the physical cloth vertices and a welded mapping of the source
-  render triangles. Its browser topology matches the simulated surface.
-- **Soft bodies** expose live DexSim collision vertices, but
-  DexSim does not expose the collision triangle connectivity. EmbodiChain
-  therefore visualizes a stable convex-hull surface over those vertices. The
-  preview follows deformation but omits concave render-mesh details.
-
-Viser mesh handles do not support in-place vertex replacement. A deformable
-mesh is therefore recreated only when a low-frequency vertex sample is due.
-The default `soft_body_fps=5.0` is a deliberate performance tradeoff; reduce it
-for large deformable meshes or multiple visible environments.
+{doc}`DexUni material-point volumes <../sim_manager/physics/newton/dexuni_mpm>`
+appear as world-space point clouds in the **Overlays** panel. Viser samples
+particles from the selected environments with `scene_fps` and applies
+`point_cloud_max_points` per overlay before copying the sample to CPU.
+Reduce the point limit or show fewer environments to lower upload cost.
 
 ## Cameras and browser controls
 

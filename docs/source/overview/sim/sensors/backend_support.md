@@ -35,9 +35,10 @@ is unavailable on that backend or solver path.
 
 On CPU, the `default` backend reports the magnitude of the total impulse.
 A normal force requires a valid normal impulse. CPU MuJoCo does not supply
-device contact buffers. DexUni can report both force-bearing and geometry-only
-rows in the same scene. Check `contact_capabilities`, component validity flags,
-and report completeness before consuming forces. See {doc}`contact_sensor`
+device contact buffers. DexUni's MuJoCo/VBD path can report both force-bearing
+and geometry-only rows in a scene. For MJMPM, use material-point state as
+evidence. Check `contact_capabilities`, component validity flags, and report
+completeness before consuming forces. See {doc}`contact_sensor`
 for field semantics and {doc}`../sim_manager/physics/newton/runtime_qualification`
 for Newton solver and device combinations.
 

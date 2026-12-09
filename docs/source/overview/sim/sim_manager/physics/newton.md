@@ -9,7 +9,7 @@ EmbodiChain's shared scene, object, sensor, and stepping APIs. Select it with
 configuration.
 
 ```{important}
-For scenes that combine an articulated robot with cloth or a volume soft body,
+For scenes that combine an articulated robot with cloth or a volume deformable,
 start with **DexUni**. It is the DexSim coupled solver configuration for this
 mixed scene class and is the main Newton path documented by EmbodiChain.
 ```
@@ -17,9 +17,13 @@ mixed scene class and is the main Newton path documented by EmbodiChain.
 ## DexSim Unified Coupled Solver For Embodied AI
 
 DexUni is the default Newton solver configuration. It supports rigid scenes
-and scenes that combine articulated robots with cloth or volume soft bodies.
+and scenes that combine articulated robots with cloth, tetrahedral soft bodies,
+or material points.
 Leave `solver_cfg` unset to retain its defaults, or select
 `solver_type="dexuni"` explicitly.
+
+This configuration sets VBD iterations for a cloth or tetrahedral-soft-body
+scene. Use `particle_options` to configure {doc}`newton/dexuni_mpm`.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
@@ -50,21 +54,24 @@ limitations are documented in {doc}`newton/dexuni`.
 Leaving `solver_cfg=None` preserves DexSim's `DexUniSolverCfg`. DexUni resolves
 ownership and its internal execution path when {meth}`SimulationManager.prepare`
 finalizes the complete Spawn scene. Unset ownership selectors retain scene-based
-partitioning, while `contact_mode="auto"` selects the native contact path.
+partitioning. The MuJoCo/VBD path uses `contact_mode="auto"` to select its
+native contact path.
 
 | Finalized scene under default ownership | Internal execution |
 | :--- | :--- |
 | Independent rigid bodies only | MuJoCo branch |
 | Articulations with no VBD-owned dynamic bodies or deformables | MuJoCo branch for dynamic joints |
-| Deformables with no MuJoCo-owned joints | VBD branch |
-| Articulations together with VBD-owned rigid bodies or deformables | Mixed execution selected from ownership, joint mode and contact policy |
+| Cloth or tetrahedral soft bodies with no MuJoCo-owned joints | VBD branch |
+| Articulations together with VBD-owned rigid bodies, cloth, or tetrahedral soft bodies | Mixed MuJoCo/VBD execution selected from ownership, joint mode and contact policy |
+| One or more material-point volumes, optionally with rigid bodies and articulations | MJMPM couples MuJoCo articulations with implicit MPM and integrates free rigid bodies in that environment |
 
 Add every initial robot and object before `prepare()` so selection sees the
 complete scene. An explicit
-`{"solver_type": "dexuni", "contact_mode": "auto"}` mapping preserves this
-automatic policy. `sim.physics.solver_type` remains `"dexuni"`; inspect
-`sim.spawn_result.get_solver_diagnostics()` after preparation for the resolved
-path. Explicit ownership selectors and kinematic control can change dispatch.
+`{"solver_type": "dexuni"}` mapping preserves this
+automatic policy. The public solver family is `sim.physics.solver_type == "dexuni"`.
+Inspect `sim.spawn_result.get_solver_diagnostics()` after preparation for the
+resolved path. For MJMPM configuration and supported scene contents, see
+{doc}`newton/dexuni_mpm`.
 
 For native solver feature comparisons, joint support, contact-material support,
 and algorithm details, use the

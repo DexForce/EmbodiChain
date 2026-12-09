@@ -22,6 +22,7 @@ feature does not imply that every asset or operation exposes it here.
 | DexUni, CUDA, pure MuJoCo path | Supported | No deformables in this branch | Geometry + impulse | Rigid scene routed internally to MuJoCo. |
 | DexUni, CUDA, mixed path | Coupled articulation/deformable stepping | Volume/surface | Per-row geometry/impulse availability | Honor native quantity-validity masks; qualify required contact pairs. |
 | DexUni, CUDA, VBD-owned contacts | Scene-dependent | Volume/surface | Geometry-only | Geometry does not establish measured force. |
+| DexUni, CUDA, MJMPM | MuJoCo articulations coupled to implicit MPM and free rigid bodies | Material-point volumes | Unavailable | Use material-point state for task evidence. See {doc}`dexuni_mpm` for scene and SDK constraints. |
 | Semi-implicit, CUDA, gradients | Not stepped by `DifferentiableEnv` | Unsupported | Unsupported | Current integration is a kinematics bridge only. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
@@ -61,7 +62,7 @@ capacity behavior.
 
 ## Deformable admission checks
 
-Volume soft bodies and surface cloth use `VolumeDeformableObjectCfg` and
+Tetrahedral soft bodies and surface cloth use `VolumeDeformableObjectCfg` and
 `SurfaceDeformableObjectCfg`. The current integration requires:
 
 - CUDA execution;
@@ -73,6 +74,11 @@ This check does not claim identical material, self-collision, articulation, or
 contact behavior across the admitted solvers. Qualify the complete scene. For a
 robot plus deformable, start with {doc}`dexuni` and account for its rigid-contact
 boundary.
+
+A volume with `model.kind: material_point` requires DexUni with MJMPM support.
+Qualify it with `get_solver_diagnostics()["dexuni_solver"] == "mjmpm"` after
+`prepare()`, then step the scene and verify that a manager reset restores the
+selected arenas and their material history.
 
 ## Collision and contact qualification
 
