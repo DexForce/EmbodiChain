@@ -188,6 +188,16 @@ class _MissingLabelKey(FileNotFoundError):
     """A key was absent from the selected source of physical labels."""
 
 
+# Why a label prepared earlier can stop matching, and how to prepare it again.
+_LABEL_KEY_NOTE = (
+    "Labels are keyed on the hand, the target mesh, and the physics and "
+    "collision shape the target is simulated with, which for an env_variants "
+    "replacement are its own; labels prepared for other values do not match. "
+    "Prepare them with 'embodichain affordance precompute-grasp-cache "
+    "--gym-config <deployment.yaml>', which prints their paths."
+)
+
+
 def _external_sources(paths: Sequence[Path]) -> tuple[dict[str, Path], set[Path]]:
     files: dict[str, Path] = {}
     directories: set[Path] = set()
@@ -235,8 +245,7 @@ def _internal_label_path(key: str) -> Path:
     path = _LABEL_CACHE_DIR / f"{key}.pt"
     if not path.is_file():
         raise _MissingLabelKey(
-            f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
-            "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
+            f"Missing prepared grasp cache {path}. {_LABEL_KEY_NOTE}"
         )
     return path
 
@@ -256,7 +265,7 @@ def _external_label_resolver(paths: Sequence[Path]) -> Callable[[str], Path]:
         if not matches:
             raise _MissingLabelKey(
                 f"No --grasp-labels file matches the requested grasp cache key {key}.pt. "
-                f"Supplied paths: {', '.join(map(str, paths))}"
+                f"Supplied paths: {', '.join(map(str, paths))}. {_LABEL_KEY_NOTE}"
             )
         if len(matches) > 1:
             raise ValueError(

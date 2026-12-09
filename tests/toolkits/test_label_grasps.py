@@ -412,6 +412,7 @@ def test_labels_follow_the_target_collision_shape_and_keep_older_labels(
         _DEFAULT_VALIDATION_COLLISION,
         _MissingLabelKey,
         _cache_key,
+        _external_label_resolver,
         _resolve_label_key,
         _validation_collision,
     )
@@ -455,6 +456,20 @@ def test_labels_follow_the_target_collision_shape_and_keep_older_labels(
         _resolve_label_key(
             key, resolve_from(set()), hand, vertices, triangles, own, None
         )
+    # A miss explains what a key covers and how to prepare matching labels.
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    with pytest.raises(_MissingLabelKey, match="env_variants replacement") as missed:
+        _resolve_label_key(
+            key,
+            _external_label_resolver([labels]),
+            hand,
+            vertices,
+            triangles,
+            own,
+            None,
+        )
+    assert "precompute-grasp-cache --gym-config" in str(missed.value)
 
 
 @pytest.mark.parametrize(

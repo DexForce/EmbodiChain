@@ -38,6 +38,9 @@ validated on its simulated collision representation when its binding supplies on
 primitives, not for compound shapes, whose parts collide separately), otherwise on the
 former 12-hull decomposition;
 labels prepared on that default still resolve through the compatible-key lookup.
+An `env_variants` replacement is validated with its own physics and collision, so
+its labels prepared with the parent's physics no longer resolve; a missing label
+names `precompute-grasp-cache`, which prepares matching ones.
 An explicit refresh regenerates each cache key once per service instance. The standalone host prepares the resolved invocation before compiling it.
 Deployment precomputation lowers matching program occurrences and reads the same
 resolved endpoints and final TCP options. Shared affordance queries delegate to
