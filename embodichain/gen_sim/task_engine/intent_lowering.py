@@ -30,6 +30,7 @@ unsupported, so a run never executes a plan whose requested steps were dropped.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -130,8 +131,12 @@ _STEP_DIRECTIONS = {
     "away": _OBSERVED_DIRECTIONS["away_from_robot"],
     **{name: _OBSERVED_DIRECTIONS[name] for name in ("left", "right", "up", "down")},
 }
-# Verbs whose motion the neighbouring call already makes.
-_ABSORBED_VERBS = frozenset({"move_gripper", "open_grippers"})
+# Verbs whose motion the neighbouring call already makes: moving a free
+# gripper is the approach or retreat of the call before or after it.
+_ABSORBED_VERBS = frozenset({"move_gripper"})
+_ABSORBED = "no separate call: the neighbouring skill owns this motion"
+# Steps that leave a hand open or closed as they found it.
+_HAND_KEEPING_VERBS = frozenset({"move_gripper", "open_grippers", "return_arms"})
 # Returning the arms parks each one; the parked posture is the embodiment's.
 _PARKED_RETURN = (
     "the arms return to the embodiment's parked posture, which need not be "
@@ -514,6 +519,38 @@ def lower_authoring_plan(
                 return False
         return False
 
+    def opens_hand(index: int, arm: str) -> bool:
+        """Whether a call next to a step leaves ``arm``'s hand open.
+
+        No call only opens a hand. The last earlier step that sets the hand
+        leaves it open when it lets go: a placement or release, the giving
+        side of a hand-over, or a joint call, which lets go of its part.
+        Otherwise the arm's next grasp opens the hand before closing it. A
+        press closes the hand and keeps it closed.
+        """
+
+        def uses(call: Mapping[str, Any]) -> bool:
+            # A step without arms takes the arm of an earlier grasp.
+            named = call["arguments"].get("arms") or ["auto"]
+            return arm == "auto" or "auto" in named or arm in named
+
+        for _, verb, call in reversed(steps[:index]):
+            if verb in _HAND_KEEPING_VERBS or not uses(call):
+                continue
+            if verb == "handover":
+                if arm == "auto" or arm in call["arguments"].get("arms", [])[:1]:
+                    return True
+            elif lets_go(verb, call) or verb in {"articulate", "turn"}:
+                return True
+            break
+        for _, verb, call in steps[index + 1 :]:
+            if verb in _HAND_KEEPING_VERBS or not uses(call):
+                continue
+            if verb == "handover":
+                return arm == "auto" or arm in call["arguments"].get("arms", [])[1:2]
+            return verb in {"pick", "grasp"}
+        return False
+
     def resources(arms: Sequence[str]) -> dict[str, str]:
         return {} if not arms or arms[0] == "auto" else {"primary": arms[0]}
 
@@ -870,10 +907,18 @@ def lower_authoring_plan(
             if effect.get("kind") == "grasped_at" and effect.get("arms")
         }
         try:
-            if verb in _ABSORBED_VERBS:
-                notes.append(
-                    "no separate call: the neighbouring skill owns this motion"
-                )
+            if verb == "open_grippers":
+                for arm in arms or ["auto"]:
+                    if not opens_hand(index, arm):
+                        hand = "the hand" if arm == "auto" else f"the {arm!r} hand"
+                        approximations.append(
+                            f"no call opens {hand} here; it stays as the last "
+                            "call left it"
+                        )
+                if not approximations:
+                    notes.append(_ABSORBED)
+            elif verb in _ABSORBED_VERBS:
+                notes.append(_ABSORBED)
             elif verb == "return_arms":
                 named = [arm for arm in arms if arm != "auto"]
                 parked = named or (
@@ -1465,6 +1510,23 @@ def lower_authoring_plan(
         if missing is not None:
             row["missing"] = missing
         report.append(row)
+
+    # The relative-place lowerer selects a route by object, reference and
+    # relation; placements that repeat all three also name their stage.
+    relative = [
+        node
+        for node in nodes
+        if node["call"].get("call_id") == "simulation.place_relative"
+    ]
+
+    def selector(node: Mapping[str, Any]) -> tuple[str, str, str]:
+        arguments = node["call"]["arguments"]
+        return arguments["object"], arguments["reference"], arguments["relation"]
+
+    repeated = Counter(map(selector, relative))
+    for node in relative:
+        if repeated[selector(node)] > 1:
+            node["call"]["arguments"]["stage_id"] = node["task_instance_id"]
 
     used = {
         value[name]

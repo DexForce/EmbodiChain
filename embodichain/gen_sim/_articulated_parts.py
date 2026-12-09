@@ -643,6 +643,7 @@ def _link_placement(
     export: Path,
     link: str,
     occupied: list[tuple[float, float, float]],
+    rotation: Any = None,
 ) -> tuple[list[float], dict[str, list[float]]]:
     """Return an object's target inside one link of an articulated asset.
 
@@ -657,6 +658,8 @@ def _link_placement(
         export: Scene export directory.
         link: Native name of the receiving link.
         occupied: Landings already taken in this link.
+        rotation: World orientation an earlier call turned the object to; by
+            default it keeps its scene orientation.
 
     Returns:
         The flattened 4x4 object target pose in the link frame, and the
@@ -673,9 +676,13 @@ def _link_placement(
     level = np.cos(np.deg2rad(5))
     if owner_rotation[2, 2] < level or frame[2, 2] < level:
         raise ValueError("Automatic placement requires a near-level measured link")
-    source_rotation = Rotation.from_euler(
-        _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
-    ).as_matrix()
+    source_rotation = (
+        Rotation.from_euler(
+            _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
+        ).as_matrix()
+        if rotation is None
+        else np.asarray(rotation, dtype=float)
+    )
     relative_rotation = owner_rotation.T @ source_rotation
     vertices = np.asarray(_z_up_mesh(object_entry, export).vertices) @ (
         relative_rotation.T

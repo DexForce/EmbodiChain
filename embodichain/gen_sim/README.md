@@ -360,8 +360,9 @@ becomes `simulation.pour` from the held source's top opening into the
 receiver's, both measured from their meshes. `intent_lowering.json` in the run
 lists, per step, the calls it became, what they only approximate (such as
 hanging an object on a hook, set down on the hook's owner instead, a joint call
-that lets go of a part the plan keeps holding, a two-arm hold set back down, or
-a turn whose starting direction is unknown, left out) and, for a step with no
+that lets go of a part the plan keeps holding, a two-arm hold set back down, a
+hand opening that no neighbouring call makes, such as after a press, or a turn
+whose starting direction is unknown, left out) and, for a step with no
 call at all, why; such a plan stops before deployment. A placement on a support or
 inside a container keeps the region its plan states: centred on it, near its centre, a third of it along
 the view's left-right or near-far axis, beside a located point, or farther from

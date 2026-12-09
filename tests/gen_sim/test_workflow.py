@@ -3166,6 +3166,121 @@ def test_lowered_held_move_keeps_an_earlier_level_turn(
     )
 
 
+def test_lowered_repeated_relative_placements_bind_one_route_each(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Put the cube left of the block twice: each placement keeps its route."""
+    left_of_block = {
+        "effects": [_effect("relation", "cube", references=["block"], value="left_of")]
+    }
+
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "block": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube"], {}),
+            ("place", ["cube"], left_of_block),
+            ("pick", ["cube"], {}),
+            ("place", ["cube"], left_of_block),
+        ],
+        {"cube": "cube_native", "block": "block_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS,
+            ("block_native", [0.04, 0.04, 0.04], [0.50, 0.12, 0.34], "dynamic"),
+        ),
+    )
+
+    stages = [
+        item["steps"]["call"]["arguments"].get("stage_id")
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.place_relative"
+    ]
+    assert stages == ["step_02", "step_04"]
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "place_relative"
+    ]
+    assert [route["stage_id"] for route in lowerer["routes"]] == stages
+
+
+def test_lowered_drawer_placement_keeps_an_earlier_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then put it in the opened drawer: it stays flat."""
+    from scipy.spatial.transform import Rotation
+
+    from .test_articulated_parts import _write_drawer_cabinet
+
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "bar": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("grasp", ["drawer"], {"effects": [{"kind": "held", "arms": ["auto"]}]}),
+            (
+                "articulate",
+                ["drawer"],
+                {
+                    "effects": [
+                        _effect(
+                            "articulated", "drawer", mechanism="slide", value="open"
+                        )
+                    ]
+                },
+            ),
+            ("pick", ["bar"], {}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "place",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bar", references=["drawer"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"cabinet": "cabinet", "bar": "bar_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+        ),
+        articulations=(("cabinet", _write_drawer_cabinet, [0.45, 0.15, 0.32]),),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    (route,) = lowerer["routes"]
+    turned = Rotation.from_quat(route["pose"]["quaternion_xyzw"]).as_matrix()
+    assert abs(turned[2, 2]) < 0.05
+    (link,) = integration["scene_binding"]["links"]
+    (container,) = link["affordances"]
+    target = np.asarray(container["object_target_pose"]).reshape(4, 4)
+    # The level cabinet and drawer only turn about the vertical, so the bar's
+    # axes keep their height components in the drawer frame: it stays flat.
+    assert target[2, :3] == pytest.approx(turned[2], abs=1e-6)
+
+
 def test_closest_landing_keeps_clear_of_earlier_landings(tmp_path: Path) -> None:
     """Two cubes set down over a strip narrower than either do not overlap."""
     from embodichain.gen_sim._run_binding import _placement

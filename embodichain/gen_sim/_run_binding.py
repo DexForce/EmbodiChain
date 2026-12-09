@@ -2408,6 +2408,7 @@ def _bind_deployment(
                 export,
                 link["native_link_name"],
                 occupied.setdefault(part, []),
+                rotation=held_rotations.get(subject),
             )
             held_poses.pop(subject, None)
             affordance = f"gensim_destination_{node['id']}"

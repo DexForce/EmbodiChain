@@ -728,3 +728,38 @@ def test_returning_the_arms_parks_each_arm_with_a_parked_posture(
     assert "parked posture" in row["approximations"][-1]
     if park_arms:
         assert "'right' arm has no parked posture" in row["approximations"][0]
+
+
+def test_opening_a_hand_is_absorbed_only_where_a_neighbouring_call_opens_it() -> None:
+    """A press closes the hand; a placement or the next grasp opens it."""
+    pressed = {"kind": "actuated", "subjects": ["button"], "value": "pressed"}
+    document, graph = _plan(
+        {
+            "bell": ("object", None),
+            "button": ("object", "bell"),
+            "cup": ("object", None),
+            "table": ("surface", None),
+        },
+        ["bell", "cup", "table"],
+        [
+            ("press", ["button"], ["right"], [pressed], {"direction": "down"}),
+            ("open_grippers", [], ["right"], []),
+            ("open_grippers", [], ["left"], []),
+            ("pick", ["cup"], ["left"], []),
+            ("place", ["cup"], ["left"], [_relation("cup", "on", "table")]),
+            ("move_gripper", [], ["left"], []),
+            ("open_grippers", [], ["left"], []),
+        ],
+        articulated=("bell",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    after_press, before_pick, after_place = (lowered.report[i] for i in (1, 2, 6))
+    # Nothing opens the hand the press closed, and the report says so.
+    assert after_press["status"] == "approximated"
+    assert after_press["approximations"] == [
+        "no call opens the 'right' hand here; it stays as the last call left it"
+    ]
+    # The pick opens the hand before it grasps; the placement lets go.
+    assert before_pick["status"] == after_place["status"] == "absorbed"
