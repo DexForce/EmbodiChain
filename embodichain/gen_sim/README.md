@@ -309,7 +309,15 @@ configuration. `binding.collision_world: true` (off by default) declares the
 table and every scene object the plan does not use as static planner obstacles,
 so a collision-aware planner such as cuRobo avoids them. Objects that a call
 grasps or places against stay out of the planner world, because they move or
-are touched during that call.
+are touched during that call. Two further options need `collision_world`.
+`binding.reference_obstacles: true` keeps a plan object as a static obstacle when
+every call names it only as the reference of a side placement (`left_of`,
+`right_of`, ...), so the hand does not press on an object it never touches.
+`binding.used_object_obstacles: true` declares the plan's other rigid objects as
+dynamic obstacles whose poses are updated for every plan; each call leaves out the
+objects it holds or refers to. It requires the execution policy's
+`motion.exclude_touched_obstacles`, otherwise every call would plan around the
+objects it handles.
 `binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one
