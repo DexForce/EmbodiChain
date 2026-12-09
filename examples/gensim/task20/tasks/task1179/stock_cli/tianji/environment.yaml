@@ -1,0 +1,538 @@
+max_episodes: 1
+max_episode_steps: 30000
+num_envs: 1
+arena_space: 2.5
+physics: default
+physics_config:
+  enable_ccd: true
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_objects_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: kettle_001
+        - uid: rubiks_cube_001
+        - uid: cup_001
+        - uid: cube_001
+        - uid: ball_001
+        - uid: bowl_001
+        - uid: service_tray_001
+        min_steps: 10
+        max_steps: 600
+        check_interval_steps: 2
+        required_stable_checks: 3
+        timeout_behavior: raise
+  dataset:
+    stock_cli_diagnostics:
+      func: LeRobotRecorder
+      mode: save
+      save_failed_episodes: true
+      params:
+        save_path: examples/gensim/task20/runs/task1179-tianji/diagnostics
+        use_videos: false
+environment_id: task1179_tianji_cohort60
+simulation:
+  light:
+    direct:
+    - uid: main_light
+      color:
+      - 0.6
+      - 0.6
+      - 0.6
+      intensity: 30.0
+      init_pos:
+      - 0.5
+      - 0.0
+      - 3.0
+  background:
+  - uid: table
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/0/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: triangle_mesh
+    init_pos:
+    - 0.68
+    - 0.0
+    - 0.0
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: static
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.68
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - 0.0
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object:
+  - uid: kettle_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/1/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.3
+    - -0.24
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.3
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - -0.24
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: rubiks_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/2/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.43658227697233376
+    - -0.7238005238161547
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - -127.50246754098234
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - -0.6087955955660219
+      - 0.7933271222008059
+      - 0.0
+      - 0.43658227697233376
+    - - -0.7933271222008059
+      - -0.608795595566022
+      - 0.0
+      - -0.7238005238161547
+    - - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: cup_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/3/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.25
+    - 0.42
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        sleep_threshold: 0.0
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.25
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - 0.42
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/4/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.33319113594510313
+    - -0.4175360453098915
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - -112.46834958506078
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - -0.38217301929972697
+      - 0.9240907873793192
+      - 0.0
+      - 0.33319113594510313
+    - - -0.9240907873793192
+      - -0.38217301929972697
+      - 0.0
+      - -0.4175360453098915
+    - - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: ball_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/5/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.3672704045576902
+    - 0.7688441286021734
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - -7.951784132902143
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 0.9903848358228021
+      - 0.13833971581668494
+      - 0.0
+      - 0.3672704045576902
+    - - -0.13833971581668494
+      - 0.990384835822802
+      - 0.0
+      - 0.7688441286021734
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: bowl_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/6/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.6
+    - -0.26
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.6
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - -0.26
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: service_tray_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/7/a-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.55
+    - 0.13
+    - 0.756514737411
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.55
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - 0.13
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.756514737411
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object_group: []
+  articulation:
+  - uid: bell_001
+    fpath: ../../../../assets/stock_cli_inputs/task1179-tianji/8/asset.usdc
+    init_pos:
+    - 1.03
+    - -0.192745725608
+    - 0.756632361444
+    init_rot:
+    - -0.066472964861
+    - 0.197312593773
+    - -179.997920148096
+    body_scale:
+    - 0.789474225839
+    - 0.789474225839
+    - 0.789474225839
+    center_xy:
+    - 0.1927402300857839
+    - 1.0300163125000128
+    asset_physics_mode: overlay
+    init_local_pose:
+    - - -0.9999940696247673
+      - 3.630004842039468e-05
+      - 0.003443747610157226
+      - 1.03
+    - - -3.23049002414419e-05
+      - -0.9999993264866021
+      - 0.0011601649606318566
+      - -0.192745725608
+    - - 0.0034437874047913175
+      - 0.0011600468304953054
+      - 0.9999933972880329
+      - 0.756632361444
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    root_props:
+      fixed_base: true
+    build_pk_chain: false
+render_cfg:
+  renderer: no-render
+demo_max_attempts: 1

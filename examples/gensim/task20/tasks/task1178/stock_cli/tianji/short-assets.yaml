@@ -1,0 +1,13 @@
+robot_directory: task20-minute-park-20261128/cohort60/asset-source-1178-tianji-robot/tianji/task1178/bundle/dependencies/00_TianjiMarvin
+scene_files:
+  0/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/9fd822a3f30207a6b79829ab39e8206f7771e56c30a9b4389b461d2e5a3503ba-zup.glb
+  1/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/ed0db8606d339ba85312ac30e35445c38fe4b016a69952e7ad4aee65cd5dadfd-zup.glb
+  2/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/43c73d036e3223326646949fc455b37ffedd7bdf79eb2f68617a3c011bc89296-zup.glb
+  3/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/5daf7feab18cdda44978befd5228505e472644a33e08e547a261b0988b6b52fe-zup.glb
+  4/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/9d4c2366cd2d2bb65b52f8241c1987ca78090f551660a4355950c9e344388022-zup.glb
+  5/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/ba159d0f8b3126f6616692e86fe69591c7962f9d714dde3c6fd04171532d3b10-zup.glb
+  6/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/403a550e6911c2f45955070d2f82d2f052762f6445cde4fd3b6d7b68a4db8c78-zup.glb
+  7/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/f61ffef4b85520723cfc68e1dbc3f8f6223c9ec33b146728d328da86bee81b7e-zup.glb
+  8/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/0bd2937f7833248ca1648532efd01863fb437e67b60e20fe1bcef8d52eaae955-zup.glb
+  9/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/native-meshes/dc2d6049f5aea6987f41570a371a2004519afe47acd1eb15e45a708f75368291-zup.glb
+  10/asset.usdc: task20-minute-park-20261128/cohort60/asset-source-1178-tianji/tianji/task1178/bundle/source_scene/articulated_assets/service_bell_001/service_bell_001.usdc

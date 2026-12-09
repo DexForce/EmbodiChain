@@ -1,0 +1,13 @@
+id: GenSimTask1180Ur10TerminalClearanceStockCli-v0
+seed: 0
+environment:
+  component: stock_cli/ur10/environment.yaml
+embodiment:
+  component: stock_cli/ur10/embodiment.yaml
+task_program:
+  program: stock_cli/ur10/program.yaml
+  integration: stock_cli/ur10/integration.yaml
+  execution_policy: stock_cli/ur10/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

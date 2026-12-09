@@ -1,0 +1,32 @@
+policy_id: task1179_tianji_cohort60_verified
+preset_id: trajectory_verified
+requires:
+  embodiment_contract: dual_arm_parallel_gripper
+motion:
+  strategy: ik_interp
+  sample_count: 48
+  dynamic_collision_mode: auto
+  ik_seed_mode: sequential
+  velocity_limit: 1.8
+  acceleration_limit: 3.2
+  require_final_velocity: false
+tracking:
+  kind: joint_position
+  in_flight_max_abs_error: 0.8
+  terminal_max_abs_error: 0.25
+  terminal_settle_timeout: 3.0
+  consecutive_violations: 3
+  consecutive_acceptances: 5
+  grace_period: 0.2
+recovery:
+  max_replans: 0
+  goal_translation_threshold: 0.05
+  goal_rotation_threshold: 3.2
+  max_skill_retries: 0
+workflow_recovery:
+  max_recovery_attempts: 0
+runner:
+  minimum_cycle_time: 0.04
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: verified
