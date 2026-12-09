@@ -15,7 +15,7 @@ camera recorder.
 | 07: Mixer operating | [YAML](tasks/task07/task.franka.stock-cli.yaml) | [YAML](tasks/task07/task.tianji.stock-cli.yaml) | [Task07](tasks/task07/README.md) |
 | 08: Item assembly | [YAML](tasks/task08/task.franka.stock-cli.yaml) | [YAML](tasks/task08/task.tianji.stock-cli.yaml) | [Task08](tasks/task08/README.md) |
 | 09: Dry articulated-tool manipulation | [YAML](tasks/task09/task.franka.stock-cli.yaml) | [YAML](tasks/task09/task.tianji.stock-cli.yaml) | [Task09](tasks/task09/README.md) |
-| 10: Inert model and rack loading | [YAML](tasks/task10/task.franka.stock-cli.yaml) | Not yet validated | [Task10](tasks/task10/README.md) |
+| 10: Inert model and rack loading | [YAML](tasks/task10/task.franka.stock-cli.yaml) | [YAML](tasks/task10/task.tianji.stock-cli.yaml) | [Task10](tasks/task10/README.md) |
 
 ## Frozen inputs
 

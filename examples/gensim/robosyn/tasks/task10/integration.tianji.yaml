@@ -1,0 +1,110 @@
+integration_id: robosyn_sample_loading_tianji
+program_id: robosyn_sample_loading
+requires:
+  scene_contract: robosyn_sample_loading_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_sample_loading_scene
+  registry_id: robosyn_sample_loading_registry
+  rigid_objects:
+  - entity_id: test_tube
+    simulation_uid: cube
+    dynamics: dynamic
+    semantic_type: test_tube
+    affordances:
+    - entity_id: test_tube_grasp
+      kind: antipodal_grasp
+  - entity_id: rack
+    simulation_uid: rack
+    dynamics: static
+    semantic_type: container
+    affordances:
+    - entity_id: inside__rack__test_tube
+      kind: container
+      native_name: central_aperture
+      object_target_pose:
+        position:
+        - 0.009121212121212113
+        - 0.009121212121212113
+        - 0.03987564937938657
+        rotation_matrix:
+        - - 6.123233995736766e-17
+          - 1.0
+          - 0.0
+        - - -1.0
+          - 6.123233995736766e-17
+          - 0.0
+        - - 0.0
+          - 0.0
+          - 1.0
+profile:
+  defaults: {}
+  grounding_providers: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_rotation_threshold: 0.42
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.066
+      lift_height: 0.072
+      hand_interp_steps: 11
+      grasp_settle_steps: 9
+      grasp_commit_fraction: 0.84
+      fixed_object_to_eef:
+        position:
+        - -0.04892303785421993
+        - 0.0
+        - -0.008236823466647948
+        rotation_matrix:
+        - - 0.0
+          - 0.0
+          - 1.0
+        - - -1.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - -1.0
+          - 0.0
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: false
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  settle_presets:
+    tube_still:
+      min_steps: 16
+      max_steps: 70
+      check_interval_steps: 1
+      required_stable_checks: 8
+      measurement: pose_delta
+      linear_velocity_threshold: 0.018
+      angular_velocity_threshold: 0.3
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: test_tube
+      target_id: exchange_datum
+      pose:
+        kind: pose
+        position:
+        - 0.6
+        - 0
+        - 1.055
+        quaternion_xyzw:
+        - 0
+        - 0.7071067811865475
+        - 0
+        - 0.7071067811865476
