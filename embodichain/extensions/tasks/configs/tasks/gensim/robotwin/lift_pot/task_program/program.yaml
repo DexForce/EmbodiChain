@@ -1,0 +1,45 @@
+program_id: robotwin_lift_pot
+instruction: There is a grey pot with a lid in the middle of the table, with one handle on its left side and one
+  handle on its right side. Use both arms together to grasp the pot by its two handles at the same time, lift it
+  above the table keeping it level, carry it about 6 cm farther away from the robot and set it down on the table
+  again, upright. Then open both grippers and pull both hands back from the handles, the left hand first and then
+  the right hand.
+targets: {}
+program:
+  segment: both_arms_lift_move_and_set_down_pot
+  steps:
+  - registered:
+      call_id: simulation.coordinated_transport
+      arguments:
+        object: grey_pot
+        target: table
+      resources:
+        left: left
+        right: right
+  - registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: left_hand_clear_of_handle
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: right_hand_clear_of_handle
+      resources:
+        primary: right
+  validators:
+  - condition:
+      ref: grey_pot_lifted
+  - condition:
+      ref: both_hands_open
+  - condition:
+      ref: both_hands_clear_of_pot
+  - object_relative_position:
+      object: grey_pot
+      reference: table
+      position_offset: [-0.02, 0.016, 0.064]
+      position_tolerance: [0.03, 0.03, 0.01]
+  - object_upright:
+      object: grey_pot
+      maximum_tilt_degrees: 5.0

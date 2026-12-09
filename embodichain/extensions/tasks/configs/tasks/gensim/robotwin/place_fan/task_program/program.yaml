@@ -1,0 +1,32 @@
+program_id: robotwin_place_fan
+instruction: There is a white fan in the middle of the table, close to the robot, and a turquoise mat on the left
+  side of the table. Use the left arm only. Pick up the white fan and place it on the turquoise mat. Then release
+  the white fan, so that it stands on the turquoise mat at the end.
+targets: {}
+program:
+- segment: pick_fan
+  steps:
+    pick:
+      object: white_fan_001
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: white_fan_001
+      minimum_lift: 0.03
+- segment: place_fan_on_mat
+  steps:
+    place:
+      object: white_fan_001
+      'on': turquoise_mat_001
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: white_fan_001
+  validators:
+  - object_near_relative_target:
+      object: white_fan_001
+      reference: turquoise_mat_001
+      displacement: [0.0, 0.0, 0.001]
+      position_tolerance: 0.03

@@ -1,0 +1,88 @@
+integration_id: robotwin_place_burger_fries_v1
+program_id: robotwin_place_burger_fries
+requires:
+  scene_contract: robotwin_place_burger_fries
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_burger_fries
+  registry_id: robotwin_place_burger_fries
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: tray
+    simulation_uid: obj_008_tray
+    dynamics: static
+    semantic_type: tray
+    affordances:
+    - entity_id: tray_left_half
+      kind: support_surface
+      native_name: tray_left_half
+      is_default: true
+      object_target_pose: [-0.082399, -0.0005, 0.996599, -0.070293, 0.001203, 0.999999, 0.000601, 0.017748, -0.996599,
+        0.001248, -0.082398, -0.000637, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: tray_right_half
+      kind: support_surface
+      native_name: tray_right_half
+      object_target_pose: [0.996582, -0.082605, 0.00074, 0.073351, -0.000844, -0.001216, 0.999999, 0.029032, -0.082604,
+        -0.996582, -0.001282, 0.037658, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: hamburger
+    simulation_uid: obj_006_hamburg
+    dynamics: dynamic
+    semantic_type: hamburger
+    affordances:
+    - entity_id: hamburger_grasp
+      kind: antipodal_grasp
+  - entity_id: fries_box
+    simulation_uid: obj_005_french_fries
+    dynamics: dynamic
+    semantic_type: fries_box
+    affordances:
+    - entity_id: fries_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, 0.0, 1.0]
+  articulations: []
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: axis_align
+    object_ids: [fries_box]
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      prefer_least_joint_motion: true
+      fixed_object_to_eef:
+        position: [0.0, 0.012, 0.0]
+        rotation_matrix: [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]]
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+    simulation.park:
+      kind: move_joints
+    simulation.axis_align:
+      kind: axis_align
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      target_axis: [0.0, 0.0, 1.0]
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4

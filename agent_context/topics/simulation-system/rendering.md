@@ -47,8 +47,7 @@ renderer selections and global defaults retain precedence. The default demand
 its native auto preference through `utility/render_utils.py`; this preference is
 consulted only after NoRender demand selection and explicit global overrides,
 and is restored on launcher exit. Custom camera/visual code, including
-cameras added after startup, must reserve rendering before construction; no
-runtime renderer switching or speculative constructors are used.
+cameras added after startup, must reserve native rendering before construction.
 
 DexSim keeps its process renderer after World cleanup. Subsequent auto Worlds
 reuse an initialized native renderer, including camera-free Worlds. A process
@@ -85,6 +84,23 @@ For example, the `pour_water` deployment is calibrated for the native glTF
 loader's axis conversion and owns `renderer: hybrid`. Forcing NoRender is not
 an equivalent qualification of that scene even when cameras are disabled.
 Headless native rendering still requires the host's offscreen display setup.
+
+## Unified native render pipelines
+
+`RenderCfg.pipeline_residency` selects a DexSim unified pipeline for `fast-rt`
+and `rt`. Both targets start in the requested pass. A fixed pipeline reserves
+that pass, lazy initialization allows on-demand switching, and prewarm
+initializes all three passes at startup. Native targets own their current
+FastRT, OfflineRT or Raster selection. RenderCfg lowers its per-target
+denoising to both available ray-tracing paths using DexSim's OfflineRT override.
+Omitted residency and older SDKs use the existing explicit renderer.
+
+The first unified World owns its startup layout, reconstruction choices and
+DLSS quality for the process lifetime. Auto renderer selection reuses the
+process startup pass. Worlds using that renderer inherit the process policy
+when they omit residency. Use a fresh process to change these settings. The
+World renderer identifies the process backend. Read the window or camera
+group's `get_render_pipeline_state()` to identify the active pass.
 
 ## WebRTC observation view
 

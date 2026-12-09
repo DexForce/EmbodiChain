@@ -9,6 +9,8 @@ topics:
   aliases: [simulation system, simulation manager, Newton physics backend, motion module, sim motion, camera attachment, 运动能力模块, 仿真系统, 仿真管理器]
   keywords: [GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg, 3DGS, Gaussian visual, SimulationManager, SimulationManagerCfg, RenderCfg, DenoisingCfg, DenoisingMode, DLSSCfg,
     NRDCfg, DLSS, NRD, frame_time_delta_ms, explicit physics stepping, simulation_time, arena, DexSim, UsdImportCfg, UsdImportResult, root_prim_path, LightCfg, LightBatch, 灯光批次, PhysicsBackendCfg,
+    TetrahedralModelCfg, TriangleSurfaceModelCfg, MaterialPointModelCfg, MJMPM,
+    DeformableAttachmentCfg, ParticleSeamReleaseCfg, ParticleCurveDriveCfg, deformable attachment, 粒子缝线, 材料曲线驱动,
     DefaultPhysicsCfg, NewtonPhysicsCfg, VisualObject, VisualObjectCfg, VisualMaterial, VisualMaterialCfg, VisualMaterialInst, preview-material, 材质预览, UsdSourceCfg, source_prim_path, add_visual_object, 纯渲染对象, DexUniSolverCfg, DexUni, runtime control, deformable, particle set,
     UsdSourceSnapshot, read_usd_source, LinkMesh,
     PhysicalCollisionGeometry, capture_physical_collision_geometry,
@@ -141,7 +143,8 @@ topics:
     FrankaCfg, FrankaPandaCfg, YamI2rtCfg, URRobotCfg, BrainCoRevo1Cfg, DualArmRobotCfg, merge_robot_cfg, JointDrivePropertiesCfg,
     asset_physics_mode, target_mode, mimic joint, quaternion, xyzw, embodichain.extensions.robots, resolve_robot_cfg, list-robot, preview-robot,
     RobotHandGeometryCfg, RobotHandGeometryProvider, RobotCoordinatedGraspProvider, ParallelJawGripperCfg, resolve_gripper_defaults, 二指夹爪, 机器人手部几何采样, Rizon4S,
-    RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg]
+    RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg,
+    XHumanoidTianyi2Pro, XHumanoidTiangong3, XHumanoidTianyi2ProCfg, XHumanoidTiangong3Cfg, 天轶, 天工3.0]
   paths: [topics/robot-system/robot-system.md]
   source_of_truth:
   - embodichain/compute/kinematics/gravity.py
@@ -497,7 +500,7 @@ topics:
     joint_command_mode, InvocationPolicyBinding, BoundInvocationPolicies,
     ContactEvidenceSampler, ContactTimeline, NativeGripEvidenceFactory, SimulationSupportObservationCollector,
     ConfiguredTaskProgramDeployment, load_configured_task_program_deployment,
-    normalize_control_evidence, validate_control_declaration]
+    normalize_control_evidence, validate_control_declaration, material_slice]
   paths: [topics/task-programs/task-programs.md]
   source_of_truth:
   - embodichain/lab/task_program/

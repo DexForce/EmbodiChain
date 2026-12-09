@@ -15,12 +15,15 @@ tags:
 Public asset repository: [DexForceAI/embodichain_reports](https://huggingface.co/datasets/DexForceAI/embodichain_reports).
 
 This repository stores report-specific benchmark inputs, published measurement
-artifacts, figures, and videos for EmbodiChain technical reports. The checked-in
-[asset index](index.json) is the initialization template. The published dataset
-index provides the bundle inventory at each dataset revision.
+artifacts, figures, and videos for EmbodiChain technical reports.
+The checked-in [asset index](index.json) records the published input bundles
+for the DexUni release. The dataset index provides the inventory at each
+published revision.
 The [R-04 rendering experiment](../rendering/README.md#r-04-batched-camera-rendering)
-downloads its pinned Preview V4 inputs. The [download design](DOWNLOAD_DESIGN.md)
-describes the shared interface proposed for future integrations.
+downloads its pinned Preview V4 inputs. The [DexUni release](physics/dexuni/publication.json)
+pins the runtime inputs, with download commands in the
+[setup guide](../physics/experiments/dexuni/SETUP.md). The
+[download design](DOWNLOAD_DESIGN.md) describes the proposed shared interface.
 
 ## Ownership
 
@@ -34,13 +37,11 @@ describes the shared interface proposed for future integrations.
 - This repository owns report-specific inputs and supporting results/media.
   Downloading benchmark inputs will not automatically download results or media.
 
-The three initialization files are maintained together in
-`scripts/benchmark/tech_reports/assets/` in the code repository. Publish those three files
-to this dataset's root together;
-asset directories are created only when real files are uploaded. The code
-repository copy of `index.json` is the empty bootstrap template; after assets
-are published, the dataset index at the selected commit is authoritative and
-must not be replaced with that empty template during documentation updates.
+The dataset index at the selected commit is authoritative. The code copy of
+`index.json` is a publication snapshot, not a replacement for newer remote
+entries. Preserve unrelated bundles during publication. Publish inputs, report
+metadata and their index entries together; never upload the entire source assets
+directory as a dataset root.
 
 ## Benchmark source assets
 
@@ -59,12 +60,13 @@ demonstrations/
 These match the L/R/P/G/D families in
 [issue #679](https://github.com/DexForce/EmbodiChain/issues/679). Store
 experiment-specific material under the appropriate family and experiment ID,
-with reusable definitions in `shared/`. The dataset uses the report layout
-below.
+with reusable definitions in `shared/`. Keep Git placeholder files in the
+source tree. The dataset uses the report layout below.
 
 Large input binaries remain in the selected asset repository and download to
 the external cache. Generated run artifacts and reports belong in
-`outputs/benchmarks/`.
+`outputs/benchmarks/`. DexUni publishes its runtime inputs, readable reports,
+and JSON/CSV evidence. Videos and complete result archives remain local.
 
 ## Layout
 
@@ -80,6 +82,7 @@ reports/<report-id>/
   videos/...
 ```
 
+The DexUni report is available under `reports/dexuni-physics-2026-10-27/`.
 Hugging Face may also maintain repository metadata such as `.gitattributes`.
 
 ## Access

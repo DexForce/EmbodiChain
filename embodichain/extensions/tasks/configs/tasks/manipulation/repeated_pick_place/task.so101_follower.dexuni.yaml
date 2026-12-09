@@ -1,0 +1,159 @@
+id: TaskProgramRepeatedPickPlace-SO101Follower-DexUni-v1
+physics: newton
+physics_config:
+  physics_dt: 0.005
+  num_substeps: 10
+  collision_cfg: null
+  solver_cfg: &dexuni_solver
+    solver_type: dexuni
+    joint_mode: dynamic
+    contact_mode: auto
+    mujoco_options:
+      integrator: implicitfast
+      iterations: 20
+      ls_iterations: 50
+      cone: elliptic
+      impratio: 100.0
+      enable_multiccd: true
+      use_mujoco_contacts: true
+seed: 0
+num_envs: 1
+max_episodes: 1
+max_episode_steps: 2400
+
+embodiment:
+  component: ../../../components/embodiments/so101_follower.yaml
+  overrides:
+    init_pos: [0.0, 0.0, 0.08]
+    init_qpos: [-0.002, -0.020, 0.099, 1.492, 0.047, 0.65]
+
+light:
+  direct:
+    - uid: key_light
+      light_type: sun
+      color: [1.0, 0.96, 0.90]
+      intensity: 4.0
+      direction: [-0.45, 0.35, -1.0]
+background:
+  - uid: workbench
+    body_type: static
+    init_pos: [0.14, 0.0, 0.04]
+    shape:
+      shape_type: Cube
+      size: [0.58, 0.50, 0.08]
+      visual_material:
+        base_color: [0.17, 0.23, 0.29, 1.0]
+        roughness: 0.85
+rigid_object:
+  - uid: cube
+    body_type: dynamic
+    init_pos: [0.239, -0.052, 0.0935]
+    shape:
+      shape_type: Cube
+      size: [0.025, 0.025, 0.025]
+      visual_material:
+        base_color: [0.93, 0.39, 0.05, 1.0]
+        roughness: 0.65
+    attrs:
+      mass_props:
+        mass: 0.02
+      collision_props:
+        backend: newton
+        condim: 4
+      material_props:
+        backend: newton
+        dynamic_friction: 1.5
+        ke: 40000.0
+        kd: 400.0
+        torsional_friction: 0.01
+
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_cube_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs: [{uid: cube}]
+        min_steps: 10
+        max_steps: 100
+        timeout_behavior: raise
+
+task_program:
+  program:
+    component: task_program/program.workbench.yaml
+    overrides:
+      targets:
+        drop_pose:
+          values:
+            - position: [0.239, 0.052, 0.0995]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+            - position: [0.239, -0.052, 0.0995]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+        rest_pose:
+          values:
+            - position: [0.239, 0.052, 0.0925]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+            - position: [0.239, -0.052, 0.0925]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+      validators:
+        pick_cube:
+          object_lifted: {minimum_lift: 0.025}
+        place_cube:
+          object_near_target: {position_tolerance: 0.012}
+          object_upright: {maximum_tilt_degrees: 12.0}
+  integration:
+    inline:
+      integration_id: repeated_pick_place_so101_follower_dexuni_v1
+      program_id: repeated_tabletop_cube_pick_place
+      requires:
+        scene_contract: repeated_pick_place_so101_workbench
+        embodiment_contract: single_arm_parallel_gripper
+      scene_binding:
+        contract_id: repeated_pick_place_so101_workbench
+        registry_id: repeated_pick_place_so101_workbench
+        rigid_objects:
+          - entity_id: cube
+            dynamics: dynamic
+            semantic_type: cube
+            affordances:
+              - {entity_id: cube_grasp, kind: antipodal_grasp}
+      profile:
+        defaults:
+          pick_up: {primary: primary_manipulator}
+          place: {primary: primary_manipulator}
+        skill_options:
+          pick:
+            kind: pick_up
+            prefer_least_joint_motion: true
+            pre_grasp_distance: 0.040
+            approach_alignment_max_angle: 0.0872664626
+            lift_height: 0.044
+            hand_interp_steps: 20
+            grasp_settle_steps: 12
+          place:
+            kind: place
+            lift_height: 0.036
+            hand_interp_steps: 20
+            release_settle_steps: 10
+            preserve_current_object_orientation: true
+        effect_monitors:
+          pick:
+            monitor_id: builtin.composite_effect
+            revision: "1"
+            params:
+              attached_rotation_threshold: 0.30
+          place:
+            monitor_id: builtin.composite_effect
+            revision: "1"
+            params:
+              detached_translation_threshold: 0.030
+      runtime_services:
+        grasp_pose_generator_overrides:
+          eef:
+            validation_approach_directions: [[0.0, 0.0, -1.0]]
+            validation_physics_config:
+              # Label trials run at 10 ms and use the same 0.5 ms solver step.
+              num_substeps: 20
+              solver_cfg: *dexuni_solver
+  execution_policy: task_program/execution_policy.so101.yaml

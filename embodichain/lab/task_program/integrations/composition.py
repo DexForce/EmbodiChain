@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from embodichain.lab.evaluation import PredicateRegistry
+    from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
     from embodichain.lab.task_program.language.schema import TaskProgramCfg
 
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
@@ -63,13 +64,14 @@ class ConfiguredTaskProgramIntegration:
 class ConfiguredTaskProgramDeployment:
     """Resolved component metadata for one configured deployment.
 
-    An inline program is retained as an owned declaration; file selections keep
-    their resolved path. ``program_source`` returns the selected representation.
+    Inline and calibrated program declarations are owned by the deployment.
+    Plain file selections keep their resolved path. ``program_source`` returns
+    the effective representation.
 
     Attributes:
         integration_id: Task integration identifier from the selected component.
         program_id: Program identifier declared by that integration.
-        program_path: Resolved file path, or None for an inline program.
+        program_path: Resolved path of a plain file selection, otherwise None.
         selection: Trusted scene, robot-profile and execution-preset selection.
         integration: Validated registration and lazy live adapter factory.
         scene_binding (dict): Independently owned semantic scene declaration.
@@ -85,13 +87,16 @@ class ConfiguredTaskProgramDeployment:
     scene_binding: dict[str, object]
     planner_config: dict[str, object] | None
     program_declaration: dict[str, Any] | None = None
+    _normalized_program: NormalizedTaskProgram | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
     _composed_declarations: dict[str, object] = field(
         default_factory=dict, repr=False, compare=False, kw_only=True
     )
 
     @property
     def program_source(self) -> Path | dict[str, Any]:
-        """Return a file path or owned inline program for strict decoding.
+        """Return a file path or owned program declaration for strict decoding.
 
         Returns:
             pathlib.Path | dict: The selected immutable-file reference or a fresh
@@ -109,12 +114,18 @@ class ConfiguredTaskProgramDeployment:
 
         registration = self.integration.registration
         registration.assert_unchanged()
+        source = (
+            deepcopy(self._normalized_program)
+            if self._normalized_program is not None
+            else self.program_source
+        )
         program = _load_deployment_program(
-            self.program_source, selection=self.selection, catalog=registration.catalog
+            source, selection=self.selection, catalog=registration.catalog
         )
         if program.program_id != self.program_id:
             raise ValueError(
-                "Configured deployment requires the integration's program_id."
+                f"Task integration expects program_id {self.program_id!r}, "
+                f"got {program.program_id!r}."
             )
         registration.catalog.preflight(program)
         return program

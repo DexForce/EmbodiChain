@@ -283,6 +283,13 @@ unchanged. HandOver can explicitly retract
 sampled grasp TCPs through `grasp_retract_distance` before deriving transport
 and handover targets. The offset is a planning declaration; acquisition,
 retention and final acceptance still require the original physical evidence.
+Opt-in `PickUpOptions.prefer_least_joint_motion` ranks the first reachable grasps
+by IK joint travel from where the approach begins (after any initial lift),
+ahead of the other reachable grasps, and chooses the symmetric roll the same
+way. A fixed grasp may become its half-turn twin; where the twin's trajectory
+fails, the authored grasp is planned. HandOver's
+`receive_prefer_least_joint_motion` ranks the receiving grasp the same way.
+Ranking reuses the reachability screen's IK solutions.
 
 ## Tolerance-bounded invocation handoff
 

@@ -784,13 +784,13 @@ def _freeze_gym_config(gym_data: dict, source_path: str | Path) -> dict:
     for name in ("environment", "embodiment", "scene", "evaluation", "objective"):
         if name in frozen:
             frozen[name] = owned_selector(frozen[name])
-    program, integration, policy = _resolve_task_program_components(
+    _, integration, policy = _resolve_task_program_components(
         gym_data["task_program"], base_dir=base_dir
     )
-    # Reuse the owner's decoder to bind inline integration resources as well as
-    # file-backed ones; both forms must reload from the saved config directory.
+    # Resolve integration resources from their owner and preserve program tuning
+    # when rebasing the file reference for the saved config directory.
     frozen["task_program"].update(
-        program=str(program) if isinstance(program, Path) else {"inline": program},
+        program=owned_selector(gym_data["task_program"]["program"]),
         integration={"inline": integration},
         execution_policy={"inline": policy},
     )

@@ -234,11 +234,26 @@ EmbodiChain data cache.
 
    CoordinatedPlacementAndPickment
    DeformableDemoData
+   DexUniMpmDemoAssets
+   DexUniAttachmentFixtures
+   DexUniMpmTaskTools
    MultiW1Data
    RubiksCube
    ScoopIceNewEnv
    TabletopFourBases
    Real2SimCarton
+
+``DexUniMpmDemoAssets`` downloads OpenUSD scenes and material points for the
+bread-cutting, sand-collapse and chute-fill demos. Resolve
+``DexUniMpmDemoAssets/manifest.json`` with
+:func:`embodichain.data.get_data_path` to locate each scene and its runtime inputs
+in the standard asset cache.
+
+.. autoclass:: DexUniMpmTaskTools
+
+.. autoclass:: DexUniAttachmentFixtures
+
+.. autoclass:: DexUniMpmDemoAssets
 
 ``Real2SimCarton`` downloads a checksum-pinned original DROID episode, manual
 annotations, two motion-prototype sources and estimated physical proxies. Its
@@ -7098,6 +7113,18 @@ embodichain.lab.sim.cfg parallel-jaw facade
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :no-index:
 
+GenSim task assets
+------------------
+
+The RoboTwin tabletop tasks resolve their generated meshes, room and lighting
+from one downloadable bundle.
+
+.. autosummary::
+
+   embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
+.. autoclass:: embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
 Fluid task interfaces
 ---------------------
 
@@ -7388,6 +7415,8 @@ Terrain scan
    RayDepthCamera
    RayDepthCameraCfg
 
+
+.. _official-sensor-presets:
 
 Official sensor presets
 -----------------------

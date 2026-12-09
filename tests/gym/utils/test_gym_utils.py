@@ -112,6 +112,47 @@ def test_gaussian_task_backgrounds_allow_replication_with_original_coordinates(
     assert cfg.sim_cfg.render_cfg.gaussian.apply_display_srgb is False
 
 
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        (
+            {"joint_drive_props": {"target_mode": {"axle": "invalid"}}},
+            "Unsupported joint target mode",
+        ),
+        (
+            {"joint_drive_props": {"passive_damping": {"axle": -1}}},
+            "finite and nonnegative",
+        ),
+        ({"joint_drive_props": {"stiffness": {"axle": 0}}}, "names no existing entry"),
+        (
+            {"link_attrs": {"finger": {"link_names_expr": ["blade"]}}},
+            "repeats component link groups",
+        ),
+    ],
+)
+def test_embodiment_tool_overrides_reject_invalid_rules(
+    tmp_path: Path, overrides: dict, error: str
+) -> None:
+    """Reject invalid tool calibration before constructing a robot or world."""
+    component = {
+        "embodiment_id": "test_robot",
+        "sensor": [],
+        "simulation": {
+            "joint_drive_props": {
+                "target_mode": {"arm": 3},
+                "passive_damping": {"finger": 1},
+                "stiffness": {"arm": 10},
+            },
+            "link_attrs": {"finger": {"link_names_expr": ["finger"]}},
+        },
+    }
+    config = {"embodiment": {"component": "robot.yaml", "overrides": overrides}}
+    with pytest.raises(ValueError, match=error):
+        resolve_gym_components(
+            config, base_dir=tmp_path, component_sources={"robot.yaml": component}
+        )
+
+
 @pytest.fixture
 def camera_component(tmp_path: Path) -> tuple[dict, dict]:
     """An embodiment with independently calibrated world and mounted cameras."""
@@ -3231,6 +3272,181 @@ def test_fluid_point_files_resolve_from_declaration_owner(
     assert spawn.file_path == str(physical_dir / "water.npz")
     np.testing.assert_array_equal(spawn.sample(0.01), points)
     assert fluid["spawn"]["file_path"] == "water.npz"
+
+
+@pytest.mark.parametrize("owner", ["inline", "environment", "scene"])
+def test_material_point_volume_is_declared_through_gym_scene(owner, tmp_path):
+    """Preserve the volume discriminator and material model through Gym setup."""
+    from unittest.mock import Mock
+
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
+    from embodichain.lab.sim.cfg import MaterialPointModelCfg, VolumeDeformableObjectCfg
+
+    declaration = {
+        "uid": "granules",
+        "deformable_type": "volume",
+        "particle_radius": 0.005,
+        "model": {
+            "kind": "material_point",
+            "sampling": {"kind": "points", "points": [[0.0, 0.0, 0.1]]},
+            "physics": {"particle_masses": 0.001},
+        },
+    }
+    config = {
+        "id": "EmbodiedEnv-v1",
+        "physics": "newton",
+        "env": {},
+        "robot": {"uid": "robot"},
+    }
+    if owner == "inline":
+        config["deformable_object"] = [declaration]
+    else:
+        component = {"simulation": {"deformable_object": [declaration]}}
+        if owner == "environment":
+            component.update(environment_id="material_points", physics="newton", env={})
+            del config["physics"], config["env"]
+        else:
+            component["scene_id"] = "material_points"
+        save_config(tmp_path / "component.yaml", component)
+        config[owner] = {"component": "component.yaml"}
+
+    cfg = config_to_cfg(
+        config,
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    (volume,) = cfg.deformable_object
+    assert isinstance(volume, VolumeDeformableObjectCfg)
+    assert isinstance(volume.model, MaterialPointModelCfg)
+    assert volume.uid == declaration["uid"]
+    assert volume.model.physics == declaration["model"]["physics"]
+    (serialized,) = cfg.to_dict()["deformable_object"]
+    restored = VolumeDeformableObjectCfg.from_dict(serialized)
+    assert restored.model == volume.model
+    env = SimpleNamespace(cfg=cfg, sim=Mock())
+    EmbodiedEnv._setup_interactive_objects(env)
+    env.sim.add_deformable_object.assert_called_once_with(volume)
+
+
+def test_environment_component_loads_deformable_connections(tmp_path):
+    from unittest.mock import Mock, call
+    from embodichain.lab.gym.envs import EmbodiedEnv
+    from embodichain.lab.sim.cfg import (
+        DeformableAttachmentCfg,
+        ParticleCurveDriveCfg,
+        ParticleSeamReleaseCfg,
+    )
+
+    save_config(
+        tmp_path / "physical.yaml",
+        {
+            "environment_id": "sewn_panel",
+            "physics": "newton",
+            "env": {},
+            "simulation": {
+                "deformable_attachment": [
+                    {
+                        "uid": "zip",
+                        "source": "panel",
+                        "target": "panel",
+                        "particles": [3, 1],
+                        "target_particles": [4, 2],
+                    }
+                ],
+                "particle_seam_release": [{"uid": "release", "attachment": "zip"}],
+                "particle_curve_drive": [
+                    {
+                        "uid": "drive",
+                        "source": "panel",
+                        "target": "slider",
+                        "particle_curves": ["rail"],
+                        "body_points": [[0.0, 0.0, 0.0]],
+                    }
+                ],
+            },
+        },
+    )
+    cfg = config_to_cfg(
+        {
+            "id": "EmbodiedEnv-v1",
+            "robot": {"uid": "robot"},
+            "environment": {"component": "physical.yaml"},
+        },
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    assert isinstance(cfg.deformable_attachment[0], DeformableAttachmentCfg)
+    assert cfg.deformable_attachment[0].particles == [3, 1]
+    assert isinstance(cfg.particle_seam_release[0], ParticleSeamReleaseCfg)
+    assert cfg.particle_seam_release[0].attachment == "zip"
+    assert isinstance(cfg.particle_curve_drive[0], ParticleCurveDriveCfg)
+    assert cfg.particle_curve_drive[0].particle_curves == ["rail"]
+    host = Mock(cfg=cfg, _physical_replay=None)
+    EmbodiedEnv._prepare_scene(host)
+    host.sim.add_deformable_attachment.assert_called_once_with(
+        cfg.deformable_attachment[0]
+    )
+    assert host.sim.add_deformable_control.call_args_list == [
+        call(cfg.particle_seam_release[0]),
+        call(cfg.particle_curve_drive[0]),
+    ]
+
+
+@pytest.mark.parametrize("source", [False, True], ids=["model", "usd-source"])
+def test_deformable_mesh_path_resolves_from_environment_component(tmp_path, source):
+    """Resolve a model mesh or a singleton USD source from its component."""
+    from embodichain.lab.sim.cfg import TriangleSurfaceModelCfg
+
+    physical = tmp_path / "physical"
+    physical.mkdir()
+    if source:
+        mesh = physical / "surface.usda"
+        mesh.write_text("#usda 1.0\n", encoding="utf-8")
+        geometry = {"source": {"file_path": "./surface.usda"}}
+    else:
+        mesh = physical / "surface.obj"
+        mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        geometry = {
+            "model": {
+                "kind": "triangle_surface",
+                "shape": {"shape_type": "Mesh", "fpath": "./surface.obj"},
+            }
+        }
+    save_config(
+        physical / "env.yaml",
+        {
+            "environment_id": "surface_sample",
+            "physics": "newton",
+            "env": {},
+            "simulation": {
+                "deformable_object": [
+                    {
+                        "uid": "cloth",
+                        "deformable_type": "surface",
+                        **geometry,
+                    }
+                ]
+            },
+        },
+    )
+    cfg = config_to_cfg(
+        {
+            "id": "EmbodiedEnv-v1",
+            "robot": {"uid": "robot"},
+            "environment": {"component": "physical/env.yaml"},
+        },
+        manager_modules=DEFAULT_MANAGER_MODULES,
+        source_path=tmp_path / "task.yaml",
+        _register_env=False,
+    )
+    (cloth,) = cfg.deformable_object
+    if source:
+        assert cloth.source.file_path == str(mesh)
+    else:
+        assert isinstance(cloth.model, TriangleSurfaceModelCfg)
+        assert cloth.model.shape.fpath == str(mesh)
 
 
 def test_config_to_cfg_loads_render_only_objects():

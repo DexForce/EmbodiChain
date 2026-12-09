@@ -50,6 +50,7 @@ class _FakeRenderBody:
         return self._triangles[mesh_id]
 
     def set_uv_mapping(self, uvs: np.ndarray, mesh_id: int) -> None:
+        """Set the UV mapping for render body."""
         # Model the pinned DexSim binding's Eigen column-major conversion and
         # subsequent reinterpretation as an array of interleaved float pairs.
         self.uv_mappings[mesh_id] = (
@@ -57,12 +58,19 @@ class _FakeRenderBody:
         )
 
 
+class _RowMajorRenderBody(_FakeRenderBody):
+    def set_uv_mapping(self, uvs: np.ndarray, mesh_id: int) -> None:
+        self.uv_mappings[mesh_id] = np.asarray(uvs, dtype=np.float32).copy()
+
+
 @pytest.mark.parametrize("projective_uv", [set_projective_uv, legacy_projective_uv])
+@pytest.mark.parametrize("render_body_type", [_FakeRenderBody, _RowMajorRenderBody])
 def test_projective_uv_offsets_faces_for_multiple_meshes(
     monkeypatch: pytest.MonkeyPatch,
     projective_uv,
+    render_body_type: type[_FakeRenderBody],
 ) -> None:
-    render_body = _FakeRenderBody()
+    render_body = render_body_type()
     project_direction = np.array([1.0, 2.0, 3.0], dtype=np.float32)
     expected_faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int32)
     generated_uv = np.arange(12, dtype=np.float32).reshape(6, 2)

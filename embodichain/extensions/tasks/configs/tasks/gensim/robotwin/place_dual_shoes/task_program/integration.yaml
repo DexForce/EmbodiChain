@@ -1,0 +1,72 @@
+integration_id: robotwin_place_dual_shoes_v1
+program_id: robotwin_place_dual_shoes
+requires:
+  scene_contract: robotwin_place_dual_shoes
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_dual_shoes
+  registry_id: robotwin_place_dual_shoes
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: orange_shoe_box
+    simulation_uid: obj_007_shoe_box
+    dynamics: static
+    semantic_type: shoe_box
+    affordances:
+    - entity_id: inside__orange_shoe_box__left_white_sneaker
+      kind: container
+      native_name: shoe_box_left_slot
+      is_default: true
+      object_target_pose: [0.999992481, 0.003877791, 0.0, 0.038000005, -0.003877774, 0.999988106, 0.002958186, 0.089973667,
+        1.1471e-05, -0.002958163, 0.999995625, 0.0, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: inside__orange_shoe_box__right_white_sneaker
+      kind: container
+      native_name: shoe_box_right_slot
+      object_target_pose: [0.999992204, 0.003948675, 0.0, -0.041999995, -0.003948658, 0.999987732, 0.00299048, 0.089974659,
+        1.1808e-05, -0.002990457, 0.999995528, 0.0, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: left_white_sneaker
+    simulation_uid: obj_041_shoe
+    dynamics: dynamic
+    semantic_type: shoe
+    affordances:
+    - entity_id: left_white_sneaker_grasp
+      kind: antipodal_grasp
+  - entity_id: right_white_sneaker
+    simulation_uid: obj_041_shoe_2
+    dynamics: dynamic
+    semantic_type: shoe
+    affordances:
+    - entity_id: right_white_sneaker_grasp
+      kind: antipodal_grasp
+  articulations: []
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.12
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: true
+      least_motion_candidates: 6
+    place:
+      kind: place
+      release_settle_duration: 0.5
+      lift_height: 0.15
+      cartesian_waypoint_count: 6
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

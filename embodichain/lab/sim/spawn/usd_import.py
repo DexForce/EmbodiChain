@@ -29,7 +29,6 @@ import numpy as np
 from dexsim.spawn import (
     ArticulationDesc,
     CableDesc,
-    ConstraintDesc,
     MeshObjectDesc,
     SoftBodyDesc,
     ClothDesc,
@@ -230,7 +229,11 @@ def _compile_usd_import(
             path if counts[path] == 1 else f"{path}#{occurrences[path]}"
         )
         occurrences[path] += 1
-    descriptors = [item for item in resources if not isinstance(item, ConstraintDesc)]
+    attachments = getattr(source, "attachments", ())
+    if attachments and manager is not None:
+        manager._require_deformable_connection_scene()
+    relationships = {id(item) for item in (*source.constraints, *attachments)}
+    descriptors = [item for item in resources if id(item) not in relationships]
     robot_cfgs = recipe.robot_cfgs
     asset_cfgs = recipe.asset_cfgs
     source_paths = {
@@ -263,6 +266,8 @@ def _compile_usd_import(
     occupied = set(reserved_uids if manager is None else manager.asset_uids)
     if manager is not None:
         occupied.update(getattr(manager._spawn_scene, "_reserved_visual_names", ()))
+        native_scene = getattr(manager._spawn_scene.builder, "scene_desc", None)
+        occupied.update(item.name for item in getattr(native_scene, "attachments", ()))
     for collection in (
         "mesh_objects",
         "articulations",
@@ -662,6 +667,12 @@ def _compile_usd_import(
                             ),
                         )
 
+    for attachment in attachments:
+        if attachment.name in occupied:
+            raise ValueError(f"Attachment UID {attachment.name!r} is already in use.")
+        occupied.add(attachment.name)
+        attachment.source = renamed.get(attachment.source, attachment.source)
+        attachment.target = renamed.get(attachment.target, attachment.target)
     for constraint in source.constraints:
         if constraint.body0 is not None:
             constraint.body0 = renamed_endpoint(constraint.body0)
@@ -703,9 +714,10 @@ def _compile_usd_import(
         ("lights", "light"),
         ("records", "record"),
         ("constraints", "constraint"),
+        ("attachments", "deformable_attachment"),
     ):
         resource_types.update(
-            {resource_keys[id(item)]: kind for item in getattr(source, collection)}
+            {resource_keys[id(item)]: kind for item in getattr(source, collection, ())}
         )
     constraint_uids = {
         resource_keys[id(item)]: item.name for item in source.constraints
