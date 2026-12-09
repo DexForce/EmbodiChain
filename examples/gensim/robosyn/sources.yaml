@@ -41,6 +41,12 @@ archives:
     path: gen_sim_assets/robosyn/franka/table_rearrangement.zip
     sha256: ee6c49b095f5fa946f2e9ab0dbb4911f8992b46dad47c2c828f439bc1bf67397
     source_root: table_rearrangement-generated-terminal
+  task04_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/table_rearrangement.zip
+    sha256: 4612cd6b8e96e16b47536d333f66a1d408576eb3d9e1d9c3693ce549455e8f10
+    source_root: table_rearrangement-generated-tianji-marvin
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1
