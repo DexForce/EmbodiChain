@@ -295,8 +295,9 @@ does not stay world-axis aligned under the calibrated yaw is rejected). A
 floor-supported object, which the image border often cuts off, stands on the
 ground plane and is rescaled and placed to match the sides of its mask's
 bounding box that the border leaves; when the border cuts more than one side,
-or it has no mask, it keeps its generated size and its place beside the table
-edges. A rigid object whose generated heading cannot reproduce its mask's
+no placement in front of the camera reproduces those sides within 10%, or it
+has no mask, it keeps its generated size and its place beside the table edges.
+A rigid object whose generated heading cannot reproduce its mask's
 bounding box within 10% is turned about the vertical to the heading that
 overlaps the mask best; one that no heading matches keeps its generated heading
 and raises a warning. `reference_layout.json` records `heading_offset_deg` and

@@ -323,6 +323,61 @@ def test_floor_object_is_fitted_to_the_mask_sides_the_image_border_leaves(
     yaml.safe_dump(report)
 
 
+def test_floor_fit_starts_in_front_of_the_camera_and_rejects_a_mismatch(
+    tmp_path: Path,
+) -> None:
+    calibration = {**_CALIBRATION, "image_size": [1280, 960]}
+    camera = _Camera(calibration)
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(tmp_path / "table.glb")
+    # Photographed: a 30 x 30 cm bin 1 m tall whose left side the image border
+    # cuts off, and a 50 cm bin seen whole.
+    for uid, extents, centre in (
+        ("tall_bin", [0.3, 0.3, 1.0], [-0.7, 0.2, 0.501]),
+        ("board", [0.3, 0.3, 0.5], [-0.3, 0.3, 0.251]),
+    ):
+        corners = trimesh.creation.box(extents=extents).vertices + centre
+        pixels, _ = camera.project(corners)
+        mask = Image.new("L", (1280, 960), 0)
+        ImageDraw.Draw(mask).polygon(
+            [tuple(p) for p in pixels[ConvexHull(pixels).vertices]], fill=255
+        )
+        mask.save(tmp_path / f"{uid}_mask.png")
+    # Generated twice too large, the 2 m bin reaches above the camera, so at
+    # its generated size part of it is behind the camera. The whole bin is
+    # generated as a flat board.
+    trimesh.creation.box(extents=[0.6, 2.0, 0.6]).export(tmp_path / "tall_bin.glb")
+    trimesh.creation.box(extents=[1.0, 0.05, 1.0]).export(tmp_path / "board.glb")
+    data = {
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": [
+            {
+                "uid": uid,
+                "shape": {"fpath": f"{uid}.glb"},
+                "init_pos": [1.5, -0.4, 0.5],
+                "init_rot": [0, 0, 180],
+                "placement_support": "floor",
+            }
+            for uid in ("tall_bin", "board")
+        ],
+    }
+
+    result, report = calibrate_scene(data, tmp_path, tmp_path, calibration)
+
+    fitted, kept = result["rigid_object"]
+    assert report["objects"][0]["scale"] == pytest.approx(0.5, rel=0.03)
+    assert fitted["init_pos"] == pytest.approx([-0.7, 0.2, 0.501], abs=0.01)
+    # No size and place on the ground give the board all four sides of the
+    # mask: it keeps its generated size and its place beside the table.
+    assert report["objects"][1] == {
+        "uid": "board",
+        "position": kept["init_pos"],
+        "scale": 1.0,
+    }
+    assert "body_scale" not in kept
+
+
 def test_floor_object_stands_on_its_lowest_vertex(tmp_path: Path) -> None:
     from embodichain.gen_sim._source_calibration import _world_vertices
 

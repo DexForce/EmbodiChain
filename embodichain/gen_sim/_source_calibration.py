@@ -337,7 +337,8 @@ def _fit_floor_object(
         clearance: Gap above the ground plane in metres.
 
     Returns:
-        The fit, or None when the border cuts more than one side of the mask.
+        The fit, or None when the border cuts more than one side of the mask
+        or no placement in front of the camera reproduces its other sides.
     """
     import numpy as np
     from scipy.optimize import least_squares
@@ -361,22 +362,45 @@ def _fit_floor_object(
         )
         return points + offset, offset, scale
 
-    def residual(params: Any) -> Any:
+    def visible(params: Any) -> Any:
+        """Bounds of the clipped outline.
+
+        None when a vertex is not finite or not in front of the camera, or
+        when clipping leaves nothing.
+        """
         points, _, _ = place(params)
+        if not np.isfinite(points).all():
+            return None
         pixels, depth = camera.project(points)
         if np.any(depth <= 0):
-            return np.full(4, 1e3)
-        visible = MultiPoint(pixels).convex_hull.intersection(window)
-        if visible.is_empty:
-            return np.full(4, 1e3)
-        return np.asarray(visible.bounds) - target
+            return None
+        outline = MultiPoint(pixels).convex_hull.intersection(window)
+        return None if outline.is_empty else np.asarray(outline.bounds)
 
+    def residual(params: Any) -> Any:
+        bounds = visible(params)
+        return np.full(4, 1e3) if bounds is None else bounds - target
+
+    # Where a vertex is behind the camera the residual is constant and gives
+    # the solver no direction, so the start, at the generated size on the
+    # ground below the mask's centre, shrinks until every vertex is in front.
     centre = camera.plane_hit(
         (target[0] + target[2]) / 2, (target[1] + target[3]) / 2, _FLOOR_Z
     )
-    solution = least_squares(
-        residual, np.array([0.0, *centre[:2]]), x_scale=[0.3, 0.05, 0.05]
-    )
+    start = np.array([0.0, *centre[:2]])
+    for _ in range(30):
+        if visible(start) is not None:
+            break
+        start[0] -= math.log(2.0)
+    else:
+        return None
+    solution = least_squares(residual, start, x_scale=[0.3, 0.05, 0.05])
+    # The fit counts when it reproduces each side to within the tolerance of
+    # the mask's width (left, right) or height (top, bottom).
+    bounds = visible(solution.x)
+    extent = np.tile(target[2:] - target[:2], 2)
+    if bounds is None or (np.abs(bounds - target) / extent).max() > _EXTENT_TOLERANCE:
+        return None
     _, offset, scale = place(solution.x)
     return {
         "position": offset.tolist(),
@@ -616,8 +640,8 @@ def calibrate_scene(
         if entry.get("placement_support") == "floor":
             # A floor object is often cut off by the image border. It stands on
             # the ground plane, fitted to the sides of its mask the border
-            # leaves; without enough of them it keeps its generated size and
-            # its place beside the table.
+            # leaves; without enough of them, or when no fit reproduces them,
+            # it keeps its generated size and its place beside the table.
             vertices = _world_vertices(entry, export, yaw, sample=False)
             fit = (
                 _fit_floor_object(
