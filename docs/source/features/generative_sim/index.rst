@@ -9,35 +9,50 @@ scene, declaration, and execution responsibilities and the handoff to simulation
 Real2Sim and Gen2Sim settings
 -----------------------------
 
-The setting depends on what the input constrains. A reference image can
-anchor the reconstruction of a specific layout or specify the objects and
-spatial relations that a generated layout must satisfy.
+Real2Sim anchors the simulation to a particular observed scene or interaction.
+Gen2Sim starts from task requirements that can admit several layouts and
+procedures. A reference image can fix the layout to reconstruct in Real2Sim or
+specify the objects and spatial relations for a generated scene in Gen2Sim
+(technical report, Section 3.3.1).
 
-.. list-table::
+.. list-table:: Constraints and validation by setting (technical report, Table 3)
    :header-rows: 1
-   :widths: 16 37 47
+   :widths: 18 41 41
 
-   * - Setting
-     - Starting point
-     - Problem it solves
-   * - **Real2Sim**
-     - Observations or demonstrations describe a particular scene or
-       interaction.
-     - Reconstruct a simulated counterpart to replay recorded motions and
-       compare measurable poses, distances, and events with the source.
-   * - **Gen2Sim**
-     - Instructions and optional visual references define the required
-       objects, spatial relations, and task outcome.
-     - Build runnable task instances across different layouts and procedures
-       to generate diverse experience under the same task requirements.
-
-In the technical report, Real2Sim reconstructs an ALOHA Static handover from
-calibrated views and synchronized robot states. For Gen2Sim, an image and an
-instruction specify the pieces and assembly order in RoboDojo Build Tower.
+   * - Aspect
+     - Real2Sim
+     - Gen2Sim
+   * - **Input constraints**
+     - Observations or demonstrations specify a particular scene or episode
+       to reconstruct.
+     - Instructions and optional visual references specify required objects,
+       spatial relations, and the intended outcome.
+   * - Assets
+     - Match observed geometry, scale, and joint information where available.
+     - Generate geometry and articulations consistent with the requested objects.
+   * - Scene
+     - Reconstruct observed object poses and support relations, and align
+       cameras to the source when calibration is available.
+     - Construct a layout that satisfies the specified object roles and
+       spatial relations.
+   * - Motion
+     - Use recorded poses, gripper signals, and event timing to guide replay
+       where available.
+     - Plan motions or compose a skill sequence that satisfies the instruction.
+   * - **Validation goal**
+     - Check agreement with the source where measurable. Calibration
+       determines which poses, distances, and events can be compared.
+     - Check the generated scene against the generation constraints and
+       measure whether execution achieves the requested task outcome.
 
 Both settings bind a Task Program to a prepared scene and a compatible robot,
 then measure the physical outcome to determine task success. A task can
 combine reconstructed assets with generated layouts or motions.
+
+In the technical report, Real2Sim reconstructs an ALOHA Static handover from
+calibrated views and synchronized robot states (Figure 14). For Gen2Sim, an
+image and an instruction specify the pieces and assembly order in RoboDojo
+Build Tower (Figure 13).
 
 .. figure:: /_static/report_figures/generative-simulation.svg
    :alt: Real2Sim and Gen2Sim feed GenSim workflows, task execution, and validation. A second panel shows how engines use model providers.
