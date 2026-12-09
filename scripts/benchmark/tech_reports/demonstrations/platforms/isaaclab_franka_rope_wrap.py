@@ -130,8 +130,9 @@ def _build_scene(
         builder.add_ground_plane()
     for item in env["simulation"]["background"]:
         shape = item["shape"]
+        # EmbodiChain reads init_rot as intrinsic X-Y-Z degrees.
         orientation = Rotation.from_euler(
-            "xyz", item.get("init_rot", (0.0, 0.0, 0.0)), degrees=True
+            "XYZ", item.get("init_rot", (0.0, 0.0, 0.0)), degrees=True
         ).as_quat()
         pose = wp.transform(item["init_pos"], orientation)
         material = _shape_config(builder, item["attrs"])

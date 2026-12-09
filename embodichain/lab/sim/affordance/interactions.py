@@ -144,7 +144,12 @@ class AntipodalAffordance(Affordance):
     """Whether the mesh describes the whole object or one selected link."""
 
     validation_attrs: dict | None = field(default=None, kw_only=True)
-    """Rigid-body properties used to validate grasps on the scaled local mesh."""
+    """Rigid-body properties used to validate grasps on the scaled local mesh.
+
+    An optional ``collision`` entry is the target's simulated collision
+    representation as a :class:`~embodichain.lab.sim.shapes.MeshCollisionCfg`
+    dictionary, so a grasp is validated on the shape the simulation builds.
+    """
 
     MAX_SURFACE_POINT_COUNT: ClassVar[int] = 1000
     """Maximum point-cloud size used for geometry-distribution analysis."""

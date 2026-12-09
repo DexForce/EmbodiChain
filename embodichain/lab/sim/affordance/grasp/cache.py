@@ -153,10 +153,49 @@ def _validated_variant_pairs(
 
 
 _LABEL_FILENAME = re.compile(r"[0-9a-f]{32}-[0-9a-f]{32}\.pt")
+# Grasps were validated on this collision shape before a target's
+# ``validation_attrs`` carried the one its simulation uses.
+_DEFAULT_VALIDATION_COLLISION = {
+    "approximation": "convex_decomposition",
+    "max_hulls": 12,
+    "acd_method": "visacd",
+}
+
+
+def _validation_collision(collision: dict | None) -> dict:
+    """Return the collision shape a grasp is validated on.
+
+    Args:
+        collision: The target's simulated collision representation, as a
+            :class:`~embodichain.lab.sim.shapes.MeshCollisionCfg` dictionary, or
+            None when the caller does not know it.
+
+    Returns:
+        The canonical representation the validation scene builds; an unset
+        decomposition method is the one the simulation selects.
+    """
+    if collision is None:
+        return dict(_DEFAULT_VALIDATION_COLLISION)
+    normalized = {key: value for key, value in collision.items() if value is not None}
+    normalized.setdefault("approximation", "convex_hull")
+    if normalized["approximation"] == "convex_decomposition":
+        normalized["max_hulls"] = int(normalized["max_hulls"])
+        normalized.setdefault("acd_method", "visacd")
+    return normalized
 
 
 class _MissingLabelKey(FileNotFoundError):
     """A key was absent from the selected source of physical labels."""
+
+
+# Why a label prepared earlier can stop matching, and how to prepare it again.
+_LABEL_KEY_NOTE = (
+    "Labels are keyed on the hand, the target mesh, and the physics and "
+    "collision shape the target is simulated with, which for an env_variants "
+    "replacement are its own; labels prepared for other values do not match. "
+    "Prepare them with 'embodichain affordance precompute-grasp-cache "
+    "--gym-config <deployment.yaml>', which prints their paths."
+)
 
 
 def _external_sources(paths: Sequence[Path]) -> tuple[dict[str, Path], set[Path]]:
@@ -206,8 +245,7 @@ def _internal_label_path(key: str) -> Path:
     path = _LABEL_CACHE_DIR / f"{key}.pt"
     if not path.is_file():
         raise _MissingLabelKey(
-            f"Missing prepared grasp cache {path}. Run 'embodichain affordance "
-            "precompute-grasp-cache --gym-config <deployment.yaml>' before planning."
+            f"Missing prepared grasp cache {path}. {_LABEL_KEY_NOTE}"
         )
     return path
 
@@ -227,7 +265,7 @@ def _external_label_resolver(paths: Sequence[Path]) -> Callable[[str], Path]:
         if not matches:
             raise _MissingLabelKey(
                 f"No --grasp-labels file matches the requested grasp cache key {key}.pt. "
-                f"Supplied paths: {', '.join(map(str, paths))}"
+                f"Supplied paths: {', '.join(map(str, paths))}. {_LABEL_KEY_NOTE}"
             )
         if len(matches) > 1:
             raise ValueError(
@@ -335,24 +373,51 @@ def _resolve_label_key(
     signature: dict,
     pose_adjustment: dict | None,
 ) -> tuple[str, _LabelResult]:
-    """Resolve labels or their path, using a compatible key only after a genuine miss."""
+    """Resolve labels or their path, using a compatible key only after a genuine miss.
+
+    Labels prepared before a target carried its simulated collision shape were
+    validated on the default one; they remain usable until labels for the
+    target's own shape are prepared.
+    """
     try:
         return key, resolve(key)
     except _MissingLabelKey as missing:
-        legacy = signature.copy()
-        if "tcp_symmetry" in legacy:
-            del legacy["tcp_symmetry"], legacy["group_nms"]
-        elif (pose_adjustment or {}).get("mirrored") is False:
-            # Direct callers historically hashed an explicit False, while
-            # PickUp's original-side labels omitted this no-op adjustment.
-            legacy["pose_adjustment"] = pose_adjustment
-        else:
-            raise
-        legacy_key = _cache_key(urdf, vertices, triangles, legacy)
-        try:
-            return legacy_key, resolve(legacy_key)
-        except _MissingLabelKey:
-            raise missing from None
+        candidates = []
+        for base in (signature, _with_default_collision(signature)):
+            if base is None:
+                continue
+            if base is not signature:
+                candidates.append(base)
+            legacy = base.copy()
+            if "tcp_symmetry" in legacy:
+                del legacy["tcp_symmetry"], legacy["group_nms"]
+            elif (pose_adjustment or {}).get("mirrored") is False:
+                # Direct callers historically hashed an explicit False, while
+                # PickUp's original-side labels omitted this no-op adjustment.
+                legacy["pose_adjustment"] = pose_adjustment
+            else:
+                continue
+            candidates.append(legacy)
+        for legacy in candidates:
+            legacy_key = _cache_key(urdf, vertices, triangles, legacy)
+            try:
+                return legacy_key, resolve(legacy_key)
+            except _MissingLabelKey:
+                continue
+        raise missing from None
+
+
+def _with_default_collision(signature: dict) -> dict | None:
+    """Return the signature validated on the default collision shape, if different."""
+    rigid = signature.get("config", {}).get("rigid", {})
+    collision = rigid.get("shape", {}).get("collision")
+    if collision is None or collision == _DEFAULT_VALIDATION_COLLISION:
+        return None
+    config = dict(signature["config"])
+    config["rigid"] = dict(
+        rigid, shape=dict(rigid["shape"], collision=dict(_DEFAULT_VALIDATION_COLLISION))
+    )
+    return dict(signature, config=config)
 
 
 def _rank_labels(
@@ -915,14 +980,10 @@ class ValidatedGraspCache:
                         for k, v in props.items()
                     }
                     for group, props in (attrs or {}).items()
-                    if props is not None
+                    if props is not None and group != "collision"
                 },
                 "shape": {
-                    "collision": {
-                        "approximation": "convex_decomposition",
-                        "max_hulls": 12,
-                        "acd_method": "visacd",
-                    }
+                    "collision": _validation_collision((attrs or {}).get("collision"))
                 },
             },
             "collision_threshold": self.collision_cfg.collision_threshold,

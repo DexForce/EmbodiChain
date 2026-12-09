@@ -63,12 +63,22 @@
 - Editable scene state is Y-up; portable runtime output is Z-up. Export converts world
   position/rotation only. `body_scale` stays on the object instead of being baked into the
   GLB.
+- Generation turns the finished scene about world z (`scene_z_rotation_degrees`, 180 from
+  the CLI and provider) before `SceneExporter` runs, which puts the photograph's camera on
+  +Y. Export-time image comparisons, such as the articulation orientation review, must look
+  from that turned side; `generate.py` passes the turn to the exporter.
 - Every generated scene must contain a rigid table. Export gives articulated objects a runtime
   USDC plus a GLB edit proxy.
 - Export validates and writes the new scene before removing stale assets during overwrite. Do
   not make deletion the first mutation.
 - The Scene Engine's internal SimReady processor fixes table physics as kinematic and object
-  physics as dynamic; it is distinct from the general asset-ingest pipeline.
+  physics as dynamic; it is distinct from the general asset-ingest pipeline. Rigid assets
+  take mass and friction from the `asset_physics` inference the asset parser also uses
+  (`asset_engine/parser/_physics_inference.py`), given the description and the generated
+  bounding box; the role resolves through the `services` the generation entry point
+  passes down, never through the vision client. The mass applies whatever mode the
+  answer names, friction only when it is given. Without services or a usable mass an
+  asset keeps the light default, and `debug/asset_physics.json` records each outcome.
 - Parser capabilities should be idempotent. `ParserManager` runs the selected sequence
   and records `status.parsed` after completion; it does not skip recorded stages.
   The CLI creates a new UUID for each invocation rather than resuming by source hash.

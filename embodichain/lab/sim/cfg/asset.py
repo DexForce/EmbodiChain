@@ -55,7 +55,13 @@ class ObjectBaseCfg:
     """Position of the root in simulation world frame. Defaults to (0.0, 0.0, 0.0)."""
 
     init_rot: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    """Euler angles (in degree) of the root in simulation world frame. Defaults to (0.0, 0.0, 0.0)."""
+    """Euler angles (in degree) of the root in simulation world frame. Defaults to (0.0, 0.0, 0.0).
+
+    The angles are intrinsic X-Y-Z: the root turns about its x axis, then
+    its new y axis, then its new z axis, as ``Rotation.from_euler("XYZ")``.
+    Configurations built directly and loaded with ``from_dict`` share this
+    order.
+    """
 
     init_local_pose: np.ndarray | None = None
     """4x4 transformation matrix of the root in local frame. If specified, it will override init_pos and init_rot."""
@@ -108,12 +114,13 @@ class ObjectBaseCfg:
 
         # Automatically infer init_local_pose if not provided
         if cfg.init_local_pose is None:
-            # If only init_pos or init_rot are provided, generate the 4x4 pose matrix
+            # If only init_pos or init_rot are provided, generate the 4x4 pose
+            # matrix in the intrinsic X-Y-Z order that spawn and reset use.
             from scipy.spatial.transform import Rotation as R
 
             T = np.eye(4)
             T[:3, 3] = np.array(cfg.init_pos)
-            T[:3, :3] = R.from_euler("xyz", np.deg2rad(cfg.init_rot)).as_matrix()
+            T[:3, :3] = R.from_euler("XYZ", np.deg2rad(cfg.init_rot)).as_matrix()
             cfg.init_local_pose = T
         else:
             # If only init_local_pose is provided, extract init_pos and init_rot
@@ -121,7 +128,7 @@ class ObjectBaseCfg:
 
             T = np.array(cfg.init_local_pose)
             cfg.init_pos = tuple(T[:3, 3])
-            cfg.init_rot = tuple(R.from_matrix(T[:3, :3]).as_euler("xyz", degrees=True))
+            cfg.init_rot = tuple(R.from_matrix(T[:3, :3]).as_euler("XYZ", degrees=True))
 
         source = getattr(cfg, "source", None)
         path = (
