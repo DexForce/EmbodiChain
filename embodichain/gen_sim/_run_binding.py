@@ -359,6 +359,8 @@ def _generated_scene_data(
             "category": value["category"],
             "shape": {"shape_type": "Mesh", "fpath": value["mesh_path"]},
             "init_pos": value["pose"]["position"],
+            # Intrinsic X-Y-Z degrees, as ``init_rot``. Binding measures with
+            # this pose; simulation keeps the prim's authored one.
             "init_rot": value["pose"]["rotation_euler_xyz_degrees"],
             "body_scale": value["pose"]["scale"],
             "body_type": physics.get("body_type", value.get("body_type", "dynamic")),
