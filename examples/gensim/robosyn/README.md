@@ -1,38 +1,23 @@
 # RoboSyn stock-CLI demonstrations
 
-The initial examples migrate the generated-asset Franka and Tianji drawer task
-(Task06). The intended
-outcome is **open drawer, tomato inside, both arms home**. The drawer stays
-open; closing it is not part of the original task.
+These opt-in examples reproduce the generated-asset RoboSyn tasks using the
+standard Task Program loader and CLI, outside the official task catalog. Each
+listed deployment was executed from reset and visually checked using the stock
+camera recorder.
+
+| Task | Franka | Tianji | Measured demonstration notes |
+| --- | --- | --- | --- |
+| 01: Click bell | [YAML](tasks/task01/task.franka.stock-cli.yaml) | pending | [Task01](tasks/task01/README.md) |
+| 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
 
 ## Frozen inputs
 
-The public source archive and the SDK revision are pinned in `sources.yaml`.
-The archived environment, tomato grasp, retained-object route, placement pose,
-joint-drive parameters, robot meshes, articulated drawer and archived convex
-decomposition cache are staged. The 0.7.0rc1 SDK uses a different tomato cache
-key; the regenerated mesh that both successful runs used is pinned separately
-in `sources.yaml`. The example does not install the archived wheel, execute
-its runners, or consume its recorded motion.
-
-The previous runner supplied a drawer-handle-specific grasp generator and a
-return-path override. The example expresses the archived handle-relative TCP,
-rail displacement, and clearance as standard Cartesian and joint goals; only
-the main library plans and executes them. The return route uses the archived
-authored joint waypoints, not a recorded joint stream.
-
-The segmented close uses a 0.12 rad tracking tolerance because contact stops
-the Franka gripper before its free-space target. The original 195--201 mm rail gate,
-60 mm lift gate, tray bounds and 0.035 rad return check are unchanged. The final
-Franka pull target is 205 mm rather than 198 mm to compensate for measured tracking
-shortfall; the joint's physical limit is still 200 mm.
-
-Tianji retains the archived 198 mm pull and original tomato grasp. The archived
-grasp was unreachable in the pinned SDK/solver configuration; moving the
-robot installation 50 mm towards the table restored its IK reachability without
-changing the scene. Its left arm uses the existing uniform SSIK search, with a
-0.25 rad pick-relative rotation tolerance for the observed stable grip. The
-same measured rail, lift, containment and home conditions are required.
+The public archive revision, SHA-256, runtime commit and DexSim version are
+pinned in `sources.yaml`. The preparation tool verifies selected scene and
+robot files without installing an archived wheel, executing archived runners
+or loading their recorded motion. Identical physical environments are shared
+across the two robots. Robot-specific semantic and motion calibration remains
+explicit in the deployment YAML.
 
 ## Prepare and run
 
@@ -43,30 +28,30 @@ archive and every selected member; it does not run any code from the archive.
 
 ```bash
 suite=examples/gensim/robosyn
-state="$(mktemp -d /tmp/robosyn06.XXXXXX)"
+state="$(mktemp -d /tmp/robosyn.XXXXXX)"
+task=6
+name=drawer_open_place  # select the corresponding archive in sources.yaml
 robot=franka  # or tianji
-archive="$state/drawer_open_place.zip"
+archive="$state/$name.zip"
 revision=3f148904900af603206639ba398d81c572f22587
 curl --fail --location --output "$archive" \
-  "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/robosyn/$robot/drawer_open_place.zip"
-python "$suite/prepare_task06.py" "$archive" --state-root "$state" --robot "$robot"
+  "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/robosyn/$robot/$name.zip"
+python "$suite/prepare_assets.py" "$archive" --state-root "$state" --task "$task" --robot "$robot"
 export HOME="$state/home"
 export EMBODICHAIN_DATA_ROOT="$state/data"
 
-cfg="$suite/tasks/task06/task.$robot.stock-cli.yaml"
+cfg="$suite/tasks/$(printf 'task%02d' "$task")/task.$robot.stock-cli.yaml"
 python .agents/skills/add-task-program/scripts/inspect_deployment.py "$cfg" --strict-contracts
 python -m embodichain run-task --gym_config "$cfg" --seed 0 --device cpu \
   --headless --renderer no-render --disable-sensor --max_episodes 1 \
   --filter-dataset-saving --record_trajectory --trajectory_save_dir "$state/trajectory"
 ```
 
-For an exact-input reproduction, append
-`--collision-cache /path/to/22e0efd587d5bb005804883f02ad70d0_visacd_8_64.obj`
-to the preparation command. The separately verified derived collision file is
-currently retained locally; it is not included in the source archive or this
-configuration change. The unseeded command can regenerate it, but cold-cache
-byte equivalence and native success have not been qualified yet. No archived
-grasp labels are needed for this deployment.
+For tasks with a separately pinned derived collision mesh, append
+`--collision-cache /path/to/verified-mesh.obj` to prepare the exact recorded
+input. Task notes identify when that file is retained locally rather than in
+the original public archive. Cold-cache equivalence is a separate validation
+step. Generated grasp labels, if required, must match the pinned runtime.
 
 To record, copy the environment component beside the original and add the
 following stock event under `env.events`. Select that component in a separate
@@ -89,32 +74,12 @@ record_main_camera:
     up: [1, 0, 0]
     max_env_num: 1
     fps: null
-    save_path: outputs/robosyn-task06/video
+    save_path: outputs/robosyn/video
 ```
 
 ## Validation and scope
 
-The required rail window is 195--201 mm, the tomato must lift by at least 60 mm
-and fit inside the moving tray, and both arms must return within the authored
-joint tolerance. The final evaluation uses conservative corners of the pinned
-tomato mesh. These checks do not replace the original full native-substep
-contact, support and cross-arm-clearance qualification. Report the measured and
-unavailable evidence separately.
-
-The seed-0 stock-CLI demonstrations on the pinned main commit passed all 15
-segments and all four final evaluation conditions per embodiment, with recording
-captured during independent native executions.
-
-| Embodiment | Control steps | Simulated seconds | Final rail (mm) | Tomato lift (mm) | Return steps |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Franka | 935 | 37.40 | 199.90 | 124.51 | 157 |
-| Tianji | 905 | 36.20 | 199.96 | 128.37 | 143 |
-
-The independent Tianji recording used 908 control steps, 199.30 mm final rail
-opening and 128.42 mm measured lift. Both checks passed without recorded motion
-as input.
-
-Both had zero measured tomato drift during return. This is a reproduced
-demonstration, not the full original qualification: the return steps exceed the
-original limit of 120, and the original native-substep witnesses were not
-acquired by these examples.
+Only the deployments listed above have passed this demonstration workflow.
+Use the task-specific measured results and validation notes; a completed
+program, visually successful recording, or partial measured acceptance is not
+equivalent to full original RoboSyn native-substep qualification.

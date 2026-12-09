@@ -1,0 +1,93 @@
+environment_id: robosyn_click_bell_workcell
+physics: default
+max_episode_steps: 481
+max_episodes: 1
+env:
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  target_control_frequency: 25
+simulation:
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 1.0
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: kinematic
+    init_pos:
+    - 0.7250000000000001
+    - 0.0
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0
+  articulation:
+  - uid: button
+    fpath: ../../assets/task01/inputs/assets/generated_bell/generated_bell.urdf
+    init_pos:
+    - 0.699982420291708
+    - 0.3000005437397665
+    - 0.825
+    init_rot:
+    - 0
+    - 0
+    - 0
+    attrs:
+      mass_props:
+        mass: 0.01
+      material_props:
+        dynamic_friction: 0.5
+        static_friction: 0.5
+    root_props:
+      fixed_base: true
+    asset_physics_mode: overlay
+    joint_drive_props:
+      drive_type: force
+      stiffness: 100.0
+      damping: 30.0
+      max_effort: 200.0
+      max_velocity: 2.0
+    init_qpos:
+    - 0.0
+    init_qpos_joint_names:
+    - press
