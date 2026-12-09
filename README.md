@@ -1,6 +1,6 @@
-# EmbodiChain
+# <img src="assets/imgs/embodichain-mark.svg" alt="" height="25"> EmbodiChain
 
-![teaser](assets/imgs/teaser.jpg)
+<img src="assets/imgs/embodichain-architecture-animated.svg" alt="EmbodiChain system architecture, from simulation inputs and task execution to robot learning, deployment, and evaluation" width="100%">
 
 [![License](https://img.shields.io/github/license/DexForce/EmbodiChain?style=for-the-badge)](LICENSE)
 [![Website](https://img.shields.io/badge/website-dexforce.com-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.com/embodichain/index.html#/)
@@ -27,12 +27,6 @@ evaluate them in simulation.
 - 📊 **Scalable Data Pipeline**: Automated data collection, efficient processing, and large-scale generation for model training.
 - ⚡ **Efficient Training & Evaluation**: Online data streaming, parallel environment rollouts, and modern training paradigms.
 - 🧩 **Modular & Extensible**: Easily integrate new robots, environments, and learning algorithms.
-
-The figure below illustrates the overall architecture of EmbodiChain:
-
-<p align="center">
-  <img src="assets/imgs/frameworks.jpg" alt="architecture" width="90%"/>
-</p>
 
 Explore EmbodiChain's module relationships with the [interactive architecture visualization](https://dexforce.github.io/EmbodiChain/main/overview/architecture/index.html#).
 
