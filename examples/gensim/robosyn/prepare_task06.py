@@ -51,6 +51,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--state-root", required=True, type=Path)
+    parser.add_argument("--robot", choices=("franka", "tianji"), default="franka")
     parser.add_argument(
         "--collision-cache",
         type=Path,
@@ -59,7 +60,7 @@ def main() -> None:
     args = parser.parse_args()
     suite = Path(__file__).resolve().parent
     sources = yaml.safe_load((suite / "sources.yaml").read_text())
-    source = sources["archives"]["task06_franka_generated"]
+    source = sources["archives"][f"task06_{args.robot}_generated"]
     if sha256(args.archive) != source["sha256"]:
         raise ValueError("Archive SHA-256 differs from sources.yaml")
 

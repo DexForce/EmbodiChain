@@ -1,0 +1,14 @@
+id: RoboSynDrawerOpenPlaceGeneratedTianjiStockCLI-v0
+seed: 0
+collection:
+  max_attempts: 1
+environment:
+  component: environment.yaml
+embodiment:
+  component: embodiment.tianji.yaml
+evaluation:
+  component: evaluation.yaml
+task_program:
+  program: program.tianji.yaml
+  integration: integration.tianji.yaml
+  execution_policy: execution_policy.tianji.yaml

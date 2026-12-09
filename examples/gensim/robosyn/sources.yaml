@@ -5,6 +5,12 @@ archives:
     path: gen_sim_assets/robosyn/franka/drawer_open_place.zip
     sha256: 4ad9f05d99fdd1b19adb11ab2b0c0037437e5599398ec96da896683f7e0e9032
     source_root: drawer_open_place-generated-terminal
+  task06_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/drawer_open_place.zip
+    sha256: 339d13e09b73eebf7b45ec7ac0437c0c8f8e571459a0678df1696cb280b3caf0
+    source_root: drawer_open_place-generated-tianji-marvin
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

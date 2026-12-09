@@ -14,8 +14,8 @@ The [RoboHome cup-on-tray example](robohome_pick_place/README.md) generates a
 room through the optional RoboHome provider and executes a dual-UR5 task in it.
 
 The [RoboSyn stock-CLI demonstrations](robosyn/README.md) use pinned generated
-scene assets and configured Task Programs. The first example reproduces
-Task06 with a dual-arm Franka outside the official task catalog.
+scene assets and configured Task Programs. The first examples reproduce
+Task06 with dual-arm Franka and Tianji outside the official task catalog.
 
 The live-service route below uses your photograph and configured model services.
 
