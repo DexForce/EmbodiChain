@@ -290,8 +290,10 @@ and image; `planning_repairs` (default 1) bounds diagnostic re-planning;
 `source_calibration` names a JSON camera/tabletop calibration of the input image,
 which rescales and places each rigid object so its projection matches its image
 mask; an articulated asset keeps its generated size, at which its joints are
-authored, and its native root follows its fitted proxy mesh (a scene whose table
-does not stay world-axis aligned under the calibrated yaw is rejected). A
+authored, and its native root follows its proxy mesh, fitted on its scene-graph
+support: the table, or the calibrated top of a rigid object (another support, or
+a scene whose table does not stay world-axis aligned under the calibrated yaw, is
+rejected). A
 floor-supported object, which the image border often cuts off, stands on the
 ground plane and is rescaled and placed to match the sides of its mask's
 bounding box that the border leaves; when the border cuts more than one side,

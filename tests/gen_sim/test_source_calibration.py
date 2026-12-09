@@ -584,6 +584,84 @@ def test_calibration_reads_and_writes_rotations_as_the_simulation_does(
     )
 
 
+def test_articulation_stands_on_the_calibrated_top_of_its_support(
+    tmp_path: Path,
+) -> None:
+    export, masks = tmp_path / "export", tmp_path / "masks"
+    export.mkdir()
+    masks.mkdir()
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(export / "table.glb")
+    # A 30 cm stand, photographed 10 cm tall, carries a 12 cm bell.
+    trimesh.creation.box(extents=[0.3, 0.3, 0.3]).export(export / "stand.glb")
+    trimesh.creation.box(extents=[0.12, 0.12, 0.12]).export(export / "bell.glb")
+    cube = trimesh.creation.box(extents=[1.0, 1.0, 1.0]).vertices
+    _outline_mask(masks / "stand_mask.png", cube * 0.1 + [-0.2, 0.05, 0.791])
+    _outline_mask(masks / "bell_mask.png", cube * 0.12 + [-0.2, 0.05, 0.902])
+    # Generated: the stand's top at 0.35 m, the bell's root on it, 6 cm below
+    # its proxy origin.
+    root = np.eye(4)
+    root[:3, 3] = [0.5, 0.5, 0.35]
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": [
+            {
+                "uid": "stand",
+                "shape": {"fpath": "stand.glb"},
+                "init_pos": [0.5, 0.5, 0.2],
+                "init_rot": [0, 0, 180],
+            }
+        ],
+        "articulation": [
+            {
+                "uid": "bell",
+                "fpath": "bell.usdc",
+                "proxy_glb_fpath": "bell.glb",
+                "init_pos": [0.5, 0.5, 0.35],
+                "init_rot": [0, 0, 0],
+                "proxy_init_pos": [0.5, 0.5, 0.41],
+                "init_local_pose": root.tolist(),
+            }
+        ],
+    }
+    nodes = [("table", None), ("stand", "table"), ("bell", "stand")]
+    (export / "scene_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"object_id": uid, "parent_id": parent} for uid, parent in nodes
+                ]
+            }
+        )
+    )
+
+    result, report = calibrate_scene(data, export, masks, _CALIBRATION)
+
+    # The stand shrinks to 10 cm on the tabletop; the bell stands on its top.
+    stand_scale = report["objects"][0]["scale"]
+    assert stand_scale == pytest.approx(1 / 3, rel=0.03)
+    top = 0.741 + 0.3 * stand_scale
+    (bell,) = result["articulation"]
+    assert bell["init_pos"][2] == pytest.approx(top, abs=1e-6)
+    assert bell["proxy_init_pos"] == pytest.approx([-0.2, 0.05, top + 0.061], abs=0.01)
+
+    # Calibration places articulations only on the table or a rigid object.
+    nodes[2] = ("bell", "shelf")
+    (export / "scene_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"object_id": uid, "parent_id": parent} for uid, parent in nodes
+                ]
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="stands on 'shelf'"):
+        calibrate_scene(data, export, masks, _CALIBRATION)
+
+
 def test_incomplete_calibration_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "calibration.json"
     path.write_text(json.dumps({**_CALIBRATION, "table": {}}))

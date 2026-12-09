@@ -238,6 +238,14 @@ def _world_vertices(
     return vertices @ (yaw @ rotation).T
 
 
+def _top(entry: dict[str, Any], export: Path) -> float:
+    """World height of the highest vertex of an exported object."""
+    import numpy as np
+
+    vertices = _world_vertices(entry, export, np.eye(3), sample=False)
+    return float(vertices[:, 2].max()) + float(entry.get("init_pos", [0, 0, 0])[2])
+
+
 def _fit_object(
     vertices: Any,
     bbox: list[float],
@@ -452,14 +460,15 @@ def _calibrate_articulation(
     yaw: Any,
     calibration: dict[str, Any],
     clearance: float,
-    generated_surface_z: float | None,
+    support_z: float,
+    generated_support_z: float | None,
 ) -> dict[str, Any]:
     """Place one exported articulation by fitting its proxy mesh.
 
     An exported articulation is a native USD root plus a proxy mesh that shows
-    where it stands. The proxy is fitted like a rigid object, except that the
-    asset keeps its generated size: its joints and link frames are authored at
-    that size. The root then follows the proxy rigidly.
+    where it stands. The proxy is fitted like a rigid object on its support,
+    except that the asset keeps its generated size: its joints and link frames
+    are authored at that size. The root then follows the proxy rigidly.
 
     Args:
         entry: Articulation entry of the export, updated in place.
@@ -468,8 +477,10 @@ def _calibrate_articulation(
         camera: Source camera.
         yaw: Scene yaw rotation matrix.
         calibration: Result of :func:`load_source_calibration`.
-        clearance: Release gap above the tabletop in metres.
-        generated_surface_z: Tabletop height of the generated scene, if known.
+        clearance: Release gap above the support in metres.
+        support_z: Calibrated height of the surface it stands on.
+        generated_support_z: Height of that surface in the generated scene, if
+            known.
 
     Returns:
         The fit of the proxy, as reported for rigid objects.
@@ -482,7 +493,6 @@ def _calibrate_articulation(
         raise ValueError(
             f"Calibrated articulation {entry['uid']!r} exports no proxy mesh"
         )
-    surface_z = float(calibration["table"]["surface_z"])
     proxy = {
         "shape": {"fpath": entry["proxy_glb_fpath"]},
         "body_scale": entry.get("proxy_body_scale", [1, 1, 1]),
@@ -492,7 +502,7 @@ def _calibrate_articulation(
         _world_vertices(proxy, export, yaw),
         _mask_bbox(mask, tuple(calibration["image_size"])),
         camera,
-        surface_z,
+        support_z,
         clearance,
         fixed_scale=True,
     )
@@ -509,10 +519,10 @@ def _calibrate_articulation(
     moved[:3, 3] = np.asarray(fit["position"]) + yaw @ (
         root[:3, 3] - np.asarray(entry["proxy_init_pos"], dtype=float)
     )
-    if generated_surface_z is not None:
+    if generated_support_z is not None:
         # The proxy origin need not sit at the proxy's base, so the root keeps
-        # the height it was generated at above the tabletop.
-        moved[2, 3] = surface_z + (root[2, 3] - generated_surface_z)
+        # the height it was generated at above its support.
+        moved[2, 3] = support_z + (root[2, 3] - generated_support_z)
     proxy_rotation = (
         yaw @ Rotation.from_euler(_EULER, proxy["init_rot"], degrees=True).as_matrix()
     )
@@ -550,7 +560,8 @@ def calibrate_scene(
 
     Raises:
         ValueError: A tabletop object or an articulation lacks a mask, an
-            articulation exports no proxy mesh, or the table is missing or
+            articulation exports no proxy mesh or stands on something other
+            than the table or a rigid object, or the table is missing or
             misaligned.
     """
     import numpy as np
@@ -715,19 +726,39 @@ def calibrate_scene(
         ),
         None,
     )
+    # An articulation stands on its scene-graph parent, as the exporter placed
+    # it: the table, or a rigid object whose calibrated top replaces its
+    # generated one.
+    graph = export / "scene_graph.json"
+    parents = (
+        {
+            node["object_id"]: node.get("parent_id")
+            for node in json.loads(graph.read_text(encoding="utf-8"))["nodes"]
+        }
+        if graph.is_file()
+        else {}
+    )
+    generated_rigid = {item["uid"]: item for item in data.get("rigid_object", [])}
+    calibrated_rigid = {item["uid"]: item for item in result.get("rigid_object", [])}
     for entry in result.get("articulation", []):
         mask = masks / f"{entry['uid']}_mask.png"
         if not mask.is_file():
             raise ValueError(f"No image mask for calibrated object {entry['uid']!r}")
+        parent = parents.get(entry["uid"]) or "table"
+        if parent == "table":
+            support = (surface_z, generated_surface_z)
+        elif parent in calibrated_rigid:
+            support = (
+                _top(calibrated_rigid[parent], export),
+                _top(generated_rigid[parent], export),
+            )
+        else:
+            raise ValueError(
+                f"Source calibration places an articulation on the table or on a "
+                f"rigid object; {entry['uid']!r} stands on {parent!r}"
+            )
         fit = _calibrate_articulation(
-            entry,
-            export,
-            mask,
-            camera,
-            yaw,
-            calibration,
-            clearance,
-            generated_surface_z,
+            entry, export, mask, camera, yaw, calibration, clearance, *support
         )
         report["objects"].append({"uid": entry["uid"], **fit})
     return result, report
