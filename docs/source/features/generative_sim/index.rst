@@ -6,6 +6,49 @@ scenes with Scene Engine, or use Task Engine to interpret an instruction and
 photograph into a semantic task graph. Their guides explain the separate asset,
 scene, declaration, and execution responsibilities and the handoff to simulation.
 
+Real2Sim and Gen2Sim settings
+-----------------------------
+
+The setting depends on what the input constrains. A reference image can
+anchor the reconstruction of a specific layout or specify the objects and
+spatial relations that a generated layout must satisfy.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 37 47
+
+   * - Setting
+     - Starting point
+     - Problem it solves
+   * - **Real2Sim**
+     - Observations or demonstrations describe a particular scene or
+       interaction.
+     - Reconstruct a simulated counterpart to replay recorded motions and
+       compare measurable poses, distances, and events with the source.
+   * - **Gen2Sim**
+     - Instructions and optional visual references define the required
+       objects, spatial relations, and task outcome.
+     - Build runnable task instances across different layouts and procedures
+       to generate diverse experience under the same task requirements.
+
+In the technical report, Real2Sim reconstructs an ALOHA Static handover from
+calibrated views and synchronized robot states. For Gen2Sim, an image and an
+instruction specify the pieces and assembly order in RoboDojo Build Tower.
+
+Both settings bind a Task Program to a prepared scene and a compatible robot,
+then measure the physical outcome to determine task success. A task can
+combine reconstructed assets with generated layouts or motions.
+
+.. figure:: /_static/report_figures/generative-simulation.svg
+   :alt: Real2Sim and Gen2Sim feed GenSim workflows, task execution, and validation. A second panel shows how engines use model providers.
+   :class: dark-light
+   :target: ../../_static/report_figures/generative-simulation.svg
+   :width: 100%
+
+   GenSim workflows and model-service integration. The dashed arrow from
+   TaskSpec to the Expansion Engine marks planned constraint propagation
+   (technical report, Figure 12).
+
 Choose a workflow
 -----------------
 
