@@ -7177,6 +7177,53 @@ def test_open_door_checks_ranked_handle_labels_against_hinge_path(paired: bool) 
     ]
 
 
+def test_open_door_gives_a_label_whose_motion_fails_way_to_the_next() -> None:
+    """The IK screen accepts both labels; the planned arc of the best one fails."""
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    action = _bind_action(_motion_generator(), OpenDoor())
+    service = _GRASP_GENERATORS[id(action)]
+    poses = torch.eye(4).repeat(2, 1, 1)
+    poses[:, 0, 3] = torch.tensor([1.0, 1.1])
+    service.validated_labels = Mock(
+        spec=ValidatedGraspCache,
+        return_value=(poses, torch.arange(2).expand(NUM_ENVS, -1), "handle"),
+    )
+    native = action._plan_grasp_trajectory
+    planned = []
+
+    def plan_grasp_trajectory(request, context, grasp_xpos, *args):
+        success, full, lengths = native(request, context, grasp_xpos, *args)
+        planned.append(grasp_xpos[:, 0, 3].tolist())
+        # As a wrist joint reaching its limit along the arc would.
+        return success & (grasp_xpos[:, 0, 3] > 1.05), full, lengths
+
+    action._plan_grasp_trajectory = plan_grasp_trajectory
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="open_door",
+            goal=OpenDoorGoal(
+                ObjectSemantics(
+                    affordance=_door_affordance(), geometry={}, entity_id=DOOR_ENTITY_ID
+                ),
+                SceneEntityPose("target"),
+                open_fraction=1 / 3,
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=60),
+            skill_options=OpenDoorOptions(hand_interp_steps=3),
+        ),
+        _context(scene=_door_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1))),
+    )
+
+    assert plan.plan_success.all()
+    grasp = plan.diagnostics.metadata["affordance_sample"]["grasp"]
+    assert grasp["candidate_ids"] == [1] * NUM_ENVS
+    # The selection planned the best label, then the next; the plan reuses it.
+    assert planned == [[1.0] * NUM_ENVS, pytest.approx([1.1] * NUM_ENVS)]
+
+
 @pytest.mark.parametrize(
     ("skill", "host_rows"),
     [

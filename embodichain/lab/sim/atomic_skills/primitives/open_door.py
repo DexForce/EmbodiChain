@@ -37,6 +37,7 @@ import torch
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
+    merge_grasp_trajectories,
     offset_pose,
     plan_grasp_trajectory,
     reachable_path,
@@ -311,6 +312,51 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 collision_checker=self.motion_generator,
             )
 
+        hand_commands = (hand_open_qpos, hand_grasp_qpos)
+        retry_active = (
+            active if context.planning_mask is None else active & context.planning_mask
+        )
+        # The last planned selection: poses, success, trajectory and lengths.
+        checked: tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, int]] | None
+        checked = None
+
+        def check_selection(
+            poses: torch.Tensor, selected: torch.Tensor
+        ) -> torch.Tensor:
+            # The IK screen samples the hinge path at two points, so a label
+            # can pass it and still fail along the arc, for instance where a
+            # wrist joint reaches its limit and the IK switches branch. Plan
+            # each selected label as it will execute; a label whose motion
+            # fails gives way to the next ranked one, as in PickUp.
+            nonlocal checked
+            poses = poses.to(device=self.device, dtype=torch.float32)
+            selected = selected.to(device=active.device) & active
+            keep = torch.zeros_like(selected)
+            if checked is not None:
+                # Keep a row's accepted plan while another row reselects.
+                keep = selected & checked[1] & (checked[0] == poses).all((-2, -1))
+            if checked is None or not torch.equal(keep, selected):
+                success, full, lengths = self._plan_grasp_trajectory(
+                    request,
+                    context,
+                    poses,
+                    link_pose,
+                    hinge_rotation,
+                    selected & ~keep,
+                    affordance,
+                    start_arm_qpos,
+                    hand_commands,
+                )
+                clear = selected & success
+                if checked is not None and keep.any():
+                    clear = torch.where(keep, checked[1], clear)
+                    full, lengths = merge_grasp_trajectories(
+                        (full, lengths), (checked[2], checked[3]), keep
+                    )
+                checked = (poses, clear, full, lengths)
+            # Only in-scope failures may drive selection of another label.
+            return (checked[1] | ~retry_active).to(selected.device)
+
         grasp_sample = sample_link_grasp(
             affordance,
             grasp_generator,
@@ -319,13 +365,14 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             context,
             (request.invocation_id or self.skill_id) + ":grasp",
             feasible,
-            (hand_open_qpos, hand_grasp_qpos),
+            hand_commands,
             reference_pose=lambda: self.robot.compute_fk(
                 qpos=start_arm_qpos,
                 name=control_part,
                 env_ids=context.env_ids,
                 to_matrix=True,
             ),
+            check_selection=check_selection,
         )
         grasp_success = grasp_sample.success
         grasp_success = normalize_success_mask(
@@ -348,6 +395,10 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         def motion(
             poses: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            poses = poses.to(device=self.device, dtype=torch.float32)
+            if checked is not None and torch.equal(checked[0], poses):
+                # The selection already planned every selected label.
+                return checked[1], checked[2], checked[3]
             return self._plan_grasp_trajectory(
                 request,
                 context,
@@ -357,12 +408,9 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 actionable_grasp,
                 affordance,
                 start_arm_qpos,
-                (hand_open_qpos, hand_grasp_qpos),
+                hand_commands,
             )
 
-        retry_active = (
-            active if context.planning_mask is None else active & context.planning_mask
-        )
         grasp_sample, planned_success, full, segment_lengths = plan_grasp_trajectory(
             grasp_sample, motion, active=retry_active
         )

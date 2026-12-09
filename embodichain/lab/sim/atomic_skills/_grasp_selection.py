@@ -884,8 +884,15 @@ def sample_link_grasp(
     hand_commands: tuple[torch.Tensor, torch.Tensor],
     *,
     reference_pose: Callable[[], torch.Tensor],
+    check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> AffordanceSample:
-    """Check physical handle labels on the live link; custom query services own their sampling."""
+    """Check physical handle labels on the live link; custom query services own their sampling.
+
+    Args:
+        check_selection: Optional final check of the selected label poses; a
+            rejected label gives way to the other side of its group, then to
+            the next ranked group.
+    """
     labels = validated_label_provider(generator, hand_commands, group_variants=True)
     if labels is not None:
         pool = labels(
@@ -903,6 +910,7 @@ def sample_link_grasp(
             key,
             feasible,
             sampling=context.affordance_sampling,
+            check_selection=check_selection,
             reference_pose=reference_pose,
         )
     return affordance.sample_candidates(
