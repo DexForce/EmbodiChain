@@ -389,12 +389,15 @@ def test_uniform_scale_uses_the_z_up_tabletop_footprint(tmp_path: Path) -> None:
     assert scale == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("outcome", ["estimated", "soft", "failed", "no_services"])
+@pytest.mark.parametrize(
+    "outcome", ["estimated", "soft", "failed", "overflow", "no_services"]
+)
 def test_simready_assets_take_the_mass_and_friction_their_description_implies(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
 ) -> None:
     from types import SimpleNamespace
 
+    from embodichain.gen_sim.asset_engine.parser import _physics_inference
     from embodichain.gen_sim.scene_engine.pipeline.utils import simready_processor
     from embodichain.gen_sim.services.errors import ServiceTransportError
 
@@ -432,7 +435,26 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
             "confidence": 0.8,
         }
 
-    monkeypatch.setattr(simready_processor, "infer_physics", infer)
+    if outcome == "overflow":
+        # The model answers complete rigid properties, but no int holds its
+        # solver iteration count.
+        answer = {
+            "mode": "rigid",
+            "properties": {
+                **_physics_inference.DEFAULT_RIGID_PHYSICS,
+                "mass": 0.6,
+                "static_friction": 0.5,
+                "dynamic_friction": 0.4,
+                "solver_min_position_iters": "count",
+            },
+            "confidence": 0.8,
+        }
+        text = json.dumps(answer).replace('"count"', "1e400")
+        monkeypatch.setattr(
+            _physics_inference, "chat_from_legacy_messages", lambda **_: text
+        )
+    else:
+        monkeypatch.setattr(simready_processor, "infer_physics", infer)
     processor = SimReadyProcessor(
         scene=Scene(objects=[asset]),
         coarse_layout_by_id={
@@ -467,5 +489,7 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         assert attrs["mass_props"]["mass"] == pytest.approx(0.01)
         assert "static_friction" not in attrs["material_props"]
         assert record["source"] == "default" and record["reason"]
+    if outcome == "overflow":
+        assert record["reason"].startswith("ValueError: Not a finite count")
     # The shared default profile is never modified in place.
     assert simready_processor._ASSET_PHYSICS_ATTRS["mass_props"]["mass"] == 0.01

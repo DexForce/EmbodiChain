@@ -261,12 +261,25 @@ def request_physics(description: str, *, services: GenSimServices) -> Dict[str, 
     )
 
 
+def _count(value: Any) -> int:
+    """Return a model's iteration or resolution count as an int.
+
+    Raises:
+        ValueError: No int holds the value, such as an infinite number.
+    """
+    try:
+        return int(value)
+    except OverflowError as error:
+        raise ValueError(f"Not a finite count: {value!r}") from error
+
+
 def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
     """Return one mode's complete, typed properties from a model answer.
 
     Raises:
         KeyError: A required rigid property is missing.
-        ValueError: Softbody properties do not match the required keys.
+        ValueError: Softbody properties do not match the required keys, or a
+            count is not finite.
     """
     if mode == "rigid":
         expected = set(RIGID_KEYS)
@@ -293,8 +306,8 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
         out["max_linear_velocity"] = float(out["max_linear_velocity"])
         out["max_angular_velocity"] = float(out["max_angular_velocity"])
         out["max_depenetration_velocity"] = float(out["max_depenetration_velocity"])
-        out["solver_min_position_iters"] = int(out["solver_min_position_iters"])
-        out["solver_min_velocity_iters"] = int(out["solver_min_velocity_iters"])
+        out["solver_min_position_iters"] = _count(out["solver_min_position_iters"])
+        out["solver_min_velocity_iters"] = _count(out["solver_min_velocity_iters"])
         out["sleep_threshold"] = float(out["sleep_threshold"])
 
         return out
@@ -311,10 +324,10 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
         for k in expected:
             out[k] = properties[k]
 
-        out["triangle_remesh_resolution"] = int(out["triangle_remesh_resolution"])
-        out["triangle_simplify_target"] = int(out["triangle_simplify_target"])
+        out["triangle_remesh_resolution"] = _count(out["triangle_remesh_resolution"])
+        out["triangle_simplify_target"] = _count(out["triangle_simplify_target"])
         out["maximal_edge_length"] = float(out["maximal_edge_length"])
-        out["simulation_mesh_resolution"] = int(out["simulation_mesh_resolution"])
+        out["simulation_mesh_resolution"] = _count(out["simulation_mesh_resolution"])
         out["simulation_mesh_output_obj"] = bool(out["simulation_mesh_output_obj"])
 
         out["mass"] = float(out["mass"])
@@ -343,8 +356,8 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
         out["sleep_threshold"] = float(out["sleep_threshold"])
         out["settling_threshold"] = float(out["settling_threshold"])
         out["settling_damping"] = float(out["settling_damping"])
-        out["solver_min_position_iters"] = int(out["solver_min_position_iters"])
-        out["solver_min_velocity_iters"] = int(out["solver_min_velocity_iters"])
+        out["solver_min_position_iters"] = _count(out["solver_min_position_iters"])
+        out["solver_min_velocity_iters"] = _count(out["solver_min_velocity_iters"])
 
         return out
 
