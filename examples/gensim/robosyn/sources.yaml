@@ -75,6 +75,12 @@ archives:
       archive_member: home_seed/.cache/dexsim/convex_decomposition/d9eece72adc47c4899da75e600f98df5_visacd_8_64.obj
       filename: af94d4d41acb859a945a4b39a34fc8fd_visacd_8_64.obj
       sha256: 484755f929b0ab08c80b0de52c0edfde011e285477380c9b6015fcacb6c868c4
+  task07_franka_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/franka/mixer_operating.zip
+    sha256: 4647d790fcaed84982e77cef6713ab4e21d1d35e9739af8a160a12c660c02465
+    source_root: mixer_operating-generated-terminal
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

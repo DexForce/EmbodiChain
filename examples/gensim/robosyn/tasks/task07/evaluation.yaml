@@ -1,0 +1,52 @@
+graph:
+  roots:
+  - beaker_centered
+  - beaker_upright
+  - switch_released
+  - left_home
+  - right_home
+  rules:
+    beaker_centered:
+      kind: near_frame_target
+      bindings:
+        position: rigid_objects/beaker/pose
+        reference: rigid_objects/mixer_chassis/frame
+      params:
+        displacement:
+        - -0.0328125
+        - 0.03458758000000001
+        - -0.0009375000000000002
+        tolerance: 0.025
+    beaker_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/beaker/frame
+      params:
+        maximum_tilt_degrees: 12
+    switch_released:
+      kind: joint_near
+      bindings:
+        position: articulations/mixer_toggle/qpos/toggle_press
+      params:
+        target: 0.0
+        tolerance: 0.001
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+final_acceptance:
+- beaker_centered
+- beaker_upright
+- switch_released
+- left_home
+- right_home
