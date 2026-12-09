@@ -43,6 +43,7 @@ def _create_parser() -> argparse.ArgumentParser:
     )
     add_sim_args_to_parser(parser)
     parser.set_defaults(
+        physics=None,
         num_envs=None,
         device=None,
         renderer=None,
@@ -70,7 +71,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend for the sample scene (default: default)."
+            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -119,8 +120,12 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
+    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
-        args.skill, physics=args.physics, robot=args.robot, planner=args.planner
+        args.skill,
+        physics=args.physics if args.physics is not None else default_physics,
+        robot=args.robot,
+        planner=args.planner,
     )
     cfg.variants = args.variants
     cfg.expansion = args.expansion

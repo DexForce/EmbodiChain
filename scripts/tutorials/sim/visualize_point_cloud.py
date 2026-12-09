@@ -39,6 +39,7 @@ import numpy as np
 from PIL import Image
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.utils import logger
 from embodichain.utils.math import look_at_to_pose
@@ -144,6 +145,7 @@ def main() -> None:
             width=FRAME_WIDTH,
             height=FRAME_HEIGHT,
             headless=True,
+            physics_cfg=NewtonPhysicsCfg(),
             visualization=visualization_cfg_from_args(args),
         )
     )

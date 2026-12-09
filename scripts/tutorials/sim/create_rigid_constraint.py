@@ -29,9 +29,11 @@ from embodichain.cli.sim import add_sim_args_to_parser
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser(
-        description="Attach and detach two cubes via a fixed rigid constraint"
+        description="Attach and detach two cubes via a fixed rigid constraint",
+        epilog="This tutorial requires --physics default for native rigid constraints.",
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="default")
     return parser
 
 
@@ -43,11 +45,11 @@ if __name__ == "__main__":
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.cfg import (
+    DefaultPhysicsCfg,
     RigidObjectCfg,
     RigidConstraintCfg,
     RigidBodyPhysicsCfg,
     RenderCfg,
-    physics_cfg_for_backend,
 )
 from embodichain.lab.sim.shapes import CubeCfg
 
@@ -66,6 +68,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     parser = build_parser()
     if args is None:
         args = parser.parse_args()
+    if args.physics != "default":
+        parser.error("Rigid constraints require --physics default.")
 
     # The simulation teardown (``SimulationManager.destroy``) calls ``os._exit``,
     # which skips flushing Python's stdout buffer. Line-buffer stdout so every
@@ -82,7 +86,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         render_cfg=RenderCfg(renderer=args.renderer),
         num_envs=args.num_envs,
         arena_space=3.0,
-        physics_cfg=physics_cfg_for_backend(args.physics),
+        physics_cfg=DefaultPhysicsCfg(),
         visualization=visualization_cfg_from_args(args),
     )
 

@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Use a Franka Panda and MotionGenerator to open a drawer."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="PyTorch IK seed sampling")
     parser.add_argument(
         "--hold-steps",

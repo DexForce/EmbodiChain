@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options before loading optional simulation dependencies."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="task environment")
     return parser
 

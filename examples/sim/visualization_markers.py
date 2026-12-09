@@ -43,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum host update rate used to pace the demonstration.",
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 

@@ -47,7 +47,7 @@ from embodichain.compute.kinematics import (
 )
 from embodichain.data import get_data_path
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RobotCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RobotCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.visualization import VisualizationCfg
 from embodichain.utils.utility import reset_all_seeds
@@ -111,6 +111,7 @@ def main() -> None:
 
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             sim_device=args.device,
             visualization=VisualizationCfg(),

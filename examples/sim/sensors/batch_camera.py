@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser(description="Run the batch robot simulation.")
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--sensor_type",
         type=str,

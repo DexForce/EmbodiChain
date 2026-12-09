@@ -31,7 +31,7 @@ from pathlib import Path
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import VisualizationCfg
-from embodichain.lab.sim.cfg import RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RigidObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.lab.sim.scene import (
     LayoutProblem,
@@ -108,6 +108,7 @@ def run(seed: int) -> dict[str, object]:
     cfg = SimulationManagerCfg(
         headless=True,
         device="cpu",
+        physics_cfg=NewtonPhysicsCfg(),
         num_envs=1,
         visualization=VisualizationCfg(backend="none"),
     )

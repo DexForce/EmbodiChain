@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create and simulate a robot in SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--attach_sensor",
         action="store_true",
@@ -151,6 +152,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         sim,
         robot,
         sensor,
+        headless=args.headless,
         use_viser=args.viser or getattr(args, "web", False),
         max_steps=args.steps,
     )
@@ -308,6 +310,7 @@ def run_simulation(
     robot: Robot,
     camera: Camera,
     *,
+    headless: bool = False,
     use_viser: bool = False,
     max_steps: int = 0,
 ) -> None:
@@ -350,7 +353,7 @@ def run_simulation(
 
                 # Refresh and get image from sensor
                 if not use_viser:
-                    get_sensor_image(camera)
+                    get_sensor_image(camera, headless=headless, step_count=step_count)
 
             if cycle_step == ACTION_SWITCH_INTERVAL:
                 robot.set_qpos(qpos=arm_position2, joint_ids=arm_joint_ids)
@@ -358,7 +361,7 @@ def run_simulation(
 
                 # Refresh and get image from sensor
                 if not use_viser:
-                    get_sensor_image(camera)
+                    get_sensor_image(camera, headless=headless, step_count=step_count)
 
             step_count += 1
             if max_steps > 0 and step_count >= max_steps:

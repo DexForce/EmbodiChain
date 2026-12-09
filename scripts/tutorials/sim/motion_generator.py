@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Generate and replay MotionGenerator trajectories for one or more environments."
     )
     add_sim_args_to_parser(parser)
-    parser.set_defaults(arena_space=DEFAULT_ARENA_SPACE)
+    parser.set_defaults(arena_space=DEFAULT_ARENA_SPACE, physics="newton")
     parser.add_argument(
         "--step-delay",
         type=float,

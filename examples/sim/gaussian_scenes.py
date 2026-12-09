@@ -47,7 +47,13 @@ from PIL import Image
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.data.dataset import _dataset_download_lock
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import GaussianSplatCfg, RenderCfg, VisualObjectCfg
+from embodichain.lab.sim.cfg import (
+    DefaultPhysicsCfg,
+    GaussianSplatCfg,
+    NewtonPhysicsCfg,
+    RenderCfg,
+    VisualObjectCfg,
+)
 from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.lab.sim.scene import SceneView, apply_group_transform
 from embodichain.lab.visualization.cfg import VisualizationCfg
@@ -144,6 +150,9 @@ def main() -> None:
         SimulationManagerCfg(
             headless=True,
             device="cpu",
+            physics_cfg=(
+                NewtonPhysicsCfg() if args.scene == "garden" else DefaultPhysicsCfg()
+            ),
             num_envs=1,
             startup_summary="off",
             enable_entity_gizmo=False,
