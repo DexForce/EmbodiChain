@@ -1,0 +1,14 @@
+id: RoboSynDrawerOpenPlaceGeneratedFrankaStockCLI-v0
+seed: 0
+collection:
+  max_attempts: 1
+environment:
+  component: environment.yaml
+embodiment:
+  component: embodiment.yaml
+evaluation:
+  component: evaluation.yaml
+task_program:
+  program: program.yaml
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
