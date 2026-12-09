@@ -101,6 +101,27 @@ def main(default_task: int | None = None) -> None:
             stage(destination, archive.read(prefix + name), expected)
             count += 1
 
+        # Some archived collision meshes are themselves calibrated inputs.
+        # The pinned SDK's mesh importer can assign them a different cache key.
+        for item in source.get("archived_collision_remaps", []):
+            member = item["archive_member"]
+            expected = item["sha256"]
+            if (
+                member not in seeds
+                or not member.startswith(
+                    "home_seed/.cache/dexsim/convex_decomposition/"
+                )
+                or Path(member).suffix != ".obj"
+                or manifest["files"].get(member) != expected
+                or Path(item["filename"]).name != item["filename"]
+            ):
+                raise ValueError(f"Invalid archived collision remap: {member}")
+            cache = state / "home/.cache/dexsim/convex_decomposition" / item["filename"]
+            if not cache.resolve().is_relative_to((state / "home").resolve()):
+                raise ValueError("Archived collision cache escapes the staging root")
+            stage(cache, archive.read(prefix + member), expected)
+            count += 1
+
         data_root = state / "data"
         data_root.mkdir(parents=True, exist_ok=True)
         for uid, relative in manifest["robot_asset_roots"].items():

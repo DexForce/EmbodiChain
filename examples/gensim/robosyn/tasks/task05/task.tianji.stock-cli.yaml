@@ -1,0 +1,19 @@
+id: RoboSynItemsHandoverGeneratedTianjiStockCLI-v0
+seed: 0
+environment:
+  component: environment.tianji.yaml
+embodiment:
+  component: embodiment.tianji.yaml
+  overrides:
+    init_pos:
+    - 0.1
+    - 0.0
+    - 0.0
+task_program:
+  program: program.tianji.yaml
+  integration: integration.tianji.yaml
+  execution_policy: execution_policy.tianji.yaml
+collection:
+  max_attempts: 1
+evaluation:
+  component: evaluation.yaml

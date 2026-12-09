@@ -10,7 +10,7 @@ camera recorder.
 | 01: Click bell | [YAML](tasks/task01/task.franka.stock-cli.yaml) | [YAML](tasks/task01/task.tianji.stock-cli.yaml) | [Task01](tasks/task01/README.md) |
 | 02: Handle basket | [YAML](tasks/task02/task.franka.stock-cli.yaml) | [YAML](tasks/task02/task.tianji.stock-cli.yaml) | [Task02](tasks/task02/README.md) |
 | 04: Table rearrangement | [YAML](tasks/task04/task.franka.stock-cli.yaml) | [YAML](tasks/task04/task.tianji.stock-cli.yaml) | [Task04](tasks/task04/README.md) |
-| 05: Items handover | [YAML](tasks/task05/task.franka.stock-cli.yaml) | Not yet validated | [Task05](tasks/task05/README.md) |
+| 05: Items handover | [YAML](tasks/task05/task.franka.stock-cli.yaml) | [YAML](tasks/task05/task.tianji.stock-cli.yaml) | [Task05](tasks/task05/README.md) |
 | 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
 
 ## Frozen inputs
@@ -57,6 +57,10 @@ using this optional argument. Task notes identify when those files are
 retained locally rather than in the original public archive. Cold-cache
 equivalence is a separate validation step. Generated grasp labels, if required,
 must match the pinned runtime.
+
+When a deployment declares an archived collision remap, the preparation tool
+automatically verifies and stages that original archived mesh at the pinned
+SDK's declared cache key; no separate file is required.
 
 For a deployment that samples a grasp or receiving grasp, prepare its current
 physical labels before execution rather than loading an archived label file:

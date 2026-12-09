@@ -1,0 +1,165 @@
+integration_id: robosyn_items_handover_tianji
+program_id: robosyn_items_handover
+requires:
+  scene_contract: robosyn_items_handover_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_items_handover_scene
+  registry_id: robosyn_items_handover_registry
+  rigid_objects:
+  - entity_id: pen
+    simulation_uid: pen
+    dynamics: dynamic
+    semantic_type: pen
+    affordances:
+    - entity_id: pen_grasp
+      kind: antipodal_grasp
+  - entity_id: pen_holder
+    simulation_uid: holder
+    dynamics: dynamic
+    semantic_type: container
+    affordances:
+    - entity_id: inside__pen_holder__pen
+      kind: container
+      native_name: interior
+      object_target_pose:
+        position:
+        - 0.0
+        - 0.121
+        - 0.0
+        rotation_matrix:
+        - - 0.0
+          - 1.0
+          - -6.123233995736766e-17
+        - - 1.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - -6.123233995736766e-17
+          - -1.0
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_translation_threshold: 0.03
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_translation_threshold: 0.03
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.044
+      hand_interp_steps: 11
+      grasp_settle_steps: 4
+      grasp_commit_fraction: 0.84
+      fixed_object_to_eef:
+        position:
+        - -0.04121437772235481
+        - -0.02286209673973766
+        - 0.04105736633418833
+        rotation_matrix:
+        - - -6.98991533266585e-19
+          - -0.9998602884831861
+          - -0.01671536760947185
+        - - -0.8736830494178449
+          - -0.008131952113066963
+          - 0.4864275902071825
+        - - -0.48649555923968707
+          - 0.01460393334518364
+          - -0.873560985833796
+      approach_along_grasp_axis: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+      preserve_cartesian_samples: false
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  settle_presets:
+    pen_still:
+      min_steps: 10
+      max_steps: 65
+      check_interval_steps: 1
+      required_stable_checks: 5
+      measurement: pose_delta
+      linear_velocity_threshold: 0.022
+      angular_velocity_threshold: 0.3
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: receiver_pregrasp_world
+      poses:
+      - - 0.4928011160538999
+        - 0.2650532498618817
+        - 0.828790585584621
+        - 0.5003834026363129
+        - 0.7967496473333288
+        - -0.5203137088652154
+        - -0.307349383993443
+        - 0.3000462086287316
+        - 0.349767150387597
+        - 0.8118007262281715
+        - -0.46759225977892477
+        - 1.170001157705105
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.00672352594190866
+        - -0.9999705350878444
+        - -0.0037044778995295397
+        - 0.6162758991097125
+        - -0.6417232773337491
+        - 0.007155828605450142
+        - -0.7669028976186085
+        - 0.07232831782756226
+        - 0.76690680950102
+        - -0.0027790417592797687
+        - -0.6417524814130188
+        - 1.170001157705105
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.00672352594190866
+        - -0.9999705350878444
+        - -0.0037044778995295397
+        - 0.6162758991097125
+        - -0.6417232773337491
+        - 0.007155828605450142
+        - -0.7669028976186085
+        - 0.07232831782756226
+        - 0.76690680950102
+        - -0.0027790417592797687
+        - -0.6417524814130188
+        - 1.0258559498369506
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_held_object
+    routes:
+    - object_id: pen
+      target_id: pen_exchange_ready
+      pose:
+        kind: pose
+        position:
+        - 0.6
+        - 0
+        - 0.965
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0
+        - 1
+      preserve_current_object_orientation: false

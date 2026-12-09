@@ -60,6 +60,21 @@ archives:
     - object_uid: pen
       filename: f0e6df395847ae2a990bb4be54f9a5b3_visacd_8_64.obj
       sha256: c41c0ff91a6149721a36235f6dd0131e5c53f5d81af0bb5467aa1a8b6455eead
+  task05_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/items_handover.zip
+    sha256: 3f537867f2e1bd8c2ad02f56b710b317e87c6e9085b4c5250593a62d68e24060
+    source_root: items_handover-generated-tianji-marvin
+    archived_collision_remaps:
+    - object_uid: pen
+      archive_member: home_seed/.cache/dexsim/convex_decomposition/b8389bd6e1d660a8cd07c1c52f7ed601_visacd_8_64.obj
+      filename: f0e6df395847ae2a990bb4be54f9a5b3_visacd_8_64.obj
+      sha256: 42bb8055ce469c8c34051f666166373873ca223ff3926718268365e5629b1223
+    - object_uid: holder
+      archive_member: home_seed/.cache/dexsim/convex_decomposition/d9eece72adc47c4899da75e600f98df5_visacd_8_64.obj
+      filename: af94d4d41acb859a945a4b39a34fc8fd_visacd_8_64.obj
+      sha256: 484755f929b0ab08c80b0de52c0edfde011e285477380c9b6015fcacb6c868c4
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1
