@@ -42,8 +42,8 @@ render_cfg:
 ```
 
 The same profile enables OfflineRT density-surface rendering for the
-dough-rolling task. See {doc}`../physics/newton/dexuni_mpm` for material-point
-render modes and Viser point clouds.
+dough-rolling task. See {doc}`../physics/newton/material_points` for particle
+and surface rendering and Viser point clouds.
 
 ## Switch a native target
 

@@ -4,7 +4,8 @@ Developed by the **DexForce Simulation Engine Team**, **DexUni** is a
 GPU-accelerated physics solver for robot interaction and embodied AI. It brings
 articulated robots and rigid objects into a common scene workflow with cloth,
 tetrahedral soft bodies, pneumatic membranes, cables, and material-point
-models. The finalized scene determines which solver path runs.
+models. DexUni configures dynamics from the declared objects during scene
+preparation.
 
 DexUni is designed for tasks where contact changes an object's motion or shape:
 folding a garment, squeezing a soft object, loading a flexible bag, or moving
@@ -40,7 +41,7 @@ scene combinations are summarized at the end of this page.
 | Rigid objects | Supported | Dynamic objects, collision, and interaction with deformables |
 | Cloth and thin membranes | Supported | Stretching, shearing, bending, and cloth self-collision |
 | Tetrahedral soft bodies | Supported | Elastic deformation and contact with robots and rigid objects |
-| Material points (MJMPM) | Supported on CUDA | Implicit MPM for granular, deformable, and liquid materials with rigid tools and articulated robots. See {doc}`dexuni_mpm`. |
+| Material-point volumes | Supported on CUDA | Granular, deformable, and liquid materials that interact with rigid tools and articulated robots. See {doc}`material_points`. |
 | Pneumatic surfaces | Supported | Closed-cavity pressure response, pressure/volume controls, and state readback |
 | Cables | Supported | Stretching, shearing, bending, twisting, and fixed endpoint attachments |
 | DFSPH liquids | Prototype | One-way rigid-to-liquid interaction and robot-driven pouring with a {doc}`FluidObject <../../../sim_fluid_object>` |
@@ -58,7 +59,7 @@ scene combinations are summarized at the end of this page.
 | Flexible packaging and inflatable structures | Bag deformation, object loading, and sealed-cavity pressure response | [Surface and cloth configuration](../../../sim_surface_deformable_object.md) |
 | Cable interaction | Bending, pulling, external loads, and fixed endpoint motion | [Cable creation](https://github.com/DexForce/EmbodiChain/blob/main/scripts/tutorials/sim/create_cable.py) |
 | Robot pouring with DFSPH | Moving containers and transferring liquid | [Franka pouring demo](https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/demo/franka_dexuni_pour_demo.py) |
-| Material-point manipulation | Pouring rice, cutting bread, scooping sand, and rolling dough with the Dexforce W1 | {doc}`dexuni_mpm` |
+| Material-point manipulation | Pouring rice, cutting bread, scooping sand, and rolling dough with the Dexforce W1 | {doc}`material_points` |
 
 These scenes can be used for manipulation development, repeated policy
 evaluation, demonstration replay, and simulation data generation through
@@ -85,12 +86,11 @@ Keep `collision_cfg=None` when selecting DexUni explicitly to use its contact
 handling.
 
 For asset setup and state access, see [volume soft bodies](../../../sim_volume_deformable_object.md)
-and [surface cloth](../../../sim_surface_deformable_object.md). Declare a
-`VolumeDeformableObjectCfg` with a `MaterialPointModelCfg` to select MJMPM
-through scene content. See {doc}`dexuni_mpm` for the MPM configuration and
-reset workflow. See the
-[Newton Solver Guide](https://newton-physics.github.io/newton/stable/solvers/index.html)
-for Newton's native solver options.
+and [surface cloth](../../../sim_surface_deformable_object.md). Use
+`VolumeDeformableObjectCfg` with `MaterialPointModelCfg` to declare a
+material-point volume. See {doc}`material_points` for setup and reset. For
+Newton's native solver options, consult the
+[Newton Solver Guide](https://newton-physics.github.io/newton/stable/solvers/index.html).
 
 ## Common parameters
 
@@ -102,9 +102,9 @@ parameters belong inside `solver_cfg`.
 | `physics_dt` | Duration of one physics step, in seconds | Choose it with the task's control timing; changing it can also change the control period. |
 | `num_substeps` | Number of solver substeps per physics step | The solver interval is `physics_dt / num_substeps`. More substeps increase computation; assess stability and contact quality for the scene. |
 | `use_cuda_graph` | Request CUDA Graph execution | Enable it for compatible CUDA scenes; check runtime status to confirm capture. |
-| `solver_cfg.joint_mode` | Robot motion mode | Use `"dynamic"` for joint-driven dynamics. The MuJoCo/VBD path also supports `"kinematic"` for prescribed motion. |
+| `solver_cfg.joint_mode` | Robot motion mode | Use `"dynamic"` for joint-driven dynamics. Rigid, cloth, and tetrahedral soft-body scenes can use `"kinematic"` for prescribed motion. |
 | `solver_cfg.coupling` | Robot/environment feedback | `"one_way"` lets the environment respond without feeding its reaction back to robot motion. Use `"two_way"` with dynamic joints for supported contact feedback. |
-| `solver_cfg.contact_mode` | MuJoCo/VBD contact configuration | Keep `"auto"` for general scene setup. |
+| `solver_cfg.contact_mode` | Contact selection | Use `"auto"` for rigid, cloth, and tetrahedral soft-body scenes. |
 
 The following is an illustrative starting point for a dynamic robot scene,
 rather than a universal tuning preset:
@@ -127,9 +127,8 @@ physics_cfg = NewtonPhysicsCfg(
 )
 ```
 
-This example uses a solver interval of `0.001 s`. For prescribed trajectory
-replay on the MuJoCo/VBD path, select `joint_mode="kinematic"`. For compatible
-dynamic-joint scenes that need contact feedback, select `coupling="two_way"`.
+This example uses a solver interval of `0.001 s`. For compatible dynamic-joint
+scenes that need contact feedback, select `coupling="two_way"`.
 
 Elasticity, friction, and damping belong to the object or articulation material
 configuration. See the asset guides linked above for material settings.
@@ -144,7 +143,7 @@ configuration. See the asset guides linked above for material settings.
   separately from cloth and volume deformables.
 - Cable endpoint attachments are fixed at creation. Run cable scenes
   separately from cloth, soft bodies, and liquids.
-- MJMPM scenes can include rigid bodies and articulations. Run cloth,
+- Material-point scenes can include rigid bodies and articulations. Run cloth,
   tetrahedral soft bodies, cables, and DFSPH in separate scenes.
 - Declare physical topology before `prepare()`; topology changes require a new
   scene. CUDA Graph availability depends on the scene and runtime controls.
@@ -155,5 +154,5 @@ configuration. See the asset guides linked above for material settings.
 ```{toctree}
 :maxdepth: 1
 
-dexuni_mpm
+material_points
 ```

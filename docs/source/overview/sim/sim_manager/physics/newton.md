@@ -22,9 +22,6 @@ or material points.
 Leave `solver_cfg` unset to retain its defaults, or select
 `solver_type="dexuni"` explicitly.
 
-This configuration sets VBD iterations for a cloth or tetrahedral-soft-body
-scene. Use `particle_options` to configure {doc}`newton/dexuni_mpm`.
-
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg
@@ -34,50 +31,28 @@ sim_config = SimulationManagerCfg(
         device="cuda:0",
         physics_dt=0.01,
         num_substeps=10,
-        solver_cfg={
-            "solver_type": "dexuni",
-            "contact_mode": "auto",
-            "vbd_options": {"iterations": 8},
-        },
-        # DexUni owns particle-shape collision generation.
+        solver_cfg={"solver_type": "dexuni"},
         collision_cfg=None,
     )
 )
 ```
 
-DexUni is a DexSim integration configuration, not another native solver class
-in Newton's public solver list. Its capabilities and current EmbodiChain
-limitations are documented in {doc}`newton/dexuni`.
+(dexuni-automatic-dispatch)=
+## Configure a DexUni scene
 
-## DexUni automatic dispatch
+Declare every initial robot and object before {meth}`SimulationManager.prepare`.
+DexUni resolves body ownership and contact handling from the complete scene
+during preparation. Leave ownership selectors unset to use the scene defaults.
 
-Leaving `solver_cfg=None` preserves DexSim's `DexUniSolverCfg`. DexUni resolves
-ownership and its internal execution path when {meth}`SimulationManager.prepare`
-finalizes the complete Spawn scene. Unset ownership selectors retain scene-based
-partitioning. The MuJoCo/VBD path uses `contact_mode="auto"` to select its
-native contact path.
+For rigid, cloth, and tetrahedral soft-body scenes, use `contact_mode="auto"`
+for automatic contact selection. For cloth and tetrahedral soft bodies,
+`vbd_options.iterations` controls the iteration count. To simulate granular or
+other particle-based materials, declare a volume with `model.kind: material_point`
+and configure `particle_options`. See {doc}`newton/material_points` for the
+material and grid settings.
 
-| Finalized scene under default ownership | Internal execution |
-| :--- | :--- |
-| Independent rigid bodies only | MuJoCo branch |
-| Articulations with no VBD-owned dynamic bodies or deformables | MuJoCo branch for dynamic joints |
-| Cloth or tetrahedral soft bodies with no MuJoCo-owned joints | VBD branch |
-| Articulations together with VBD-owned rigid bodies, cloth, or tetrahedral soft bodies | Mixed MuJoCo/VBD execution selected from ownership, joint mode and contact policy |
-| One or more material-point volumes, optionally with rigid bodies and articulations | MJMPM couples MuJoCo articulations with implicit MPM and integrates free rigid bodies in that environment |
-
-Add every initial robot and object before `prepare()` so selection sees the
-complete scene. An explicit
-`{"solver_type": "dexuni"}` mapping preserves this
-automatic policy. The public solver family is `sim.physics.solver_type == "dexuni"`.
-Inspect `sim.spawn_result.get_solver_diagnostics()` after preparation for the
-resolved path. For MJMPM configuration and supported scene contents, see
-{doc}`newton/dexuni_mpm`.
-
-For native solver feature comparisons, joint support, contact-material support,
-and algorithm details, use the
-[Newton Solver Guide](https://newton-physics.github.io/newton/stable/solvers/index.html)
-instead of inferring those properties from the table above. The table describes
-DexSim's scene routing as exposed by this EmbodiChain integration.
+Call `sim.spawn_result.get_solver_diagnostics()` after preparation to inspect
+the resolved settings. See {doc}`newton/dexuni` for supported scene combinations.
 
 ## Explicit solver selection
 

@@ -178,7 +178,7 @@ Cloth and tetrahedral soft bodies use the live DexSim render vertices and
 triangle topology. Viser rebuilds the browser mesh when a new vertex sample
 arrives, at up to `soft_body_fps`.
 
-{doc}`DexUni material-point volumes <../sim_manager/physics/newton/dexuni_mpm>`
+{doc}`Material-point volumes <../sim_manager/physics/newton/material_points>`
 appear as world-space point clouds in the **Overlays** panel. Viser samples
 particles from the selected environments with `scene_fps` and applies
 `point_cloud_max_points` per overlay before copying the sample to CPU.

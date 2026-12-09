@@ -7,7 +7,7 @@
 {class}`~objects.VolumeDeformableObject` supports tetrahedral meshes and
 material-point volumes. In both models, simulation nodes carry world-frame
 positions and velocities. This page covers tetrahedral soft bodies. For
-material points, see {doc}`sim_manager/physics/newton/dexuni_mpm`. Use a
+material points, see {doc}`sim_manager/physics/newton/material_points`. Use a
 {doc}`surface deformable <sim_surface_deformable_object>` for geometry
 simulated as a triangle surface.
 

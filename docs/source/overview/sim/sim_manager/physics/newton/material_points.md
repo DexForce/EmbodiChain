@@ -1,24 +1,21 @@
-# DexUni Material Point Method (MPM)
+# Material-Point Volumes
 
-EmbodiChain translates a `VolumeDeformableObjectCfg` with
-`model.kind: material_point` to a DexSim Spawn `MPMDesc`. DexUni selects
-MJMPM when `sim.prepare()` finalizes a Newton scene containing this descriptor.
-MJMPM combines implicit MPM for material points, free rigid-body dynamics,
-and MuJoCo for articulations. This route requires CUDA,
-`requires_grad=False`, and a DexSim build with MJMPM support such as the pinned
-`dexsim_engine==0.7.0rc1`.
+Use `VolumeDeformableObjectCfg` with `model.kind: material_point` to simulate
+granular, deformable, or liquid materials with DexUni. Material points carry
+position, velocity, and material state and can interact with rigid bodies
+and articulated robots. Use CUDA, `requires_grad=False`, and a DexSim build
+that supports material-point volumes, such as the pinned `dexsim_engine==0.7.0rc1`.
 
 Declare all material-point volumes, rigid objects, and articulations before
 `sim.prepare()`. Keep cloth, tetrahedral soft bodies, cables, and
 {doc}`DFSPH fluids <../../../sim_fluid_object>` in separate scenes. Use
-`collision_cfg=None` to leave contact generation to MJMPM. The current MJMPM
-path exposes particle state for task evidence. See the
-{doc}`runtime_qualification` matrix for `ContactSensor` support.
+`collision_cfg=None` to use DexUni's contact handling. Read particle state
+for task evidence. See {doc}`runtime_qualification` for contact sensor support.
 
 ## Configure the solver and material points
 
-In a Gym environment, set `physics: newton` with the solver options in
-`physics_config.solver_cfg`. Declare the volume in
+In a Gym environment, set `physics: newton` and select `solver_type: dexuni`
+under `physics_config.solver_cfg`. Declare the volume in
 `simulation.deformable_object`. The equivalent Python entry points are
 `NewtonPhysicsCfg` and `sim.add_deformable_object()`.
 
@@ -85,7 +82,6 @@ try:
         )
     )
     sim.prepare()
-    assert sim.spawn_result.get_solver_diagnostics()["dexuni_solver"] == "mjmpm"
     sim.update(step=1, render_final_step=False)
     state = material.data.nodal_state_w  # (1, 8, 6)
     sim.reset_objects_state(env_ids=[0])
@@ -95,11 +91,10 @@ finally:
 ```
 
 Use `data.nodal_pos_w` for world-space particle positions with shape
-`(environments, points, 3)`. MJMPM resets operate on complete selected arenas
-and restore solver history, authored articulation state, and
-any cuttable cohesion state. To reset an episode, call
-`sim.reset_objects_state(env_ids=...)` on the manager and include every physical
-object in the selected arenas. Partial arena batches require world isolation.
+`(environments, points, 3)`. Reset selected arenas through
+`sim.reset_objects_state(env_ids=...)`. The reset covers every physical object
+in the selected arenas and restores material history, authored articulation
+state, and any cuttable cohesion state. Partial resets require world isolation.
 The manager's simulation clock continues across episode resets.
 
 ## Render the material
@@ -128,8 +123,9 @@ embodichain run-example sim/mpm/sand_collapse --headless --friction 0.6
 embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.02
 ```
 
-The official W1 V030 deployments combine the CobotMagic V100 grippers with
-two-way DexUni MPM. Task Program issues control commands at 60 Hz with six
+The official W1 V030 deployments use CobotMagic V100 grippers and material-point
+volumes. They set `coupling: two_way` so tool contacts feed reactions back to
+the robot. Task Program issues control commands at 60 Hz with six
 solver substeps per command. Each deployment declares measurements in
 `simulation.mpm_metrics`, and its evaluation graph reads them as
 `material_points/<volume_uid>/<metric>`.
@@ -150,5 +146,5 @@ embodichain run-task \
 
 Each task has a `task.w1_v030.yaml` under its own manipulation task directory.
 See the [task deployment notes](https://github.com/DexForce/EmbodiChain/tree/main/embodichain/extensions/tasks#w1-v030-material-point-tasks)
-for asset dependencies and the [MPM examples](https://github.com/DexForce/EmbodiChain/tree/main/examples#dexuni-material-points)
+for asset dependencies and the [material-point examples](https://github.com/DexForce/EmbodiChain/tree/main/examples#dexuni-material-points)
 for the standalone bread-cutting tutorial and its intact control.

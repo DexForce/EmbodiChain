@@ -19,10 +19,7 @@ feature does not imply that every asset or operation exposes it here.
 | MuJoCo-Warp, CPU | Supported | No | Unsupported | CPU contact buffers are not exposed to the sensor. |
 | XPBD, CUDA | Supported | Scene-dependent | Geometry-only where available | Validate the exact joints, assets, and task. |
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
-| DexUni, CUDA, pure MuJoCo path | Supported | No deformables in this branch | Geometry + impulse | Rigid scene routed internally to MuJoCo. |
-| DexUni, CUDA, mixed path | Coupled articulation/deformable stepping | Volume/surface | Per-row geometry/impulse availability | Honor native quantity-validity masks; qualify required contact pairs. |
-| DexUni, CUDA, VBD-owned contacts | Scene-dependent | Volume/surface | Geometry-only | Geometry does not establish measured force. |
-| DexUni, CUDA, MJMPM | MuJoCo articulations coupled to implicit MPM and free rigid bodies | Material-point volumes | Unavailable | Use material-point state for task evidence. See {doc}`dexuni_mpm` for scene and SDK constraints. |
+| DexUni, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
 | Semi-implicit, CUDA, gradients | Not stepped by `DifferentiableEnv` | Unsupported | Unsupported | Current integration is a kinematics bridge only. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
@@ -31,9 +28,8 @@ controls can narrow support further.
 
 ## Resolve before qualifying
 
-DexUni resolves scene ownership and its internal execution path after the
-complete Spawn scene is finalized. The outer solver type remains `"dexuni"`;
-query native diagnostics after {meth}`SimulationManager.prepare`:
+DexUni resolves body ownership and contact settings from the complete scene.
+Check the solver configuration and device after {meth}`SimulationManager.prepare`.
 
 ```python
 sim.prepare()
@@ -47,7 +43,12 @@ CUDA Graph state, and renderer. Record these values with test or benchmark
 results. A configuration that merely decodes successfully has not yet passed
 runtime qualification.
 
-For contact-dependent code, qualify the query itself:
+DexUni reports geometry and impulses for rigid-only scenes with dynamic joints
+and default ownership. Cloth and tetrahedral soft-body scenes can include both
+geometry-only and impulse-bearing rows. In material-point scenes, use particle
+state for task evidence. `ContactSensor` reports are unavailable in those scenes.
+
+For tasks that use a contact sensor, check which quantities the query provides.
 
 ```python
 capabilities = contact_sensor.contact_capabilities
@@ -75,10 +76,10 @@ contact behavior across the admitted solvers. Qualify the complete scene. For a
 robot plus deformable, start with {doc}`dexuni` and account for its rigid-contact
 boundary.
 
-A volume with `model.kind: material_point` requires DexUni with MJMPM support.
-Qualify it with `get_solver_diagnostics()["dexuni_solver"] == "mjmpm"` after
-`prepare()`, then step the scene and verify that a manager reset restores the
-selected arenas and their material history.
+A volume with `model.kind: material_point` requires DexUni with a supporting
+DexSim build. After `prepare()`, step the scene and verify that a manager reset
+restores the selected arenas and their material history. See
+{doc}`material_points` for the configuration and reset example.
 
 ## Collision and contact qualification
 
