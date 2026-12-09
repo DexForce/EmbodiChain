@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    _PairedGraspSample,
     pickup_adjustment,
     grasp_commands,
     merge_grasp_trajectories,
@@ -1097,6 +1098,23 @@ class PickUp(
                 )
             )
             grasp_xpos = affordance_sample.poses
+            if options.approach_tilts and check_path is not None:
+                # Tilted rows are planned again after their selection check, so
+                # the trajectory to execute must pass the host check as well.
+                trajectory_success = normalize_success_mask(
+                    trajectory_success,
+                    num_envs=self.num_envs,
+                    device=self.device,
+                    name="Pick-up trajectory success",
+                ).clone()
+                rows = trajectory_success.clone()
+                if context.planning_mask is not None:
+                    rows &= context.planning_mask
+                if rows.any():
+                    trajectory_success[rows] = check_path(
+                        context.env_ids[rows],
+                        full[rows, : segment_lengths["approach"]],
+                    )
         else:
             trajectory_success, full, segment_lengths = pickup_trajectory(grasp_xpos)
             if authored_grasp is not None:
@@ -1478,6 +1496,20 @@ class PickUp(
         success = sample.success.clone()
         poses = sample.poses.clone()
         metadata = dict(sample.metadata)
+
+        def alternates(
+            chosen: AffordanceSample,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            if isinstance(chosen, _PairedGraspSample):
+                return chosen.alternate_ids.clone(), chosen.alternate_poses.clone()
+            missing = torch.full(
+                chosen.success.shape, -1, dtype=torch.long, device=self.device
+            )
+            return missing, chosen.poses.clone()
+
+        # The other tested label of each row's grasp lets plan_grasp_trajectory
+        # retry it along the direction that row uses.
+        alternate_ids, alternate_poses = alternates(sample)
         tilts = torch.zeros(self.num_envs, device=self.device)
         for angle in sorted(options.approach_tilts):
             if not tiltable.any():
@@ -1492,6 +1524,9 @@ class PickUp(
             if not better.any():
                 continue
             poses[better] = attempt.poses[better]
+            attempt_ids, attempt_poses = alternates(attempt)
+            alternate_ids[better] = attempt_ids[better]
+            alternate_poses[better] = attempt_poses[better]
             directions[better] = tilted[better]
             tilts[better] = angle
             counts[better] = attempt_counts[better]
@@ -1508,6 +1543,17 @@ class PickUp(
                         for row in range(self.num_envs)
                     ]
         metadata["approach_tilts"] = tilts.cpu().tolist()
+        if bool((alternate_ids >= 0).any()):
+            return (
+                _PairedGraspSample(
+                    success=success,
+                    poses=poses,
+                    metadata=metadata,
+                    alternate_ids=alternate_ids,
+                    alternate_poses=alternate_poses,
+                ),
+                directions,
+            )
         return (
             AffordanceSample(success=success, poses=poses, metadata=metadata),
             directions,

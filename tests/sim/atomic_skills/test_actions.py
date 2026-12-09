@@ -4350,6 +4350,114 @@ def test_pick_uses_the_approach_tilt_with_the_most_reachable_grasps() -> None:
     assert sample.metadata["approach_tilts"] == pytest.approx([0.0, angle])
 
 
+def test_pick_tilts_keep_the_alternate_grasp_of_each_row() -> None:
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        _PairedGraspSample,
+    )
+
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    angle = math.radians(25.0)
+    tilted_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    tilted_pose[:, 0, 3] = 0.5
+    other_side = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    other_side[:, 1, 3] = 0.2
+    # Row 0 keeps its untilted grasp, which has a tested other side; row 1
+    # takes the tilted grasp, which has none.
+    action._resolve_grasp_pose = Mock(
+        side_effect=[
+            _PairedGraspSample(
+                success=torch.tensor([True, True]),
+                poses=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+                metadata={"candidate_ids": [3, 4], "valid_candidate_counts": [8, 2]},
+                alternate_ids=torch.tensor([5, 6]),
+                alternate_poses=other_side,
+            ),
+            AffordanceSample(
+                success=torch.tensor([True, True]),
+                poses=tilted_pose,
+                metadata={"candidate_ids": [7, 9], "valid_candidate_counts": [8, 9]},
+            ),
+        ]
+    )
+    action.robot.get_control_part_base_pose = Mock(
+        return_value=torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    )
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_pose[:, 0, 3] = 1.0
+
+    sample, _ = action._resolve_grasp_pose_with_tilts(
+        ObjectSemantics(
+            affordance=AntipodalAffordance(),
+            geometry={},
+            label="object",
+            entity_id="target",
+        ),
+        object_pose,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        "gripper",
+        PickUpOptions(approach_tilts=(angle,)),
+        torch.tensor([0.0, 0.0, -1.0]),
+        _context(),
+        hand_commands=(torch.zeros(NUM_ENVS, 1), torch.ones(NUM_ENVS, 1)),
+        sample_key="grasp",
+    )
+
+    assert isinstance(sample, _PairedGraspSample)
+    assert sample.alternate_ids.tolist() == [5, -1]
+    torch.testing.assert_close(sample.alternate_poses[0], other_side[0])
+    assert sample.poses[:, 0, 3].tolist() == [0.0, 0.5]
+
+
+def test_pick_checks_the_replanned_tilted_trajectory_on_the_host() -> None:
+    """A tilted pickup plans its chosen rows again; the host checks that plan."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    action._resolve_grasp_pose = Mock(
+        return_value=AffordanceSample(
+            success=torch.tensor([True, True]),
+            poses=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+            metadata={"valid_candidate_counts": [4, 4]},
+        )
+    )
+    action.robot.get_control_part_base_pose = Mock(
+        return_value=torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    )
+    checked = []
+
+    def check_approach(env_ids, commands):
+        checked.append(env_ids.tolist())
+        return env_ids != 1
+
+    context = replace(
+        _context(
+            scene=_target_scene(
+                torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0
+            )
+        ),
+        affordance_sampling=AffordanceSamplingContext(
+            check_grasp_approach=check_approach
+        ),
+    )
+    semantics = ObjectSemantics(
+        affordance=AntipodalAffordance(),
+        geometry={},
+        label="object",
+        entity_id="target",
+    )
+    invocation = replace(
+        _invocation(action, GraspGoal(semantics=semantics), sample_count=20),
+        skill_options=PickUpOptions(approach_tilts=(math.radians(25.0),)),
+    )
+
+    plan = _plan_action(action, invocation, context)
+
+    # The mocked selection never calls the check, so this is the final plan.
+    assert checked == [[0, 1]]
+    assert plan.plan_success.tolist() == [True, False]
+
+
 def test_pick_normalizes_integer_batch_ik_success_masks() -> None:
     """DexSim integer IK flags become boolean masks before tensor selection."""
     generator = _motion_generator()
