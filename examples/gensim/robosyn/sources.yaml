@@ -110,6 +110,16 @@ archives:
       archive_member: home_seed/.cache/dexsim/convex_decomposition/fd4cff552a5f992e839515c82693c7b9_visacd_24_64.obj
       filename: 0fb0a9abe6d67de36ae88a4e21ef6175_visacd_24_64.obj
       sha256: 0266850ac05af1075d837703c7142a733b154547c0532399d229f917600d9815
+  task09_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/manipulate_pipette.zip
+    sha256: 93fbd24905bbe55189d345f3c7b6c0de9decdf99604c1e832dfa3e808dd313d7
+    source_root: manipulate_pipette-generated-tianji-marvin
+    verified_derived_collision:
+      object_uid: beaker1
+      filename: 0fb0a9abe6d67de36ae88a4e21ef6175_visacd_24_64.obj
+      sha256: 9b86d5fb2f7b2d8de9a8c77a4f0c61474351b7c909253c657752687bfe627266
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1
