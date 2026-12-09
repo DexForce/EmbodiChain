@@ -354,8 +354,11 @@ def test_press_along_a_stated_direction_ignores_pushes_across_it(
     assert _press_from_side(lid, tmp_path, "part", down) is None
 
 
-def _write_two_key_pad(path: Path) -> None:
-    """Write a 10 cm base with two 2 cm keys that each sink 4 mm along Z."""
+def _write_two_key_pad(path: Path, right_travel: float = 0.004) -> None:
+    """Write a 10 cm base with two 2 cm keys that sink along Z.
+
+    The left key sinks 4 mm and the right key ``right_travel``.
+    """
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
     stage = Usd.Stage.CreateNew(str(path))
@@ -390,6 +393,6 @@ def _write_two_key_pad(path: Path) -> None:
         joint.CreateLocalRot0Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
         joint.CreateLocalPos1Attr(Gf.Vec3f(0.0, 0.0, 0.0))
         joint.CreateLocalRot1Attr(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
-        joint.CreateLowerLimitAttr(-0.004)
+        joint.CreateLowerLimitAttr(-0.004 if name == "left_key" else -right_travel)
         joint.CreateUpperLimitAttr(0.0)
     stage.GetRootLayer().Save()

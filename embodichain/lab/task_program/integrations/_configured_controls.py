@@ -17,7 +17,7 @@
 """Configured typed control calls; all geometry remains runtime-owned."""
 
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from typing import ClassVar
 
@@ -123,6 +123,37 @@ class _PressLowerer(_ControlLowerer):
     target_descriptor: ClassVar[SkillDescriptor] = Press.descriptor()
 
 
+class _PressPointLowerer(_PressLowerer):
+    """Press with the stroke measured for each press point, where it has one."""
+
+    def __init__(
+        self,
+        semantics: dict[str, ObjectSemantics],
+        press_distances: dict[str, float],
+    ) -> None:
+        super().__init__(semantics)
+        self._press_distances = press_distances
+
+    def lower(
+        self,
+        call: RegisteredSemanticCall,
+        *,
+        context: PlanningContext,
+        bound: BoundSemanticCall,
+        option_template: SkillOptions,
+    ) -> SemanticLowering:
+        lowering = super().lower(
+            call, context=context, bound=bound, option_template=option_template
+        )
+        distance = self._press_distances.get(call.arguments["object"])
+        if distance is None:
+            return lowering
+        return SemanticLowering(
+            goal=lowering.goal,
+            skill_options=replace(option_template, press_distance=distance),
+        )
+
+
 class _TwistLowerer(_ControlLowerer):
     call_id: ClassVar[str] = "simulation.twist"
     target_descriptor: ClassVar[SkillDescriptor] = Twist.descriptor()
@@ -158,12 +189,15 @@ class _PressPointBinding:
     """An explicit press point on one scene entity, in that entity's frame.
 
     The press needs no joint: ``press_axis`` points into the surface and
-    ``press_position`` is the contact point.
+    ``press_position`` is the contact point. ``press_distance``, when set,
+    replaces the call's press distance for this point only, so parts that give
+    way by different amounts are each pressed by their own stroke.
     """
 
     object_id: str
     press_axis: tuple[float, float, float]
     press_position: tuple[float, float, float]
+    press_distance: float | None = None
 
     def __post_init__(self) -> None:
         _checked_identifier(self.object_id, "object")
@@ -177,6 +211,14 @@ class _PressPointBinding:
             "press_position",
             _checked_vector(self.press_position, "press_position", nonzero=False),
         )
+        if self.press_distance is not None:
+            if (
+                type(self.press_distance) not in (int, float)
+                or not math.isfinite(self.press_distance)
+                or self.press_distance <= 0.0
+            ):
+                raise ValueError("press_distance must be a positive finite number.")
+            object.__setattr__(self, "press_distance", float(self.press_distance))
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,6 +312,12 @@ class _ControlLowererFactory(RegisteredSemanticLowererFactory):
                 simulation=simulation, scene_registry=scene_registry, engine=engine
             )
         )
+        return self._create_lowerer(semantics)
+
+    def _create_lowerer(
+        self, semantics: dict[str, ObjectSemantics]
+    ) -> RegisteredSemanticLowerer:
+        """Build the lowerer over the resolved object semantics."""
         return self._lowerer_type(semantics)
 
 
@@ -318,6 +366,18 @@ class _PressPointLowererFactory(_PressLowererFactory):
                 ),
             )
         return result
+
+    def _create_lowerer(
+        self, semantics: dict[str, ObjectSemantics]
+    ) -> RegisteredSemanticLowerer:
+        return _PressPointLowerer(
+            semantics,
+            {
+                point.object_id: point.press_distance
+                for point in self.press_points
+                if point.press_distance is not None
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -1799,9 +1799,9 @@ def _bind_deployment(
     # What the binding itself only approximates, reported with the lowering.
     binding_approximations: list[str] = []
     # Operated parts of articulated assets: press points and the stroke each
-    # gives way by, hinge links and the sliding link.
+    # pressed link gives way by, hinge links and the sliding link.
     press_points: list[dict[str, Any]] = []
-    press_strokes: list[float] = []
+    press_strokes: dict[str, float] = {}
     door_links: list[dict[str, Any]] = []
     slide_links: list[dict[str, Any]] = []
     pours: list[dict[str, Any]] = []
@@ -2259,7 +2259,7 @@ def _bind_deployment(
                         entry, export, joint["child"], position, axis
                     )
                     if travel is not None:
-                        press_strokes.append(travel + _PRESS_OVERTRAVEL_M)
+                        press_strokes.setdefault(link_id, travel + _PRESS_OVERTRAVEL_M)
                     # Press through the part's own link, so two parts of one
                     # object stay two press targets; the point moves to the
                     # link frame.
@@ -2762,10 +2762,13 @@ def _bind_deployment(
             del mapping[name]
     if set(cfg.binding.get("segments", {})) - {node["id"] for node in graph["nodes"]}:
         raise ValueError("Segment bindings must select existing graph nodes")
-    if press_strokes and max(press_strokes) - min(press_strokes) <= 1.0e-3:
-        # Press options belong to the call, so several press points share one
-        # stroke. Points that give way by different amounts keep the default.
-        options["simulation.press"].setdefault("press_distance", max(press_strokes))
+    if "press_distance" not in options.get("simulation.press", {}):
+        # Each part is pressed as far as it gives way, so two parts with
+        # different travel keep their own strokes. A run-level press_distance
+        # still governs every press.
+        for point in press_points:
+            if point["object"] in press_strokes:
+                point["press_distance"] = press_strokes[point["object"]]
     if lowered is not None:
         # Report what the geometric binding approximates beside the lowering.
         write_run_json(

@@ -544,9 +544,11 @@ direction per object; it reaches the skill as `AxisAlignGoal.target_axis`.
 
 The configured `press` lowerer may declare `press_points` (an object, a press
 axis and a contact point in that object's frame) instead of registered press
-affordances, and the `open_door` lowerer may declare `articulation_links`, whose
-hinge `OpenDoorAffordance.from_articulation` resolves from the live
-articulation. Configurations with registered affordances only keep revision 1.
+affordances; a point's optional `press_distance` replaces the call's press
+distance for that point only. The `open_door` lowerer may declare
+`articulation_links`, whose hinge `OpenDoorAffordance.from_articulation`
+resolves from the live articulation. Configurations with registered affordances
+only keep revision 1.
 
 
 ## Named evaluation rules

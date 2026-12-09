@@ -137,7 +137,13 @@ def test_press_lowerer_builds_an_explicit_press_point_without_a_joint():
         dict(
             kind="press",
             press_points=[
-                dict(object="bell", press_axis=[0, 0, -1], press_position=[0, 0, 0.05])
+                dict(object="bell", press_axis=[0, 0, -1], press_position=[0, 0, 0.05]),
+                dict(
+                    object="key",
+                    press_axis=[0, 0, -1],
+                    press_position=[0, 0, 0.01],
+                    press_distance=0.013,
+                ),
             ],
         ),
         path="lowerer",
@@ -174,14 +180,27 @@ def test_press_lowerer_builds_an_explicit_press_point_without_a_joint():
             }
         )
     )
-    goal = lowerer.lower(
-        RegisteredSemanticCall(
-            call_id="simulation.press", arguments=dict(object="bell")
-        ),
-        context=SimpleNamespace(task=SimpleNamespace(get_held_object=lambda _: None)),
-        bound=bound,
-        option_template=_decode_skill_options(dict(kind="press"), path="options"),
-    ).goal
+    template = _decode_skill_options(dict(kind="press"), path="options")
+
+    def lower(object_id: str):
+        return lowerer.lower(
+            RegisteredSemanticCall(
+                call_id="simulation.press", arguments=dict(object=object_id)
+            ),
+            context=SimpleNamespace(
+                task=SimpleNamespace(get_held_object=lambda _: None)
+            ),
+            bound=bound,
+            option_template=template,
+        )
+
+    bell = lower("bell")
+    # A point without its own stroke presses with the call's options.
+    assert bell.skill_options is None
+    key = lower("key")
+    assert key.skill_options.press_distance == pytest.approx(0.013)
+    assert key.skill_options.approach_distance == template.approach_distance
+    goal = bell.goal
     assert type(goal) is PressGoal
     affordance = goal.semantics.affordance
     assert type(affordance) is PressAffordance
@@ -195,6 +214,21 @@ def test_press_lowerer_builds_an_explicit_press_point_without_a_joint():
                 kind="press",
                 press_points=[
                     dict(object="bell", press_axis=[0, 0, 0], press_position=[0, 0, 0])
+                ],
+            ),
+            path="lowerer",
+        )
+    with pytest.raises(ValueError):
+        _decode_registered_lowerer(
+            dict(
+                kind="press",
+                press_points=[
+                    dict(
+                        object="bell",
+                        press_axis=[0, 0, -1],
+                        press_position=[0, 0, 0],
+                        press_distance=0.0,
+                    )
                 ],
             ),
             path="lowerer",

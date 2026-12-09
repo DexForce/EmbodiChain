@@ -2908,10 +2908,13 @@ def test_lowered_press_on_a_part_without_a_joint_presses_its_owner_top(
     assert "pressing 'button' is approximated" in report["binding_approximations"][0]
 
 
+@pytest.mark.parametrize("right_travel", [0.004, 0.008])
 def test_lowered_presses_of_two_keys_bind_two_press_targets(
-    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, right_travel: float
 ) -> None:
     """Each pressed key of one generated pad is pressed through its own link."""
+    from functools import partial
+
     from embodichain.gen_sim import _articulated_parts
 
     from .test_articulated_parts import _write_two_key_pad
@@ -2943,7 +2946,13 @@ def test_lowered_presses_of_two_keys_bind_two_press_targets(
             for key in ("left_key", "right_key")
         ],
         {"pad": "pad", "table": "table"},
-        articulations=(("pad", _write_two_key_pad, [0.45, 0.0, 0.32]),),
+        articulations=(
+            (
+                "pad",
+                partial(_write_two_key_pad, right_travel=right_travel),
+                [0.45, 0.0, 0.32],
+            ),
+        ),
     )
 
     calls = [item["steps"]["call"] for item in program["program"]["items"]]
@@ -2962,9 +2971,13 @@ def test_lowered_presses_of_two_keys_bind_two_press_targets(
         "left_key",
         "right_key",
     ]
-    # Both keys sink 4 mm, so they share the stroke plus the overtravel.
+    # Each key is pressed as far as it sinks plus the 5 mm overtravel, so keys
+    # that sink by different amounts keep their own strokes.
+    assert [point["press_distance"] for point in lowerer["press_points"]] == (
+        pytest.approx([0.009, right_travel + 0.005])
+    )
     options = integration["profile"]["action_options"]["simulation.press"]
-    assert options["press_distance"] == pytest.approx(0.009)
+    assert "press_distance" not in options
 
 
 def test_lowered_drawer_steps_bind_the_generated_drawer_link(

@@ -2972,6 +2972,7 @@ def _decode_registered_lowerer(
                     row,
                     path=row_path,
                     required=frozenset({"object", "press_axis", "press_position"}),
+                    optional=frozenset({"press_distance"}),
                 )
                 inline.append(
                     _PressPointBinding(
@@ -2987,6 +2988,16 @@ def _decode_registered_lowerer(
                             item["press_position"],
                             path=f"{row_path}.press_position",
                             expected_length=3,
+                        ),
+                        press_distance=(
+                            _real(
+                                item["press_distance"],
+                                path=f"{row_path}.press_distance",
+                                minimum=0.0,
+                                strict_minimum=True,
+                            )
+                            if "press_distance" in item
+                            else None
                         ),
                     )
                 )
