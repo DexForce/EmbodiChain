@@ -727,11 +727,12 @@ class ArticulationCfg(ObjectBaseCfg):
                 )
 
         if cfg.init_local_pose is None:
+            # Intrinsic X-Y-Z, the order spawn and reset read init_rot in.
             from scipy.spatial.transform import Rotation as R
 
             T = np.eye(4)
             T[:3, 3] = np.array(cfg.init_pos)
-            T[:3, :3] = R.from_euler("xyz", np.deg2rad(cfg.init_rot)).as_matrix()
+            T[:3, :3] = R.from_euler("XYZ", np.deg2rad(cfg.init_rot)).as_matrix()
             cfg.init_local_pose = T
         else:
             from scipy.spatial.transform import Rotation as R
@@ -739,7 +740,7 @@ class ArticulationCfg(ObjectBaseCfg):
             cfg.init_local_pose = np.asarray(cfg.init_local_pose)
             cfg.init_pos = tuple(cfg.init_local_pose[:3, 3])
             cfg.init_rot = tuple(
-                R.from_matrix(cfg.init_local_pose[:3, :3]).as_euler("xyz", degrees=True)
+                R.from_matrix(cfg.init_local_pose[:3, :3]).as_euler("XYZ", degrees=True)
             )
 
         path = cfg.source.file_path if cfg.source is not None else cfg.fpath

@@ -333,9 +333,10 @@ def plan_preview(
                 if obj["uid"] in changes:
                     pose = changes.pop(obj["uid"])
                     obj["init_pos"] = pose[:3, 3].tolist()
+                    # Configs read init_rot as intrinsic X-Y-Z degrees.
                     obj["init_rot"] = (
                         Rotation.from_matrix(pose[:3, :3])
-                        .as_euler("xyz", degrees=True)
+                        .as_euler("XYZ", degrees=True)
                         .tolist()
                     )
                     requested_positions[obj["uid"]] = obj["init_pos"]
@@ -356,7 +357,7 @@ def plan_preview(
                 target["init_pos"] = pose[:3, 3].tolist()
                 target["init_rot"] = (
                     Rotation.from_matrix(pose[:3, :3])
-                    .as_euler("xyz", degrees=True)
+                    .as_euler("XYZ", degrees=True)
                     .tolist()
                 )
             deployment_path = root / "configs" / f"task-{index:03d}.yaml"
