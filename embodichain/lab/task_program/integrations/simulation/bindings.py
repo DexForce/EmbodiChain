@@ -45,6 +45,7 @@ from embodichain.lab.sim.atomic_skills import ControlPartCommandProfile, EntityS
 from embodichain.lab.sim.affordance.articulation_geometry import (
     _rigidized_articulation_tolerance,
 )
+from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
 from embodichain.lab.task_program.semantics.profiles import (
     ControlPartEndpoint,
     ResourceEndpoint,
@@ -746,6 +747,24 @@ def _mesh_tensor(
     return selected
 
 
+def _simulated_collision(shape: Any) -> dict[str, Any] | None:
+    """Return the collision shape the simulation builds for a grasp target.
+
+    Grasps are validated on one mesh, which can carry a mesh's declared
+    representation, else one convex hull, as for a convex primitive. The parts
+    of a compound shape are separate collision shapes that one mesh cannot
+    represent; for them, as for a shape unknown here, None keeps the
+    validation's default decomposition.
+    """
+    if isinstance(shape, MeshCfg):
+        if shape.collision is not None:
+            return shape.collision.to_dict()
+        return {"approximation": "convex_hull"}
+    if isinstance(shape, (CubeCfg, CylinderCfg, SphereCfg)):
+        return {"approximation": "convex_hull"}
+    return None
+
+
 def _antipodal_affordance(
     binding: AntipodalGraspAffordanceBinding,
     entity: Any,
@@ -775,19 +794,11 @@ def _antipodal_affordance(
     attrs = getattr(cfg, "attrs", None)
     if attrs is not None:
         kwargs["validation_attrs"] = attrs.to_dict()
-    shape = getattr(cfg, "shape", None)
-    if shape is not None:
-        # Grasps are validated on the collision shape the simulation builds: a
-        # mesh's declared representation, else one convex hull, as for a
-        # convex primitive.
-        collision = getattr(shape, "collision", None)
+    collision = _simulated_collision(getattr(cfg, "shape", None))
+    if collision is not None:
         kwargs["validation_attrs"] = {
             **kwargs.get("validation_attrs", {}),
-            "collision": (
-                {"approximation": "convex_hull"}
-                if collision is None
-                else collision.to_dict()
-            ),
+            "collision": collision,
         }
     if binding.internal_axis is None:
         return AntipodalAffordance(**kwargs)

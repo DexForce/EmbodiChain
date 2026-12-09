@@ -708,7 +708,13 @@ def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> 
     """Grasps are validated on the collision shape the simulation builds."""
     from types import SimpleNamespace
 
-    from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
+    from embodichain.lab.sim.shapes import (
+        CompoundShapeCfg,
+        CubeCfg,
+        MeshCfg,
+        MeshCollisionCfg,
+        ShapePartCfg,
+    )
 
     simulation = _Simulation()
     collision = (
@@ -735,6 +741,28 @@ def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> 
     }
     grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
     assert grasp.validation_attrs == {"collision": replacement.to_dict()}
+
+    # A convex primitive is its own hull.
+    simulation.rigid_object.cfg = SimpleNamespace(
+        attrs=None, shape=CubeCfg(size=[0.05, 0.05, 0.05])
+    )
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs == {"collision": {"approximation": "convex_hull"}}
+
+    # A compound's parts are separate collision shapes. One hull would fill
+    # the inside of this open box, so its grasps keep the validation's default
+    # decomposition.
+    wall = CubeCfg(size=[0.01, 0.08, 0.08])
+    open_box = CompoundShapeCfg(
+        parts=[
+            ShapePartCfg(shape=CubeCfg(size=[0.08, 0.08, 0.01])),
+            ShapePartCfg(shape=wall, position=(-0.035, 0.0, 0.045)),
+            ShapePartCfg(shape=wall, position=(0.035, 0.0, 0.045)),
+        ]
+    )
+    simulation.rigid_object.cfg = SimpleNamespace(attrs=None, shape=open_box)
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs is None
 
 
 @pytest.mark.parametrize("target_frame", ("parent", "world_axes"))
