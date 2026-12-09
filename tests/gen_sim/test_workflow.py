@@ -1566,6 +1566,35 @@ def test_runtime_mesh_handoff_bakes_axis_and_scale_without_changing_source(
     assert source.read_bytes() == before
 
 
+def test_runtime_handoff_keeps_the_exported_orientation_of_a_lying_object(
+    tmp_path: Path,
+) -> None:
+    from copy import deepcopy
+
+    from scipy.spatial.transform import Rotation
+
+    from embodichain.gen_sim._run_binding import _physical_scene
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    scene = tmp_path / "scene"
+    _write_scene(scene)
+    export = scene / "scene_export"
+    data = json.loads((export / "scene_config.json").read_text())
+    # A mug lying on its side, with angles as an export writes them: intrinsic
+    # X-Y-Z degrees. Read in the extrinsic order, it would turn 65 degrees.
+    entry = data["rigid_object"][0]
+    entry["init_rot"] = [90.7, -46.3, -0.8]
+
+    result = _physical_scene(export, data, tmp_path / "runtime-assets")
+
+    # Loaded as a deployment loads it, the mug keeps its exported pose.
+    (item,) = result["rigid_object"]
+    pose = np.asarray(RigidObjectCfg.from_dict(deepcopy(item)).init_local_pose)
+    exported = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
+    assert pose[:3, :3] == pytest.approx(exported.as_matrix(), abs=1e-9)
+    assert pose[:3, 3] == pytest.approx(entry["init_pos"])
+
+
 @pytest.mark.parametrize(
     ("relation", "expected"),
     [
@@ -1635,7 +1664,10 @@ def test_axis_alignment_frame_points_local_z_at_the_narrow_end(
         trimesh.transformations.rotation_matrix(-np.pi / 2, [0, 1, 0])
     )
     _export_z_up(bottle, tmp_path / "bottle.glb")
-    entry = {"shape": {"fpath": "bottle.glb"}, "init_rot": [0.0, 0.0, 30.0]}
+    entry = {
+        "shape": {"shape_type": "Mesh", "fpath": "bottle.glb"},
+        "init_rot": [0.0, 0.0, 30.0],
+    }
     # Simulation reads init_rot as intrinsic X-Y-Z; the aligned frame's pitch
     # is near 90 degrees, where an extrinsic reading would differ.
 
@@ -1650,6 +1682,28 @@ def test_axis_alignment_frame_points_local_z_at_the_narrow_end(
     neck_direction = Rotation.from_euler("z", 30, degrees=True).apply([-1, 0, 0])
     assert rotation.apply([0, 0, 1]) == pytest.approx(neck_direction, abs=0.02)
     assert world(entry) == pytest.approx(before, abs=1e-6)
+
+    # Baked into the run's native mesh and loaded as a deployment loads it,
+    # the realigned bottle still occupies the same place.
+    from copy import deepcopy
+
+    from embodichain.gen_sim._run_binding import _physical_scene
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    entry.update(uid="bottle", init_pos=[0.0, 0.0, 0.0], body_type="dynamic")
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [],
+        "rigid_object": [entry],
+        "articulation": [],
+    }
+    (item,) = _physical_scene(tmp_path, data, tmp_path / "runtime")["rigid_object"]
+    pose = np.asarray(RigidObjectCfg.from_dict(deepcopy(item)).init_local_pose)
+    native = trimesh.load_scene(item["shape"]["fpath"])
+    vertices = np.concatenate([part.vertices for part in native.geometry.values()])
+    loaded = vertices @ pose[:3, :3].T + pose[:3, 3]
+    assert loaded.min(axis=0) == pytest.approx(before.min(axis=0), abs=1e-4)
+    assert loaded.max(axis=0) == pytest.approx(before.max(axis=0), abs=1e-4)
 
 
 @pytest.mark.parametrize(("relation", "gap"), [("on", 0.002), ("above", 0.05)])
