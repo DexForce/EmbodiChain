@@ -23,6 +23,12 @@ archives:
     path: gen_sim_assets/robosyn/tianji/click_bell.zip
     sha256: 54e66792a97e7a05c92eb773dffe8fbf66a553b57c3f0e1051be07d805b4cbb0
     source_root: click_bell-generated-tianji-marvin
+  task02_franka_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/franka/handle_basket.zip
+    sha256: 87be0d1cef58d992afbf2d87a3a2d5bb7d6a699ee9dfd86ba7ca5abbc1f51009
+    source_root: handle_basket-generated-terminal
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

@@ -1,0 +1,14 @@
+id: RoboSynHandleBasketGeneratedFrankaStockCLI-v0
+seed: 0
+environment:
+  component: environment.yaml
+embodiment:
+  component: embodiment.franka.yaml
+task_program:
+  program: program.franka.yaml
+  integration: integration.franka.yaml
+  execution_policy: execution_policy.franka.yaml
+collection:
+  max_attempts: 1
+evaluation:
+  component: evaluation.yaml
