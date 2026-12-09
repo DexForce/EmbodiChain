@@ -12,8 +12,9 @@ Cartesian and joint goals with geometry-derived keyframes, not recorded motion.
   prevents reaching the free-space gripper target. The pull target is 205 mm
   rather than 198 mm to compensate for the measured shortfall; the physical
   joint limit remains 200 mm.
-- Tianji: retains the archived 198 mm pull and tomato grasp. The 50 mm
-  installation offset and uniform SSIK search restore reachability under the
+- Tianji: retains the archived 198 mm pull and tomato grasp. The verified
+  stock sample uses a 50 mm X installation offset instead of the old selector's
+  100 mm X override; the uniform SSIK search restores reachability under the
   pinned runtime. The 0.25 rad pick-relative rotation tolerance accounts for
   the measured stable grip; the scene and terminal physical gates are unchanged.
 
