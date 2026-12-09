@@ -579,7 +579,9 @@ class MotionGenerator:
     def supports_held_objects(self) -> bool:
         """Whether the planner checks an object held by the planned arm."""
         cfg = getattr(self.planner, "cfg", None)
-        return int(getattr(cfg, "held_object_spheres", 0) or 0) > 0
+        spheres = getattr(cfg, "held_object_spheres", 0)
+        # Only a planner configuration that sets a positive count opts in.
+        return type(spheres) is int and spheres > 0
 
     def bind_held_object(
         self,
