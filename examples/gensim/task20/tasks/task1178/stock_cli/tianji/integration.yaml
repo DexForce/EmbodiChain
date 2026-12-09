@@ -1,0 +1,366 @@
+integration_id: gensim_task1178_tianji_candidate
+program_id: gensim_task1178_tianji
+requires:
+  scene_contract: gen_sim_task1178_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1178_scene_v1
+  registry_id: gen_sim_task1178_scene_registry
+  rigid_objects:
+  - entity_id: bottle_pad_001
+    simulation_uid: bottle_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: bottle_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_pad_001
+    simulation_uid: cup_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: cup_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: mouse_pad_001
+    simulation_uid: mouse_pad_001
+    dynamics: dynamic
+    semantic_type: mouse_pad
+    affordances:
+    - entity_id: mouse_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubik_cube_001
+    simulation_uid: rubik_cube_001
+    dynamics: dynamic
+    semantic_type: rubik_cube
+    affordances:
+    - entity_id: rubik_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: serving_tray_001
+    simulation_uid: serving_tray_001
+    dynamics: dynamic
+    semantic_type: serving_tray
+    affordances:
+    - entity_id: serving_tray_001_grasp
+      kind: antipodal_grasp
+  - entity_id: storage_pad_001
+    simulation_uid: storage_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: storage_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  - entity_id: water_bottle_001
+    simulation_uid: water_bottle_001
+    dynamics: dynamic
+    semantic_type: water_bottle
+    affordances:
+    - entity_id: water_bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: wooden_cube_001
+    simulation_uid: wooden_cube_001
+    dynamics: dynamic
+    semantic_type: wooden_cube
+    affordances:
+    - entity_id: wooden_cube_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: service_bell_001
+    simulation_uid: service_bell_001
+  links:
+  - entity_id: gen_sim.collision_link.service_bell_001.housing
+    articulation_id: service_bell_001
+    native_link_name: housing
+  - entity_id: gen_sim.collision_link.service_bell_001.plunger
+    articulation_id: service_bell_001
+    native_link_name: plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    coordinated_pickment:
+      left: left
+      right: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.008
+      lift_height: 0.09
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      fixed_object_to_eef:
+      - 0.988215753668571
+      - 0.12998290522039868
+      - -0.08083358554291108
+      - -0.0006765983998775482
+      - 0.1286589826948945
+      - -0.9914579918675932
+      - -0.021398984410348747
+      - -0.0005118250846862793
+      - -0.08292460656025509
+      - 0.010746846623283113
+      - -0.996497875017545
+      - 0.07972705364227295
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.12
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.06
+    simulation.park:
+      kind: move_joints
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      object_motion_keyframes: 8
+      pre_grasp_distance: 0.13
+      lift_height: 0.06
+      hand_interp_steps: 10
+      hold_steps: 4
+      release: true
+      release_steps: 10
+      retreat_distance: 0.12
+      retreat_steps: 36
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      left_to_right_arm_direction:
+      - -2.2204117855247718e-16
+      - -1.0
+      - 0.0
+      middle_empty_ratio: 0.4
+      paired_object_to_eef:
+      - - 0.997981607913971
+        - -0.057537518441677094
+        - 0.026869997382164
+        - 0.14173166453838348
+        - -0.0005497423117049038
+        - -0.43094536662101746
+        - -0.9023779034614563
+        - 0.0518476665019989
+        - 0.06350007653236389
+        - 0.9005418419837952
+        - -0.4301072955131531
+        - 0.08246713876724243
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9990792274475098
+        - 0.030799193307757378
+        - -0.029865868389606476
+        - -0.14148829877376556
+        - 0.0005480130203068256
+        - -0.7052505016326904
+        - -0.7089579105377197
+        - 0.040637195110321045
+        - -0.04289825260639191
+        - 0.7082887887954712
+        - -0.7046182155609131
+        - 0.09358519315719604
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.coordinated_transport:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: coordinated_transport
+    routes:
+    - object_id: serving_tray_001
+      reference_entity_id: storage_pad_001
+      target_id: step_03_coordinated_target
+      relative_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0235
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: left_lift_clear_of_bottle
+      poses:
+      - - 0.7448510325769446
+        - 0.015458959717395027
+        - 0.6670516920250744
+        - 0.3168124854564667
+        - 0.6669844227281869
+        - 0.009914673099416793
+        - -0.7450056906462382
+        - 0.4562142491340637
+        - -0.018130612427771753
+        - 0.9998313456887552
+        - -0.0029259308273215656
+        - 1.0376868271827697
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: prepare_cup_001_grasp
+      poses:
+      - - -0.12865898269489429
+        - 0.9914579918675932
+        - 0.02139898441034873
+        - 0.48895804594313397
+        - 0.988215753668571
+        - 0.12998290522039846
+        - -0.08083358554291108
+        - 0.08770963897855912
+        - -0.08292460656025509
+        - 0.010746846623283113
+        - -0.996497875017545
+        - 0.9670279458729047
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: prepare_water_bottle_001_grasp
+      poses:
+      - - 0.7415041549337397
+        - 0.011262487598078632
+        - 0.6708537430685648
+        - 0.5810178539999001
+        - 0.6707750962804285
+        - 0.01027222862257071
+        - -0.741589678682968
+        - 0.09823040078656592
+        - -0.0152433075801377
+        - 0.9998838120963
+        - 6.230400110712742e-05
+        - 0.8340044334839206
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    gen_sim.step_01__call_02.stable:
+      kind: supported_placement
+      entity: cup_001
+      reference: cup_pad_001
+      displacement: &id001
+      - 0.0
+      - 0.0
+      - 0.011525667379610237
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor: &id002
+        uid: task1178_cup_001_support
+    gen_sim.step_02__call_02.stable:
+      kind: supported_placement
+      entity: water_bottle_001
+      reference: bottle_pad_001
+      displacement: &id003
+      - 0.0
+      - 0.0
+      - 0.011525667379610237
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor: &id004
+        uid: task1178_water_bottle_001_support
+    gen_sim.step_03__call_01.stable:
+      kind: supported_placement
+      entity: serving_tray_001
+      reference: storage_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.0015256673796102196
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1178_serving_tray_001_support
+    gen_sim.step_01__call_02.stable.before_tray:
+      kind: supported_placement
+      entity: cup_001
+      reference: cup_pad_001
+      displacement: *id001
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor: *id002
+      duration: 0.64
+    gen_sim.step_02__call_02.stable.before_tray:
+      kind: supported_placement
+      entity: water_bottle_001
+      reference: bottle_pad_001
+      displacement: *id003
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor: *id004
+      duration: 0.64
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 64
+    right_eef:
+      max_candidates: 64

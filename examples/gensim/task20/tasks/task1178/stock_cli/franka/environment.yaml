@@ -1,0 +1,653 @@
+max_episodes: 1
+max_episode_steps: 30000
+num_envs: 1
+arena_space: 2.5
+physics: default
+physics_config:
+  enable_ccd: true
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_objects_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: rubik_cube_001
+        - uid: water_bottle_001
+        - uid: wooden_cube_001
+        - uid: serving_tray_001
+        - uid: cup_001
+        - uid: mouse_pad_001
+        - uid: cup_pad_001
+        - uid: bottle_pad_001
+        - uid: storage_pad_001
+        min_steps: 10
+        max_steps: 600
+        check_interval_steps: 2
+        required_stable_checks: 3
+        timeout_behavior: raise
+  dataset:
+    stock_cli_diagnostics:
+      func: LeRobotRecorder
+      mode: save
+      save_failed_episodes: true
+      params:
+        save_path: examples/gensim/task20/runs/task1178-franka/diagnostics
+        use_videos: false
+environment_id: task1178_franka_cohort60
+simulation:
+  light:
+    direct:
+    - uid: main_light
+      color:
+      - 0.6
+      - 0.6
+      - 0.6
+      intensity: 30.0
+      init_pos:
+      - 0.5
+      - 0.0
+      - 3.0
+  background:
+  - uid: table
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/9fd822a3f30207a6b79829ab39e8206f7771e56c30a9b4389b461d2e5a3503ba-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_hull
+    init_pos:
+    - 0.0
+    - 0.0
+    - 0.0
+    init_rot:
+    - 0.0
+    - 0.0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: kinematic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object:
+  - uid: rubik_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/ed0db8606d339ba85312ac30e35445c38fe4b016a69952e7ad4aee65cd5dadfd-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.2951957433361817
+    - 0.571611831866255
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - 92.65042371921086
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - -0.04624212440989066
+      - -0.9989302607940459
+      - 0.0
+      - -0.2951957433361817
+    - - 0.9989302607940459
+      - -0.04624212440989066
+      - 0.0
+      - 0.571611831866255
+    - - 0.0
+      - 0.0
+      - 1.0000000000000002
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: water_bottle_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/00f2a7d5e5ba3759aa20991da7b25be28c4b7a872640664fd57905814eabef98-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.10613369313700001
+    - 0.006625004855
+    - 0.715826210978
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - -0.10613369313700001
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - 0.006625004855
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.715826210978
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: wooden_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/5daf7feab18cdda44978befd5228505e472644a33e08e547a261b0988b6b52fe-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.24193561091524934
+    - -0.6934023901777137
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - 87.03991346095484
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 0.051640276986146864
+      - -0.9986657507859144
+      - 0.0
+      - -0.24193561091524934
+    - - 0.9986657507859144
+      - 0.051640276986146864
+      - 0.0
+      - -0.6934023901777137
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: serving_tray_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/9d4c2366cd2d2bb65b52f8241c1987ca78090f551660a4355950c9e344388022-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.0
+    - -0.05
+    - 0.701947350594
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.0
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.05
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.701947350594
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: cup_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/104171170bd5f95db0857f16cc3695883492d7968ef5ddf1d2bfcd63eb17e233-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.049675906255
+    - -0.036159371793
+    - 0.715826210978
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.049675906255
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.036159371793
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.715826210978
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: mouse_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/403a550e6911c2f45955070d2f82d2f052762f6445cde4fd3b6d7b68a4db8c78-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.0
+    - -0.05
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.0
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.05
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: cup_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/f61ffef4b85520723cfc68e1dbc3f8f6223c9ec33b146728d328da86bee81b7e-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - -0.22
+    - -0.44
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - -0.22
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.44
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: bottle_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/0bd2937f7833248ca1648532efd01863fb437e67b60e20fe1bcef8d52eaae955-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.22
+    - -0.44
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.22
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - -0.44
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - uid: storage_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../../assets/task1178/task20-minute-park-20261128/cases/main-9a69af5a1/1178-franka-cohort60-v1/native-meshes/dc2d6049f5aea6987f41570a371a2004519afe47acd1eb15e45a708f75368291-zup.glb
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: visacd
+    init_pos:
+    - 0.1
+    - 0.3
+    - 0.684057698356
+    init_rot:
+    - 0.0
+    - 0.0
+    - -90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_type: dynamic
+    init_local_pose:
+    - - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.1
+    - - -1.0
+      - 2.220446049250313e-16
+      - -0.0
+      - 0.3
+    - - -0.0
+      - 0.0
+      - 1.0
+      - 0.684057698356
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  rigid_object_group: []
+  articulation:
+  - uid: service_bell_001
+    fpath: ../../../../assets/task1178/task20-minute-park-20261128/cohort60/asset-source-1178-franka/franka/task1178/bundle/source_scene/articulated_assets/service_bell_001/service_bell_001.usdc
+    init_pos:
+    - -0.43799880115042544
+    - 0.0496715001725494
+    - 0.684099647923
+    init_rot:
+    - 0.0019670039696354637
+    - 0.07750930779654346
+    - -57.64958903379885
+    body_scale:
+    - 0.7211538317
+    - 0.7211538317
+    - 0.7211538317
+    center_xy:
+    - 0.17693713453500448
+    - -0.41852268549834737
+    asset_physics_mode: overlay
+    init_local_pose:
+    - - 0.5350953457660883
+      - 0.8447913873220322
+      - 0.0006948712017810684
+      - -0.43799880115042544
+    - - -0.8447905899645834
+      - 0.5350957958421296
+      - -0.0011611973859766422
+      - 0.0496715001725494
+    - - -0.0013527922093787424
+      - 3.433066424982133e-05
+      - 0.9999990843869029
+      - 0.684099647923
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    root_props:
+      fixed_base: true
+    build_pk_chain: false
+render_cfg:
+  renderer: no-render
+demo_max_attempts: 1

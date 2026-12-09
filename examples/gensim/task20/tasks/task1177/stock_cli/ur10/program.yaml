@@ -1,0 +1,518 @@
+program_id: gensim_task1177_ur10
+instruction: Give the oven knob one coarse turn. Pull out the sliding tray, remove
+  the bowl from it, and place the bowl on the heat-resistant mat. Finally, push the
+  empty tray back in.
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: knob_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: knob_approach
+        resources:
+          primary: right
+    instruction: Approach the oven knob.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: knob_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_grip
+    instruction: Close the fingers on the oven knob.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: knob_turn
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: knob_turn
+        resources:
+          primary: right
+    instruction: Give the oven knob one coarse turn.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: temperature_rotation
+      minimum_position: 0.2617993877991494
+      maximum_position: 0.77
+  - kind: segment
+    name: knob_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_open
+    instruction: Release the knob without turning it back.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: knob_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: knob_withdraw
+        resources:
+          primary: right
+    instruction: Withdraw from the oven knob.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: temperature_rotation
+      minimum_position: 0.2617993877991494
+      maximum_position: 0.77
+  - kind: segment
+    name: right_clear_knob_for_rack
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_knob_for_rack
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_knob_for_rack.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_preshape
+    instruction: Set the rack-grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_open_approach
+        resources:
+          primary: right
+    instruction: Reach the front pull grip.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_grip
+    instruction: Grip the rack handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_rail_1
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_open_rail_1
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_rail_2
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_open_rail_2
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_rail_3
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_open_rail_3
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_open
+    instruction: Open the hand after moving the rack.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_open_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_open_withdraw
+        resources:
+          primary: right
+    instruction: Clear the rack handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.1719999979517476
+      maximum_position: -0.1479999979517476
+    post:
+    - kind: wait_stable
+      entity: toaster_oven_001
+      preset: rack_open
+  - kind: segment
+    name: right_clear_open_rack
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_open_rack
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.1719999979517476
+      maximum_position: -0.1479999979517476
+    instruction: Move the end effector to right_clear_open_rack.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bowl_001
+        resources:
+          primary: right
+        grasp: bowl_001_grasp
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: bowl_001
+          reference: heat_pad_001
+          relation: 'on'
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: bowl_before_return
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: rack_close_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_preshape
+    instruction: Set the rack-grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_close_approach
+        resources:
+          primary: right
+    instruction: Reach the front pull grip.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_rail_1
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_close_rail_1
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_rail_2
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_close_rail_2
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_rail_3
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_close_rail_3
+        resources:
+          primary: right
+    instruction: Move the rack along its existing rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: oven_hand_open
+    instruction: Open the hand after moving the rack.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: rack_close_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: rack_close_withdraw
+        resources:
+          primary: right
+    instruction: Clear the rack handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    post:
+    - kind: wait_stable
+      entity: toaster_oven_001
+      preset: rack_closed
+  - kind: segment
+    name: right_clear_closed_oven_then_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_closed_oven_then_park
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_closed_oven_then_park.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: bowl_final
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

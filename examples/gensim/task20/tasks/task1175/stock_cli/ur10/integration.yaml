@@ -1,0 +1,723 @@
+integration_id: gensim_task1175_ur10_candidate
+program_id: gensim_task1175_ur10
+requires:
+  scene_contract: gen_sim_task1175_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1175_scene_v1
+  registry_id: gen_sim_task1175_scene_registry
+  rigid_objects:
+  - entity_id: ball_001
+    simulation_uid: ball_001
+    dynamics: dynamic
+    semantic_type: ball
+    affordances:
+    - entity_id: ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -0.0
+      - 1.0
+  - entity_id: can_001
+    simulation_uid: can_001
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: can_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -1.0
+      - 0.0
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: jar_001
+    simulation_uid: jar_001
+    dynamics: dynamic
+    semantic_type: jar
+    affordances:
+    - entity_id: jar_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  articulations:
+  - entity_id: cabinet_001
+    simulation_uid: cabinet_001
+  links:
+  - entity_id: gen_sim.collision_link.cabinet_001.cabinet
+    articulation_id: cabinet_001
+    native_link_name: cabinet
+  - entity_id: gen_sim.collision_link.cabinet_001.lower_drawer
+    articulation_id: cabinet_001
+    native_link_name: lower_drawer
+  - entity_id: cabinet_001__upper_drawer
+    articulation_id: cabinet_001
+    native_link_name: upper_drawer
+    affordances:
+    - entity_id: inside__cabinet_001__can_001__part_2e6b4e3759d56e44
+      kind: container
+      native_name: inside__cabinet_001__can_001__part_2e6b4e3759d56e44
+      object_target_pose:
+      - 0.8660254037844389
+      - -1.9229626863835643e-16
+      - -0.49999999999999956
+      - -0.047
+      - -0.49999999999999956
+      - 1.110223024625156e-16
+      - -0.8660254037844389
+      - -0.065
+      - 2.220446049250313e-16
+      - 1.0
+      - 0.0
+      - 0.35888000065088277
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      release_clearance: 0.0
+    - entity_id: inside__cabinet_001__bottle_001__part_2e6b4e3759d56e44
+      kind: container
+      native_name: inside__cabinet_001__bottle_001__part_2e6b4e3759d56e44
+      object_target_pose:
+      - -0.8660254037844389
+      - -0.49999999999999956
+      - 0.0
+      - 0.048
+      - 0.49999999999999956
+      - -0.8660254037844389
+      - 0.0
+      - -0.055
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.3088800015449524
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      release_clearance: 0.0
+  - entity_id: cabinet_001__handle_grip
+    articulation_id: cabinet_001
+    native_link_name: drawer_handle
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    slide:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      fixed_object_to_eef:
+      - -0.49781475429190614
+      - -0.8672827211355012
+      - 0.0010733261803876348
+      - 0.003004103899002075
+      - -0.0010955064138807313
+      - -0.000608758906780027
+      - -0.9999992146388368
+      - -0.0026758313179016113
+      - 0.8672826934022067
+      - -0.49781553916324656
+      - -0.0006470646180501693
+      - 0.01574137806892395
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.16
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.075
+      cartesian_approach: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object: *id001
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: can_001
+      target_id: can_001_above_upper_drawer
+      pose:
+        kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose:
+        - 0.8660254037844389
+        - -1.9229626863835643e-16
+        - -0.49999999999999956
+        - -0.047
+        - -0.49999999999999956
+        - 1.110223024625156e-16
+        - -0.8660254037844389
+        - -0.065
+        - 2.220446049250313e-16
+        - 1.0
+        - 0.0
+        - 0.5068800006508827
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose:
+        - 0.8660254037844389
+        - -1.9229626863835643e-16
+        - -0.49999999999999956
+        - -0.047
+        - -0.49999999999999956
+        - 1.110223024625156e-16
+        - -0.8660254037844389
+        - -0.235
+        - 2.220446049250313e-16
+        - 1.0
+        - 0.0
+        - 0.5068800006508827
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: bottle_001
+      target_id: bottle_001_above_upper_drawer
+      pose:
+        kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose:
+        - -0.8660254037844389
+        - -0.49999999999999956
+        - 0.0
+        - 0.048
+        - 0.49999999999999956
+        - -0.8660254037844389
+        - 0.0
+        - -0.055
+        - 0.0
+        - 0.0
+        - 1.0
+        - 0.46688000154495235
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: scene_entity
+        entity_id: cabinet_001__upper_drawer
+        relative_pose:
+        - -0.8660254037844389
+        - -0.49999999999999956
+        - 0.0
+        - 0.048
+        - 0.49999999999999956
+        - -0.8660254037844389
+        - 0.0
+        - -0.235
+        - 0.0
+        - 0.0
+        - 1.0
+        - 0.4668800015449524
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_end_effector
+    routes:
+    - target_id: drawer_open_approach
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.06507690234200028
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975961581861845
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0820938365937218
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.036930463541094465
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975937082303081
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0536724013233691
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.015820634440415104
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975918707634008
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0323563248706045
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - -0.005289194660264257
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332964935
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_open_rail
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.027110805339735748
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332964864
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.05951080533973575
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332964791
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.09191080533973574
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.000597590033296472
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.12431080533973576
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332964648
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.15671080533973575
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332964576
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_open_retreat
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.1795797868654717
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975920238856071
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0341326645750015
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.2024487683912077
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975940144747567
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0572250807321633
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_approach
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.2270769014106776
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975961581863705
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0820938365937218
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.1989304626097718
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975937082304941
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0536724013233691
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.1778206335090924
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975918707635869
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0323563248706045
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.15671080440841306
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332966796
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_rail
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.12431080440841305
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332966868
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.09191080440841305
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.000597590033296694
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.05951080440841307
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332967012
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.02711080440841304
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332967083
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - -0.005289195591586943
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975900332967156
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0110402484178398
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_retreat
+      poses:
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.017579785934149033
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975920238858652
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0341326645750015
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.7105358817588232
+        - 3.6479463394467615e-08
+        - -0.7036609700226454
+        - 0.04044876745988501
+        - -9.315496920633467e-09
+        - -0.999999999999998
+        - -6.124889690902503e-08
+        - 0.0005975940144750147
+        - -0.7036609700226463
+        - 5.0074490554052886e-08
+        - -0.7105358817588214
+        - 1.0572250807321633
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    drawer_open:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: upper_drawer_slide
+      target: -0.162
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    drawer_closed:
+      kind: joint_position_and_stability
+      entity: cabinet_001
+      joint: upper_drawer_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    can_001_inside_closed_drawer:
+      kind: placement
+      entity: can_001
+      reference: cabinet_001__upper_drawer
+      local_axis: &id002
+      - 0
+      - -1
+      - 0
+      axis_direction_free: true
+      minimum_alignment: 0.9961946980917455
+      displacement:
+      - 0.06499999999999999
+      - -0.047000000000000014
+      - 0.2968800006508827
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05
+    can_ready_for_switch:
+      kind: placement
+      entity: can_001
+      reference: cabinet_001__upper_drawer
+      local_axis: *id002
+      axis_direction_free: true
+      minimum_alignment: 0.9961946980917455
+      displacement:
+      - 0.06499999999999999
+      - -0.047000000000000014
+      - 0.2968800006508827
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05
+      duration: 0.5
+    bottle_001_inside_closed_drawer:
+      kind: placement
+      entity: bottle_001
+      reference: cabinet_001__upper_drawer
+      local_axis:
+      - 0
+      - 0
+      - 1
+      axis_direction_free: false
+      minimum_alignment: 0.9961946980917455
+      displacement:
+      - 0.055000000000000014
+      - 0.04799999999999999
+      - 0.2568800015449524
+      position_tolerance: 0.03
+      translation_drift: 0.006
+      rotation_drift: 0.05
