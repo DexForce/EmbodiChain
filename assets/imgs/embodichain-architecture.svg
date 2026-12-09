@@ -278,9 +278,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <path id="Vector_15" opacity="0.2" d="M1136 286.5V287.65H1278.65V286.5V285.35H1136V286.5Z" fill="#384CAA" class="flow-track fill-384caa" />
 <path id="Vector_16" d="M1289 286.5L1277.5 279.86V293.14L1289 286.5Z" fill="#384CAA" class="fill-384caa" />
 <use href="#flow-state-action" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
-<path id="Vector_17" d="M1408.5 652L1402.5 648.54V655.46L1408.5 652Z" fill="#384CAA" class="fill-384caa" />
 <use href="#flow-next-state" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
-<path id="Vector_18" d="M1528 652L1522 648.54V655.46L1528 652Z" fill="#384CAA" class="fill-384caa" />
 <path id="Vector_19" opacity="0.2" d="M1124 435V436.15H1145V435V433.85H1124V435ZM1152 442H1150.85V577H1152H1153.15V442H1152ZM1152 595H1150.85V645H1152H1153.15V595H1152ZM1159 652V653.15H1278.65V652V650.85H1159V652ZM1152 645H1150.85C1150.85 649.501 1154.5 653.15 1159 653.15V652V650.85C1155.77 650.85 1153.15 648.231 1153.15 645H1152ZM1145 435V436.15C1148.23 436.15 1150.85 438.769 1150.85 442H1152H1153.15C1153.15 437.499 1149.5 433.85 1145 433.85V435Z" fill="#384CAA" class="flow-track fill-384caa" />
 <path id="Vector_20" d="M1289 652L1277.5 645.36V658.64L1289 652Z" fill="#384CAA" class="fill-384caa" />
 <path id="Vector_21" opacity="0.2" d="M1136 183V184.15H1278.65V183V181.85H1136V183Z" fill="#384CAA" class="flow-track fill-384caa" />
@@ -295,10 +293,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <path id="Vector_30" d="M434 919L445.5 925.64V912.36L434 919Z" fill="#783884" class="fill-783884" />
 <path id="Vector_31" opacity="0.2" d="M29.65 138V136.85H26.6071V138V139.15H29.65V138ZM22.0429 138V136.85H19V138V139.15H22.0429V138ZM19 138V136.85C15.6035 136.85 12.85 139.603 12.85 143H14H15.15C15.15 140.874 16.8737 139.15 19 139.15V138ZM14 143H12.85V147.016H14H15.15V143H14ZM14 153.039H12.85V161.07H14H15.15V153.039H14ZM14 167.093H12.85V175.125H14H15.15V167.093H14ZM14 181.148H12.85V189.179H14H15.15V181.148H14ZM14 195.203H12.85V203.234H14H15.15V195.203H14ZM14 209.257H12.85V217.288H14H15.15V209.257H14ZM14 223.312H12.85V231.343H14H15.15V223.312H14ZM14 237.366H12.85V245.397H14H15.15V237.366H14ZM14 251.421H12.85V259.452H14H15.15V251.421H14ZM14 265.475H12.85V273.506H14H15.15V265.475H14ZM14 279.53H12.85V287.561H14H15.15V279.53H14ZM14 293.584H12.85V301.616H14H15.15V293.584H14ZM14 307.639H12.85V315.67H14H15.15V307.639H14ZM14 321.693H12.85V329.725H14H15.15V321.693H14ZM14 335.748H12.85V343.779H14H15.15V335.748H14ZM14 349.803H12.85V357.834H14H15.15V349.803H14ZM14 363.857H12.85V371.888H14H15.15V363.857H14ZM14 377.912H12.85V385.943H14H15.15V377.912H14ZM14 391.966H12.85V399.997H14H15.15V391.966H14ZM14 406.021H12.85V414.052H14H15.15V406.021H14ZM14 420.075H12.85V428.107H14H15.15V420.075H14ZM14 434.13H12.85V442.161H14H15.15V434.13H14ZM14 448.184H12.85V456.216H14H15.15V448.184H14ZM14 462.239H12.85V470.27H14H15.15V462.239H14ZM14 476.293H12.85V484.325H14H15.15V476.293H14ZM14 490.348H12.85V498.379H14H15.15V490.348H14ZM14 504.403H12.85V512.434H14H15.15V504.403H14ZM14 518.457H12.85V526.488H14H15.15V518.457H14ZM14 532.512H12.85V540.543H14H15.15V532.512H14ZM14 546.566H12.85V554.597H14H15.15V546.566H14ZM14 560.621H12.85V568.652H14H15.15V560.621H14ZM14 574.675H12.85V582.706H14H15.15V574.675H14ZM14 588.73H12.85V596.761H14H15.15V588.73H14ZM14 602.784H12.85V610.815H14H15.15V602.784H14ZM14 616.839H12.85V624.87H14H15.15V616.839H14ZM14 630.893H12.85V638.924H14H15.15V630.893H14ZM14 644.948H12.85V652.979H14H15.15V644.948H14ZM14 659.002H12.85V667.034H14H15.15V659.002H14ZM14 673.057H12.85V681.088H14H15.15V673.057H14ZM14 687.112H12.85V695.143H14H15.15V687.112H14ZM14 701.166H12.85V709.197H14H15.15V701.166H14ZM14 715.221H12.85V723.252H14H15.15V715.221H14ZM14 729.275H12.85V737.306H14H15.15V729.275H14ZM14 743.33H12.85V751.361H14H15.15V743.33H14ZM14 757.384H12.85V765.416H14H15.15V757.384H14ZM14 771.439H12.85V779.47H14H15.15V771.439H14ZM14 785.494H12.85V793.525H14H15.15V785.494H14ZM14 799.548H12.85V807.579H14H15.15V799.548H14ZM14 813.603H12.85V821.634H14H15.15V813.603H14ZM14 827.657H12.85V835.688H14H15.15V827.657H14ZM14 841.712H12.85V849.743H14H15.15V841.712H14ZM14 855.766H12.85V863.798H14H15.15V855.766H14ZM14 869.821H12.85V877.852H14H15.15V869.821H14ZM14 883.875H12.85V891.907H14H15.15V883.875H14ZM14 897.93H12.85V905.961H14H15.15V897.93H14ZM14 911.985H12.85V916H14H15.15V911.985H14ZM14 916H12.85C12.85 919.397 15.6034 922.15 19 922.15V921V919.85C16.8737 919.85 15.15 918.126 15.15 916H14ZM19 921V922.15H22.2857V921V919.85H19V921ZM27.2143 921V922.15H33.7857V921V919.85H27.2143V921ZM38.7143 921V922.15H42V921V919.85H38.7143V921Z" fill="#783884" class="flow-track fill-783884" />
 <path id="Vector_32" d="M40 138L28.5 131.36V144.64L40 138Z" fill="#783884" class="fill-783884" />
-<path id="Vector_33" d="M46 989V990.15H77.65V989V987.85H46V989ZM88 989L76.5 982.36V995.64L88 989Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_34" d="M430 989V990.15H461.65V989V987.85H430V989ZM472 989L460.5 982.36V995.64L472 989Z" fill="#324BA9" class="fill-324ba9" />
-<path id="Vector_35" d="M815 989V990.15H819.521V989V987.85H815V989ZM826.304 989V990.15H835.346V989V987.85H826.304V989ZM842.129 989V990.15H846.65V989V987.85H842.129V989ZM857 989L845.5 982.36V995.64L857 989Z" fill="#6A4AAA" class="fill-6a4aaa" />
-<path id="Vector_36" d="M1199 989V990.15H1202.98V989V987.85H1199V989ZM1208.94 989V990.15H1216.89V989V987.85H1208.94V989ZM1222.85 989V990.15H1230.8V989V987.85H1222.85V989ZM1236.76 989V990.15H1244.71V989V987.85H1236.76V989ZM1250.68 989V990.15H1254.65V989V987.85H1250.68V989ZM1265 989L1253.5 982.36V995.64L1265 989Z" fill="#783884" class="fill-783884" />
 <use href="#flow-tasks-and-variants" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
 <path id="Vector_37" d="M409 430L415.64 418.5H402.36L409 430Z" fill="#384CAA" class="fill-384caa" />
 <use href="#flow-outcomes" opacity="0.2" stroke="#783884" stroke-width="2.3" class="flow-track stroke-783884" />
@@ -344,6 +338,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <use href="#flow-state-action" stroke="#0031F5" class="stroke-0031f5" />
 <use href="#flow-next-state" stroke="#0031F5" class="stroke-0031f5" />
 </g>
+<!-- The original Dynamics Learning arrowheads cover their short flow paths. -->
+<path id="Vector_17" d="M1397 652V653.15H1398.15V652V650.85H1397V652ZM1408.5 652L1397 645.36V658.64L1408.5 652Z" fill="#384CAA" class="fill-384caa" />
+<path id="Vector_18" d="M1516.5 652V653.15H1517.65V652V650.85H1516.5V652ZM1528 652L1516.5 645.36V658.64L1528 652Z" fill="#384CAA" class="fill-384caa" />
 <g id="Diagram nodes">
 <g id="Real2Sim">
 <rect id="Module card surface" x="40.5" y="76.5" width="185" height="123" rx="9.5" fill="white" stroke="#D4D6DC" class="card-fill stroke-d4d6dc" />
@@ -759,13 +756,32 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <text id="Deploy_2" fill="#181A22" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="20" font-weight="650" letter-spacing="0px" class="fill-181a22"><tspan x="1305.74" y="915.71">Deploy</tspan></text>
 <text id="Run on real robots" fill="#454B65" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="18" letter-spacing="0px" font-weight="450" class="fill-454b65"><tspan x="1305.82" y="940.294">Run on real robots</tspan></text>
 </g>
-<text id="Data and observations" fill="#181A22" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="16" letter-spacing="0px" font-weight="450" class="fill-181a22"><tspan x="99.67" y="993.028">Data and observations</tspan></text>
-<text id="Commands and updates" fill="#181A22" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="16" letter-spacing="0px" font-weight="450" class="fill-181a22"><tspan x="483.95" y="995.008">Commands and updates</tspan></text>
-<text id="Policy gradient" fill="#181A22" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="16" letter-spacing="0px" font-weight="450" class="fill-181a22"><tspan x="868.84" y="995.158">Policy gradient</tspan></text>
-<text id="Real-world feedback_2" fill="#181A22" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="16" letter-spacing="0px" font-weight="450" class="fill-181a22"><tspan x="1340.82" y="992.948">Real-world feedback</tspan></text>
+<g id="Architecture legend" font-size="16" font-weight="450" dominant-baseline="central" fill="#181A22" class="fill-181a22">
+  <g transform="translate(182.98 989)">
+    <path d="M0 0H36.5" stroke-width="2.3" stroke="#384CAA" class="stroke-384caa" />
+    <use href="#architecture-legend-arrowhead" fill="#384CAA" class="fill-384caa" />
+    <text x="62">Data and observations</text>
+  </g>
+  <g transform="translate(566.27 989)">
+    <path d="M0 0H36.5" stroke-width="2.3" stroke="#324BA9" class="stroke-324ba9" />
+    <use href="#architecture-legend-arrowhead" fill="#324BA9" class="fill-324ba9" />
+    <text x="62">Commands and updates</text>
+  </g>
+  <g transform="translate(963.57 989)">
+    <path d="M0 0H36.5" stroke-width="2.3" stroke="#6A4AAA" class="stroke-6a4aaa" stroke-dasharray="9 6" />
+    <use href="#architecture-legend-arrowhead" fill="#6A4AAA" class="fill-6a4aaa" />
+    <text x="62">Policy gradient</text>
+  </g>
+  <g transform="translate(1289.93 989)">
+    <path d="M0 0H36.5" stroke-width="2.3" stroke="#783884" class="stroke-783884" stroke-dasharray="5 7" />
+    <use href="#architecture-legend-arrowhead" fill="#783884" class="fill-783884" />
+    <text x="62">Real-world feedback</text>
+  </g>
+</g>
 </g>
 </g>
 <defs>
+<path id="architecture-legend-arrowhead" d="M36.5 -6.64L48 0L36.5 6.64Z" />
 <path id="flow-tasks-and-variants" d="M409 400V418.5" />
 <path id="flow-outcomes" d="M510 430V411.5" />
 <path id="flow-learned-dynamics" d="M1462.5 544V537A7 7 0 0 0 1455.5 530H1328A7 7 0 0 1 1321 523V463.5" />
