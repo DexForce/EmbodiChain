@@ -46,7 +46,7 @@ For example, download and extract the pinned Task1180 archive:
 (
   set -eu
   suite="examples/gensim/task20"
-  revision="e49ccb9bca0a5fb6f6afdab1db97aa6b731a7"
+  revision="e49ccb9bca0a5ab5fb6f6afdab1db97aa6b731a7"
   hf_root="https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/task20"
   archive_path="franka/task1180-reproduction-f3b68e10b.tar.zst"
   sha256="2b24f8c1d7edda079785a4e7c939d51b1f683f5089c513d43e7515582de8377f"
