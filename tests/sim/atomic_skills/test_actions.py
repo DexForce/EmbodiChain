@@ -10243,7 +10243,7 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
                 hand_interp_steps=4,
                 hold_steps=2,
                 object_motion_keyframes=3,
-                release_clearance=0.005 if physical else None,
+                release_clearance=0.005 if service != "geometric" else None,
             ),
         ),
     )
