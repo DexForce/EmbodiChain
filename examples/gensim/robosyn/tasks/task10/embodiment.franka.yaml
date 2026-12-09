@@ -1,0 +1,1162 @@
+embodiment_id: dual_franka_robotiq_arg2f_140
+simulation:
+  uid: DualFrankaPanda
+  urdf_cfg:
+    fname: dual_franka_robotiq_arg2f_140
+    name_case:
+      joint: original
+      link: original
+    components:
+    - component_type: left_arm
+      urdf_path: Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - component_type: right_arm
+      urdf_path: Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  init_pos:
+  - 1.34
+  - 0
+  - 0.425
+  init_rot:
+  - 0
+  - 0
+  - 0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - -0.569
+  - -0.569
+  - 0.0
+  - 0.0
+  - -2.81
+  - -2.81
+  - 0.0
+  - 0.0
+  - 3.037
+  - 3.037
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  joint_drive_props:
+    stiffness:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 50.0
+      right_eef: 50.0
+    damping:
+      left_arm: 1000.0
+      right_arm: 1000.0
+      left_eef: 5.0
+      right_eef: 5.0
+    max_effort:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 500.0
+      right_eef: 500.0
+  control_parts:
+    left_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    right_arm:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    dual_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    rack_exchange_receiver_approach: &id001
+    - left_fr3_joint1
+    - right_fr3_joint1
+    - left_fr3_joint2
+    - right_fr3_joint2
+    - left_fr3_joint3
+    - right_fr3_joint3
+    - left_fr3_joint4
+    - right_fr3_joint4
+    - left_fr3_joint5
+    - right_fr3_joint5
+    - left_fr3_joint6
+    - right_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint7
+    - left_finger_joint
+    - left_inner_knuckle_joint
+    - left_right_inner_knuckle_joint
+    - left_right_outer_knuckle_joint
+    - right_finger_joint
+    - right_inner_knuckle_joint
+    - right_left_inner_knuckle_joint
+    - right_outer_knuckle_joint
+    - left_inner_finger_joint
+    - left_right_inner_finger_joint
+    - right_left_inner_finger_joint
+    - right_inner_finger_joint
+    rack_exchange_receiver_reach: *id001
+    rack_exchange_receiver_close: *id001
+    rack_exchange_donor_open: *id001
+    rack_exchange_donor_retreat: *id001
+    rack_exchange_receiver_lift: *id001
+    rack_insert_park_donor: &id002
+    - left_fr3_joint1
+    - right_fr3_joint1
+    - left_fr3_joint2
+    - right_fr3_joint2
+    - left_fr3_joint3
+    - right_fr3_joint3
+    - left_fr3_joint4
+    - right_fr3_joint4
+    - left_fr3_joint5
+    - right_fr3_joint5
+    - left_fr3_joint6
+    - right_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint7
+    - left_finger_joint
+    - left_inner_knuckle_joint
+    - left_right_inner_knuckle_joint
+    - left_right_outer_knuckle_joint
+    - right_finger_joint
+    - right_inner_knuckle_joint
+    - right_left_inner_knuckle_joint
+    - right_outer_knuckle_joint
+    - left_inner_finger_joint
+    - left_right_inner_finger_joint
+    - right_left_inner_finger_joint
+    - right_inner_finger_joint
+    rack_insert_turn_model_upright: *id002
+    rack_insert_above_original_guide: *id002
+    rack_insert_align_over_guide: *id002
+    rack_insert_lower_stage_1: *id002
+    rack_insert_lower_stage_2: *id002
+    rack_insert_lower_stage_3: *id002
+    rack_insert_lower_in_original_guide: *id002
+    rack_insert_release_in_rack: *id002
+    rack_insert_withdraw_receiver: *id002
+    rack_insert_return_left: *id002
+    rack_insert_return_right: *id002
+  solver_cfg:
+    left_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: left_fr3_link8
+      root_link_name: left_base
+      num_samples: 15
+      pos_eps: 0.0005
+    right_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: right_fr3_link8
+      root_link_name: right_base
+      num_samples: 15
+      pos_eps: 0.0005
+sensor:
+- sensor_type: Camera
+  uid: cam_high
+  width: 960
+  height: 540
+  intrinsics:
+  - 420
+  - 420
+  - 480
+  - 270
+  extrinsics:
+    pos:
+    - 0.4
+    - 0.0
+    - 2.2
+    eye:
+    - -0.6
+    - 0.0
+    - 1.8
+    target:
+    - 0.0
+    - 0.0
+    - 0.75
+    up:
+    - 1.0
+    - 0.0
+    - 0.0
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: dual_franka_robotiq_arg2f_140
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      command_preset: left_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+      gripper: left_eef
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      command_preset: right_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+      gripper: right_eef
+  - resource_id: rack_exchange_receiver_approach
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_receiver_approach
+      command_preset: rack_exchange_receiver_approach
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_exchange_receiver_reach
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_receiver_reach
+      command_preset: rack_exchange_receiver_reach
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_exchange_receiver_close
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_receiver_close
+      command_preset: rack_exchange_receiver_close
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_exchange_donor_open
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_donor_open
+      command_preset: rack_exchange_donor_open
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_exchange_donor_retreat
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_donor_retreat
+      command_preset: rack_exchange_donor_retreat
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_exchange_receiver_lift
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_exchange_receiver_lift
+      command_preset: rack_exchange_receiver_lift
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_park_donor
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_park_donor
+      command_preset: rack_insert_park_donor
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_turn_model_upright
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_turn_model_upright
+      command_preset: rack_insert_turn_model_upright
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_above_original_guide
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_above_original_guide
+      command_preset: rack_insert_above_original_guide
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_align_over_guide
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_align_over_guide
+      command_preset: rack_insert_align_over_guide
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_lower_stage_1
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_lower_stage_1
+      command_preset: rack_insert_lower_stage_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_lower_stage_2
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_lower_stage_2
+      command_preset: rack_insert_lower_stage_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_lower_stage_3
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_lower_stage_3
+      command_preset: rack_insert_lower_stage_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_lower_in_original_guide
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_lower_in_original_guide
+      command_preset: rack_insert_lower_in_original_guide
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_release_in_rack
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_release_in_rack
+      command_preset: rack_insert_release_in_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_withdraw_receiver
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_withdraw_receiver
+      command_preset: rack_insert_withdraw_receiver
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_return_left
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_return_left
+      command_preset: rack_insert_return_left
+      capabilities:
+      - motion.joint_position
+  - resource_id: rack_insert_return_right
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: rack_insert_return_right
+      command_preset: rack_insert_return_right
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 6.571807170985267e-05
+      - -0.5677942633628845
+      - 9.140712063526735e-05
+      - -2.8121204376220703
+      - -8.253676060121506e-05
+      - 3.0367774963378906
+      - 4.630365765478928e-06
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 6.570861296495423e-05
+      - -0.5677942633628845
+      - 9.140265319729224e-05
+      - -2.8121204376220703
+      - -8.253501437138766e-05
+      - 3.0367774963378906
+      - 4.629862360161496e-06
+  - preset_id: rack_exchange_receiver_approach
+    control_part: rack_exchange_receiver_approach
+    commands:
+      park:
+      - 0.3701512758082668
+      - 0.2453831285238266
+      - 0.9236751873882133
+      - 0.04036600887775421
+      - -0.3089712459933442
+      - 0.3734840452671051
+      - -1.4641015546944929
+      - -1.9355189800262451
+      - 2.0281095154650743
+      - -0.07699765264987946
+      - 4.516889916607384
+      - 1.9300179481506348
+      - 0.7369926946827833
+      - 0.6353575587272644
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - 0.31
+      - 0.7
+      - 0.7
+  - preset_id: rack_exchange_receiver_reach
+    control_part: rack_exchange_receiver_reach
+    commands:
+      park:
+      - 0.31613724285499717
+      - 0.2453831285238266
+      - 0.9360958783867553
+      - 0.04036600887775421
+      - -0.3399149532448322
+      - 0.3734840452671051
+      - -1.491343827982328
+      - -1.9355189800262451
+      - 1.992326551880913
+      - -0.07699765264987946
+      - 4.434322209895721
+      - 1.9300179481506348
+      - 0.7570816354420518
+      - 0.6353575587272644
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - 0.31
+      - 0.7
+      - 0.7
+  - preset_id: rack_exchange_receiver_close
+    control_part: rack_exchange_receiver_close
+    commands:
+      park:
+      - 0.31613724285499717
+      - 0.2453831285238266
+      - 0.9360958783867553
+      - 0.04036600887775421
+      - -0.3399149532448322
+      - 0.3734840452671051
+      - -1.491343827982328
+      - -1.9355189800262451
+      - 1.992326551880913
+      - -0.07699765264987946
+      - 4.434322209895721
+      - 1.9300179481506348
+      - 0.7570816354420518
+      - 0.6353575587272644
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.7
+      - 0.7
+      - 0.7
+      - 0.7
+  - preset_id: rack_exchange_donor_open
+    control_part: rack_exchange_donor_open
+    commands:
+      park:
+      - 0.31613724285499717
+      - 0.2453831285238266
+      - 0.9360958783867553
+      - 0.04036600887775421
+      - -0.3399149532448322
+      - 0.3734840452671051
+      - -1.491343827982328
+      - -1.9355189800262451
+      - 1.992326551880913
+      - -0.07699765264987946
+      - 4.434322209895721
+      - 1.9300179481506348
+      - 0.7570816354420518
+      - 0.6353575587272644
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_exchange_donor_retreat
+    control_part: rack_exchange_donor_retreat
+    commands:
+      park:
+      - 0.31613724285499717
+      - 0.24996983614445198
+      - 0.9360958783867553
+      - 0.026871006425298535
+      - -0.3399149532448322
+      - 0.3781380075141704
+      - -1.491343827982328
+      - -1.7570401016769315
+      - 1.992326551880913
+      - -0.06783432160965394
+      - 4.434322209895721
+      - 1.739000659124189
+      - 0.7570816354420518
+      - 0.6288187375993796
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_exchange_receiver_lift
+    control_part: rack_exchange_receiver_lift
+    commands:
+      park:
+      - 0.3225041249785827
+      - 0.24996983614445198
+      - 0.8706101207463389
+      - 0.026871006425298535
+      - -0.35233221892532035
+      - 0.3781380075141704
+      - -1.4988636548850176
+      - -1.7570401016769315
+      - 1.990768478576968
+      - -0.06783432160965394
+      - 4.448190203662605
+      - 1.739000659124189
+      - 0.7000952703390411
+      - 0.6288187375993796
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_park_donor
+    control_part: rack_insert_park_donor
+    commands:
+      park:
+      - 0.3224695026874542
+      - 6.570861296495423e-05
+      - 0.8762578368186951
+      - -0.5677942633628845
+      - -0.3512183427810669
+      - 9.140265319729224e-05
+      - -1.5003983974456787
+      - -2.8121204376220703
+      - 1.9890106916427612
+      - -8.253501437138766e-05
+      - 4.4498820304870605
+      - 3.0367774963378906
+      - 0.6998950839042664
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_turn_model_upright
+    control_part: rack_insert_turn_model_upright
+    commands:
+      park:
+      - 0.7348710238355461
+      - 6.570861296495423e-05
+      - 0.7283151219503153
+      - -0.5677942633628845
+      - -0.6945217750017153
+      - 9.140265319729224e-05
+      - -2.173303482196639
+      - -2.8121204376220703
+      - 1.683792368587525
+      - -8.253501437138766e-05
+      - 4.3223459448658295
+      - 3.0367774963378906
+      - 2.7529730876637237
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_above_original_guide
+    control_part: rack_insert_above_original_guide
+    commands:
+      park:
+      - 0.7475331899655792
+      - 6.570861296495423e-05
+      - 1.0751501019198284
+      - -0.5677942633628845
+      - -0.5655570440184498
+      - 9.140265319729224e-05
+      - -1.7969812434601853
+      - -2.8121204376220703
+      - 1.9650786293565363
+      - -8.253501437138766e-05
+      - 4.3844412405832855
+      - 3.0367774963378906
+      - 2.6603670592895474
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_align_over_guide
+    control_part: rack_insert_align_over_guide
+    commands:
+      park:
+      - 0.7548612901679199
+      - 6.570861296495423e-05
+      - 1.039451324451386
+      - -0.5677942633628845
+      - -0.5655493572160204
+      - 9.140265319729224e-05
+      - -1.8233129051660075
+      - -2.8121204376220703
+      - 1.9569976332471613
+      - -8.253501437138766e-05
+      - 4.356642410115891
+      - 3.0367774963378906
+      - 2.6564278687993084
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_lower_stage_1
+    control_part: rack_insert_lower_stage_1
+    commands:
+      park:
+      - 0.7345097815301259
+      - 6.570861296495423e-05
+      - 1.099379158680883
+      - -0.5677942633628845
+      - -0.5389715687586298
+      - 9.140265319729224e-05
+      - -1.7881056090447938
+      - -2.8121204376220703
+      - 1.966306695939805
+      - -8.253501437138766e-05
+      - 4.358647920465552
+      - 3.0367774963378906
+      - 2.6863462951888617
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_lower_stage_2
+    control_part: rack_insert_lower_stage_2
+    commands:
+      park:
+      - 0.7150535638311264
+      - 6.570861296495423e-05
+      - 1.1531829444028818
+      - -0.5677942633628845
+      - -0.5149746963406164
+      - 9.140265319729224e-05
+      - -1.751048928852136
+      - -2.8121204376220703
+      - 1.9730094865772714
+      - -8.253501437138766e-05
+      - 4.363498519584592
+      - 3.0367774963378906
+      - 2.709654318587075
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_lower_stage_3
+    control_part: rack_insert_lower_stage_3
+    commands:
+      park:
+      - 0.6889253075097834
+      - 6.570861296495423e-05
+      - 1.2022229612627968
+      - -0.5677942633628845
+      - -0.48446192535631255
+      - 9.140265319729224e-05
+      - -1.711034424962256
+      - -2.8121204376220703
+      - 1.9710022489292705
+      - -8.253501437138766e-05
+      - 4.376084177336584
+      - 3.0367774963378906
+      - 2.732154390390044
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_lower_in_original_guide
+    control_part: rack_insert_lower_in_original_guide
+    commands:
+      park:
+      - 0.6642921855692774
+      - 6.570861296495423e-05
+      - 1.2480847676757691
+      - -0.5677942633628845
+      - -0.4569262308608038
+      - 9.140265319729224e-05
+      - -1.6697807005243612
+      - -2.8121204376220703
+      - 1.9677111320724723
+      - -8.253501437138766e-05
+      - 4.38968841737326
+      - 3.0367774963378906
+      - 2.749827396621455
+      - 4.629862360161496e-06
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.7
+      - 0.7
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_release_in_rack
+    control_part: rack_insert_release_in_rack
+    commands:
+      park:
+      - 0.6642921855692774
+      - 6.570861296495423e-05
+      - 1.2480847676757691
+      - -0.5677942633628845
+      - -0.4569262308608038
+      - 9.140265319729224e-05
+      - -1.6697807005243612
+      - -2.8121204376220703
+      - 1.9677111320724723
+      - -8.253501437138766e-05
+      - 4.38968841737326
+      - 3.0367774963378906
+      - 2.749827396621455
+      - 4.629862360161496e-06
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - 0.31
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_withdraw_receiver
+    control_part: rack_insert_withdraw_receiver
+    commands:
+      park:
+      - 0.7174436514414153
+      - 6.570861296495423e-05
+      - 1.0433809403024483
+      - -0.5677942633628845
+      - -0.5202849323038398
+      - 9.140265319729224e-05
+      - -1.8155958938845702
+      - -2.8121204376220703
+      - 1.9303984868164432
+      - -8.253501437138766e-05
+      - 4.381819604459867
+      - 3.0367774963378906
+      - 2.6809495270786514
+      - 4.629862360161496e-06
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - 0.31
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_return_left
+    control_part: rack_insert_return_left
+    commands:
+      park:
+      - 6.571807170985267e-05
+      - 6.570861296495423e-05
+      - -0.5677942633628845
+      - -0.5677942633628845
+      - 9.140712063526735e-05
+      - 9.140265319729224e-05
+      - -2.8121204376220703
+      - -2.8121204376220703
+      - -8.253676060121506e-05
+      - -8.253501437138766e-05
+      - 3.0367774963378906
+      - 3.0367774963378906
+      - 4.630365765478928e-06
+      - 4.629862360161496e-06
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - 0.31
+      - 0.31
+      - 0.31
+  - preset_id: rack_insert_return_right
+    control_part: rack_insert_return_right
+    commands:
+      park:
+      - 6.571807170985267e-05
+      - 6.570861296495423e-05
+      - -0.5677942633628845
+      - -0.5677942633628845
+      - 9.140712063526735e-05
+      - 9.140265319729224e-05
+      - -2.8121204376220703
+      - -2.8121204376220703
+      - -8.253676060121506e-05
+      - -8.253501437138766e-05
+      - 3.0367774963378906
+      - 3.0367774963378906
+      - 4.630365765478928e-06
+      - 4.629862360161496e-06
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - -0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      - 0.31
+      - 0.31
+      - 0.31
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 3200
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 52
+        center_mode: centroid
+        filter_ground_collision: false
+        point_spacing: 0.012
+        max_opening_width: 0.128
+      right_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 10000
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 500
+        center_mode: centroid
+        filter_ground_collision: false
+        point_spacing: 0.012
+        max_opening_width: 0.128
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.31
+      - -0.31
+      - 0.31
+      - -0.31
+      - -0.31
+      - 0.31
+      minimum_displacement: 0.05
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_robotiq_arg2f_base_link
+        pad_link_names:
+        - left_inner_finger_pad
+        - left_right_inner_finger_pad
+        sample_count: 65
+        body_max_edge: 0.01
+        pad_max_edge: 0.004
+        max_subdivisions: 10
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_robotiq_arg2f_base_link
+        pad_link_names:
+        - right_left_inner_finger_pad
+        - right_inner_finger_pad
+        sample_count: 65
+        body_max_edge: 0.01
+        pad_max_edge: 0.004
+        max_subdivisions: 10
+grippers:
+  left_eef:
+    class_type: RobotiqArg2F140
+    mode: mounted
+    motion_part: left_arm
+    control_part: left_eef
+    component_type: left_hand
+    root_from_tcp:
+    - - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.2
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    commands:
+      open:
+        finger_joint: 0.31
+        left_inner_knuckle_joint: -0.31
+        left_inner_finger_joint: 0.31
+        right_outer_knuckle_joint: -0.31
+        right_inner_knuckle_joint: -0.31
+        right_inner_finger_joint: 0.31
+      grasp:
+        finger_joint: 0.7
+        left_inner_knuckle_joint: -0.7
+        left_inner_finger_joint: 0.7
+        right_outer_knuckle_joint: -0.7
+        right_inner_knuckle_joint: -0.7
+        right_inner_finger_joint: 0.7
+  right_eef:
+    class_type: RobotiqArg2F140
+    mode: mounted
+    motion_part: right_arm
+    control_part: right_eef
+    component_type: right_hand
+    root_from_tcp:
+    - - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.2
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    commands:
+      open:
+        finger_joint: 0.31
+        left_inner_knuckle_joint: -0.31
+        left_inner_finger_joint: 0.31
+        right_outer_knuckle_joint: -0.31
+        right_inner_knuckle_joint: -0.31
+        right_inner_finger_joint: 0.31
+      grasp:
+        finger_joint: 0.7
+        left_inner_knuckle_joint: -0.7
+        left_inner_finger_joint: 0.7
+        right_outer_knuckle_joint: -0.7
+        right_inner_knuckle_joint: -0.7
+        right_inner_finger_joint: 0.7

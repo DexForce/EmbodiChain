@@ -120,6 +120,12 @@ archives:
       object_uid: beaker1
       filename: 0fb0a9abe6d67de36ae88a4e21ef6175_visacd_24_64.obj
       sha256: 9b86d5fb2f7b2d8de9a8c77a4f0c61474351b7c909253c657752687bfe627266
+  task10_franka_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/franka/sample_loading.zip
+    sha256: 2b487867aaff3926dde07bc2c2ab64acc09bcf70da0c6b1b3602b5c3cd34e94f
+    source_root: sample_loading-generated-terminal
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

@@ -1,0 +1,148 @@
+environment_id: robosyn_sample_loading_workcell
+physics: default
+physics_config:
+  enable_ccd: true
+max_episode_steps: 1500
+max_episodes: 1
+env:
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  target_control_frequency: 25
+  events:
+    settle_objects:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: cube
+        min_steps: 22
+        max_steps: 162
+        check_interval_steps: 2
+        required_stable_checks: 5
+        timeout_behavior: raise
+simulation:
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 1.0
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: kinematic
+    init_pos:
+    - 0.7250000000000001
+    - 0.0
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  - uid: rack
+    shape:
+      shape_type: Mesh
+      fpath: ../../assets/task10/inputs/assets/generated_workcell/rack-centered.obj
+      compute_uv: false
+      collision:
+        approximation: triangle_mesh
+    attrs:
+      mass_props:
+        mass: 5.0
+      material_props:
+        restitution: 0.0
+      collision_props:
+        contact_offset: 0.0002
+        rest_offset: 5.0e-05
+      rigid_props:
+        max_depenetration_velocity: 1.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        enable_ccd: true
+    init_pos:
+    - 0.65
+    - 0.085
+    - 0.86414555
+    init_rot:
+    - 0
+    - 0
+    - 90.0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    body_type: static
+  rigid_object:
+  - uid: cube
+    shape:
+      shape_type: Mesh
+      fpath: ../../assets/task10/inputs/assets/generated_workcell/tube.obj
+      compute_uv: false
+      collision:
+        approximation: convex_hull
+    attrs:
+      mass_props:
+        mass: 0.02
+      material_props:
+        static_friction: 1.9
+        dynamic_friction: 1.6
+        restitution: 0.0
+      collision_props:
+        contact_offset: 0.0002
+        rest_offset: 5.0e-05
+      rigid_props:
+        max_depenetration_velocity: 1.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        enable_ccd: true
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_pos:
+    - 0.56
+    - -0.2
+    - 0.8363791035268887
+    init_rot:
+    - 0
+    - 90
+    - 0
+    semantic_shape:
+      shape_type: Mesh
+      fpath: ../../assets/task10/inputs/assets/generated_workcell/tube.obj
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0

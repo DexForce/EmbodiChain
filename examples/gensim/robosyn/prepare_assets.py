@@ -79,7 +79,7 @@ def main(default_task: int | None = None) -> None:
     prefix = source["source_root"] + "/"
     with ZipFile(args.archive) as archive:
         manifest = json.loads(archive.read(prefix + "manifest.json"))
-        seeds = set(manifest["home_seed"])
+        seeds = set(manifest.get("home_seed", []))
         count = 0
         for name, expected in manifest["files"].items():
             if name.startswith(("inputs/assets/", "variants/")) and Path(
