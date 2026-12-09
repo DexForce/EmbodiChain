@@ -503,6 +503,87 @@ def test_articulation_follows_its_fitted_proxy_at_its_generated_size(
     yaml.safe_dump(result)
 
 
+def _outline_mask(path: Path, corners: np.ndarray) -> None:
+    """Save the 320 x 240 mask of the projected outline of world points."""
+    pixels, _ = _Camera(_CALIBRATION).project(corners)
+    mask = Image.new("L", (320, 240), 0)
+    ImageDraw.Draw(mask).polygon(
+        [tuple(p) for p in pixels[ConvexHull(pixels).vertices]], fill=255
+    )
+    mask.save(path)
+
+
+def test_calibration_reads_and_writes_rotations_as_the_simulation_does(
+    tmp_path: Path,
+) -> None:
+    from scipy.spatial.transform import Rotation
+
+    export, masks = tmp_path / "export", tmp_path / "masks"
+    export.mkdir()
+    masks.mkdir()
+    trimesh.creation.box(extents=[2.0, 0.1, 1.6]).export(export / "table.glb")
+    # A 20 x 10 x 5 cm box, generated at its photographed size, tilted to
+    # intrinsic X-Y-Z angles that an extrinsic reading turns 27 degrees away.
+    trimesh.creation.box(extents=[0.2, 0.05, 0.1]).export(export / "box.glb")
+    angles = [25.0, 0.0, 65.0]
+    turned = Rotation.from_euler("z", 180, degrees=True) * Rotation.from_euler(
+        "XYZ", angles, degrees=True
+    )
+    corners = turned.apply(trimesh.creation.box(extents=[0.2, 0.1, 0.05]).vertices)
+    # Photographed on the tabletop: the box as a rigid object, and as the proxy
+    # of an articulation whose root is 3 cm along the proxy's own -z.
+    for uid, x in (("box", -0.15), ("bell", 0.15)):
+        _outline_mask(
+            masks / f"{uid}_mask.png",
+            corners + [x, -0.05, 0.741 - corners[:, 2].min()],
+        )
+    proxy = np.eye(4)
+    proxy[:3, :3] = Rotation.from_euler("XYZ", angles, degrees=True).as_matrix()
+    proxy[:3, 3] = [0.5, 0.5, 1.06]
+    below = np.eye(4)
+    below[2, 3] = -0.03
+    root = proxy @ below
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [
+            {"uid": "table", "shape": {"fpath": "table.glb"}, "init_rot": [0, 0, 180]}
+        ],
+        "rigid_object": [
+            {"uid": "box", "shape": {"fpath": "box.glb"}, "init_rot": angles}
+        ],
+        "articulation": [
+            {
+                "uid": "bell",
+                "fpath": "bell.usdc",
+                "proxy_glb_fpath": "box.glb",
+                "init_pos": root[:3, 3].tolist(),
+                "init_rot": angles,
+                "proxy_init_pos": proxy[:3, 3].tolist(),
+                "proxy_init_rot": angles,
+                "init_local_pose": root.tolist(),
+            }
+        ],
+    }
+
+    result, report = calibrate_scene(data, export, masks, _CALIBRATION)
+
+    (box,), (bell,) = result["rigid_object"], result["articulation"]
+    assert report["objects"][0]["heading_offset_deg"] == 0.0
+    assert report["objects"][0]["scale"] == pytest.approx(1.0, abs=0.03)
+    assert box["init_pos"][:2] == pytest.approx([-0.15, -0.05], abs=0.01)
+    assert bell["proxy_init_pos"][:2] == pytest.approx([0.15, -0.05], abs=0.01)
+    # Read as the simulation reads them, the written angles are the turned box.
+    for written in (box["init_rot"], bell["proxy_init_rot"], bell["init_rot"]):
+        error = Rotation.from_euler("XYZ", written, degrees=True) * turned.inv()
+        assert error.magnitude() == pytest.approx(0.0, abs=1e-6)
+    fitted = np.eye(4)
+    fitted[:3, :3] = turned.as_matrix()
+    fitted[:3, 3] = bell["proxy_init_pos"]
+    assert np.linalg.inv(fitted) @ np.asarray(bell["init_local_pose"]) == (
+        pytest.approx(below, abs=1e-6)
+    )
+
+
 def test_incomplete_calibration_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "calibration.json"
     path.write_text(json.dumps({**_CALIBRATION, "table": {}}))

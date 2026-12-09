@@ -1636,17 +1636,17 @@ def test_axis_alignment_frame_points_local_z_at_the_narrow_end(
     )
     _export_z_up(bottle, tmp_path / "bottle.glb")
     entry = {"shape": {"fpath": "bottle.glb"}, "init_rot": [0.0, 0.0, 30.0]}
-    # ObjectBaseCfg reads init_rot as extrinsic x-y-z; the aligned frame's
-    # pitch is near 90 degrees, where an intrinsic reading would differ.
+    # Simulation reads init_rot as intrinsic X-Y-Z; the aligned frame's pitch
+    # is near 90 degrees, where an extrinsic reading would differ.
 
     def world(value: dict) -> np.ndarray:
-        rotation = Rotation.from_euler("xyz", value["init_rot"], degrees=True)
+        rotation = Rotation.from_euler("XYZ", value["init_rot"], degrees=True)
         return rotation.apply(np.asarray(_z_up_mesh(value, tmp_path).vertices))
 
     before = world(entry)
     _align_body_frame(entry, tmp_path)
 
-    rotation = Rotation.from_euler("xyz", entry["init_rot"], degrees=True)
+    rotation = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
     neck_direction = Rotation.from_euler("z", 30, degrees=True).apply([-1, 0, 0])
     assert rotation.apply([0, 0, 1]) == pytest.approx(neck_direction, abs=0.02)
     assert world(entry) == pytest.approx(before, abs=1e-6)
@@ -1728,7 +1728,7 @@ def test_upright_hold_turns_the_grasped_side_toward_the_holding_arm(
     )
 
     rotation = Rotation.from_quat(pose["quaternion_xyzw"])
-    initial = Rotation.from_euler("xyz", entry["init_rot"], degrees=True)
+    initial = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
     assert rotation.apply([0, 0, 1]) == pytest.approx([0, 0, 1], abs=1e-6)
     # The side that faced up, where a top grasp holds it, now faces the arm.
     grasped_side = rotation.apply(initial.inv().apply([0, 0, 1]))
