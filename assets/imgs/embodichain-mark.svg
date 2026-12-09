@@ -1,4 +1,10 @@
 <svg width="280" height="184" viewBox="0 0 280 184" fill="none" xmlns="http://www.w3.org/2000/svg">
+<style>
+/* Embedded SVGs inherit the host image's color scheme. */
+@media (prefers-color-scheme: dark) {
+  stop { stop-color: #fff; }
+}
+</style>
 <g clip-path="url(#clip0_33_16)">
 <mask id="mask0_33_16" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="-48" width="280" height="280">
 <path d="M280 232H0V-48H280V232ZM100.515 92C100.515 140.989 140.229 180.703 189.218 180.703C238.207 180.703 277.921 140.989 277.921 92H226.161C223.962 114.653 204.87 132.359 181.64 132.359C158.41 132.359 139.318 114.653 137.119 92H100.515Z" fill="white"/>
