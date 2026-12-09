@@ -963,6 +963,10 @@ class SkillPolicyPreset:
     _runner_cfg: ExecutionRunnerCfg
     _effect_monitors: Mapping[str, EffectMonitorRef]
     _skill_option_templates: Mapping[str, SkillOptions]
+    # Unset keeps the identity of presets without per-skill motion unchanged.
+    _skill_motion_policies: Mapping[str, MotionPolicy] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
     def __init__(
         self,
@@ -977,8 +981,15 @@ class SkillPolicyPreset:
         workflow_recovery_policy: WorkflowRecoveryPolicy | None = None,
         runner_cfg: ExecutionRunnerCfg | None = None,
         required_planner: str | None = None,
+        skill_motion_policies: Mapping[str, MotionPolicy] | None = None,
     ) -> None:
-        """Own one policy bundle without exposing mutable nested configuration."""
+        """Own one policy bundle without exposing mutable nested configuration.
+
+        ``skill_motion_policies`` replaces ``motion_policy`` for the named
+        skills. A skill whose path must keep every Cartesian sample, such as
+        Press, can then plan with interpolated IK while free transits of the
+        same preset use a collision-aware planner.
+        """
         _validate_identifier(preset_id, field_name="SkillPolicyPreset.preset_id")
         if required_planner is not None:
             _validate_identifier(
@@ -1032,6 +1043,18 @@ class SkillPolicyPreset:
                     "effect_monitors values must be EffectMonitorRef instances."
                 )
             normalized_effect_monitors[semantic_id] = monitor_ref.snapshot()
+        if skill_motion_policies is None:
+            skill_motion_policies = {}
+        if not isinstance(skill_motion_policies, Mapping):
+            raise TypeError("skill_motion_policies must be a mapping.")
+        normalized_skill_motion: dict[str, MotionPolicy] = {}
+        for skill_id, policy in skill_motion_policies.items():
+            _validate_identifier(
+                skill_id, field_name="SkillPolicyPreset skill-motion skill IDs"
+            )
+            if not isinstance(policy, MotionPolicy):
+                raise TypeError("skill_motion_policies values must be MotionPolicy.")
+            normalized_skill_motion[skill_id] = deepcopy(policy)
         if not isinstance(skill_option_templates, Mapping):
             raise TypeError("skill_option_templates must be a mapping.")
         normalized_skill_option_templates: dict[str, SkillOptions] = {}
@@ -1065,11 +1088,35 @@ class SkillPolicyPreset:
             "_skill_option_templates",
             MappingProxyType(normalized_skill_option_templates),
         )
+        object.__setattr__(
+            self,
+            "_skill_motion_policies",
+            (
+                MappingProxyType(normalized_skill_motion)
+                if normalized_skill_motion
+                else None
+            ),
+        )
 
     @property
     def motion_policy(self) -> MotionPolicy:
         """Return an independently owned motion policy."""
         return deepcopy(self._motion_policy)
+
+    @property
+    def skill_motion_policies(self) -> Mapping[str, MotionPolicy]:
+        """Return owned per-skill motion policies keyed by skill ID."""
+        return MappingProxyType(
+            {
+                skill_id: deepcopy(policy)
+                for skill_id, policy in (self._skill_motion_policies or {}).items()
+            }
+        )
+
+    def motion_policy_for(self, skill_id: str) -> MotionPolicy:
+        """Return the motion policy one skill plans with under this preset."""
+        policies = self._skill_motion_policies or {}
+        return deepcopy(policies.get(skill_id, self._motion_policy))
 
     @property
     def recovery_policy(self) -> RecoveryPolicy:
@@ -1147,6 +1194,7 @@ class SkillPolicyPreset:
             effect_monitors=self.effect_monitors,
             required_planner=self.required_planner,
             skill_option_templates=self.skill_option_templates,
+            skill_motion_policies=self.skill_motion_policies,
         )
 
 

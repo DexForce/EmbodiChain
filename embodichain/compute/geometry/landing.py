@@ -69,6 +69,7 @@ def select_container_landing(
     arm_root: np.ndarray,
     *,
     occupied: Sequence[tuple[float, float, float]] = (),
+    within: BaseGeometry | None = None,
 ) -> tuple[float, float, float] | None:
     """Prefer the arm-side floor region after eroding by the object footprint.
 
@@ -82,12 +83,15 @@ def select_container_landing(
         child_vertices: Finite payload points after the intended relative rotation.
         arm_root: Arm origin in the same frame, used only for candidate preference.
         occupied: Existing landing centers and footprint radii in this frame.
+        within: Optional planar region in this frame that the landing position
+            must lie in; free floor outside it is not considered.
 
     Returns:
         Local XYZ landing position, or None for an unsupported floor.
 
     Raises:
-        ValueError: A measured floor has no space for the payload and margins.
+        ValueError: A measured floor has no space for the payload and margins,
+            or none of its free space lies in ``within``.
     """
     measured = planar_floor_region(mesh)
     if measured is None:
@@ -123,6 +127,8 @@ def select_container_landing(
             allowed = allowed.difference(
                 Point(float(x), float(y)).buffer(radius, quad_segs=16)
             )
+        if within is not None:
+            allowed = allowed.intersection(within)
         if allowed.is_empty or allowed.area <= 1e-8:
             continue
         point = nearest_points(allowed, Point(arm_root[:2]))[0]

@@ -46,7 +46,24 @@ def test_source_and_output_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
         paths.output_dir("s01t")
         == REPO / "outputs/benchmarks/tech_reports/dexuni/development/s01t"
     )
-    assert not any(name in sys.modules for name in ("dexsim", "isaaclab"))
+    # Other test modules import DexSim into this process while pytest collects
+    # them, so load the paths module in a fresh interpreter to check it pulls
+    # in neither simulator.
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('paths', sys.argv[1])\n"
+            "spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
+            "print(sorted({'dexsim', 'isaaclab'} & set(sys.modules)))",
+            str(SUITE / "paths.py"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert probe.stdout.strip() == "[]"
 
 
 def test_platform_workers_follow_configured_interpreters(

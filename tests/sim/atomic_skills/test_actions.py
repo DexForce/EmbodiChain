@@ -3867,11 +3867,15 @@ def test_pick_grasp_axis_approach_requires_calibration() -> None:
         PickUpOptions(approach_along_grasp_axis=True)
 
 
+@pytest.mark.parametrize(
+    "requested", [False, True], ids=["policy_direction", "request_direction"]
+)
 @pytest.mark.parametrize("translated", [False, True])
 @pytest.mark.parametrize("twisted", [False, True])
 def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
     twisted: bool,
     translated: bool,
+    requested: bool,
 ) -> None:
     generator = _motion_generator()
     generator.generate = Mock(wraps=generator.generate)
@@ -3912,11 +3916,13 @@ def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
             goal=AxisAlignGoal(
                 semantics=semantics,
                 grasp_xpos=SceneEntityPose("grasp_target"),
+                # A direction in the request overrides the policy's default.
+                target_axis=torch.tensor([1.0, 0.0, 0.0]) if requested else None,
             ),
             binding=_binding(action),
             motion_policy=MotionPolicy(sample_count=20),
             skill_options=AxisAlignOptions(
-                target_axis=torch.tensor([1.0, 0.0, 0.0]),
+                target_axis=torch.tensor([0.0, 0.0, 1.0] if requested else [1.0, 0, 0]),
                 alignment_twist_rad=(
                     torch.tensor([0.0, math.pi / 2]) if twisted else 0.0
                 ),
@@ -4238,6 +4244,26 @@ def test_axis_align_handles_opposite_axes_without_nan() -> None:
         torch.tensor([-1.0, 0.0, 0.0]).expand(NUM_ENVS, -1),
         atol=1.0e-6,
     )
+
+
+def test_axis_align_turns_a_horizontal_axis_half_way_about_the_vertical() -> None:
+    action = _bind_action(_motion_generator(), AxisAlign())
+    identity = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    # A diagonal horizontal axis turned to face the opposite way, as a board
+    # facing away is turned to face the robot.
+    source = torch.tensor([0.6, 0.8, 0.0])
+
+    _, _, axis, angle = action._axis_alignment_parameters(identity, source, -source)
+
+    assert torch.allclose(angle, torch.full((NUM_ENVS,), torch.pi))
+    assert torch.allclose(
+        axis.abs(), torch.tensor([0.0, 0.0, 1.0]).expand(NUM_ENVS, -1)
+    )
+    # An upside-down object turned upright keeps the existing fallback.
+    _, _, axis, _ = action._axis_alignment_parameters(
+        identity, torch.tensor([0.0, 0.0, -1.0]), torch.tensor([0.0, 0.0, 1.0])
+    )
+    assert torch.allclose(axis, torch.tensor([0.0, -1.0, 0.0]).expand(NUM_ENVS, -1))
 
 
 def test_pick_holds_only_environment_without_a_feasible_grasp() -> None:

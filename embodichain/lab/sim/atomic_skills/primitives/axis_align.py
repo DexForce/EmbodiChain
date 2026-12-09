@@ -95,10 +95,28 @@ class AxisAlignGoal(ObjectSkillGoal):
     grasp_xpos: PoseGoalValue | None = None
     """Optional explicit end-effector grasp pose; omitted poses are sampled."""
 
+    target_axis: torch.Tensor | None = None
+    """Optional world-frame direction of this request, ``(3,)`` or ``(B, 3)``.
+
+    ``None`` uses :attr:`AxisAlignOptions.target_axis`. One policy preset can
+    then serve calls that align to different directions.
+    """
+
     def __post_init__(self) -> None:
         ObjectSkillGoal.__post_init__(self)
         if self.grasp_xpos is not None:
             validate_pose_goal(self.grasp_xpos, "grasp_xpos", allow_waypoints=False)
+        if self.target_axis is not None:
+            if (
+                not isinstance(self.target_axis, torch.Tensor)
+                or self.target_axis.dim() not in (1, 2)
+                or self.target_axis.shape[-1] != 3
+                or not torch.isfinite(self.target_axis).all()
+            ):
+                raise ValueError("target_axis must be a finite (3,) or (B, 3) tensor.")
+            if torch.any(torch.linalg.vector_norm(self.target_axis, dim=-1) <= 1.0e-6):
+                raise ValueError("target_axis must be non-zero.")
+            object.__setattr__(self, "target_axis", self.target_axis.clone())
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -207,6 +225,9 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         target = request.goal
         options = request.skill_options
         affordance = self._require_axis_align_affordance(target.semantics)
+        target_axis_request = (
+            options.target_axis if target.target_axis is None else target.target_axis
+        )
         motion_endpoint = request.binding.endpoint("primary", "motion")
         grasp_endpoint = request.binding.endpoint("primary", "grasp")
         manipulator = motion_endpoint.require_target(JointPositionTarget)
@@ -252,7 +273,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             self._axis_alignment_parameters(
                 object_pose,
                 affordance.internal_axis,
-                options.target_axis,
+                target_axis_request,
             )
         )
 
@@ -262,7 +283,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             offset_pose(object_pose, lift),
             torch.eye(4).to(object_pose).expand_as(object_pose),
             affordance.internal_axis,
-            options.target_axis,
+            target_axis_request,
             waypoint_count=1,
             alignment_twist_rad=options.alignment_twist_rad,
             alignment_offset_m=options.alignment_offset_m,
@@ -649,6 +670,17 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         reference = basis[torch.argmin(torch.abs(source), dim=1)]
         fallback_axis = torch.nn.functional.normalize(
             torch.linalg.cross(source, reference, dim=1), dim=1
+        )
+        # A half turn of a horizontal axis is about world Z: the object turns
+        # around where it stands instead of rolling over. A vertical source
+        # keeps the basis fallback above.
+        up = basis[2].expand_as(source)
+        vertical = up - torch.sum(up * source, dim=1, keepdim=True) * source
+        upright = torch.linalg.vector_norm(vertical, dim=1) > 1.0e-3
+        fallback_axis = torch.where(
+            upright.unsqueeze(1),
+            torch.nn.functional.normalize(vertical, dim=1),
+            fallback_axis,
         )
         degenerate = sin_angle <= 1.0e-6
         axis = torch.where(degenerate.unsqueeze(1), fallback_axis, axis)

@@ -111,6 +111,17 @@ def _measure_upright(pose, maximum_tilt):
     return tilt < maximum_tilt, torch.isfinite(pose).all(dim=(1, 2)), tilt
 
 
+def _measure_axis_aligned(pose, axis, target, maximum_angle):
+    import torch
+
+    axis = torch.nn.functional.normalize(axis.to(pose), dim=-1)
+    target = torch.nn.functional.normalize(target.to(pose), dim=-1)
+    pointing = torch.nn.functional.normalize(pose[:, :3, :3] @ axis, dim=-1)
+    cosine = (pointing * target).sum(dim=-1).clamp(-1.0, 1.0)
+    angle = torch.rad2deg(torch.acos(cosine))
+    return angle < maximum_angle, torch.isfinite(pose).all(dim=(1, 2)), angle
+
+
 def _speeds_within(linear, angular, linear_limit, angular_limit):
     return (linear <= linear_limit) & (angular <= angular_limit)
 

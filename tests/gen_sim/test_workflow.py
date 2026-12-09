@@ -22,6 +22,7 @@ import argparse
 from collections import deque
 import hashlib
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -186,14 +187,23 @@ def _services(
     )
 
 
-def _write_scene(root: Path) -> None:
+_SCENE_OBJECTS = (
+    ("table", [0.6, 0.04, 0.6], [0.45, 0.0, 0.30], "static"),
+    ("cube_native", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+)
+
+
+def _write_scene(
+    root: Path, objects: tuple = _SCENE_OBJECTS, articulations: tuple = ()
+) -> None:
+    """Write a scene export of boxes: (uid, Y-up extents, position, body type).
+
+    ``articulations`` adds articulated assets: (uid, USD writer, position).
+    """
     export = root / "scene_export"
     export.mkdir(parents=True)
     entries = []
-    for uid, extents, position, body_type in (
-        ("table", [0.6, 0.04, 0.6], [0.45, 0.0, 0.30], "static"),
-        ("cube_native", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
-    ):
+    for uid, extents, position, body_type in objects:
         trimesh.creation.box(extents).export(export / (uid + ".glb"))
         entries.append(
             dict(
@@ -217,10 +227,24 @@ def _write_scene(root: Path) -> None:
                 scene_id="test-scene",
                 background=entries[:1],
                 rigid_object=entries[1:],
-                articulation=[],
+                articulation=[
+                    dict(
+                        uid=uid,
+                        category=uid,
+                        name=uid,
+                        description=uid,
+                        fpath=uid + ".usdc",
+                        init_pos=position,
+                        init_rot=[0, 0, 0],
+                        fix_base=True,
+                    )
+                    for uid, _, position in articulations
+                ],
             )
         )
     )
+    for uid, write, _ in articulations:
+        write(export / (uid + ".usdc"))
 
 
 @pytest.fixture
@@ -1854,6 +1878,8 @@ def test_resource_anchors_select_the_nearest_arm(run_cfg: _RunCfg) -> None:
         _RunCfg(**{**run_cfg.to_dict(), "binding": {"resource_anchors": {"left": [0]}}})
     with pytest.raises(ValueError, match="release_clearance"):
         _RunCfg(**{**run_cfg.to_dict(), "binding": {"release_clearance": -0.01}})
+    with pytest.raises(ValueError, match="handover_pose"):
+        _RunCfg(**{**run_cfg.to_dict(), "binding": {"handover_pose": "table_center"}})
 
 
 def test_registered_calls_get_templates_keyed_by_call_id() -> None:
@@ -1941,6 +1967,10 @@ def test_episode_recording_keeps_every_camera_frame_and_state(tmp_path: Path) ->
     sim = Mock()
     sim.get_rigid_object_uid_list.return_value = ["cube"]
     sim.get_rigid_object.return_value = pose
+    sim.get_articulation_uid_list.return_value = ["bell"]
+    sim.get_articulation.return_value = SimpleNamespace(
+        joint_names=["button"], get_qpos=lambda: torch.tensor([[-0.002]])
+    )
     recording = _EpisodeRecording(SimpleNamespace(step_dt=0.04, sim=sim), tmp_path)
     for value in (0, 255):
         recording.observe(
@@ -1965,6 +1995,7 @@ def test_episode_recording_keeps_every_camera_frame_and_state(tmp_path: Path) ->
     ]
     assert [state["control_step"] for state in states] == [0, 1]
     assert states[1]["objects"] == {"cube": [0.0, 0.0, 0.0]}
+    assert states[1]["articulations"] == {"bell": {"button": pytest.approx(-0.002)}}
 
 
 def test_runtime_mesh_sidecars_preserve_each_assets_texture(tmp_path: Path) -> None:
@@ -2373,6 +2404,1306 @@ def test_repeated_coordinated_release_has_unique_routes(run_cfg, different_pose)
     assert len(routes) == (2 if different_pose else 1)
     selectors = {(r["object_id"], r["target_id"]) for r in routes}
     assert len(selectors) == len(routes)
+
+
+def _bind_authoring_plan(
+    run_cfg: _RunCfg,
+    monkeypatch: pytest.MonkeyPatch,
+    roles: dict[str, tuple[str, str | None]],
+    steps: list[tuple[str, list[str], list[dict]]],
+    objects: dict[str, str],
+    *,
+    initial: tuple[dict, ...] = (),
+    observations: list[dict] | None = None,
+    scene_objects: tuple = _SCENE_OBJECTS,
+    articulations: tuple = (),
+    resources: dict[str, str] | None = None,
+    audits: list[dict] | None = None,
+) -> tuple[dict, dict, dict]:
+    """Bind an authoring-only plan of intent steps to a synthetic scene.
+
+    ``roles`` maps a role ID to its kind and owner; ``objects`` maps the plan's
+    scene objects to native UIDs. Publication is covered elsewhere, so the
+    plan loader returns the plan directly.
+
+    Returns:
+        The program, the integration and the lowering report.
+    """
+    from embodichain.gen_sim import workflow
+    from embodichain.gen_sim._run_binding import _bind_deployment, _load_runtime
+
+    root = run_cfg.output.parent
+    task = root / "plan"
+    task.mkdir()
+    document = {
+        "configuration": {
+            "roles": [
+                {
+                    "id": role_id,
+                    "kind": kind,
+                    "properties": {} if owner is None else {"part_of": owner},
+                }
+                for role_id, (kind, owner) in roles.items()
+            ],
+            "descriptions": {role_id: role_id for role_id in roles},
+            "requirements": [
+                {
+                    "consumer": "scene",
+                    "key": "scene_objects",
+                    "value": [
+                        {
+                            "id": role_id,
+                            "asset_kind": (
+                                "articulated"
+                                if objects[role_id]
+                                in {uid for uid, _, _ in articulations}
+                                else "rigid"
+                            ),
+                        }
+                        for role_id in objects
+                        if roles[role_id][0] != "target"
+                    ],
+                }
+            ],
+        },
+        "objectives": {
+            "init": [{"predicate": "semantic_goal", "arguments": f} for f in initial]
+        },
+    }
+    graph = {
+        "schema_version": "semantic_task_graph/v1",
+        "task_id": "task",
+        "instruction": run_cfg.instruction,
+        "nodes": [
+            {
+                "id": f"step_{index:02d}",
+                "call": {
+                    "kind": "registered",
+                    "call_id": f"task_engine.intent.{verb}",
+                    "arguments": {"subjects": subjects, "arms": ["auto"], **rest},
+                    "resources": {},
+                },
+            }
+            for index, (verb, subjects, rest) in enumerate(steps, 1)
+        ],
+    }
+    (task / "semantic_task_graph.json").write_text(json.dumps(graph))
+    artifacts = {"semantic_task_graph.json": "verified by the loader"}
+    if observations is not None:
+        (task / "image_observations.json").write_text(
+            json.dumps({"initial_directions": observations})
+        )
+        artifacts["image_observations.json"] = "verified by the loader"
+    if audits is not None:
+        (task / "source_audits.json").write_text(json.dumps(audits))
+        artifacts["source_audits.json"] = "verified by the loader"
+    plan = {
+        "schema_version": "embodichain.hybrid-authoring/v1",
+        "stage": "authoring_only",
+        "plan_digest": "digest",
+        "instruction": run_cfg.instruction,
+        "task_document": document,
+        "root": str(task),
+        "artifacts": artifacts,
+    }
+    monkeypatch.setattr(workflow, "load_task_plan", lambda path: plan)
+    scene = root / "scene"
+    _write_scene(scene, scene_objects, articulations)
+    run_cfg.output.mkdir()
+    runtime, policy, profile = _load_runtime(run_cfg)
+    try:
+        path = _bind_deployment(
+            run_cfg,
+            scene,
+            task,
+            runtime,
+            policy,
+            profile,
+            services=None,
+            expected_plan_digest="digest",
+            resolved_bindings={
+                "objects": objects,
+                "resources": resources or {"default_primary": "primary_manipulator"},
+            },
+        )
+    finally:
+        report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
+    return (
+        json.loads((path.parent / "program.json").read_text()),
+        yaml.safe_load((path.parent / "integration.yaml").read_text()),
+        report,
+    )
+
+
+def _effect(kind: str, subject: str, **fields) -> dict:
+    return {"kind": kind, "subjects": [subject], **fields}
+
+
+def test_lowered_region_placement_lands_on_the_requested_side(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """'On the left side of the table, farther from the middle' moves the cube.
+
+    The table spans world Y in [-0.3, 0.3] around (0.45, 0); without a source
+    calibration left is world -Y. The cube starts 0.13 m from the middle.
+    """
+    program, _, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "table": ("surface", None),
+            "middle": ("target", None),
+        },
+        [
+            ("pick", ["cube"], {"effects": []}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on"),
+                        _effect(
+                            "relation", "cube", references=["middle"], value="left_of"
+                        ),
+                        _effect(
+                            "distance_change",
+                            "cube",
+                            references=["middle"],
+                            comparison="gt",
+                            epoch="initial",
+                        ),
+                        _effect("view_location", "cube", frame="table", lateral="left"),
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(
+            _effect("relation", "middle", references=["table"], value="centered_on"),
+        ),
+    )
+
+    (near,) = program["program"]["items"][1]["validators"]
+    x, y = 0.45 + near["displacement"][0], near["displacement"][1]
+    # Left third of the table, a margin inside it, and farther from the middle.
+    assert -0.3 <= y <= -0.1
+    assert np.hypot(x - 0.45, y) > np.hypot(0.40 - 0.45, -0.12) + 0.03
+    assert [row["status"] for row in report["steps"]] == ["lowered", "lowered"]
+
+
+@pytest.mark.parametrize("source", ["instruction", "image_observation"])
+def test_lowered_pointing_turns_the_part_and_the_placement_keeps_it(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """A face pointing away from the robot is turned half round to face it."""
+    run_cfg = _RunCfg(
+        **{
+            **run_cfg.to_dict(),
+            "binding": {"resource_anchors": {"primary_manipulator": [0.0, 0.0]}},
+        }
+    )
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "face": ("object", "cube"),
+            "robot": ("robot", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube"], {"effects": []}),
+            (
+                "orient",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect(
+                            "orientation",
+                            "face",
+                            value="pointing_toward",
+                            references=["robot"],
+                        )
+                    ]
+                },
+            ),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(
+            (
+                _effect(
+                    "orientation",
+                    "face",
+                    value="pointing_away_from",
+                    references=["robot"],
+                ),
+            )
+            if source == "instruction"
+            else ()
+        ),
+        observations=(
+            [{"part": "face", "direction": "away_from_robot"}]
+            if source == "image_observation"
+            else None
+        ),
+    )
+
+    away = np.array([0.40, -0.12, 0.0]) / np.hypot(0.40, 0.12)
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "axis_align"
+    ]
+    (direction,) = lowerer["target_axes"]
+    assert direction["object_id"] == "cube"
+    np.testing.assert_allclose(direction["target_axis"], -away, atol=1e-6)
+    cube = next(
+        item
+        for item in integration["scene_binding"]["rigid_objects"]
+        if item["entity_id"] == "cube"
+    )
+    (grasp,) = [a for a in cube["affordances"] if "internal_axis" in a]
+    np.testing.assert_allclose(grasp["internal_axis"], away, atol=1e-6)
+    checks = [
+        validator["kind"]
+        for item in program["program"]["items"]
+        for validator in item["validators"]
+    ]
+    assert checks.count("object_axis_aligned") == 2
+    # The placement keeps the half turn about world Z instead of undoing it.
+    destination = next(
+        a
+        for item in integration["scene_binding"]["rigid_objects"]
+        for a in item["affordances"]
+        if a["kind"] == "support_surface"
+    )
+    rotation = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, :3]
+    np.testing.assert_allclose(rotation, np.diag([-1.0, -1.0, 1.0]), atol=1e-6)
+    assert report["hints"] == {}
+    assert report["steps"][1]["status"] == "absorbed"
+
+
+def test_lowered_leaning_placement_stands_the_object_up_over_its_stand(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flat phone put on a stand to lean is stood up, then set over the stand."""
+    _, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "phone": ("object", None),
+            "stand": ("target", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["phone"], {"effects": []}),
+            (
+                "place",
+                ["phone"],
+                {
+                    "effects": [
+                        _effect("relation", "phone", references=["stand"], value="on"),
+                        _effect("orientation", "phone", value="tilted"),
+                    ]
+                },
+            ),
+        ],
+        {"phone": "phone_native", "stand": "stand_native", "table": "table"},
+        initial=(
+            _effect("relation", "stand", references=["table"], value="on"),
+            _effect("orientation", "phone", value="flat"),
+        ),
+        scene_objects=(
+            _SCENE_OBJECTS[0],
+            ("phone_native", [0.15, 0.008, 0.07], [0.40, -0.12, 0.324], "dynamic"),
+            ("stand_native", [0.08, 0.10, 0.06], [0.50, 0.12, 0.37], "dynamic"),
+        ),
+    )
+
+    statuses = [row["status"] for row in report["steps"]]
+    assert statuses == ["lowered", "approximated"]
+    assert report["steps"][0]["calls"] == ["simulation.axis_align"]
+    # The stand top is narrower than the standing phone with its margins.
+    (approximation,) = report["binding_approximations"]
+    assert "'stand_native'" in approximation
+    stand = next(
+        item
+        for item in integration["scene_binding"]["rigid_objects"]
+        if item["entity_id"] == "stand"
+    )
+    (destination,) = [a for a in stand["affordances"] if a["kind"] == "support_surface"]
+    rotation = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, :3]
+    # The aligned body frame's +Z is the phone's length axis: it stands up.
+    np.testing.assert_allclose(rotation[:, 2], [0.0, 0.0, 1.0], atol=1e-6)
+
+
+def test_lowered_held_moves_continue_from_where_the_object_is_held(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Up, down, up again: each move starts from the previous held pose."""
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], {"effects": []}),
+            ("move_held", ["cube"], {"effects": [], "direction": "up"}),
+            ("move_held", ["cube"], {"effects": [], "direction": "down"}),
+            ("move_held", ["cube"], {"effects": [], "direction": "up"}),
+        ],
+        {"cube": "cube_native", "table": "table"},
+    )
+
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    heights = [route["pose"]["position"][2] for route in lowerer["routes"]]
+    assert heights[1] == pytest.approx(heights[0] - 0.08)
+    assert heights[2] == pytest.approx(heights[0])
+    assert len({route["target_id"] for route in lowerer["routes"]}) == 3
+
+
+def test_lowering_report_lists_statements_the_plan_could_not_encode(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    statement = {"quote": "about the same distance", "reason": "no equal comparison"}
+    discarded = {"quote": "slowly", "reason": "no speed"}
+    _, _, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], {}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ]
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        # Neither a rejected review nor a positive reply whose citations
+        # failed, which a repaired reply replaced, speaks for the plan.
+        audits=[
+            {"issues": [{"quote": "x", "reason": "y"}], "unencodable": [statement]},
+            {"issues": [], "unencodable": [discarded], "checks": []},
+            {"issues": [], "unencodable": [statement], "checks": []},
+        ],
+    )
+
+    assert report["unencoded_statements"] == [statement]
+
+
+def test_lowered_step_without_a_bindable_call_stops_before_deployment(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(
+        ValueError, match="step_01 juggle: the verb 'juggle' has no executable call"
+    ):
+        _bind_authoring_plan(
+            run_cfg,
+            monkeypatch,
+            {"cube": ("object", None), "table": ("surface", None)},
+            [("juggle", ["cube"], {})],
+            {"cube": "cube_native", "table": "table"},
+        )
+    report = json.loads((run_cfg.output / "intent_lowering.json").read_text())
+    assert report["steps"][0]["status"] == "unsupported"
+    assert not (run_cfg.output / "deployment").exists()
+
+
+def test_lowered_two_arm_hold_carries_the_object_back_to_its_start(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both arms lift the cube and keep holding it; the two-arm call releases."""
+    _dual_runtime(run_cfg)
+    both = {"arms": ["left", "right"]}
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], both),
+            (
+                "move_held",
+                ["cube"],
+                {
+                    **both,
+                    "direction": "up",
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="above")
+                    ],
+                },
+            ),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        initial=(_effect("relation", "cube", references=["table"], value="on"),),
+        resources={"left": "left", "right": "right"},
+    )
+
+    (item,) = program["program"]["items"]
+    call = item["steps"]["call"]
+    assert call["call_id"] == "simulation.coordinated_transport"
+    assert call["arguments"]["target"] == "table"
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "coordinated_transport"
+    ]
+    (route,) = lowerer["routes"]
+    assert (route["object_id"], route["reference_entity_id"]) == ("cube", "table")
+    # The cube lands where it started, 5 cm and 12 cm off the table centre.
+    pose = np.asarray(route["relative_pose"]).reshape(4, 4)
+    assert pose[:2, 3] == pytest.approx([-0.05, -0.12], abs=0.01)
+    options = integration["profile"]["action_options"]
+    assert options["simulation.coordinated_transport"]["release"] is True
+    assert "sets it back down where it started" in (
+        report["steps"][0]["approximations"][0]
+    )
+
+
+def test_lowered_pour_binds_the_measured_openings(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pour from a held 4 cm cup into a 20 cm bowl."""
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cup": ("object", None),
+            "bowl": ("object", None),
+            "beads": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cup"], {}),
+            (
+                "transfer_contents",
+                ["cup"],
+                {
+                    "effects": [
+                        _effect("transferred", "beads", references=["cup", "bowl"])
+                    ]
+                },
+            ),
+        ],
+        {"cup": "cup_native", "bowl": "bowl_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("cup_native", [0.04, 0.06, 0.04], [0.40, -0.12, 0.35], "dynamic"),
+            ("bowl_native", [0.2, 0.06, 0.2], [0.50, 0.12, 0.35], "static"),
+        ),
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    assert [call.get("call_id", call["kind"]) for call in calls] == [
+        "pick",
+        "simulation.move_held_object",
+        "simulation.pour",
+    ]
+    (pour,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "pour"
+    ]
+    assert pour["object_id"] == "cup"
+    target = pour["target"]
+    assert target["receiver_id"] == "bowl"
+    # The cup's 4 cm top encloses a 2.8 cm mouth radius; the 20 cm bowl top
+    # inscribes a 10 cm opening radius (no robot side is known here to
+    # narrow it toward).
+    assert target["mouth_radius"] == pytest.approx(0.02 * math.sqrt(2), rel=1e-3)
+    assert target["receiver_radius"] == pytest.approx(0.1, rel=1e-3)
+    assert "simulation.pour" in integration["profile"]["action_options"]
+    assert "simulation.pour" not in integration["profile"]["effect_monitors"]
+
+
+def test_lowered_press_on_a_part_without_a_joint_presses_its_owner_top(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan presses a button; the scene generated a rigid cube without it."""
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "button": ("object", "cube"),
+            "table": ("surface", None),
+        },
+        [
+            (
+                "press",
+                ["button"],
+                {"effects": [_effect("actuated", "button", value="pressed")]},
+            )
+        ],
+        {"cube": "cube_native", "table": "table"},
+    )
+
+    (item,) = program["program"]["items"]
+    assert item["steps"]["call"]["arguments"] == {"object": "cube"}
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    (point,) = lowerer["press_points"]
+    # Downward onto the top centre of the 4 cm cube, in its own frame.
+    assert point["object"] == "cube"
+    assert point["press_axis"] == pytest.approx([0.0, 0.0, -1.0])
+    assert point["press_position"] == pytest.approx([0.0, 0.0, 0.02], abs=1e-6)
+    # The press installs no effect contract, so it selects no monitor.
+    assert "simulation.press" in integration["profile"]["action_options"]
+    assert "simulation.press" not in integration["profile"]["effect_monitors"]
+    assert "pressing 'button' is approximated" in report["binding_approximations"][0]
+
+
+@pytest.mark.parametrize("right_travel", [0.004, 0.008])
+def test_lowered_presses_of_two_keys_bind_two_press_targets(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, right_travel: float
+) -> None:
+    """Each pressed key of one generated pad is pressed through its own link."""
+    from functools import partial
+
+    from embodichain.gen_sim import _articulated_parts
+
+    from .test_articulated_parts import _write_two_key_pad
+
+    # Two keys are two candidate joints; the task model matches them by name.
+    monkeypatch.setattr(
+        _articulated_parts,
+        "_operated_joint",
+        lambda joints, mechanism, part, description, services: next(
+            joint for joint in joints if joint["child"] == part
+        ),
+    )
+    down = {"direction": "down"}
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "pad": ("object", None),
+            "left_key": ("object", "pad"),
+            "right_key": ("object", "pad"),
+            "table": ("surface", None),
+        },
+        [
+            (
+                "press",
+                [key],
+                {"effects": [_effect("actuated", key, value="pressed")], **down},
+            )
+            for key in ("left_key", "right_key")
+        ],
+        {"pad": "pad", "table": "table"},
+        articulations=(
+            (
+                "pad",
+                partial(_write_two_key_pad, right_travel=right_travel),
+                [0.45, 0.0, 0.32],
+            ),
+        ),
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    assert [call["arguments"]["object"] for call in calls] == ["left_key", "right_key"]
+    links = {
+        link["entity_id"]: link["native_link_name"]
+        for link in integration["scene_binding"]["links"]
+    }
+    assert links == {"left_key": "left_key", "right_key": "right_key"}
+    (lowerer,) = integration["runtime_services"]["registered_semantic_lowerers"]
+    # Each key is pressed down on its own top, in its own link frame.
+    for point in lowerer["press_points"]:
+        assert point["press_axis"] == pytest.approx([0.0, 0.0, -1.0])
+        assert point["press_position"] == pytest.approx([0.0, 0.0, 0.01], abs=1e-6)
+    assert [point["object"] for point in lowerer["press_points"]] == [
+        "left_key",
+        "right_key",
+    ]
+    # Each key is pressed as far as it sinks plus the 5 mm overtravel, so keys
+    # that sink by different amounts keep their own strokes.
+    assert [point["press_distance"] for point in lowerer["press_points"]] == (
+        pytest.approx([0.009, right_travel + 0.005])
+    )
+    options = integration["profile"]["action_options"]["simulation.press"]
+    assert "press_distance" not in options
+
+
+def test_lowered_drawer_steps_bind_the_generated_drawer_link(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pull a generated cabinet's drawer open and put the cube inside it."""
+    from .test_articulated_parts import _write_drawer_cabinet
+
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "cube": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("grasp", ["drawer"], {"effects": [{"kind": "held", "arms": ["auto"]}]}),
+            (
+                "articulate",
+                ["drawer"],
+                {
+                    "effects": [
+                        _effect(
+                            "articulated", "drawer", mechanism="slide", value="open"
+                        )
+                    ]
+                },
+            ),
+            ("pick", ["cube"], {}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "cube", references=["drawer"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"cabinet": "cabinet", "cube": "cube_native", "table": "table"},
+        articulations=(("cabinet", _write_drawer_cabinet, [0.45, 0.15, 0.32]),),
+    )
+
+    slide, _, place = (item["steps"] for item in program["program"]["items"])
+    assert slide["call"]["arguments"] == {"handle": "drawer"}
+    (link,) = integration["scene_binding"]["links"]
+    assert (link["entity_id"], link["articulation_id"], link["native_link_name"]) == (
+        "drawer",
+        "cabinet",
+        "drawer",
+    )
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "articulation_link_slide"
+    ]
+    # The drawer slides out along +X; the runtime's axis points into the asset.
+    assert lowerer["link_entity_id"] == "drawer"
+    assert lowerer["translation_axis"] == pytest.approx([-1.0, 0.0, 0.0])
+    options = integration["profile"]["action_options"]
+    assert options["simulation.articulation_link_slide"]["direction"] == "pull"
+    assert "simulation.articulation_link_slide" not in (
+        integration["profile"]["effect_monitors"]
+    )
+    # The cube lands on the drawer's floor, declared on the drawer link.
+    (container,) = link["affordances"]
+    assert place["call"]["inside"] == container["entity_id"]
+    (validator,) = [
+        item
+        for item in program["program"]["items"][2]["validators"]
+        if item["kind"] == "object_relative_position"
+    ]
+    assert validator["reference"] == "drawer"
+    assert report["steps"][1]["status"] == "approximated"
+
+
+def test_lowered_held_move_keeps_an_earlier_level_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then carry it above the plate: it stays flat."""
+    from scipy.spatial.transform import Rotation
+
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "plate": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "move_held",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect("relation", "bar", references=["plate"], value="above")
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "plate": "plate_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("plate_native", [0.12, 0.02, 0.12], [0.50, 0.12, 0.33], "static"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    flat, above = (route["pose"] for route in lowerer["routes"])
+    turned = Rotation.from_quat(flat["quaternion_xyzw"]).as_matrix()
+    # The flat turn lays the bar's length axis level ...
+    assert abs(turned[2, 2]) < 0.05
+    # ... and the carry above the plate keeps it.
+    assert np.asarray(above["world_orientation"]).reshape(3, 3) == pytest.approx(
+        turned, abs=1e-6
+    )
+
+
+def test_lowered_repeated_relative_placements_bind_one_route_each(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Put the cube left of the block twice: each placement keeps its route."""
+    left_of_block = {
+        "effects": [_effect("relation", "cube", references=["block"], value="left_of")]
+    }
+
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "block": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube"], {}),
+            ("place", ["cube"], left_of_block),
+            ("pick", ["cube"], {}),
+            ("place", ["cube"], left_of_block),
+        ],
+        {"cube": "cube_native", "block": "block_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS,
+            ("block_native", [0.04, 0.04, 0.04], [0.50, 0.12, 0.34], "dynamic"),
+        ),
+    )
+
+    stages = [
+        item["steps"]["call"]["arguments"].get("stage_id")
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.place_relative"
+    ]
+    assert stages == ["step_02", "step_04"]
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "place_relative"
+    ]
+    assert [route["stage_id"] for route in lowerer["routes"]] == stages
+
+
+def test_lowered_drawer_placement_keeps_an_earlier_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then put it in the opened drawer: it stays flat."""
+    from scipy.spatial.transform import Rotation
+
+    from .test_articulated_parts import _write_drawer_cabinet
+
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "bar": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("grasp", ["drawer"], {"effects": [{"kind": "held", "arms": ["auto"]}]}),
+            (
+                "articulate",
+                ["drawer"],
+                {
+                    "effects": [
+                        _effect(
+                            "articulated", "drawer", mechanism="slide", value="open"
+                        )
+                    ]
+                },
+            ),
+            ("pick", ["bar"], {}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "place",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bar", references=["drawer"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"cabinet": "cabinet", "bar": "bar_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+        ),
+        articulations=(("cabinet", _write_drawer_cabinet, [0.45, 0.15, 0.32]),),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    (route,) = lowerer["routes"]
+    turned = Rotation.from_quat(route["pose"]["quaternion_xyzw"]).as_matrix()
+    assert abs(turned[2, 2]) < 0.05
+    (link,) = integration["scene_binding"]["links"]
+    (container,) = link["affordances"]
+    target = np.asarray(container["object_target_pose"]).reshape(4, 4)
+    # The level cabinet and drawer only turn about the vertical, so the bar's
+    # axes keep their height components in the drawer frame: it stays flat.
+    assert target[2, :3] == pytest.approx(turned[2], abs=1e-6)
+
+
+def test_closest_landing_keeps_clear_of_earlier_landings(tmp_path: Path) -> None:
+    """Two cubes set down over a strip narrower than either do not overlap."""
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("strip", [0.03, 0.01, 0.2], [0.45, 0.0, 0.325], "static"),
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    entries = {
+        entry["uid"]: entry
+        for entry in json.loads((export / "scene_config.json").read_text())[
+            "rigid_object"
+        ]
+    }
+    occupied: list[tuple[float, float, float]] = []
+    notes: list[str] = []
+
+    first, _ = _placement(
+        entries["cube_a"], entries["strip"], export, occupied, closest_landing=notes
+    )
+    second, _ = _placement(
+        entries["cube_b"], entries["strip"], export, occupied, closest_landing=notes
+    )
+
+    (a_x, a_y, a_radius), (b_x, b_y, b_radius) = occupied
+    # The first cube lands over the strip centre; the second keeps both
+    # footprint radii from it along the strip instead of landing on it.
+    assert (first[3], first[7]) == pytest.approx((0.0, 0.0), abs=1e-6)
+    assert math.hypot(b_x - a_x, b_y - a_y) >= a_radius + b_radius - 1e-6
+    assert len(notes) == 2
+
+
+def test_region_landing_is_chosen_inside_the_region(tmp_path: Path) -> None:
+    """A second cube for the left strip lands beside the first, not past it.
+
+    The table spans world Y in [-0.3, 0.3]; the region keeps Y <= -0.1. The
+    first cube lands at (0.45, -0.14). The free point nearest the preferred
+    (0.45, -0.12) lies across the region boundary, but free space remains
+    inside the region.
+    """
+    from shapely.geometry import box
+
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    scene = json.loads((export / "scene_config.json").read_text())
+    entries = {
+        entry["uid"]: entry for entry in (*scene["background"], *scene["rigid_object"])
+    }
+    region = box(0.15, -0.3, 0.75, -0.1)
+    occupied: list[tuple[float, float, float]] = []
+    for uid, preferred in (("cube_a", (0.45, -0.14)), ("cube_b", (0.45, -0.12))):
+        _placement(
+            entries[uid],
+            entries["table"],
+            export,
+            occupied,
+            preferred_xy=preferred,
+            region=region,
+        )
+
+    (a_x, a_y, a_radius), (b_x, b_y, b_radius) = occupied
+    # Landings are in the table frame, centred at (0.45, 0).
+    assert (a_x + 0.45, a_y) == pytest.approx((0.45, -0.14), abs=1e-6)
+    assert b_y <= -0.1 + 1e-6
+    assert math.hypot(b_x - a_x, b_y - a_y) >= a_radius + b_radius
+
+
+def test_closest_landing_without_room_overlaps_earlier_landings_least(
+    tmp_path: Path,
+) -> None:
+    """A second cube over a coaster smaller than one cube lands at its edge."""
+    from embodichain.gen_sim._run_binding import _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("coaster", [0.03, 0.01, 0.03], [0.45, 0.0, 0.325], "static"),
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    entries = {
+        entry["uid"]: entry
+        for entry in json.loads((export / "scene_config.json").read_text())[
+            "rigid_object"
+        ]
+    }
+    occupied: list[tuple[float, float, float]] = []
+    notes: list[str] = []
+
+    for uid in ("cube_a", "cube_b"):
+        _placement(
+            entries[uid], entries["coaster"], export, occupied, closest_landing=notes
+        )
+
+    (a_x, a_y, _), (b_x, b_y, _) = occupied
+    # No point over the 3 cm coaster keeps both cubes apart: the second lands
+    # at a corner, as far from the first as the coaster allows, and says so.
+    assert math.hypot(b_x - a_x, b_y - a_y) == pytest.approx(
+        0.015 * math.sqrt(2), abs=1e-3
+    )
+    assert "overlaps earlier landings least" in notes[1]
+    assert "overlaps" not in notes[0]
+
+
+def test_pour_target_stays_inside_a_round_opening(tmp_path: Path) -> None:
+    """A robot off the bowl's diagonal does not move the pour past its rim."""
+    from embodichain.gen_sim._articulated_parts import _entry_pose
+    from embodichain.gen_sim._run_binding import _pour_target
+
+    export = tmp_path / "scene_export"
+    export.mkdir()
+    bowl = trimesh.creation.cylinder(radius=0.2, height=0.1, sections=64)
+    # Scene meshes are Y-up: stand the cylinder axis along Y.
+    bowl.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))
+    bowl.export(export / "bowl.glb")
+    trimesh.creation.box([0.04, 0.06, 0.04]).export(export / "cup.glb")
+
+    def entry(uid: str, position: list[float]) -> dict:
+        return dict(
+            uid=uid,
+            shape={"shape_type": "Mesh", "fpath": uid + ".glb"},
+            init_pos=position,
+            init_rot=[0, 0, 0],
+            body_scale=[1, 1, 1],
+        )
+
+    receiver = entry("bowl", [0.5, 0.0, 0.35])
+    target = _pour_target(
+        entry("cup", [0.4, -0.12, 0.35]), receiver, "bowl", export, near=[1.5, 1.0]
+    )
+
+    mouth = 0.02 * math.sqrt(2)
+    assert target["mouth_radius"] == pytest.approx(mouth, rel=1e-3)
+    assert target["receiver_radius"] == pytest.approx(1.5 * mouth, rel=1e-3)
+    pose = _entry_pose(receiver) @ np.asarray(target["receiver_mouth_pose"]).reshape(
+        4, 4
+    )
+    offset = pose[:2, 3] - np.array([0.5, 0.0])
+    # The pour circle stays inside the rim, toward the robot side.
+    assert np.linalg.norm(offset) + target["receiver_radius"] <= 0.2 + 1e-3
+    assert offset[0] > 0 and offset[1] > 0
+
+
+def test_lowered_return_of_the_arms_parks_both_arms(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dual_runtime(run_cfg)
+    left = {"arms": ["left"]}
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [
+            ("pick", ["cube"], left),
+            (
+                "place",
+                ["cube"],
+                {
+                    **left,
+                    "effects": [
+                        _effect("relation", "cube", references=["table"], value="on")
+                    ],
+                },
+            ),
+            ("return_arms", [], {"arms": ["left", "right"]}),
+        ],
+        {"cube": "cube_native", "table": "table"},
+        resources={"left": "left", "right": "right"},
+    )
+
+    calls = [item["steps"]["call"] for item in program["program"]["items"]]
+    parks = [call for call in calls if call.get("call_id") == "simulation.park"]
+    assert [call["resources"] for call in parks] == [
+        {"primary": "left"},
+        {"primary": "right"},
+    ]
+    lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
+    assert {"kind": "park"} in lowerers
+    # The parked posture belongs to the embodiment; parking has no monitor.
+    assert "simulation.park" in integration["profile"]["action_options"]
+    assert "simulation.park" not in integration["profile"]["effect_monitors"]
+    assert report["steps"][2]["status"] == "approximated"
+
+
+@pytest.mark.parametrize("mode", ["off", "arm_roots", "configured"])
+def test_handover_pose_defaults_to_the_arm_root_midpoint_only_on_request(
+    run_cfg, monkeypatch, mode
+):
+    from embodichain.gen_sim import _handover_pose
+    from embodichain.gen_sim.workflow import plan_image_task, load_task_plan
+    from embodichain.gen_sim._run_binding import _bind_deployment, _load_runtime
+
+    _dual_runtime(run_cfg)
+    seen = []
+
+    def roots(simulation, profile, resources):
+        seen.append(list(resources))
+        return np.array([[0.5, 0.3, 0.6], [0.5, -0.3, 0.8]])
+
+    monkeypatch.setattr(_handover_pose, "_arm_root_positions", roots)
+    semantic = dict(
+        object="source",
+        reference="table",
+        relation="on",
+        intent={"relation": "on", "terminal_behavior": "place"},
+    )
+    proposed = dict(
+        nodes=[
+            dict(
+                id="pick",
+                step_id="step_01",
+                call=dict(kind="pick", object="source", resources={"primary": "right"}),
+                depends_on=[],
+                semantic=semantic,
+            ),
+            dict(
+                id="transfer",
+                step_id="step_01",
+                call=dict(
+                    kind="hand_over",
+                    object="source",
+                    resources={"source": "right", "destination": "left"},
+                ),
+                depends_on=["pick"],
+                semantic=semantic,
+            ),
+            dict(
+                id="place",
+                step_id="step_01",
+                call=dict(
+                    kind="place",
+                    object="source",
+                    on="table_surface",
+                    resources={"primary": "left"},
+                ),
+                depends_on=["transfer"],
+                semantic=semantic,
+            ),
+        ],
+        requirements=[
+            dict(
+                id="r1",
+                quote=run_cfg.instruction,
+                node_ids=["pick", "transfer", "place"],
+            )
+        ],
+    )
+    configured = dict(
+        kind="configured_pose",
+        final_position=[0.4, 0.0, 0.9],
+        final_quaternion_xyzw=[0.0, 0.0, 0.0, 1.0],
+    )
+    binding = {
+        "off": {},
+        "arm_roots": {"handover_pose": "arm_root_midpoint"},
+        "configured": {
+            "handover_pose": "arm_root_midpoint",
+            "profile": {
+                "grounding_providers": {
+                    "hand_over": "simulation.configured_handover_pose"
+                }
+            },
+            "runtime_services": {"handover_pose_providers": [configured]},
+        },
+    }[mode]
+    run_cfg = _RunCfg(**{**run_cfg.to_dict(), "binding": binding})
+    run_cfg.output.mkdir()
+    step = _step(
+        task_type="E4",
+        transfer_arm="right_arm",
+        receive_arm="left_arm",
+        terminal_behavior="place",
+    )
+    with _services(step=step, plan=proposed) as services:
+        task = plan_image_task(
+            run_cfg.image,
+            run_cfg.instruction,
+            run_cfg.output / "task",
+            services=services,
+        )
+        scene = run_cfg.output / "scene"
+        _write_scene(scene)
+        from embodichain.gen_sim.services import compat
+
+        monkeypatch.setattr(
+            compat,
+            "structured_call",
+            lambda **kw: dict(
+                objects={"source": "cube_native", "table": "table"},
+                resources={"left": "left", "right": "right"},
+            ),
+        )
+        runtime, policy, profile = _load_runtime(run_cfg)
+
+        path = _bind_deployment(
+            run_cfg,
+            scene,
+            task,
+            runtime,
+            policy,
+            profile,
+            services=services,
+            expected_plan_digest=load_task_plan(task)["plan_digest"],
+        )
+    integration = yaml.safe_load((path.parent / "integration.yaml").read_text())
+    if mode == "off":
+        # Without the request, the deployment keeps no hand-over pose.
+        assert "grounding_providers" not in integration["profile"]
+        assert "handover_pose_providers" not in integration["runtime_services"]
+        assert not seen
+        return
+    assert integration["profile"]["grounding_providers"] == {
+        "hand_over": "simulation.configured_handover_pose"
+    }
+    providers = integration["runtime_services"]["handover_pose_providers"]
+    if mode == "configured":
+        assert providers == [configured] and not seen
+    else:
+        assert seen == [["left", "right"]]
+        assert providers == [
+            dict(
+                kind="configured_pose",
+                final_position=[0.5, 0.0, 0.7],
+                final_quaternion_xyzw=[0.0, 0.0, 0.0, 1.0],
+            )
+        ]
+
+
+@pytest.mark.parametrize(
+    ("init_rot", "expected"),
+    [
+        # Yawed 90 degrees: base +x maps to world +y, +y to world -x.
+        ([0.0, 0.0, 90.0], [[0.7, 0.2, 0.6], [1.3, 0.2, 0.6]]),
+        # Turned about two axes, where extrinsic and intrinsic readings differ:
+        # read as intrinsic X-Y-Z, base +x maps to world +z, +y to world -x and
+        # +z to world -y.
+        ([90.0, 0.0, 90.0], [[0.7, -0.5, 0.3], [1.3, -0.5, 0.3]]),
+    ],
+)
+def test_arm_root_positions_follow_fixed_joints_from_the_robot_base(
+    tmp_path, init_rot, expected
+):
+    from copy import deepcopy
+
+    from embodichain.gen_sim._handover_pose import _arm_root_positions
+    from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
+
+    def fixed(name, parent, child, xyz):
+        return (
+            f'<joint name="{name}" type="fixed"><parent link="{parent}"/>'
+            f'<child link="{child}"/><origin xyz="{xyz}" rpy="0 0 0"/></joint>'
+        )
+
+    urdf = tmp_path / "dual.urdf"
+    urdf.write_text(
+        '<robot name="dual">'
+        + "".join(
+            f'<link name="{name}"/>'
+            for name in ("base", "stand", "left_root", "right_root", "left_tip")
+        )
+        + fixed("stand", "base", "stand", "0 0 0.5")
+        + fixed("left_mount", "stand", "left_root", "0.2 0.3 0")
+        + fixed("right_mount", "stand", "right_root", "0.2 -0.3 0")
+        + '<joint name="left_joint" type="revolute"><parent link="left_root"/>'
+        '<child link="left_tip"/><axis xyz="0 0 1"/>'
+        '<limit lower="-1" upper="1" effort="1" velocity="1"/></joint>'
+        "</robot>"
+    )
+    solver = dict(class_type="PytorchSolver", end_link_name="left_tip")
+    simulation = dict(
+        fpath=str(urdf),
+        init_pos=[1.0, 0.0, 0.1],
+        init_rot=init_rot,
+        solver_cfg={
+            "left_arm": dict(solver, root_link_name="left_root"),
+            "right_arm": dict(solver, root_link_name="right_root"),
+            "moving_arm": dict(solver, root_link_name="left_tip"),
+        },
+    )
+    profile = dict(
+        resources=[
+            dict(
+                resource_id=resource,
+                endpoints=[dict(endpoint_id="motion", control_part=f"{resource}_arm")],
+            )
+            for resource in ("left", "right", "moving")
+        ]
+    )
+    np.testing.assert_allclose(
+        _arm_root_positions(simulation, profile, ["left", "right"]),
+        expected,
+        atol=1e-9,
+    )
+    # The simulator spawns the robot base at this pose: the left root, 0.5 m
+    # up the stand and 0.2 m, 0.3 m along base x and y, lands where expected.
+    base = _pose_from_cfg(RobotCfg.from_dict(deepcopy(simulation)))
+    np.testing.assert_allclose(
+        base[:3, :3] @ [0.2, 0.3, 0.5] + base[:3, 3], expected[0], atol=1e-6
+    )
+    with pytest.raises(ValueError, match="rigidly attached"):
+        _arm_root_positions(simulation, profile, ["moving"])
 
 
 def test_provider_timeout_preserves_recoverable_job(tmp_path, monkeypatch):

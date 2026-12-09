@@ -24,6 +24,7 @@ import json
 
 import numpy as np
 import pytest
+from shapely.geometry import box
 import torch
 import trimesh
 
@@ -125,6 +126,22 @@ def test_arm_side_landing_preserves_margin_and_payload_height():
     floor, height = planar_floor_region(reference)
     assert floor.area == pytest.approx(1.0)
     assert height == pytest.approx(0.05)
+
+
+def test_landing_is_chosen_inside_a_requested_region():
+    reference = trimesh.creation.box(extents=(1, 1, 0.1))
+    payload = trimesh.creation.box(extents=(0.1, 0.1, 0.2))
+    arm = np.array([2.0, 0.0, 0.0])
+    # Without a region the landing is the free point nearest the arm side.
+    assert select_container_landing(reference, payload.vertices, arm)[0] > 0.4
+    landing = select_container_landing(
+        reference, payload.vertices, arm, within=box(-0.5, -0.5, 0.0, 0.5)
+    )
+    assert landing == pytest.approx((0.0, 0.0, 0.151))
+    with pytest.raises(ValueError, match="no remaining landing space"):
+        select_container_landing(
+            reference, payload.vertices, arm, within=box(2.0, 2.0, 3.0, 3.0)
+        )
 
 
 def test_measurements_equal_frozen_b0_rows_and_transformed_frames():

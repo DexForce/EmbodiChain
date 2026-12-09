@@ -257,6 +257,13 @@ deployment. Reuse the base policy and declare tuning in the selector instead of
 copying a policy for each robot or sampling rate; the supported fields and
 example are in the [task package usage](../../../embodichain/extensions/tasks/README.md).
 
+An execution policy may add `skill_motion`: per skill ID, a patch of its
+`motion` that only that skill plans with, such as `press: {strategy: ik_interp}`
+in a policy whose transits use `motion_gen`. Press, OpenDoor, Slide, Twist and
+PushObject require `ik_interp`. Presets without it keep their identity. A `safe`
+preset in a scene with dynamic collision entities requires `motion_gen` for
+each per-skill motion too, and plans every one with the live collision world.
+
 Configured `motion` policies accept optional finite, strictly positive
 `velocity_limit` and `acceleration_limit` values. Configured Pour action options
 accept a finite, non-negative `dwell_duration`; unknown timing keys still fail
@@ -526,6 +533,22 @@ native link pose so acceptance follows a moving drawer floor after closure.
 Static validation sends this reference with role `object`; a validation context
 that declares `supports_link_references = True`, such as the integration
 catalog, receives `object_or_link` instead.
+
+`object_axis_aligned` checks that an object-local axis points within an angle of
+a world direction; `object_upright` is the local-Z, world-+Z case. It is accepted
+outside the published validator-kind set and its compiled fields are omitted
+while unset, so registrations that do not use it keep their identities. A policy
+preset owns `AxisAlignOptions.target_axis` and a program cannot select presets
+per call, so the configured `axis_align` lowerer may declare one `target_axes`
+direction per object; it reaches the skill as `AxisAlignGoal.target_axis`.
+
+The configured `press` lowerer may declare `press_points` (an object, a press
+axis and a contact point in that object's frame) instead of registered press
+affordances; a point's optional `press_distance` replaces the call's press
+distance for that point only. The `open_door` lowerer may declare
+`articulation_links`, whose hinge `OpenDoorAffordance.from_articulation`
+resolves from the live articulation. Configurations with registered affordances
+only keep revision 1.
 
 
 ## Named evaluation rules

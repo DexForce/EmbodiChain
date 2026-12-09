@@ -34,6 +34,7 @@ from embodichain.gen_sim.task_engine.authoring_intent import (
     verify_state_claim,
 )
 from embodichain.gen_sim.task_engine.hybrid import (
+    _validate_audit_issues,
     _validate_intent_audit,
     publish_hybrid,
 )
@@ -1371,6 +1372,39 @@ def hybrid(tmp_path, monkeypatch):
     return run
 
 
+def test_a_statement_the_format_cannot_express_is_recorded_not_rejected(hybrid):
+    intent = _plan(
+        "board shelf",
+        _step("pick", "board"),
+        _step("place", "board", _relation("on", "board", "shelf")),
+    )
+    unencodable = [
+        dict(quote=_SOURCE, reason="No comparison for about equal distances")
+    ]
+
+    result, _, reviews = hybrid(
+        [intent],
+        lambda _: {**_audit(_check("step_02")), "unencodable": unencodable},
+    )
+
+    # The review asked for such statements and its accepted audit keeps them.
+    assert "unencodable" in reviews[0]["request"]
+    assert result["source_audits"][-1]["unencodable"] == unencodable
+    # A listed statement must still quote the source verbatim.
+    with pytest.raises(ValueError, match="Malformed source audit diagnostic"):
+        _validate_audit_issues(
+            _SOURCE,
+            {"issues": [], "unencodable": [dict(quote="invented", reason="r")]},
+            "checks",
+            unencodable=True,
+        )
+    # Only the intent review may list them.
+    with pytest.raises(ValueError, match="Malformed source audit"):
+        _validate_audit_issues(
+            _SOURCE, {"issues": [], "unencodable": unencodable}, "source_operations"
+        )
+
+
 @pytest.mark.parametrize(
     "invalid_field,diagnostic",
     [
@@ -1675,6 +1709,9 @@ def test_recorded_scan_review_uses_the_original_clause(hybrid, repair):
     exact = plan["steps"][1]["quote"]
 
     def review(request):
+        if "parts" in request:
+            # The instruction does not say where the scanner head points.
+            return {"parts": [{"part": "scanner_head", "direction": "right"}]}
         audit = deepcopy(packet["audit"])
         if (not repair or "review_format_feedback" in request) and (
             request.get("source_spans", {}).get("source_span_02") == exact
@@ -1682,10 +1719,14 @@ def test_recorded_scan_review_uses_the_original_clause(hybrid, repair):
             audit["checks"][bad_index]["quote"] = "source_span_02"
         return audit
 
-    result, proposals, reviews = hybrid(
+    result, proposals, requests = hybrid(
         [plan] * 4, review, instruction=packet["instruction"]
     )
+    reviews = [request for request in requests if "parts" not in request]
     assert len(proposals) == 1 and len(reviews) == 1 + repair
+    assert result["image_observations"]["initial_directions"] == [
+        {"part": "scanner_head", "direction": "right"}
+    ]
     if repair:
         feedback = reviews[1]["review_format_feedback"]
         assert f"checks[{bad_index}].quote" in feedback["diagnostic"]
@@ -1735,3 +1776,66 @@ def test_quote_only_repair_cannot_clear_a_source_rejection(hybrid, tmp_path):
     with pytest.raises(ValueError, match="Unchanged rejected graph"):
         hybrid([plan, revised, revised, revised], reject)
     assert len(reviews) == 1 and not (tmp_path / "plan").exists()
+
+
+@pytest.mark.parametrize("stated", [False, True])
+def test_unstated_starting_direction_of_a_pointed_part_is_observed(
+    hybrid, tmp_path, stated
+):
+    """Pointing a part needs where it starts; the image says when the text does not."""
+    from embodichain.gen_sim._run_binding import _image_observations
+    from embodichain.gen_sim.task_engine.intent_lowering import lower_authoring_plan
+
+    roles = [
+        _role("fan"),
+        _role("fan_front", part_of="fan"),
+        _role("mat", kind="surface"),
+        _role("robot", kind="robot"),
+    ]
+    start = _fact("orientation", "fan_front", "robot", value="pointing_away_from")
+    plan = _plan(
+        roles,
+        _step("pick", "fan"),
+        _step(
+            "orient",
+            "fan",
+            _fact("orientation", "fan_front", "robot", value="pointing_toward"),
+        ),
+        _step("place", "fan", _relation("on", "fan", "mat")),
+        conditions=[_condition("initial", start)] if stated else [],
+    )
+    observations = []
+
+    def review(request):
+        if "parts" in request:
+            observations.append(request)
+            return {"parts": [{"part": "fan_front", "direction": "away_from_robot"}]}
+        checks = [_check("step_01", "step_02", "step_03")]
+        if stated:
+            checks.append(_check("condition_01", state=start, scope="initial"))
+        return _audit(*checks)
+
+    result, _, _ = hybrid([plan], review)
+
+    published = load_task_plan(tmp_path / "plan")
+    if stated:
+        assert observations == [] and "image_observations" not in result
+        assert "image_observations.json" not in published["artifacts"]
+    else:
+        (request,) = observations
+        assert [row["part"] for row in request["parts"]] == ["fan_front"]
+        assert result["image_observations"]["initial_directions"] == [
+            {"part": "fan_front", "direction": "away_from_robot"}
+        ]
+    graph = json.loads((tmp_path / "plan/semantic_task_graph.json").read_text())
+    lowered = lower_authoring_plan(
+        published["task_document"], graph, observations=_image_observations(published)
+    )
+    align = lowered.graph["nodes"][0]
+    assert align["call"]["call_id"] == "simulation.axis_align"
+    pointing = lowered.annotations[align["id"]]["intent"]["pointing"]
+    assert pointing["initial"] == {
+        "value": "pointing_away_from",
+        "reference_robot": True,
+    }
+    assert pointing["source"] == ("instruction" if stated else "image_observation")

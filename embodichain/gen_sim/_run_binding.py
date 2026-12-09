@@ -111,6 +111,7 @@ def _ground_ids(
     profile: dict[str, Any],
     *,
     services: GenSimServices,
+    additional: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, str]]:
     from .services.compat import structured_call
 
@@ -119,7 +120,7 @@ def _ground_ids(
         for value in annotations.values()
         for name in ("object", "reference")
         if value.get(name)
-    }
+    } | set(additional)
     objects = {item["id"]: item for item in grounding["objects"]}
     if required - objects.keys():
         raise ValueError(
@@ -358,6 +359,8 @@ def _generated_scene_data(
             "category": value["category"],
             "shape": {"shape_type": "Mesh", "fpath": value["mesh_path"]},
             "init_pos": value["pose"]["position"],
+            # Intrinsic X-Y-Z degrees, as ``init_rot``. Binding measures with
+            # this pose; simulation keeps the prim's authored one.
             "init_rot": value["pose"]["rotation_euler_xyz_degrees"],
             "body_scale": value["pose"]["scale"],
             "body_type": physics.get("body_type", value.get("body_type", "dynamic")),
@@ -484,10 +487,12 @@ def _held_contact_pose(
     twist: float | None = None,
     toward: Any = None,
     lift_height_m: float | None = None,
+    held_rotation: Any = None,
 ) -> tuple[dict[str, Any], list[float]]:
     """Return a held-object transport target and its world displacement.
 
-    The object keeps its initial world orientation. With ``upright`` it takes
+    The object keeps its initial world orientation, or ``held_rotation``, the
+    world orientation an earlier call turned it to. With ``upright`` it takes
     the shortest-arc orientation that points its local +Z up, then a heading
     about world Z: ``twist`` as axis alignment applies it, or else the heading
     that turns the object's initially upward side toward ``toward``, the
@@ -517,7 +522,14 @@ def _held_contact_pose(
         ).as_matrix()
 
     points, axis, elongation = _length_axis(object_entry, export)
-    initial = rotation(object_entry)
+    # The footprint is where the object rests in the scene; the held
+    # orientation only changes the orientation it is carried in.
+    scene_rotation = rotation(object_entry)
+    initial = (
+        scene_rotation
+        if held_rotation is None
+        else np.asarray(held_rotation, dtype=float)
+    )
     orientation = initial
     if upright:
         arc = Rotation.align_vectors([[0.0, 0.0, 1.0]], [initial[:, 2]])[0]
@@ -542,7 +554,7 @@ def _held_contact_pose(
     if reference_entry is None:
         origin = np.asarray(object_entry["init_pos"])
         if lift_height_m is None:
-            footprint = points @ initial.T + origin
+            footprint = points @ scene_rotation.T + origin
             position[:2] = footprint[:, :2].mean(axis=0) - contact[:, :2].mean(axis=0)
             position[2] = footprint[:, 2].min() + 0.10 - contact[:, 2].min()
         else:
@@ -560,7 +572,7 @@ def _held_contact_pose(
     reference = np.asarray(_z_up_mesh(reference_entry, export).vertices) @ rotation(
         reference_entry
     ).T + np.asarray(reference_entry["init_pos"])
-    footprint = points @ initial.T + np.asarray(object_entry["init_pos"])
+    footprint = points @ scene_rotation.T + np.asarray(object_entry["init_pos"])
     center = footprint[:, :2].mean(axis=0)
     resting = bool(
         np.all(center >= reference[:, :2].min(axis=0))
@@ -584,6 +596,402 @@ def _held_contact_pose(
         "relative_pose": [float(x) for x in relative.flatten()],
         "world_orientation": [float(x) for x in orientation.flatten()],
     }, [float(x) for x in displacement]
+
+
+def _rests_on(footprint: Any, reference: Any) -> bool:
+    """Return whether world points ``footprint`` rest on top of ``reference``.
+
+    The footprint centre must lie inside the planar bounds of the reference
+    points and its bottom within 2 cm of their top.
+    """
+    import numpy as np
+
+    center = footprint[:, :2].mean(axis=0)
+    return bool(
+        np.all(center >= reference[:, :2].min(axis=0))
+        and np.all(center <= reference[:, :2].max(axis=0))
+        and abs(footprint[:, 2].min() - reference[:, 2].max()) < 0.02
+    )
+
+
+def _world_vertices(entry: dict[str, Any], export: Path) -> Any:
+    """Return the mesh vertices of a scene entry at its initial world pose."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    rotation = Rotation.from_euler(
+        _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
+    ).as_matrix()
+    return np.asarray(_z_up_mesh(entry, export).vertices) @ rotation.T + np.asarray(
+        entry["init_pos"]
+    )
+
+
+# A held move without a destination continues 8 cm, or 4 cm when short.
+_HELD_STEP_M = 0.08
+_HELD_SHORT_STEP_M = 0.04
+_HELD_DIRECTIONS = {
+    "left": "left_of",
+    "right": "right_of",
+    "toward": "front_of",
+    "away": "behind",
+}
+
+
+def _continued_held_pose(
+    pose: dict[str, Any],
+    previous: dict[str, Any] | None,
+    intent: dict[str, Any],
+    object_entry: dict[str, Any],
+    relation_axes: Any,
+    export: Path,
+    *,
+    approach_xy: Any = None,
+    over: tuple[Any, float] | None = None,
+) -> dict[str, Any]:
+    """Continue a free held move from where the object is already held.
+
+    ``pose`` is the default free target (held above the initial footprint). A
+    first plain lift keeps it. A later move, or one that names a direction, an
+    approach, a surface centre or an orientation, starts from ``previous`` (the
+    last target of this held object). A direction or an approach adds one step
+    of 8 cm, or 4 cm for a short extent; left, right, toward and away follow
+    the photographed view like side relations. ``over`` is a surface centre and
+    radius: the object is carried at its height to the nearest point within
+    that radius. ``horizontal`` lays the object's length axis level.
+
+    Args:
+        pose: Default world pose target of the held move.
+        previous: Last commanded world pose of the same held object, if any.
+        intent: Lowered intent of the move.
+        object_entry: Scene entry of the held object.
+        relation_axes: World axes of the photographed view's relations.
+        export: Scene export directory holding the object's mesh.
+        approach_xy: World XY of the object an approach moves toward or away.
+        over: World XY of a surface centre and the radius around it.
+
+    Returns:
+        The world pose target of the move.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    direction = intent.get("direction")
+    goal = intent.get("orientation_goal")
+    in_place = bool(intent.get("in_place"))
+    if (
+        previous is None
+        and direction in (None, "up")
+        and approach_xy is None
+        and over is None
+        and goal in (None, "upright")
+    ):
+        return pose
+    base = pose if previous is None else previous
+    position = np.asarray(base["position"], dtype=float).copy()
+    quaternion = np.asarray(
+        (pose if goal == "upright" else base)["quaternion_xyzw"], dtype=float
+    )
+    step = _HELD_SHORT_STEP_M if intent.get("extent") == "short" else _HELD_STEP_M
+    if in_place:
+        pass
+    elif over is not None:
+        center, radius = np.asarray(over[0][:2], dtype=float), float(over[1])
+        offset = position[:2] - center
+        distance = float(np.linalg.norm(offset))
+        if distance > radius:
+            position[:2] = center + offset * (radius / distance)
+    elif direction in ("up", "down"):
+        if previous is not None or direction == "down":
+            position[2] += step if direction == "up" else -step
+    elif direction in _HELD_DIRECTIONS:
+        for axis, sign in relation_axes[_HELD_DIRECTIONS[direction]]:
+            position[axis] += sign * step
+    elif approach_xy is not None:
+        offset = np.asarray(approach_xy[:2], dtype=float) - position[:2]
+        distance = float(np.linalg.norm(offset))
+        if distance > 1.0e-6:
+            travel = min(step, distance) if intent["approach"]["closer"] else -step
+            position[:2] += travel * offset / distance
+    if goal == "horizontal":
+        _, axis, _ = _length_axis(object_entry, export)
+        orientation = Rotation.from_quat(quaternion).as_matrix()
+        current = orientation @ np.asarray(axis, dtype=float)
+        planar = current[:2]
+        if np.linalg.norm(planar) < 0.3:
+            # A standing object is laid along the view's left-right axis.
+            planar = np.zeros(2)
+            lateral_axis, lateral_sign = relation_axes["right_of"][0]
+            planar[lateral_axis] = lateral_sign
+        level = np.array([*(planar / np.linalg.norm(planar)), 0.0])
+        arc = Rotation.align_vectors([level], [current])[0]
+        quaternion = Rotation.from_matrix(arc.as_matrix() @ orientation).as_quat()
+    return {
+        "kind": "pose",
+        "position": [float(x) for x in position],
+        "quaternion_xyzw": [float(x) for x in quaternion],
+    }
+
+
+# Calls a lowered plan makes on the operated part of an articulated asset, by
+# the lowerer kind that binds them and the mechanism of the part they operate.
+_CONTROL_KINDS = {
+    "simulation.press": ("press", "press"),
+    "simulation.open_door": ("open_door", "hinge"),
+    "simulation.articulation_link_slide": ("articulation_link_slide", "slide"),
+}
+# Lowered calls whose lowerers install no effect contract, so that a monitor
+# selected for them would be rejected.
+_UNMONITORED_LOWERED = frozenset(
+    {*_CONTROL_KINDS, "simulation.pour", "simulation.park"}
+)
+
+# A pointed part must stay within this angle of its goal direction.
+_POINTING_MAX_ANGLE_DEG = 20.0
+# Directional pointing follows the photographed view, like side relations;
+# forward is the direction the camera, and with it the robot, looks.
+_POINTING_RELATIONS = {
+    "pointing_left": "left_of",
+    "pointing_right": "right_of",
+    "pointing_forward": "behind",
+    "pointing_backward": "front_of",
+}
+
+
+def _matrix_quaternion(rotation: Any) -> list[float]:
+    """Return the (x, y, z, w) quaternion of a rotation matrix."""
+    from scipy.spatial.transform import Rotation
+
+    return [float(x) for x in Rotation.from_matrix(rotation).as_quat()]
+
+
+def _quaternion_rotation(quaternion_xyzw: Any) -> Any:
+    """Return the rotation matrix of an (x, y, z, w) quaternion."""
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.from_quat(quaternion_xyzw).as_matrix()
+
+
+def _pointing_direction(
+    direction: dict[str, Any],
+    origin: Any,
+    *,
+    robot_xy: Any,
+    point_xy: Any,
+    relation_axes: Any,
+) -> Any:
+    """Return the unit world direction one pointing value names at ``origin``.
+
+    Pointing toward or away from the robot or a located point is level, along
+    the planar line from ``origin`` to it. Left, right, forward and backward
+    follow the photographed view; up and down are world Z. ``None`` when a
+    reference has no known place.
+    """
+    import numpy as np
+
+    value = direction["value"]
+    if value in ("pointing_toward", "pointing_away_from"):
+        point = (
+            robot_xy
+            if direction.get("reference_robot")
+            else point_xy(direction.get("point"))
+        )
+        if point is None:
+            return None
+        planar = np.asarray(point[:2], dtype=float) - np.asarray(origin[:2], float)
+        distance = float(np.linalg.norm(planar))
+        if distance < 1.0e-6:
+            return None
+        toward = np.array([*(planar / distance), 0.0])
+        return toward if value == "pointing_toward" else -toward
+    if value in ("pointing_up", "pointing_down"):
+        return np.array([0.0, 0.0, 1.0 if value == "pointing_up" else -1.0])
+    vector = np.zeros(3)
+    for axis, sign in relation_axes[_POINTING_RELATIONS[value]]:
+        vector[axis] = sign
+    return vector / np.linalg.norm(vector)
+
+
+def _pointed_rotation(rotation: Any, axis: Any, target: Any) -> Any:
+    """Turn a world rotation so its local ``axis`` points along ``target``.
+
+    The turn is the shortest arc, as AxisAlign makes it: a level axis turned
+    half round turns about world Z, so a standing object stays standing.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    source = rotation @ np.asarray(axis, dtype=float)
+    source = source / np.linalg.norm(source)
+    target = np.asarray(target, dtype=float) / np.linalg.norm(target)
+    cross = np.cross(source, target)
+    sine, cosine = float(np.linalg.norm(cross)), float(source @ target)
+    if sine > 1.0e-6:
+        turn = cross / sine * np.arctan2(sine, cosine)
+    elif cosine > 0.0:
+        return np.asarray(rotation, dtype=float)
+    else:
+        vertical = np.array([0.0, 0.0, 1.0]) - source[2] * source
+        if np.linalg.norm(vertical) <= 1.0e-3:
+            vertical = np.cross(source, [1.0, 0.0, 0.0])
+        turn = np.pi * vertical / np.linalg.norm(vertical)
+    return Rotation.from_rotvec(turn).as_matrix() @ rotation
+
+
+# A region placement lands this far inside every boundary of its region.
+_REGION_MARGIN_M = 0.03
+# Near the centre of a support: within this fraction of its smaller extent.
+_NEAR_CENTER_FRACTION = 0.25
+# Near a located point on a support.
+_NEAR_POINT_RADIUS_M = 0.15
+# A view selector picks a third of the support along the view axis, or the
+# outer sixth for an extreme side.
+_VIEW_BANDS = {
+    "left": (0.0, 1 / 3),
+    "far_left": (0.0, 1 / 6),
+    "center": (1 / 3, 2 / 3),
+    "middle": (1 / 3, 2 / 3),
+    "right": (2 / 3, 1.0),
+    "far_right": (5 / 6, 1.0),
+    "near": (0.0, 1 / 3),
+    "far": (2 / 3, 1.0),
+}
+
+
+def _view_axis(relation_axes: Any, relation: str) -> Any:
+    """Return the unit world XY direction of a view relation."""
+    import numpy as np
+
+    vector = np.zeros(2)
+    for axis, sign in relation_axes[relation]:
+        if axis < 2:
+            vector[axis] = sign
+    return vector / np.linalg.norm(vector)
+
+
+def _landing_region(
+    support_xy: Any,
+    region: list[dict[str, Any]],
+    *,
+    subject_xy: Any,
+    relation_axes: Any,
+    point_xy: Any,
+    current_xy: Any = None,
+) -> tuple[Any, Any]:
+    """Return the part of a support top a placement must land in.
+
+    The support footprint is narrowed by each constraint: ``centered`` and
+    ``near_center`` keep its centre or a disc around it, ``view_location``
+    keeps a third (an outer sixth for an extreme side) along a view axis,
+    ``side`` keeps the half-plane beyond a located point, ``distance_change``
+    keeps what is farther from (or closer to) a located point than the
+    object's starting place, and ``near`` keeps a disc around a located point.
+    Constraints in the view follow ``relation_axes``.
+
+    Args:
+        support_xy: World XY points of the support, shape ``(N, 2)``.
+        region: Typed region constraints of the lowered placement.
+        subject_xy: World XY centre of the placed object at its starting place.
+        relation_axes: World axes of the photographed view's relations.
+        point_xy: Callable resolving a located point to its world XY.
+        current_xy: World XY of the object now, if it has moved since the
+            start; the preferred landing is the region point nearest it.
+
+    Returns:
+        The region as a planar geometry and the preferred landing centre: the
+        centre for a centred placement, else the point of the region, kept a
+        margin inside its boundary where possible, nearest the object.
+
+    Raises:
+        ValueError: If no part of the support satisfies every constraint.
+    """
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point, Polygon
+    from shapely.ops import nearest_points
+
+    support_xy = np.asarray(support_xy, dtype=float)
+    hull = MultiPoint([tuple(point) for point in support_xy]).convex_hull
+    center = np.asarray(hull.centroid.coords[0])
+    big = 100.0
+
+    def band(direction: Any, low: float, high: float) -> Any:
+        across = np.array([-direction[1], direction[0]])
+        return Polygon(
+            [
+                tuple(low * direction + big * across),
+                tuple(high * direction + big * across),
+                tuple(high * direction - big * across),
+                tuple(low * direction - big * across),
+            ]
+        )
+
+    def extent(direction: Any) -> tuple[float, float]:
+        values = support_xy @ direction
+        return float(values.min()), float(values.max())
+
+    area = hull
+    preferred = None
+    for item in region:
+        kind = item["kind"]
+        if kind == "centered":
+            preferred = center
+            area = area.intersection(Point(center).buffer(_REGION_MARGIN_M))
+        elif kind == "near_center":
+            sizes = [
+                high - low
+                for low, high in (
+                    extent(_view_axis(relation_axes, "right_of")),
+                    extent(_view_axis(relation_axes, "behind")),
+                )
+            ]
+            area = area.intersection(
+                Point(center).buffer(_NEAR_CENTER_FRACTION * min(sizes))
+            )
+        elif kind == "view_location":
+            for name, relation in (("lateral", "right_of"), ("depth", "behind")):
+                if name not in item:
+                    continue
+                direction = _view_axis(relation_axes, relation)
+                low, high = extent(direction)
+                start, stop = _VIEW_BANDS[item[name]]
+                area = area.intersection(
+                    band(
+                        direction,
+                        low + start * (high - low),
+                        low + stop * (high - low),
+                    )
+                )
+        else:
+            point = np.asarray(point_xy(item["point"])[:2], dtype=float)
+            if kind == "side":
+                direction = _view_axis(relation_axes, item["relation"])
+                offset = float(point @ direction) + _REGION_MARGIN_M
+                area = area.intersection(band(direction, offset, offset + big))
+            elif kind == "distance_change":
+                start = float(np.linalg.norm(np.asarray(subject_xy[:2]) - point))
+                if item["comparison"] == "gt":
+                    area = area.difference(
+                        Point(point).buffer(start + _REGION_MARGIN_M)
+                    )
+                else:
+                    area = area.intersection(
+                        Point(point).buffer(max(start - _REGION_MARGIN_M, 0.01))
+                    )
+            elif kind == "near":
+                area = area.intersection(Point(point).buffer(_NEAR_POINT_RADIUS_M))
+            else:
+                raise ValueError(f"Unsupported placement region {kind!r}")
+    if area.is_empty or area.area <= 1.0e-8:
+        raise ValueError("No part of the support satisfies the placement region")
+    inner = area.buffer(-_REGION_MARGIN_M)
+    if inner.is_empty or inner.area <= 1.0e-8:
+        inner = area
+    if preferred is None:
+        near = np.asarray((subject_xy if current_xy is None else current_xy)[:2])
+        preferred = np.asarray(
+            nearest_points(inner, Point(*near.astype(float)))[0].coords[0]
+        )
+    return area, np.asarray(preferred, dtype=float)
 
 
 def _relation_axes(calibration: dict[str, Any] | None) -> Any:
@@ -689,21 +1097,137 @@ def _raised(pose: list[float], height: float) -> list[float]:
     return raised
 
 
+def _clear_landing_xy(
+    reference: Any,
+    vertices: Any,
+    preferred: Any,
+    occupied: list[tuple[float, float, float]],
+    within: Any = None,
+) -> tuple[float, float, bool]:
+    """Return the point over a reference top nearest ``preferred`` clear of landings.
+
+    All values are in the reference frame. An object landing at a clear point
+    keeps its footprint radius, plus that of each earlier landing, from every
+    earlier landing centre; the point stays over the reference's planar hull,
+    and over the part of it in ``within`` when that region reaches the hull.
+    ``preferred`` itself is returned when it is already clear. When no point
+    over the reference is clear, the point that overlaps earlier landings
+    least is returned instead.
+
+    Returns:
+        The planar landing point and whether it is clear of earlier landings.
+    """
+    import math
+
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    from shapely.ops import nearest_points, unary_union
+
+    radius = float(np.linalg.norm(np.asarray(vertices)[:, :2], axis=1).max())
+    x, y = (float(value) for value in preferred[:2])
+
+    def clearance(point_x: float, point_y: float) -> float:
+        return min(
+            (
+                math.hypot(point_x - other_x, point_y - other_y)
+                - (radius + other_radius)
+                for other_x, other_y, other_radius in occupied
+            ),
+            default=math.inf,
+        )
+
+    if clearance(x, y) >= 0.0:
+        return x, y, True
+    hull = MultiPoint(np.asarray(reference.vertices)[:, :2]).convex_hull
+    if within is not None and not hull.intersection(within).is_empty:
+        hull = hull.intersection(within)
+    # Buffer polygons inscribe circles; expand so no arc loses clearance.
+    taken = unary_union(
+        [
+            Point(other_x, other_y).buffer(
+                (radius + other_radius) / math.cos(math.pi / 64), quad_segs=16
+            )
+            for other_x, other_y, other_radius in occupied
+        ]
+    )
+    free = hull.difference(taken)
+    if not free.is_empty:
+        point = nearest_points(free, Point(x, y))[0]
+        return float(point.x), float(point.y), True
+    # No point over the reference is clear: overlap earlier landings least.
+    low_x, low_y, high_x, high_y = hull.bounds
+    cover = hull.buffer(1.0e-9)
+    candidates = [
+        (float(point_x), float(point_y))
+        for point_x in np.linspace(low_x, high_x, 21)
+        for point_y in np.linspace(low_y, high_y, 21)
+        if cover.covers(Point(point_x, point_y))
+    ] or [(x, y)]
+    best = max(
+        candidates,
+        key=lambda point: (
+            clearance(*point),
+            -math.hypot(point[0] - x, point[1] - y),
+        ),
+    )
+    return best[0], best[1], False
+
+
 def _placement(
     object_entry: dict[str, Any],
     reference_entry: dict[str, Any],
     export: Path,
     occupied: list[tuple[float, float, float]],
     robot_xy: Any = None,
+    *,
+    rotation: Any = None,
+    preferred_xy: Any = None,
+    region: Any = None,
+    closest_landing: list[str] | None = None,
 ) -> tuple[list[float], list[float]]:
+    """Return a placement pose on or in a reference and its world offset.
+
+    Args:
+        object_entry: Scene entry of the placed object.
+        reference_entry: Scene entry of the support or container.
+        export: Scene export directory holding both meshes.
+        occupied: Landing centres and footprint radii already used on the
+            reference, in its frame; the new landing is appended.
+        robot_xy: Centroid of configured arm anchors, used to prefer the
+            reference side nearest the robot.
+        rotation: World orientation an earlier call turned the object to; by
+            default it keeps its scene orientation.
+        preferred_xy: World XY where the object's footprint centre should
+            land, replacing the robot-side preference.
+        region: Planar world region the footprint centre must land in; the
+            free landing is chosen inside it.
+        closest_landing: When given, a reference without a measured landing
+            region that holds the object does not reject the placement: the
+            object is set down over the reference top at the preferred point,
+            or the nearest point clear of earlier landings, or else the point
+            that overlaps them least, and a note saying so is appended.
+
+    Returns:
+        The flattened 4x4 object pose in the reference frame and the world
+        offset of the object origin from the reference origin.
+
+    Raises:
+        ValueError: If the reference is not level, has no measured landing
+            region (without ``closest_landing``), or has no free landing in
+            ``region``.
+    """
     import numpy as np
     from scipy.spatial.transform import Rotation
     from embodichain.compute.geometry.landing import select_container_landing
 
     obj, ref = _z_up_mesh(object_entry, export), _z_up_mesh(reference_entry, export)
-    source_rotation = Rotation.from_euler(
-        _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
-    ).as_matrix()
+    source_rotation = (
+        Rotation.from_euler(
+            _EULER, object_entry.get("init_rot", [0, 0, 0]), degrees=True
+        ).as_matrix()
+        if rotation is None
+        else np.asarray(rotation, dtype=float)
+    )
     reference_rotation = Rotation.from_euler(
         _EULER, reference_entry.get("init_rot", [0, 0, 0]), degrees=True
     ).as_matrix()
@@ -713,21 +1237,78 @@ def _placement(
         )
     relative_rotation = reference_rotation.T @ source_rotation
     vertices = np.asarray(obj.vertices) @ relative_rotation.T
+    # The landing selector places the object origin; the footprint centre is
+    # this far from it.
+    footprint_center = vertices[:, :2].mean(axis=0)
     # The robot assembly origin need not be an arm base. Prefer the measured
     # reference center, or with configured arm anchors (``robot_xy`` is their
     # centroid) the point nearest them, inset from the reference rim; the
     # ordinary live planner owns reachability checks.
     preferred = ref.bounds.mean(axis=0)
-    if robot_xy is not None:
+    if preferred_xy is not None:
+        local = reference_rotation.T @ (
+            np.array([*preferred_xy[:2], 0.0]) - np.asarray(reference_entry["init_pos"])
+        )
+        preferred[:2] = local[:2] - footprint_center
+    elif robot_xy is not None:
         local = reference_rotation.T @ (
             np.array([*robot_xy[:2], 0.0]) - np.asarray(reference_entry["init_pos"])
         )
         low, high = ref.bounds
         inset = np.minimum(0.15, 0.25 * (high - low)[:2])
         preferred[:2] = np.clip(local[:2], low[:2] + inset, high[:2] - inset)
-    landing = select_container_landing(ref, vertices, preferred, occupied=occupied)
+    landing_region = None
+    if region is not None:
+        from shapely.affinity import affine_transform
+
+        # The footprint centre must land in the world region: map the region
+        # to where the object origin may land in the reference frame, so the
+        # landing is chosen inside it rather than only checked afterwards.
+        inverse = np.linalg.inv(reference_rotation[:2, :2])
+        offset = (
+            -inverse @ np.asarray(reference_entry["init_pos"], dtype=float)[:2]
+            - footprint_center
+        )
+        landing_region = affine_transform(region, [*inverse[0], *inverse[1], *offset])
+    try:
+        landing = select_container_landing(
+            ref, vertices, preferred, occupied=occupied, within=landing_region
+        )
+        failure = "it has no measured planar landing region"
+    except ValueError as error:
+        if closest_landing is None:
+            raise
+        landing, failure = None, str(error)
     if landing is None:
-        raise ValueError("Placement reference has no measured planar landing region")
+        if closest_landing is None:
+            raise ValueError(
+                "Placement reference has no measured planar landing region"
+            )
+        # Set the object down over the preferred point, resting on the
+        # reference top, as on a support smaller than the object or one
+        # without a planar top, or over the nearest point of the top clear of
+        # earlier landings, or else where it overlaps them least.
+        *point, clear = _clear_landing_xy(
+            ref, vertices, preferred[:2], occupied, landing_region
+        )
+        high = ref.bounds[1]
+        landing = np.array([*point, high[2] - vertices[:, 2].min()], dtype=float)
+        closest_landing.append(
+            f"{reference_entry['uid']!r} cannot hold the object on a measured "
+            f"landing region ({failure}); it is set down over its top"
+            + ("" if clear else ", where it overlaps earlier landings least")
+        )
+    if region is not None:
+        from shapely.geometry import Point
+
+        center = reference_rotation @ np.array(
+            [*(np.asarray(landing[:2]) + footprint_center), 0.0]
+        ) + np.asarray(reference_entry["init_pos"])
+        if region.distance(Point(*center[:2])) > 0.01:
+            raise ValueError(
+                f"No free landing on {reference_entry['uid']!r} lies in the "
+                "requested placement region"
+            )
     occupied.append(
         (*landing[:2], float(np.linalg.norm(vertices[:, :2], axis=1).max()))
     )
@@ -736,30 +1317,164 @@ def _placement(
     return pose.flatten().tolist(), (reference_rotation @ landing).tolist()
 
 
+def _top_band(entry: dict[str, Any], export: Path) -> tuple[Any, float]:
+    """Return the world XY points of the top 10 % of a mesh and its top height."""
+    vertices = _world_vertices(entry, export)
+    top = float(vertices[:, 2].max())
+    height = top - float(vertices[:, 2].min())
+    return vertices[vertices[:, 2] >= top - max(0.1 * height, 1.0e-3), :2], top
+
+
+def _top_opening(entry: dict[str, Any], export: Path) -> tuple[list[float], Any]:
+    """Return the top opening of an upright object in its entity frame.
+
+    The opening is the centre of the top 10 % of the mesh at its initial world
+    pose, with +Z up: the mouth of a source held upright, or the opening of a
+    receiver.
+
+    Returns:
+        The flat 4x4 opening pose in the entity frame and the half extents of
+        the top band along the world X and Y axes.
+    """
+    import numpy as np
+    from ._articulated_parts import _entry_pose
+
+    band, top = _top_band(entry, export)
+    low, high = band.min(axis=0), band.max(axis=0)
+    world = np.eye(4)
+    world[:3, 3] = [*((low + high) / 2), top]
+    pose = np.linalg.inv(_entry_pose(entry)) @ world
+    return pose.flatten().tolist(), (high - low) / 2
+
+
+def _pour_target(
+    source: dict[str, Any],
+    receiver: dict[str, Any],
+    receiver_id: str,
+    export: Path,
+    near: Any = None,
+) -> dict[str, Any]:
+    """Measure a pour from one held container into a receiving one.
+
+    The receiver opening is the planar hull of its top band, and the receiver
+    radius is the clearance from the opening centre to that hull; the source
+    mouth radius is the enclosing radius of its top, the conservative side of
+    each opening. With ``near``, a planar point on the robot's side, a
+    receiver opening wider than the pour needs is used where it is nearest
+    that point: a circle of 1.5 source mouth radii inside the opening.
+    """
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    from shapely.ops import nearest_points
+    from ._articulated_parts import _entry_pose
+
+    source_pose, source_half = _top_opening(source, export)
+    receiver_pose, _ = _top_opening(receiver, export)
+    mouth_radius = float(np.linalg.norm(source_half))
+    hull = MultiPoint(_top_band(receiver, export)[0]).convex_hull
+    frame = _entry_pose(receiver)
+    opening = frame @ np.asarray(receiver_pose, dtype=float).reshape(4, 4)
+    center = Point(*opening[:2, 3])
+    receiver_radius = (
+        float(hull.exterior.distance(center))
+        if hull.geom_type == "Polygon" and hull.contains(center)
+        else 0.0
+    )
+    if near is not None and receiver_radius > 1.5 * mouth_radius:
+        receiver_radius = 1.5 * mouth_radius
+        # Points of the opening a circle of that radius around stays inside.
+        inner = hull.buffer(-receiver_radius)
+        point = nearest_points(inner, Point(*np.asarray(near[:2], dtype=float)))[0]
+        opening[:2, 3] = [point.x, point.y]
+        receiver_pose = (np.linalg.inv(frame) @ opening).flatten().tolist()
+    if mouth_radius >= receiver_radius:
+        raise ValueError(
+            f"A pour into {receiver_id!r} needs its {2 * receiver_radius:.3f} m "
+            f"opening wider than the {2 * mouth_radius:.3f} m source mouth"
+        )
+    return {
+        "receiver_id": receiver_id,
+        "source_mouth_pose": source_pose,
+        "receiver_mouth_pose": receiver_pose,
+        "receiver_radius": receiver_radius,
+        "mouth_radius": mouth_radius,
+    }
+
+
 def _with_automatic_lowerers(
     configured: dict[str, Any],
     relative_routes: list[dict[str, Any]],
     aligned_objects: list[str],
     held_routes: list[dict[str, Any]] | None = None,
-    park: bool = False,
+    aligned_directions: dict[str, list[float]] | None = None,
+    *,
+    press_points: list[dict[str, Any]] | None = None,
+    door_links: list[dict[str, Any]] | None = None,
+    slide_links: list[dict[str, Any]] | None = None,
+    pours: list[dict[str, Any]] | None = None,
+    parks: bool = False,
 ) -> dict[str, Any]:
-    """Add measured lowerers for kinds the run configuration does not supply."""
+    """Add measured lowerers for kinds the run configuration does not supply.
+
+    ``aligned_directions`` gives the world direction of each aligned object
+    that is pointed rather than stood upright. ``press_points``,
+    ``door_links`` and ``slide_links`` bind the operated parts of generated
+    articulated assets; ``pours`` bind measured source and receiver openings.
+    ``parks`` adds the park lowerer, whose posture the embodiment profile owns.
+    """
     services = deepcopy(configured)
     lowerers = list(services.get("registered_semantic_lowerers", []))
     supplied = {item.get("kind") for item in lowerers if isinstance(item, dict)}
     if relative_routes and "place_relative" not in supplied:
         lowerers.append({"kind": "place_relative", "routes": relative_routes})
     if aligned_objects and "axis_align" not in supplied:
-        lowerers.append(
-            {"kind": "axis_align", "object_ids": list(dict.fromkeys(aligned_objects))}
-        )
+        lowerer: dict[str, Any] = {
+            "kind": "axis_align",
+            "object_ids": list(dict.fromkeys(aligned_objects)),
+        }
+        if aligned_directions:
+            lowerer["target_axes"] = [
+                {"object_id": name, "target_axis": direction}
+                for name, direction in aligned_directions.items()
+            ]
+        lowerers.append(lowerer)
     if held_routes and "move_held_object" not in supplied:
         lowerers.append({"kind": "move_held_object", "routes": held_routes})
-    if park and "park" not in supplied:
+    if press_points and "press" not in supplied:
+        lowerers.append({"kind": "press", "press_points": press_points})
+    if door_links and "open_door" not in supplied:
+        lowerers.append({"kind": "open_door", "articulation_links": door_links})
+    if slide_links and "articulation_link_slide" not in supplied:
+        if len(slide_links) > 1:
+            # One configured slide lowerer operates one link.
+            raise ValueError("Automatic slide binding supports one sliding part")
+        lowerers.extend(slide_links)
+    if pours and "pour" not in supplied:
+        if len(pours) > 1:
+            # One configured pour lowerer pours one source into one receiver.
+            raise ValueError("Automatic pour binding supports one pour")
+        lowerers.extend(pours)
+    if parks and "park" not in supplied:
         lowerers.append({"kind": "park"})
     if lowerers:
         services["registered_semantic_lowerers"] = lowerers
     return services
+
+
+def _parked_resources(profile: dict[str, Any]) -> frozenset[str]:
+    """Return the robot resources whose embodiment defines a parked posture."""
+    presets = {
+        preset.get("preset_id"): preset.get("commands", {})
+        for preset in profile.get("command_presets", [])
+    }
+    return frozenset(
+        resource["resource_id"]
+        for resource in profile.get("resources", [])
+        if any(
+            "park" in presets.get(endpoint.get("command_preset"), {})
+            for endpoint in resource.get("endpoints", [])
+        )
+    )
 
 
 def _insert_idle_arm_parks(
@@ -886,19 +1601,66 @@ def _register_call_options(
     call_id: str,
     builtin_key: str,
     skill: str,
+    *,
+    monitored: bool = True,
 ) -> None:
     """Declare the action-option template and monitor a call is looked up by.
 
     Policy presets key templates by semantic call. Builtin calls use their skill
     key; registered calls use their call ID and inherit the same skill's
     templates, so run-level ``place`` options also govern relative placement.
+    An unmonitored call declares its options only: its lowerer installs no
+    effect contract, and the compiler rejects a monitor selected for it.
     """
     monitor = {"monitor_id": "builtin.composite_effect", "revision": "1"}
     options.setdefault(builtin_key, {"kind": skill})
+    if not monitored:
+        options.setdefault(call_id, deepcopy(options[builtin_key]))
+        return
     monitors.setdefault(builtin_key, monitor)
     if call["kind"] == "registered":
         options.setdefault(call_id, deepcopy(options[builtin_key]))
         monitors.setdefault(call_id, deepcopy(monitors[builtin_key]))
+
+
+def _image_observations(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the part directions a plan observed in its source image.
+
+    The observations are an artifact of the plan's verified inventory; a plan
+    published without them has none.
+    """
+    if "image_observations.json" not in plan.get("artifacts", {}):
+        return []
+    value = json.loads((Path(plan["root"]) / "image_observations.json").read_text())
+    rows = value.get("initial_directions") if isinstance(value, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Image observations must list initial directions")
+    return rows
+
+
+def _unencoded_statements(plan: dict[str, Any]) -> list[dict[str, str]]:
+    """Return source statements the plan's review found no fact can express.
+
+    Planning records them in its published source audits instead of rejecting
+    the plan. The audits keep every review planning made, including replies it
+    discarded; the review the published plan passed is the last one, since
+    planning publishes the plan that review accepted. A plan published
+    without audits has none.
+    """
+    if "source_audits.json" not in plan.get("artifacts", {}):
+        return []
+    audits = json.loads((Path(plan["root"]) / "source_audits.json").read_text())
+    accepted = audits[-1] if isinstance(audits, list) and audits else None
+    if not isinstance(accepted, dict) or accepted.get("issues") != []:
+        return []
+    rows: list[dict[str, str]] = []
+    for row in accepted.get("unencodable", []) or []:
+        if not isinstance(row, dict):
+            continue
+        item = {"quote": row.get("quote"), "reason": row.get("reason")}
+        if item not in rows:
+            rows.append(item)
+    return rows
 
 
 def _bind_deployment(
@@ -916,6 +1678,7 @@ def _bind_deployment(
     resolved_placements: dict[str, dict[str, Any]] | None = None,
 ) -> Path:
     import yaml
+    import numpy as np
     from embodichain.lab.gym.utils.composition import resolve_gym_components
     from embodichain.lab.task_program.integrations.composition import (
         load_configured_task_program_deployment,
@@ -963,31 +1726,79 @@ def _bind_deployment(
         for name in ("background", "rigid_object", "articulation")
     ):
         raise ValueError("Scene export has duplicate native UIDs")
-    validation = json.loads((task / "semantic_graph_validation.json").read_text())
     graph_path = task / "semantic_task_graph.json"
     graph = json.loads(graph_path.read_text())
     original_digest = hashlib.sha256(graph_path.read_bytes()).hexdigest()
-    annotations = validation["source"]["annotations"]
-    grounding = json.loads((task / "image_grounding.json").read_text())
+    lowered = None
+    if plan.get("schema_version") == "embodichain.hybrid-authoring/v1":
+        # An authoring-only plan names intents, not calls: map them to the
+        # closest registered calls first, then bind those like any other graph.
+        from .task_engine.intent_lowering import lower_authoring_plan
+
+        lowered = lower_authoring_plan(
+            plan["task_document"],
+            graph,
+            observations=_image_observations(plan),
+            park_arms=_parked_resources(profile),
+        )
+        write_run_json(
+            cfg.output / "intent_lowering.json",
+            {
+                "steps": lowered.report,
+                "hints": lowered.hints,
+                "unencoded_statements": _unencoded_statements(plan),
+            },
+        )
+        if lowered.unsupported:
+            raise ValueError(
+                "Intent steps have no bindable call: "
+                + "; ".join(
+                    f"{row['step']} {row['verb']}: {row['missing']}"
+                    for row in lowered.unsupported
+                )
+            )
+        graph, annotations, grounding = (
+            lowered.graph,
+            lowered.annotations,
+            lowered.grounding,
+        )
+    else:
+        validation = json.loads((task / "semantic_graph_validation.json").read_text())
+        annotations = validation["source"]["annotations"]
+        grounding = json.loads((task / "image_grounding.json").read_text())
     bindings = resolved_bindings
     if bindings is None:
         if services is None:
             raise ValueError("Runtime grounding requires GenSimServices")
         bindings = _ground_ids(
-            grounding, annotations, graph, entries, profile, services=services
+            grounding,
+            annotations,
+            graph,
+            entries,
+            profile,
+            services=services,
+            additional=(
+                frozenset() if lowered is None else frozenset(lowered.referenced)
+            ),
         )
-    role_report, issues = _check_scene_roles(
-        plan,
-        bindings,
-        (
-            entries
-            if generated_scene is None
-            else {item["uid"]: item for item in generated_scene["objects"]}
-        ),
-        asset_root=export,
-        asset_sources=_deployment_asset_sources(
-            scene_data, generated_scene=generated_scene
-        ),
+    # An authoring-only plan publishes no role coverage to check against; its
+    # roles are bound by the grounding above.
+    role_report, issues = (
+        ({}, [])
+        if lowered is not None
+        else _check_scene_roles(
+            plan,
+            bindings,
+            (
+                entries
+                if generated_scene is None
+                else {item["uid"]: item for item in generated_scene["objects"]}
+            ),
+            asset_root=export,
+            asset_sources=_deployment_asset_sources(
+                scene_data, generated_scene=generated_scene
+            ),
+        )
     )
     write_run_json(
         cfg.output / "scene_role_report.json", {"roles": role_report, "issues": issues}
@@ -1087,11 +1898,146 @@ def _bind_deployment(
     declared_resources = {item["resource_id"] for item in profile["resources"]}
     if set(anchors) - declared_resources:
         raise ValueError("resource_anchors must name declared profile resources")
+    # State of a lowered plan's objects as its calls leave them: the pose a
+    # held object was last moved to, the world orientation a call turned an
+    # object to, where a placed object landed, and pointed parts.
+    held_poses: dict[str, dict[str, Any]] = {}
+    held_rotations: dict[str, Any] = {}
+    placed_xy: dict[str, list[float]] = {}
+    pointed: dict[str, dict[str, Any]] = {}
+    pointing_alignments: dict[str, dict[str, Any]] = {}
+    aligned_directions: dict[str, list[float]] = {}
+    # The direction each object's first axis alignment points it, if any.
+    alignment_targets: dict[str, Any] = {}
+    # What the binding itself only approximates, reported with the lowering.
+    binding_approximations: list[str] = []
+    # Operated parts of articulated assets: press points and the stroke each
+    # pressed link gives way by, hinge links and the sliding link.
+    press_points: list[dict[str, Any]] = []
+    press_strokes: dict[str, float] = {}
+    door_links: list[dict[str, Any]] = []
+    slide_links: list[dict[str, Any]] = []
+    pours: list[dict[str, Any]] = []
+    part_descriptions = (
+        plan["task_document"].get("configuration", {}).get("descriptions", {})
+        if lowered is not None
+        else {}
+    )
+    # Where the robot is, for pointing toward or away from it: the centroid
+    # of its arm anchors, or else the source camera that rides on it.
+    robot_location = (
+        [
+            sum(value[axis] for value in anchors.values()) / len(anchors)
+            for axis in (0, 1)
+        ]
+        if anchors
+        else (
+            None if calibration is None else list(calibration["camera"]["position"][:2])
+        )
+    )
+
+    def scene_rotation(subject: str) -> Any:
+        from scipy.spatial.transform import Rotation
+
+        return Rotation.from_euler(
+            _EULER,
+            entries[bindings["objects"][subject]].get("init_rot", [0, 0, 0]),
+            degrees=True,
+        ).as_matrix()
+
+    def footprint_xy(entity: str) -> list[float]:
+        """Planar centre of an object's footprint at its scene pose.
+
+        An articulation export carries no rigid mesh; its root position is used.
+        """
+        entry = entries[bindings["objects"][entity]]
+        if "shape" not in entry:
+            return [float(value) for value in entry["init_pos"][:2]]
+        points = _world_vertices(entry, export)
+        return [
+            float(value)
+            for value in (points[:, :2].min(axis=0) + points[:, :2].max(axis=0)) / 2
+        ]
+
+    def current_xy(entity: str) -> list[float] | None:
+        """Where an object is as the calls before this one leave it."""
+        if entity in held_poses:
+            return held_poses[entity]["position"][:2]
+        if entity in placed_xy:
+            return placed_xy[entity]
+        return footprint_xy(entity) if entity in bindings["objects"] else None
+
+    def point_xy(point: dict[str, str] | None) -> list[float] | None:
+        """World XY of a located point of a lowered intent."""
+        if not point:
+            return None
+        if "center_of" in point:
+            return footprint_xy(point["center_of"])
+        return current_xy(point["entity"])
+
+    def pointing_alignment(
+        node_id: str, subject: str, rotation: Any, origin: Any
+    ) -> dict[str, Any] | None:
+        """Resolve the pointing intent of one node, once.
+
+        The starting direction of the part, at the object's scene pose, gives
+        the part's axis in the object frame. The goal direction at ``origin``
+        gives where it should point; ``rotation`` is the object's world
+        orientation before the turn.
+        """
+        if node_id in pointing_alignments:
+            return pointing_alignments[node_id]
+        pointing = annotations.get(node_id, {}).get("intent", {}).get("pointing")
+        if pointing is None:
+            return None
+        start = _pointing_direction(
+            pointing["initial"],
+            footprint_xy(subject),
+            robot_xy=robot_location,
+            point_xy=point_xy,
+            relation_axes=relation_axes,
+        )
+        target = _pointing_direction(
+            pointing["goal"],
+            origin,
+            robot_xy=robot_location,
+            point_xy=point_xy,
+            relation_axes=relation_axes,
+        )
+        if start is None or target is None:
+            raise ValueError(
+                f"Pointing {pointing['part']!r} needs a known place for its "
+                "reference: the robot's resource_anchors or a source calibration"
+            )
+        axis = scene_rotation(subject).T @ start
+        pointing_alignments[node_id] = {
+            "axis": [float(x) for x in axis],
+            "target": [float(x) for x in target],
+            "rotation": _pointed_rotation(rotation, axis, target),
+        }
+        return pointing_alignments[node_id]
+
+    def axis_check(subject: str) -> dict[str, Any]:
+        """Measure that a turned part still points where it was turned."""
+        return {
+            "kind": "object_axis_aligned",
+            "object": subject,
+            "axis": pointed[subject]["axis"],
+            "target_axis": pointed[subject]["target"],
+            "maximum_angle_degrees": _POINTING_MAX_ANGLE_DEG,
+        }
+
     holders: dict[str, str] = {}
+    handover_resources: set[str] = set()
     # Open above the support to avoid wedging a finger against it. The landing
     # validators below retain the original measured resting pose.
     release_clearance = cfg.binding["release_clearance"]
     configured_services = runtime_services
+    configured_kinds = {
+        str(item.get("kind"))
+        for item in configured_services.get("registered_semantic_lowerers", [])
+        if isinstance(item, dict)
+    }
     # Measured legacy geometry binds only the registered calls whose lowerer the
     # run configuration does not supply. A configured lowerer owns its targets,
     # so no geometry or validator is synthesized for its calls.
@@ -1124,7 +2070,11 @@ def _bind_deployment(
         intent = annotations.get(node["id"], {}).get("intent", {})
         if call.get("call_id") not in automatic:
             continue
-        if call["call_id"] == "simulation.axis_align" or (
+        # A pointed part keeps the object's scene frame: its axis is measured
+        # in that frame.
+        if (
+            call["call_id"] == "simulation.axis_align" and "pointing" not in intent
+        ) or (
             call["call_id"] == "simulation.move_held_object"
             and intent.get("orientation_goal") == "upright"
         ):
@@ -1169,13 +2119,20 @@ def _bind_deployment(
             elif catalog[cid]["effect"] == "release":
                 holders.pop(subject, None)
         _register_call_options(
-            options, monitors, call, cid, "pick" if skill == "pick_up" else skill, skill
+            options,
+            monitors,
+            call,
+            cid,
+            "pick" if skill == "pick_up" else skill,
+            skill,
+            monitored=lowered is None or cid not in _UNMONITORED_LOWERED,
         )
         if cid == "place" and "release_settle_steps" not in options[key]:
             # Allow actual opening before the unchanged release monitor starts.
             # This physical duration is converted on the native control grid.
             options[key].setdefault("release_settle_duration", 0.4)
         if cid == "hand_over":
+            handover_resources.update(call["resources"].values())
             options[key].setdefault("release_at_target", False)
             options[key].setdefault("arm_selection", "bound")
             if (
@@ -1186,17 +2143,60 @@ def _bind_deployment(
                     "Handover must preserve the named receiver until Place"
                 )
 
+        carry = None
         if (
             cid == "simulation.coordinated_transport"
             and resolved_placements is not None
         ):
             ref = annotations[node["id"]]["reference"]
             obj = call["arguments"]["object"]
-            placement = (resolved_placements or {}).get(node["id"])
-            if placement is None or call["arguments"]["target"] != ref:
+            carry = (resolved_placements or {}).get(node["id"])
+            if carry is None or call["arguments"]["target"] != ref:
                 raise ValueError(
                     "Coordinated release requires qualified support geometry"
                 )
+        elif cid == "simulation.coordinated_transport" and lowered is not None:
+            # A lowered two-arm carry lands its object on its support: where
+            # it started, or in the region its placement states.
+            ref = annotations[node["id"]]["reference"]
+            obj = call["arguments"]["object"]
+            if obj not in rigid or ref not in rigid:
+                raise ValueError(
+                    "A two-arm carry requires measured rigid object and support "
+                    "geometry"
+                )
+            carry_intent = annotations[node["id"]].get("intent", {})
+            region = preferred_xy = None
+            if carry_intent.get("region"):
+                region, preferred_xy = _landing_region(
+                    _world_vertices(entries[bindings["objects"][ref]], export)[:, :2],
+                    carry_intent["region"],
+                    subject_xy=footprint_xy(obj),
+                    relation_axes=relation_axes,
+                    point_xy=point_xy,
+                    current_xy=current_xy(obj),
+                )
+            elif carry_intent.get("return_to_start"):
+                preferred_xy = footprint_xy(obj)
+            pose, displacement = _placement(
+                entries[bindings["objects"][obj]],
+                entries[bindings["objects"][ref]],
+                export,
+                occupied.setdefault(ref, []),
+                robot_xy=robot_location,
+                preferred_xy=preferred_xy,
+                region=region,
+                closest_landing=binding_approximations,
+            )
+            carry = {"object_target_pose": pose, "displacement": displacement}
+            held_poses.pop(obj, None)
+            origin = entries[bindings["objects"][ref]]["init_pos"]
+            placed_xy[obj] = [
+                float(origin[axis] + displacement[axis]) for axis in (0, 1)
+            ]
+            call["arguments"]["target"] = ref
+        if carry is not None:
+            placement = carry
             options[key].setdefault("release", True)
             if options[key]["release"] is not True:
                 raise ValueError("Transport must release at the qualified support")
@@ -1234,6 +2234,205 @@ def _bind_deployment(
             if previous != route:
                 entry["routes"].append(route)
 
+        if (
+            lowered is not None
+            and cid == "simulation.pour"
+            and "pour" not in configured_kinds
+        ):
+            # Pour from the held source's top opening into the receiver's,
+            # measured from their meshes.
+            source = call["arguments"]["object"]
+            receiver = annotations[node["id"]]["reference"]
+            if source not in rigid or receiver not in rigid:
+                raise ValueError(
+                    "A lowered pour requires measured rigid source and receiver "
+                    "geometry"
+                )
+            pour = {
+                "kind": "pour",
+                "object_id": source,
+                "target": _pour_target(
+                    entries[bindings["objects"][source]],
+                    entries[bindings["objects"][receiver]],
+                    receiver,
+                    export,
+                    near=robot_location,
+                ),
+            }
+            if pour not in pours:
+                pours.append(pour)
+
+        if (
+            lowered is not None
+            and cid in _CONTROL_KINDS
+            and _CONTROL_KINDS[cid][0] not in configured_kinds
+        ):
+            # A lowered control names the operated part of its owner. Bind it
+            # to measured geometry: a press where the part gives way, a hinge
+            # or slide to the asset's own joint.
+            from ._articulated_parts import (
+                _PRESS_OVERTRAVEL_M,
+                _articulation_link_mesh,
+                _entry_pose,
+                _operated_joint,
+                _press_from_side,
+                _press_travel,
+                _slide_axis,
+                _top_press_point,
+                _usd_joints,
+                _usd_link_corners,
+            )
+
+            hint = lowered.hints[node["id"]]
+            owner_id, part = hint["owner"], hint["part"]
+            native = bindings["objects"][owner_id]
+            entry = entries[native]
+            jointed = native in articulation_uids
+            joint = (
+                _operated_joint(
+                    _usd_joints(export / entry["fpath"]),
+                    _CONTROL_KINDS[cid][1],
+                    part,
+                    part_descriptions.get(part, part),
+                    services,
+                )
+                if jointed
+                else None
+            )
+            link_id = None
+            if joint is not None:
+                link_id = part if part != owner_id else f"{owner_id}_{joint['child']}"
+                links = semantic_scene.setdefault("links", [])
+                # A placement may already have added a target to the link.
+                if not any(item["entity_id"] == link_id for item in links):
+                    links.append(
+                        {
+                            "entity_id": link_id,
+                            "articulation_id": owner_id,
+                            "native_link_name": joint["child"],
+                        }
+                    )
+            if cid == "simulation.press":
+                entity_pose = _entry_pose(entry)
+                if joint is not None:
+                    # Measure the part where the runtime puts it: in the
+                    # native root body frame, not the authored stage frame.
+                    mesh, _, _ = _articulation_link_mesh(entry, export, joint["child"])
+                    points = mesh.vertices @ entity_pose[:3, :3].T + entity_pose[:3, 3]
+                elif jointed:
+                    points = (
+                        _usd_link_corners(export / entry["fpath"], None)
+                        @ entity_pose[:3, :3].T
+                        + entity_pose[:3, 3]
+                    )
+                else:
+                    points = _world_vertices(entry, export)
+                along = (
+                    None
+                    if "direction" not in hint
+                    else _pointing_direction(
+                        hint["direction"],
+                        entity_pose[:3, 3],
+                        robot_xy=robot_location,
+                        point_xy=point_xy,
+                        relation_axes=relation_axes,
+                    )
+                )
+                side = (
+                    None
+                    if joint is None
+                    else _press_from_side(entry, export, joint["child"], along)
+                )
+                if side is None and along is not None and along[2] > -0.5:
+                    raise ValueError(
+                        f"{part!r} gives way to no push along the stated "
+                        f"{hint['direction']['value']!r}"
+                    )
+                position, axis = (
+                    _top_press_point(points, entity_pose) if side is None else side
+                )
+                if joint is None and part != owner_id:
+                    binding_approximations.append(
+                        f"pressing {part!r} is approximated by pressing the top "
+                        f"centre of {owner_id!r}, generated without a joint for it"
+                    )
+                elif joint is not None and side is None:
+                    stated = "" if along is None else " along the stated direction"
+                    binding_approximations.append(
+                        f"{part!r} gives way to no push{stated} in the generated "
+                        "asset; the press stops on its top"
+                    )
+                target = owner_id
+                if joint is not None:
+                    import numpy as np
+
+                    # Press as far as the part gives way, not a fixed stroke
+                    # that would drive the hand into the part or the table.
+                    travel = _press_travel(
+                        entry, export, joint["child"], position, axis
+                    )
+                    if travel is not None:
+                        press_strokes.setdefault(link_id, travel + _PRESS_OVERTRAVEL_M)
+                    # Press through the part's own link, so two parts of one
+                    # object stay two press targets; the point moves to the
+                    # link frame.
+                    _, frame, _ = _articulation_link_mesh(entry, export, joint["child"])
+                    inverse = np.linalg.inv(frame)
+                    position = (inverse @ np.array([*position, 1.0]))[:3].tolist()
+                    axis = (inverse[:3, :3] @ np.asarray(axis, dtype=float)).tolist()
+                    target = link_id
+                call["arguments"]["object"] = target
+                point = {
+                    "object": target,
+                    "press_axis": axis,
+                    "press_position": position,
+                }
+                if point not in press_points:
+                    press_points.append(point)
+            else:
+                if joint is None:
+                    raise ValueError(
+                        f"Generated asset {native!r} has no joint for {part!r}"
+                    )
+                if cid == "simulation.open_door":
+                    call["arguments"]["object"] = link_id
+                    lower, upper = joint.get("lower") or 0.0, joint.get("upper") or 0.0
+                    door = {
+                        "object": link_id,
+                        "articulation_id": owner_id,
+                        "articulation_simulation_uid": native,
+                        "hinge_joint_name": joint["name"],
+                        "opening_direction": 1 if abs(upper) >= abs(lower) else -1,
+                    }
+                    if door not in door_links:
+                        door_links.append(door)
+                else:
+                    call["arguments"]["handle"] = link_id
+                    slide = {
+                        "kind": "articulation_link_slide",
+                        "articulation_id": owner_id,
+                        "articulation_simulation_uid": native,
+                        "link_entity_id": link_id,
+                    }
+                    # The runtime samples the axis through the asset's
+                    # kinematic chain, which a generated USD asset lacks.
+                    axis = _slide_axis(entry, export, joint["child"])
+                    if axis is not None:
+                        slide["translation_axis"] = axis
+                    if slide not in slide_links:
+                        slide_links.append(slide)
+                    state = annotations[node["id"]].get("intent", {}).get("state")
+                    if state in ("open", "closed"):
+                        direction = "pull" if state == "open" else "push"
+                        if options[key].setdefault("direction", direction) != (
+                            direction
+                        ):
+                            raise ValueError(
+                                "Slide options are shared by every slide call; "
+                                "a plan that both opens and closes needs "
+                                "configured slide options"
+                            )
+
         grasped = (
             call["object"]
             if call["kind"] == "pick"
@@ -1254,10 +2453,75 @@ def _bind_deployment(
                 affordance = {"entity_id": grasp, "kind": "antipodal_grasp"}
                 value["affordances"].append(affordance)
             if cid == "simulation.axis_align":
-                # The aligned body frame's +Z is the object's length axis.
-                affordance["internal_axis"] = [0.0, 0.0, 1.0]
+                alignment = pointing_alignment(
+                    node["id"],
+                    grasped,
+                    scene_rotation(grasped),
+                    footprint_xy(grasped),
+                )
+                # The aligned body frame's +Z is the object's length axis; a
+                # pointing alignment turns the axis of the pointed part.
+                axis = [0.0, 0.0, 1.0] if alignment is None else alignment["axis"]
+                if affordance.get("internal_axis", axis) != axis:
+                    raise ValueError(
+                        f"{grasped!r} cannot be aligned along two different axes"
+                    )
+                affordance["internal_axis"] = axis
         post, validators = [], []
-        if call["kind"] == "place" and ("on" in call or "inside" in call):
+        part = (
+            None
+            if lowered is None or call["kind"] != "place" or "inside" not in call
+            else lowered.hints.get(node["id"], {}).get("part")
+        )
+        if part is not None:
+            # Inside an articulated part, such as an opened drawer: the target
+            # is declared on the part's link, which an earlier call operates.
+            from ._articulated_parts import _link_placement
+
+            subject, reference = call["object"], part
+            link = next(
+                (
+                    item
+                    for item in semantic_scene.get("links", [])
+                    if item["entity_id"] == part
+                ),
+                None,
+            )
+            if subject not in rigid or link is None:
+                raise ValueError(
+                    "Automatic placement inside an articulated part requires a "
+                    "measured rigid object and a part operated earlier in the plan"
+                )
+            pose, check = _link_placement(
+                entries[bindings["objects"][subject]],
+                entries[bindings["objects"][link["articulation_id"]]],
+                export,
+                link["native_link_name"],
+                occupied.setdefault(part, []),
+                rotation=held_rotations.get(subject),
+            )
+            held_poses.pop(subject, None)
+            affordance = f"gensim_destination_{node['id']}"
+            link.setdefault("affordances", []).append(
+                {
+                    "entity_id": affordance,
+                    "kind": "container",
+                    "native_name": affordance,
+                    "object_target_pose": _raised(pose, release_clearance),
+                }
+            )
+            call["inside"] = affordance
+            post = [{"kind": "wait_stable", "entity": subject}]
+            validators = [
+                {
+                    "kind": "object_relative_position",
+                    "object": subject,
+                    "reference": part,
+                    "reference_frame": "parent",
+                    **check,
+                }
+            ]
+        elif call["kind"] == "place" and ("on" in call or "inside" in call):
             subject, reference = call["object"], annotations[node["id"]]["reference"]
             if subject not in rigid or reference not in rigid:
                 raise ValueError(
@@ -1273,6 +2537,23 @@ def _bind_deployment(
                 if resolved_placements is None
                 else resolved_placements.get(node["id"])
             )
+            region_constraints = (
+                annotations[node["id"]].get("intent", {}).get("region")
+                if lowered is not None
+                else None
+            )
+            region = preferred_xy = None
+            if region_constraints:
+                region, preferred_xy = _landing_region(
+                    _world_vertices(entries[bindings["objects"][reference]], export)[
+                        :, :2
+                    ],
+                    region_constraints,
+                    subject_xy=footprint_xy(subject),
+                    relation_axes=relation_axes,
+                    point_xy=point_xy,
+                    current_xy=current_xy(subject),
+                )
             if placement is None:
                 pose, displacement = _placement(
                     entries[bindings["objects"][subject]],
@@ -1288,10 +2569,22 @@ def _bind_deployment(
                         if anchors
                         else None
                     ),
+                    rotation=held_rotations.get(subject),
+                    preferred_xy=preferred_xy,
+                    region=region,
+                    closest_landing=(
+                        binding_approximations if lowered is not None else None
+                    ),
                 )
             else:
                 pose = placement["object_target_pose"]
                 displacement = placement["displacement"]
+            if lowered is not None:
+                held_poses.pop(subject, None)
+                origin = entries[bindings["objects"][reference]]["init_pos"]
+                placed_xy[subject] = [
+                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
+                ]
             affordance = f"gensim_destination_{node['id']}"
             rigid[reference]["affordances"].append(
                 {
@@ -1309,7 +2602,8 @@ def _bind_deployment(
                     "object": subject,
                     "reference": reference,
                     "displacement": displacement,
-                }
+                },
+                *([axis_check(subject)] if subject in pointed else []),
             ]
         elif cid == "simulation.place_relative" and cid in automatic:
             arguments = call["arguments"]
@@ -1326,6 +2620,12 @@ def _bind_deployment(
                 export,
                 axes=relation_axes,
             )
+            if lowered is not None:
+                held_poses.pop(subject, None)
+                origin = entries[bindings["objects"][reference]]["init_pos"]
+                placed_xy[subject] = [
+                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
+                ]
             relative_routes.append(
                 {
                     "object_id": subject,
@@ -1354,13 +2654,38 @@ def _bind_deployment(
         elif cid == "simulation.axis_align" and cid in automatic:
             subject = call["arguments"]["object"]
             aligned_objects.append(subject)
+            alignment = pointing_alignments.get(node["id"])
+            direction = None if alignment is None else alignment["target"]
+            first = alignment_targets.setdefault(subject, direction)
+            if (first is None) != (direction is None) or (
+                first is not None and not np.allclose(first, direction, atol=1e-6)
+            ):
+                # The deployment configures one alignment direction per object.
+                raise ValueError(
+                    f"Axis alignments of {subject!r} need different directions"
+                )
+            if alignment is not None:
+                pointed[subject] = alignment
+                aligned_directions[subject] = alignment["target"]
+                held_rotations[subject] = alignment["rotation"]
+            elif lowered is not None:
+                from scipy.spatial.transform import Rotation
+
+                # AxisAlign takes the shortest arc to local +Z up, untwisted.
+                initial = scene_rotation(subject)
+                arc = Rotation.align_vectors([[0.0, 0.0, 1.0]], [initial[:, 2]])[0]
+                held_rotations[subject] = arc.as_matrix() @ initial
             validators = [
                 {"kind": "object_lifted", "object": subject, "minimum_lift": 0.05},
-                {
-                    "kind": "object_upright",
-                    "object": subject,
-                    "maximum_tilt_degrees": 15.0,
-                },
+                (
+                    {
+                        "kind": "object_upright",
+                        "object": subject,
+                        "maximum_tilt_degrees": 15.0,
+                    }
+                    if alignment is None
+                    else axis_check(subject)
+                ),
             ]
         elif cid == "simulation.move_held_object" and cid in automatic:
             arguments = call["arguments"]
@@ -1385,8 +2710,25 @@ def _bind_deployment(
                     "Automatic held-object transport requires measured rigid "
                     "object/reference geometry"
                 )
-            aligned = subject in aligned_objects
-            upright = aligned or (intent.get("orientation_goal") == "upright")
+            # A lowered plan's object keeps the turn an earlier call made; an
+            # orient step that points a part turns it from where it is held.
+            rotation = held_rotations.get(subject)
+            alignment = None
+            if lowered is not None:
+                alignment = pointing_alignment(
+                    node["id"],
+                    subject,
+                    scene_rotation(subject) if rotation is None else rotation,
+                    current_xy(subject),
+                )
+                if alignment is not None:
+                    pointed[subject] = alignment
+                    rotation = alignment["rotation"]
+            turned = lowered is not None and subject in pointed
+            aligned = subject in aligned_objects and not turned
+            upright = not turned and (
+                aligned or intent.get("orientation_goal") == "upright"
+            )
             holder = call["resources"].get("primary")
             pose, displacement = _held_contact_pose(
                 entries[bindings["objects"][subject]],
@@ -1399,7 +2741,59 @@ def _bind_deployment(
                 twist=0.0 if aligned else None,
                 toward=anchors.get(holder),
                 lift_height_m=lift_height_m,
+                # A lowered plan's object is carried as an earlier call left
+                # it, turned to point a part or not.
+                held_rotation=rotation if lowered is not None else None,
             )
+            if lowered is not None and reference is None:
+                # Continue from where the object is held: a direction, an
+                # approach, a surface centre or an orientation of a later move.
+                over = intent.get("over_center")
+                if over is not None:
+                    extent = _world_vertices(
+                        entries[bindings["objects"][over["of"]]], export
+                    )[:, :2]
+                    over = (
+                        footprint_xy(over["of"]),
+                        (
+                            0.0
+                            if over["exact"]
+                            else _NEAR_CENTER_FRACTION
+                            * float(np.min(extent.max(axis=0) - extent.min(axis=0)))
+                        ),
+                    )
+                pose = _continued_held_pose(
+                    pose,
+                    held_poses.get(subject),
+                    intent,
+                    entries[bindings["objects"][subject]],
+                    relation_axes,
+                    export,
+                    approach_xy=(
+                        current_xy(intent["approach"]["reference"])
+                        if "approach" in intent
+                        else None
+                    ),
+                    over=over,
+                )
+                if alignment is not None:
+                    pose["quaternion_xyzw"] = _matrix_quaternion(alignment["rotation"])
+                held_poses[subject] = dict(pose)
+                held_rotations[subject] = _quaternion_rotation(pose["quaternion_xyzw"])
+            elif lowered is not None:
+                orientation = np.asarray(pose["world_orientation"]).reshape(3, 3)
+                held_poses[subject] = {
+                    "kind": "pose",
+                    "position": [
+                        float(origin + offset)
+                        for origin, offset in zip(
+                            entries[bindings["objects"][reference]]["init_pos"],
+                            displacement,
+                        )
+                    ],
+                    "quaternion_xyzw": _matrix_quaternion(orientation),
+                }
+                held_rotations[subject] = orientation
             if reference is not None:
                 # The runtime resolves the logical reference, not its native UID.
                 pose["entity_id"] = reference
@@ -1440,6 +2834,8 @@ def _bind_deployment(
                         "maximum_tilt_degrees": 15.0,
                     }
                 )
+            if turned:
+                validators.append(axis_check(subject))
 
         if call["kind"] == "place" and validators:
             retained_placements[subject] = dict(
@@ -1450,17 +2846,14 @@ def _bind_deployment(
                 position_offset=[pose[i] for i in (3, 7, 11)],
                 position_tolerance=[0.04, 0.04, 0.012],
             )
-        if (
-            cid == "simulation.coordinated_transport"
-            and resolved_placements is not None
-        ):
+        if carry is not None:
             post = [dict(kind="wait_stable", entity=obj)]
             validators = [
                 dict(
                     kind="object_near_relative_target",
                     object=obj,
                     reference=ref,
-                    displacement=placement["displacement"],
+                    displacement=carry["displacement"],
                 ),
                 *[v for v in retained_placements.values() if v["reference"] == obj],
             ]
@@ -1495,6 +2888,45 @@ def _bind_deployment(
             del mapping[name]
     if set(cfg.binding.get("segments", {})) - {node["id"] for node in graph["nodes"]}:
         raise ValueError("Segment bindings must select existing graph nodes")
+    if "press_distance" not in options.get("simulation.press", {}):
+        # Each part is pressed as far as it gives way, so two parts with
+        # different travel keep their own strokes. A run-level press_distance
+        # still governs every press.
+        for point in press_points:
+            if point["object"] in press_strokes:
+                point["press_distance"] = press_strokes[point["object"]]
+    if lowered is not None:
+        # Report what the geometric binding approximates beside the lowering.
+        write_run_json(
+            cfg.output / "intent_lowering.json",
+            {
+                "steps": lowered.report,
+                "hints": lowered.hints,
+                "binding_approximations": binding_approximations,
+                "unencoded_statements": _unencoded_statements(plan),
+            },
+        )
+    if (
+        handover_resources
+        and "handover_pose" in cfg.binding
+        and "hand_over" not in additions.get("grounding_providers", {})
+        and not configured_services.get("handover_pose_providers")
+        and not profile.get("runtime_services", {}).get("handover_pose_providers")
+    ):
+        # Opt-in default for an embodiment and run that configure no hand-over
+        # pose: the planned exchange never happens below the arm roots.
+        from ._handover_pose import _arm_root_midpoint_provider
+
+        configured_services["handover_pose_providers"] = [
+            _arm_root_midpoint_provider(
+                runtime["embodiment"]["simulation"],
+                profile,
+                sorted(handover_resources),
+            )
+        ]
+        additions.setdefault("grounding_providers", {})[
+            "hand_over"
+        ] = "simulation.configured_handover_pose"
     program = build_program_declaration(graph, scene_id, bindings=segment_bindings)
     program["instruction"] = plan["instruction"]
     integration = {
@@ -1511,7 +2943,12 @@ def _bind_deployment(
             relative_routes,
             aligned_objects,
             held_routes,
-            park=any(
+            aligned_directions=aligned_directions,
+            press_points=press_points,
+            door_links=door_links,
+            slide_links=slide_links,
+            pours=pours,
+            parks=any(
                 node["call"].get("call_id") == "simulation.park"
                 for node in graph["nodes"]
             ),

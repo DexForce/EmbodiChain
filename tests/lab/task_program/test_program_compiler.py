@@ -40,6 +40,7 @@ from embodichain.lab.task_program import (
     ObjectLiftedValidatorCfg,
     ObjectRelativePositionValidatorCfg,
     ObjectUprightValidatorCfg,
+    ObjectAxisAlignedValidatorCfg,
     PickCfg,
     PlaceCfg,
     PoseCfg,
@@ -736,6 +737,31 @@ def test_measured_object_validators_compile_without_observation_and_own_values(
         assert segment.validators[1].cfg.reference_frame == frame
         with pytest.raises(FrozenInstanceError):
             segment.validators[0].cfg.minimum_lift = 99.0
+
+
+def test_axis_aligned_validator_keeps_existing_validator_identities() -> None:
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    registry, _ = _scene_registry()
+    config = _program(
+        SegmentCfg(
+            name="checked",
+            steps=InvokeCfg(call=PickCfg(object="cube")),
+            validators=(
+                ObjectUprightValidatorCfg(object="tray"),
+                ObjectAxisAlignedValidatorCfg(
+                    object="cube", axis=[1, 0, 0], target_axis=(0.0, 1.0, 0.0)
+                ),
+            ),
+        )
+    )
+    compiled = TaskProgramCompiler.from_scene_registry(registry).compile(config)
+    upright, aligned = next(iter(compiled)).validators
+    added = {"axis", "target_axis", "maximum_angle_degrees"}
+    assert not added & set(_canonical_value(upright.cfg)["fields"])
+    assert aligned.cfg.axis == (1.0, 0.0, 0.0)
+    assert aligned.cfg.target_axis == (0.0, 1.0, 0.0)
+    assert aligned.cfg.maximum_angle_degrees == 15.0
 
 
 def test_relative_position_validator_rejects_unresolved_reference_at_compile() -> None:

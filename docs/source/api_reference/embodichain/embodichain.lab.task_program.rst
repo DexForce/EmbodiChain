@@ -12,6 +12,7 @@ embodichain.lab.task_program
       WaitStablePostCfg, ObjectNearTargetValidatorCfg,
       ObjectNearRelativeTargetValidatorCfg, ObjectLiftedValidatorCfg,
       ObjectRelativePositionValidatorCfg, ObjectUprightValidatorCfg,
+      ObjectAxisAlignedValidatorCfg,
       ArticulationJointPositionValidatorCfg, load_task_program, loads_task_program_json,
       parse_task_program_json, decode_task_program, validate_task_program,
       render_config_path, ConfigPath, ConfigPathPart, SceneReferenceRole,
@@ -240,6 +241,14 @@ Schema
    :no-index-entry:
 
 .. autoclass:: ObjectUprightValidatorCfg
+   :members:
+
+.. py:class:: ObjectAxisAlignedValidatorCfg
+   :module: embodichain.lab.task_program.language.schema
+   :no-typesetting:
+   :no-index-entry:
+
+.. autoclass:: ObjectAxisAlignedValidatorCfg
    :members:
 
 .. py:class:: ArticulationJointPositionValidatorCfg

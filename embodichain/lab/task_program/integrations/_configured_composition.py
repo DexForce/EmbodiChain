@@ -363,7 +363,7 @@ def _resolve_execution_policy(
                     "effect_assurance",
                 }
             ),
-            optional=frozenset({"required_planner", "planner"}),
+            optional=frozenset({"required_planner", "planner", "skill_motion"}),
         )
     )
     _identifier(policy["policy_id"], path="execution policy.policy_id")
@@ -387,6 +387,20 @@ def _resolve_execution_policy(
     # Reuse the production value decoders after patching. Policy identity,
     # contracts, planner, tracking and effect assurance remain component-owned.
     _decode_motion_policy(policy["motion"], path="execution policy.motion")
+    if "skill_motion" in policy:
+        # Each entry patches the policy motion for one skill, so a contact
+        # skill can plan with interpolated IK while transits use the planner.
+        skill_motion = _owned_mapping(
+            policy["skill_motion"], path="execution policy.skill_motion"
+        )
+        for skill_id, patch in skill_motion.items():
+            _identifier(skill_id, path="execution policy.skill_motion keys")
+            entry_path = f"execution policy.skill_motion.{skill_id}"
+            merged = _owned_mapping(policy["motion"], path="execution policy.motion")
+            merged.update(_owned_mapping(patch, path=entry_path))
+            _decode_motion_policy(merged, path=entry_path)
+            skill_motion[skill_id] = merged
+        policy["skill_motion"] = skill_motion
     _decode_recovery_policy(policy["recovery"], path="execution policy.recovery")
     if "planner" in policy:
         policy["planner"] = _decode_planner_config(
@@ -767,6 +781,8 @@ def _compose_integration_payload(
         "effect_assurance": deepcopy(policy["effect_assurance"]),
         "effect_monitors": deepcopy(profile["effect_monitors"]),
     }
+    if "skill_motion" in policy:
+        preset["skill_motion"] = deepcopy(policy["skill_motion"])
     if "planner" in policy:
         preset["required_planner"] = deepcopy(policy["planner"]["type"])
     elif "required_planner" in policy:

@@ -956,6 +956,60 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
     assert unmodified == base_policy
 
 
+def test_execution_policy_skill_motion_gives_one_skill_its_own_motion(
+    tmp_path: Path,
+) -> None:
+    """A skill-motion entry patches the policy motion for that skill only."""
+    path = _config_path("hand_over")
+    config = _gym_config("hand_over")
+    config["task_program"][
+        "execution_policy"
+    ] = "../../../components/execution_policies/motion_gen_verified.yaml"
+    physical = _physical_components(path, config)
+    program, task, base_policy = _resolve_task_program_components(
+        config["task_program"], base_dir=path.parent
+    )
+    from embodichain.utils.utility import save_config
+
+    policy = deepcopy(base_policy)
+    policy["skill_motion"] = {"press": {"strategy": "ik_interp", "sample_count": 90}}
+    save_config(tmp_path / "policy.yaml", policy)
+    save_config(tmp_path / "integration.yaml", task)
+    deployment = _load_configured_task_program_deployment(
+        task_program={
+            "program": str(program),
+            "integration": "integration.yaml",
+            "execution_policy": "policy.yaml",
+        },
+        skill_profile=physical.embodiment_skill_profile,
+        base_dir=tmp_path,
+    )
+
+    preset = deployment.integration.registration.robot_profile_binding.presets[0]
+    press = preset.motion_policy_for("press")
+    assert press.strategy == "ik_interp"
+    assert press.sample_count == 90
+    # The other motion fields come from the policy motion.
+    assert press.velocity_limit == preset.motion_policy.velocity_limit
+    assert preset.motion_policy_for("pick_up") == preset.motion_policy
+    assert preset.motion_policy.strategy == base_policy["motion"]["strategy"]
+    # Robot profiles and catalogs own snapshots of their presets.
+    assert preset.snapshot().motion_policy_for("press") == press
+
+    policy["skill_motion"] = {"press": {"strategy": "teleport"}}
+    save_config(tmp_path / "policy.yaml", policy)
+    with pytest.raises(ValueError, match="strategy must be one of"):
+        _load_configured_task_program_deployment(
+            task_program={
+                "program": str(program),
+                "integration": "integration.yaml",
+                "execution_policy": "policy.yaml",
+            },
+            skill_profile=physical.embodiment_skill_profile,
+            base_dir=tmp_path,
+        )
+
+
 @pytest.mark.parametrize(
     "overrides,error,message",
     (
@@ -1720,6 +1774,62 @@ def test_axis_align_registered_call_builds_typed_goal_and_attach_effect() -> Non
             bound=None,  # type: ignore[arg-type]
             option_template=AxisAlignOptions(),
         )
+
+
+def test_axis_align_config_directs_each_declared_object() -> None:
+    """A configured direction reaches its object's goal; others use the policy."""
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    path = "integration.runtime_services.registered_semantic_lowerers[0]"
+    plain = _decode_registered_lowerer(
+        {"kind": "axis_align", "object_ids": ["can", "board"]}, path=path
+    )
+    directed = _decode_registered_lowerer(
+        {
+            "kind": "axis_align",
+            "object_ids": ["can", "board"],
+            "target_axes": [{"object_id": "board", "target_axis": [-1, 0, 0]}],
+        },
+        path=path,
+    )
+    # Undirected configurations keep their published identity.
+    assert "target_axes" not in _canonical_value(plain)["fields"]
+    assert directed.target_axes == (("board", (-1.0, 0.0, 0.0)),)
+    with pytest.raises(ValueError, match="at most once"):
+        _decode_registered_lowerer(
+            {
+                "kind": "axis_align",
+                "object_ids": ["can"],
+                "target_axes": [{"object_id": "board", "target_axis": [1, 0, 0]}],
+            },
+            path=path,
+        )
+
+    lowerer = _AxisAlignLowerer(
+        tuple(
+            ObjectSemantics(
+                affordance=AxisAlignAffordance(),
+                geometry={},
+                label=name,
+                entity_id=name,
+            )
+            for name in ("can", "board")
+        ),
+        directed.target_axes,
+    )
+    goals = {
+        name: lowerer.lower(
+            RegisteredSemanticCall(
+                call_id="simulation.axis_align", arguments={"object": name}
+            ),
+            context=None,  # type: ignore[arg-type]
+            bound=None,  # type: ignore[arg-type]
+            option_template=AxisAlignOptions(),
+        ).goal
+        for name in ("can", "board")
+    }
+    assert goals["can"].target_axis is None
+    torch.testing.assert_close(goals["board"].target_axis, torch.tensor([-1.0, 0, 0]))
 
 
 def test_relative_place_uses_fresh_reference_pose_and_verified_grasp() -> None:

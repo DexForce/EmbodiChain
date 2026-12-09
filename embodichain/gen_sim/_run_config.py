@@ -88,6 +88,7 @@ class _RunCfg:
             )
         if type(self.binding) is not dict or set(self.binding) - {
             "collision_world",
+            "handover_pose",
             "park_idle_arms",
             "profile",
             "release_clearance",
@@ -97,10 +98,14 @@ class _RunCfg:
             "segments",
         }:
             raise ValueError(
-                "binding supports collision_world, park_idle_arms, profile, "
-                "release_clearance, resource_anchors, runtime_services, "
+                "binding supports collision_world, handover_pose, park_idle_arms, "
+                "profile, release_clearance, resource_anchors, runtime_services, "
                 "scene_binding and segments"
             )
+        if self.binding.get("handover_pose", "arm_root_midpoint") != (
+            "arm_root_midpoint"
+        ):
+            raise ValueError("handover_pose must be exactly 'arm_root_midpoint'")
         for name in ("collision_world", "park_idle_arms"):
             if type(self.binding.get(name, False)) is not bool:
                 raise TypeError(f"{name} must be a boolean")

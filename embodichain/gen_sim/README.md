@@ -310,6 +310,13 @@ table and every scene object the plan does not use as static planner obstacles,
 so a collision-aware planner such as cuRobo avoids them. Objects that a call
 grasps or places against stay out of the planner world, because they move or
 are touched during that call.
+`binding.handover_pose:
+arm_root_midpoint` (off by default) covers a planned hand-over when neither the
+embodiment nor the run declares a hand-over pose provider: GenSim then declares one
+at the midpoint of the two arms' root links, located through fixed joints in the
+robot's initial pose. A GenSim hand-over leaves the receiver holding the object, so
+HandOver takes only a minimum exchange height from this pose and places the
+exchange between the arm roots itself.
 
 Further optional run fields: `task` reuses a published task-plan directory instead
 of planning, after verifying its artifacts and that it planned the same instruction
@@ -334,10 +341,44 @@ and raises a warning. `reference_layout.json` records `heading_offset_deg` and
 with V-HACD, so objects rest at the calibrated surface height;
 `room` adds a scene asset room (for example `WoodLab`) as a visual shell with its
 authored floor collider; `recording` streams every camera frame and per-step state
+(robot joints, object positions and the joint positions of articulated assets)
 to `recording/` during execution. Missing native parts, hidden or ambiguous
 references, unsupported geometry and incompatible capabilities reject rather
 than selecting a substitute or claiming execution readiness. Model grounding
 never creates capabilities, rewrites control-part names or chooses physics.
+
+A reused hybrid plan whose stage is authoring only names intents
+(`task_engine.intent.pick`, `place`, `move_held`, `orient`, `handover`, ...)
+rather than calls. Binding a legacy scene export lowers each intent step to the
+closest call it can bind: a pick becomes `pick`, or `simulation.axis_align` when
+the next step stands the object up or points one of its parts, or when its
+placement asks for a standing or leaning posture (an object a deployment already
+aligns toward another direction is picked plainly and turned while held); a
+placement becomes `place` or `simulation.place_relative`; held moves and held
+orientations become `simulation.move_held_object`; returning the arms becomes
+`simulation.park` for each arm whose embodiment defines a parked posture. A press
+becomes `simulation.press`, and opening or
+closing a hinged or sliding part becomes `simulation.open_door` or
+`simulation.articulation_link_slide`: the binder reads the generated asset's USD
+joints, takes the one joint of the operated mechanism (or asks the task model to
+match the part to one of several), declares its link, and presses where the part
+gives way, along the motion the push drives, as far as it moves. A placement
+inside such a part, such as an opened drawer, lands on the part's link. A
+two-arm pick becomes `simulation.coordinated_transport` to the object's next
+placement, or back where it started when the plan keeps holding it; a pour
+becomes `simulation.pour` from the held source's top opening into the
+receiver's, both measured from their meshes. `intent_lowering.json` in the run
+lists, per step, the calls it became, what they only approximate (such as
+hanging an object on a hook, set down on the hook's owner instead, a joint call
+that lets go of a part the plan keeps holding, a two-arm hold set back down, a
+hand opening that no neighbouring call makes, such as after a press, or a turn
+whose starting direction is unknown, left out) and, for a step with no
+call at all, why; such a plan stops before deployment. A placement on a support or
+inside a container keeps the region its plan states: centred on it, near its centre, a third of it along
+the view's left-right or near-far axis, beside a located point, or farther from
+or closer to one than at the start. Pointing a part needs its starting direction, from the instruction or,
+when the instruction omits it, from `image_observations.json`, which `gensim task
+plan` writes by asking the image model where each such part points.
 
 ### Automatic cleanup for verified head-camera inputs
 
