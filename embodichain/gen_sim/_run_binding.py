@@ -2659,8 +2659,10 @@ def _bind_deployment(
                     companions=companions_of(node["id"], reference, subject),
                     clear_above=release_clearance if lowered is not None else None,
                     # An aligned or pointed object keeps the heading its plan
-                    # gives it.
-                    turn_to_fit=lowered is not None and subject not in aligned_objects,
+                    # gives it; a part pointed while held is not aligned.
+                    turn_to_fit=lowered is not None
+                    and subject not in aligned_objects
+                    and subject not in pointed,
                 )
                 placed = (
                     scene_rotation(reference)

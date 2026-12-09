@@ -3335,6 +3335,104 @@ def test_lowered_placement_turns_an_object_to_fit_and_keeps_the_turn(
     assert abs(into_tray[1]) <= 0.02 + 1e-6
 
 
+def test_lowered_placement_does_not_turn_away_a_held_pointing(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stick pointed while held is not turned to fit the tray it is put in.
+
+    Its tip, pointing away from the robot, is turned toward it while held.
+    Lengthwise the stick fits the 10 x 20 cm tray only turned, which would
+    point the tip elsewhere: it is set down over the tray top instead.
+    """
+    from scipy.spatial.transform import Rotation
+
+    run_cfg = _RunCfg(
+        **{
+            **run_cfg.to_dict(),
+            "binding": {"resource_anchors": {"primary_manipulator": [0.0, 0.0]}},
+        }
+    )
+    _, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "stick": ("object", None),
+            "tip": ("object", "stick"),
+            "tray": ("object", None),
+            "robot": ("robot", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["stick"], {"effects": []}),
+            (
+                "move_held",
+                ["stick"],
+                {
+                    "effects": [
+                        _effect("relation", "stick", references=["tray"], value="above")
+                    ]
+                },
+            ),
+            (
+                "orient",
+                ["stick"],
+                {
+                    "effects": [
+                        _effect(
+                            "orientation",
+                            "tip",
+                            value="pointing_toward",
+                            references=["robot"],
+                        )
+                    ]
+                },
+            ),
+            (
+                "place",
+                ["stick"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "stick", references=["tray"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"stick": "stick", "tray": "tray", "table": "table"},
+        initial=(
+            _effect(
+                "orientation", "tip", value="pointing_away_from", references=["robot"]
+            ),
+        ),
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("tray", [0.10, 0.02, 0.20], [0.45, 0.0, 0.33], "static"),
+            ("stick", [0.16, 0.03, 0.03], [0.40, -0.20, 0.335], "dynamic"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    pointed = Rotation.from_quat(
+        lowerer["routes"][-1]["pose"]["quaternion_xyzw"]
+    ).as_matrix()
+    (destination,) = [
+        affordance
+        for item in integration["scene_binding"]["rigid_objects"]
+        for affordance in item["affordances"]
+        if affordance["entity_id"].startswith("gensim_destination_")
+    ]
+    # The tray is level and unturned: its frame is the world's.
+    rotation = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, :3]
+    np.testing.assert_allclose(rotation, pointed, atol=1e-6)
+    (note,) = report["binding_approximations"]
+    assert "'tray' cannot hold the object" in note
+
+
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
