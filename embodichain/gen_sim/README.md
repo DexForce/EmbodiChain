@@ -366,7 +366,14 @@ whose starting direction is unknown, left out) and, for a step with no
 call at all, why; such a plan stops before deployment. A placement on a support or
 inside a container keeps the region its plan states: centred on it, near its centre, a third of it along
 the view's left-right or near-far axis, beside a located point, or farther from
-or closer to one than at the start. Pointing a part needs its starting direction, from the instruction or,
+or closer to one than at the start. A generated mesh splits a flat floor into many near-coplanar
+pieces, so the floor is every upward face within 2 mm of the height of its largest piece, except
+where a part of the support or container, such as a basket handle, is higher than the release
+height above it: an object lowered from above cannot land there. An object set down without a
+region keeps the largest margin from the floor edge and from earlier landings, up to 2 cm, at which
+the objects set down there later still fit. An object that does not fit at its heading is turned
+about the vertical, first to square it with the support or container, unless the plan aligns or
+points it; the turn is reported. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 
