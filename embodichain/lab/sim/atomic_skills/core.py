@@ -324,10 +324,23 @@ class _ScreeningWorld:
         generator: Any,
         obstacle_poses: Mapping[str, torch.Tensor],
         disabled_obstacles: tuple[str, ...],
+        *,
+        fallback: bool = False,
     ) -> None:
         self._generator = generator
         self._obstacle_poses = obstacle_poses
         self._disabled_obstacles = disabled_obstacles
+        self.fallback_world: _ScreeningWorld | None = (
+            _ScreeningWorld(generator, obstacle_poses, tuple(sorted(obstacle_poses)))
+            if fallback and set(obstacle_poses).difference(disabled_obstacles)
+            else None
+        )
+        """World without the dynamic obstacles, which the planner falls back to.
+
+        Set with :attr:`MotionPolicy.dynamic_obstacle_fallback` while some
+        dynamic obstacle is left in; see
+        :func:`~embodichain.lab.sim.atomic_skills._grasp_selection.screen_collision_free`.
+        """
 
     def validate_joint_trajectory(
         self, trajectory: torch.Tensor, *, control_part: str
@@ -1015,8 +1028,11 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         With dynamic collision entities and
         :attr:`MotionPolicy.exclude_touched_obstacles`, screens check the same
         world the plan will see: live obstacle poses without the entities this
-        invocation touches. Otherwise the motion generator is returned and
-        screens skip a world that contains dynamic entities, as before.
+        invocation touches. With :attr:`MotionPolicy.dynamic_obstacle_fallback`
+        the planner plans once more without the dynamic obstacles, so an
+        environment whose candidates all meet one is screened without them.
+        Otherwise the motion generator is returned and screens skip a world
+        that contains dynamic entities, as before.
         """
         generator = self.motion_generator
         if (
@@ -1034,7 +1050,12 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         disabled = tuple(
             sorted(self._touched_entities(request, context).intersection(poses))
         )
-        return _ScreeningWorld(generator, poses, disabled)
+        return _ScreeningWorld(
+            generator,
+            poses,
+            disabled,
+            fallback=request.motion_policy.dynamic_obstacle_fallback,
+        )
 
     def _touched_entities(
         self,
