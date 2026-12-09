@@ -435,6 +435,52 @@ def test_pose_planning_uses_direct_seed_before_graph_seed(
     ]
 
 
+@pytest.mark.parametrize("batch_size", [1, 8])
+def test_nearest_pose_goals_apply_to_single_environment_plans(monkeypatch, batch_size):
+    """A batched plan with joint targets keeps the default for its pose goals."""
+    nearest, poses = [], []
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        max_attempts=1,
+        max_planning_time=None,
+        cuda_graph_capture_error_mode="thread_local",
+        pose_goal_configuration="nearest",
+    )
+    planner.device = planner._curobo_device = torch.device("cpu")
+    planner._bindings = SimpleNamespace(Runtime=SimpleNamespace(cuda_graphs=True))
+    monkeypatch.setattr(torch.cuda, "device", lambda *_args, **_kwargs: nullcontext())
+    monkeypatch.setattr(planner, "_to_curobo_joint_state", lambda *_: object())
+    monkeypatch.setattr(planner, "_to_curobo_pose_goal", lambda *_: object())
+    monkeypatch.setattr(
+        planner, "_plan_pose_to_nearest_ik", lambda *args: nearest.append(args)
+    )
+    backend = SimpleNamespace(
+        planner=SimpleNamespace(
+            plan_pose=lambda *_args, **kwargs: poses.append(kwargs),
+            plan_cspace=lambda *_args, **_kwargs: None,
+        ),
+        use_cuda_graph=False,
+    )
+
+    planner._plan_segments(
+        [
+            PlanState.from_xpos(
+                torch.eye(4).expand(batch_size, -1, -1).clone(),
+                move_type=MoveType.EEF_MOVE,
+            ),
+            PlanState.from_qpos(
+                torch.zeros(batch_size, 7), move_type=MoveType.JOINT_MOVE
+            ),
+        ],
+        torch.zeros(batch_size, 7),
+        {MoveType.EEF_MOVE: backend, MoveType.JOINT_MOVE: backend},
+        CuroboPlanOptions(),
+    )
+
+    assert len(nearest) == (batch_size == 1)
+    assert len(poses) == 1
+
+
 def test_partial_pose_native_costs_reset_and_unused_targets_are_sanitized(monkeypatch):
     """Mixed Cartesian semantics reach cuRobo without hidden pose completion."""
     criteria_calls, goals = [], []

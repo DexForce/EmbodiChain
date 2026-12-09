@@ -3638,6 +3638,9 @@ class CuroboPlanner(BasePlanner):
                     getattr(self.cfg, "pose_goal_configuration", "planner") == "nearest"
                     and constraint is None
                     and modality == "pose"
+                    # A batched plan has a joint backend only for its own
+                    # joint targets; its pose goals keep the default.
+                    and current.shape[0] == 1
                     and MoveType.JOINT_MOVE in backends
                 ):
                     nearest = self._plan_pose_to_nearest_ik(
