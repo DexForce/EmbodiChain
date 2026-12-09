@@ -1188,6 +1188,23 @@ class SemanticIntegrationManifest:
                     ("motion_gen",),
                 )
             )
+        for skill_id, policy in preset.skill_motion_policies.items():
+            if policy.strategy != "motion_gen":
+                raise SemanticValidationError(
+                    SemanticDiagnostic(
+                        "safe_dynamic_collision_unsupported",
+                        (
+                            *policy_path[:-1],
+                            "skill_motion_policies",
+                            skill_id,
+                            "strategy",
+                        ),
+                        "The 'safe' preset requires strategy='motion_gen' for "
+                        f"skill {skill_id!r} when the scene registry declares "
+                        "dynamic collision entities.",
+                        ("motion_gen",),
+                    )
+                )
         if (
             getattr(
                 engine.motion_generator,
@@ -1328,7 +1345,15 @@ class BoundSemanticIntegration:
                 effect_monitors=preset.effect_monitors,
                 required_planner=preset.required_planner,
                 skill_option_templates=preset.skill_option_templates,
-                skill_motion_policies=preset.skill_motion_policies,
+                # A skill that plans with its own motion keeps the same
+                # requirement, so no override plans without the live world.
+                skill_motion_policies={
+                    skill_id: replace(
+                        policy,
+                        dynamic_collision_mode=DynamicCollisionMode.REQUIRED,
+                    )
+                    for skill_id, policy in preset.skill_motion_policies.items()
+                },
             )
         return BoundSemanticCall._create(
             linked=linked,

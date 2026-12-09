@@ -260,7 +260,9 @@ example are in the [task package usage](../../../embodichain/extensions/tasks/RE
 An execution policy may add `skill_motion`: per skill ID, a patch of its
 `motion` that only that skill plans with, such as `press: {strategy: ik_interp}`
 in a policy whose transits use `motion_gen`. Press, OpenDoor, Slide, Twist and
-PushObject require `ik_interp`. Presets without it keep their identity.
+PushObject require `ik_interp`. Presets without it keep their identity. A `safe`
+preset in a scene with dynamic collision entities requires `motion_gen` for
+each per-skill motion too, and plans every one with the live collision world.
 
 Configured `motion` policies accept optional finite, strictly positive
 `velocity_limit` and `acceleration_limit` values. Configured Pour action options
