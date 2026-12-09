@@ -390,7 +390,7 @@ def test_uniform_scale_uses_the_z_up_tabletop_footprint(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "outcome", ["estimated", "soft", "failed", "overflow", "no_services"]
+    "outcome", ["estimated", "soft", "failed", "overflow", "boolean", "no_services"]
 )
 def test_simready_assets_take_the_mass_and_friction_their_description_implies(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
@@ -435,9 +435,15 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
             "confidence": 0.8,
         }
 
-    if outcome == "overflow":
-        # The model answers complete rigid properties, but no int holds its
-        # solver iteration count.
+    # The model answers complete rigid properties with one malformed value: no
+    # int holds its solver iteration count, or its mass is a boolean, which
+    # float() would read as 1 kg.
+    malformed = {
+        "overflow": ("solver_min_position_iters", "1e400", "Not a finite count"),
+        "boolean": ("mass", "true", "Not a number"),
+    }
+    if outcome in malformed:
+        field, value, _ = malformed[outcome]
         answer = {
             "mode": "rigid",
             "properties": {
@@ -445,11 +451,11 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
                 "mass": 0.6,
                 "static_friction": 0.5,
                 "dynamic_friction": 0.4,
-                "solver_min_position_iters": "count",
+                field: "malformed",
             },
             "confidence": 0.8,
         }
-        text = json.dumps(answer).replace('"count"', "1e400")
+        text = json.dumps(answer).replace('"malformed"', value)
         monkeypatch.setattr(
             _physics_inference, "chat_from_legacy_messages", lambda **_: text
         )
@@ -489,7 +495,7 @@ def test_simready_assets_take_the_mass_and_friction_their_description_implies(
         assert attrs["mass_props"]["mass"] == pytest.approx(0.01)
         assert "static_friction" not in attrs["material_props"]
         assert record["source"] == "default" and record["reason"]
-    if outcome == "overflow":
-        assert record["reason"].startswith("ValueError: Not a finite count")
+    if outcome in malformed:
+        assert record["reason"].startswith(f"ValueError: {malformed[outcome][2]}")
     # The shared default profile is never modified in place.
     assert simready_processor._ASSET_PHYSICS_ATTRS["mass_props"]["mass"] == 0.01

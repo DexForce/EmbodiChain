@@ -261,12 +261,26 @@ def request_physics(description: str, *, services: GenSimServices) -> Dict[str, 
     )
 
 
+def _number(value: Any) -> float:
+    """Return a model's physical quantity as a float.
+
+    Raises:
+        ValueError: The value is a boolean, which ``float`` reads as 0 or 1.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"Not a number: {value!r}")
+    return float(value)
+
+
 def _count(value: Any) -> int:
     """Return a model's iteration or resolution count as an int.
 
     Raises:
-        ValueError: No int holds the value, such as an infinite number.
+        ValueError: The value is a boolean, or no int holds it, such as an
+            infinite number.
     """
+    if isinstance(value, bool):
+        raise ValueError(f"Not a count: {value!r}")
     try:
         return int(value)
     except OverflowError as error:
@@ -279,7 +293,7 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
     Raises:
         KeyError: A required rigid property is missing.
         ValueError: Softbody properties do not match the required keys, or a
-            count is not finite.
+            quantity or count is a boolean or a count is not finite.
     """
     if mode == "rigid":
         expected = set(RIGID_KEYS)
@@ -291,24 +305,24 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
         for k in expected:
             out[k] = properties[k]
 
-        out["contact_offset"] = float(out["contact_offset"])
-        out["rest_offset"] = float(out["rest_offset"])
+        out["contact_offset"] = _number(out["contact_offset"])
+        out["rest_offset"] = _number(out["rest_offset"])
         if out["contact_offset"] <= out["rest_offset"]:
             out["contact_offset"] = max(out["rest_offset"] + 1e-4, 1e-4)
 
-        out["mass"] = float(out["mass"])
-        out["density"] = float(out["density"])
-        out["linear_damping"] = float(out["linear_damping"])
-        out["angular_damping"] = float(out["angular_damping"])
-        out["dynamic_friction"] = float(out["dynamic_friction"])
-        out["static_friction"] = float(out["static_friction"])
-        out["restitution"] = float(out["restitution"])
-        out["max_linear_velocity"] = float(out["max_linear_velocity"])
-        out["max_angular_velocity"] = float(out["max_angular_velocity"])
-        out["max_depenetration_velocity"] = float(out["max_depenetration_velocity"])
+        out["mass"] = _number(out["mass"])
+        out["density"] = _number(out["density"])
+        out["linear_damping"] = _number(out["linear_damping"])
+        out["angular_damping"] = _number(out["angular_damping"])
+        out["dynamic_friction"] = _number(out["dynamic_friction"])
+        out["static_friction"] = _number(out["static_friction"])
+        out["restitution"] = _number(out["restitution"])
+        out["max_linear_velocity"] = _number(out["max_linear_velocity"])
+        out["max_angular_velocity"] = _number(out["max_angular_velocity"])
+        out["max_depenetration_velocity"] = _number(out["max_depenetration_velocity"])
         out["solver_min_position_iters"] = _count(out["solver_min_position_iters"])
         out["solver_min_velocity_iters"] = _count(out["solver_min_velocity_iters"])
-        out["sleep_threshold"] = float(out["sleep_threshold"])
+        out["sleep_threshold"] = _number(out["sleep_threshold"])
 
         return out
 
@@ -326,36 +340,36 @@ def sanitize_physics(mode: str, properties: Dict[str, Any]) -> Dict[str, Any]:
 
         out["triangle_remesh_resolution"] = _count(out["triangle_remesh_resolution"])
         out["triangle_simplify_target"] = _count(out["triangle_simplify_target"])
-        out["maximal_edge_length"] = float(out["maximal_edge_length"])
+        out["maximal_edge_length"] = _number(out["maximal_edge_length"])
         out["simulation_mesh_resolution"] = _count(out["simulation_mesh_resolution"])
         out["simulation_mesh_output_obj"] = bool(out["simulation_mesh_output_obj"])
 
-        out["mass"] = float(out["mass"])
-        out["density"] = float(out["density"])
-        out["youngs_modulus"] = float(out["youngs_modulus"])
-        out["poissons_ratio"] = float(out["poissons_ratio"])
+        out["mass"] = _number(out["mass"])
+        out["density"] = _number(out["density"])
+        out["youngs_modulus"] = _number(out["youngs_modulus"])
+        out["poissons_ratio"] = _number(out["poissons_ratio"])
         out["poissons_ratio"] = min(max(out["poissons_ratio"], 0.0), 0.49)
         out["material_model"] = str(out["material_model"])
-        out["elasticity_damping"] = float(out["elasticity_damping"])
-        out["vertex_velocity_damping"] = float(out["vertex_velocity_damping"])
-        out["linear_damping"] = float(out["linear_damping"])
+        out["elasticity_damping"] = _number(out["elasticity_damping"])
+        out["vertex_velocity_damping"] = _number(out["vertex_velocity_damping"])
+        out["linear_damping"] = _number(out["linear_damping"])
         out["enable_ccd"] = bool(out["enable_ccd"])
         out["enable_self_collision"] = bool(out["enable_self_collision"])
-        out["self_collision_stress_tolerance"] = float(
+        out["self_collision_stress_tolerance"] = _number(
             out["self_collision_stress_tolerance"]
         )
         out["collision_mesh_simplification"] = bool(
             out["collision_mesh_simplification"]
         )
-        out["self_collision_filter_distance"] = float(
+        out["self_collision_filter_distance"] = _number(
             out["self_collision_filter_distance"]
         )
         out["has_gravity"] = bool(out["has_gravity"])
-        out["max_velocity"] = float(out["max_velocity"])
-        out["max_depenetration_velocity"] = float(out["max_depenetration_velocity"])
-        out["sleep_threshold"] = float(out["sleep_threshold"])
-        out["settling_threshold"] = float(out["settling_threshold"])
-        out["settling_damping"] = float(out["settling_damping"])
+        out["max_velocity"] = _number(out["max_velocity"])
+        out["max_depenetration_velocity"] = _number(out["max_depenetration_velocity"])
+        out["sleep_threshold"] = _number(out["sleep_threshold"])
+        out["settling_threshold"] = _number(out["settling_threshold"])
+        out["settling_damping"] = _number(out["settling_damping"])
         out["solver_min_position_iters"] = _count(out["solver_min_position_iters"])
         out["solver_min_velocity_iters"] = _count(out["solver_min_velocity_iters"])
 
@@ -390,5 +404,5 @@ def infer_physics(description: str, *, services: GenSimServices) -> Dict[str, An
     return {
         "mode": mode,
         "properties": sanitize_physics(mode, properties),
-        "confidence": float(result.get("confidence", 0.0)),
+        "confidence": _number(result.get("confidence", 0.0)),
     }
