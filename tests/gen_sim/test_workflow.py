@@ -3458,8 +3458,25 @@ def test_handover_pose_defaults_to_the_arm_root_midpoint_only_on_request(
         ]
 
 
-def test_arm_root_positions_follow_fixed_joints_from_the_robot_base(tmp_path):
+@pytest.mark.parametrize(
+    ("init_rot", "expected"),
+    [
+        # Yawed 90 degrees: base +x maps to world +y, +y to world -x.
+        ([0.0, 0.0, 90.0], [[0.7, 0.2, 0.6], [1.3, 0.2, 0.6]]),
+        # Turned about two axes, where extrinsic and intrinsic readings differ:
+        # read as intrinsic X-Y-Z, base +x maps to world +z, +y to world -x and
+        # +z to world -y.
+        ([90.0, 0.0, 90.0], [[0.7, -0.5, 0.3], [1.3, -0.5, 0.3]]),
+    ],
+)
+def test_arm_root_positions_follow_fixed_joints_from_the_robot_base(
+    tmp_path, init_rot, expected
+):
+    from copy import deepcopy
+
     from embodichain.gen_sim._handover_pose import _arm_root_positions
+    from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
 
     def fixed(name, parent, child, xyz):
         return (
@@ -3486,7 +3503,7 @@ def test_arm_root_positions_follow_fixed_joints_from_the_robot_base(tmp_path):
     simulation = dict(
         fpath=str(urdf),
         init_pos=[1.0, 0.0, 0.1],
-        init_rot=[0.0, 0.0, 90.0],
+        init_rot=init_rot,
         solver_cfg={
             "left_arm": dict(solver, root_link_name="left_root"),
             "right_arm": dict(solver, root_link_name="right_root"),
@@ -3502,11 +3519,16 @@ def test_arm_root_positions_follow_fixed_joints_from_the_robot_base(tmp_path):
             for resource in ("left", "right", "moving")
         ]
     )
-    # The base is yawed 90 degrees: base +x maps to world +y, +y to world -x.
     np.testing.assert_allclose(
         _arm_root_positions(simulation, profile, ["left", "right"]),
-        [[0.7, 0.2, 0.6], [1.3, 0.2, 0.6]],
+        expected,
         atol=1e-9,
+    )
+    # The simulator spawns the robot base at this pose: the left root, 0.5 m
+    # up the stand and 0.2 m, 0.3 m along base x and y, lands where expected.
+    base = _pose_from_cfg(RobotCfg.from_dict(deepcopy(simulation)))
+    np.testing.assert_allclose(
+        base[:3, :3] @ [0.2, 0.3, 0.5] + base[:3, 3], expected[0], atol=1e-6
     )
     with pytest.raises(ValueError, match="rigidly attached"):
         _arm_root_positions(simulation, profile, ["moving"])

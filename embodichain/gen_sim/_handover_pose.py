@@ -103,10 +103,12 @@ def _arm_root_positions(
             fixed[child] = fixed[parent] @ transform
             pending.append(child)
     if cfg.init_local_pose is None:
-        # ObjectBaseCfg reads ``init_rot`` as extrinsic x-y-z degrees.
+        # RobotCfg.from_dict leaves init_local_pose unset, and the simulator
+        # spawns and resets such a robot from init_rot as intrinsic X-Y-Z
+        # degrees.
         world = np.eye(4)
         world[:3, :3] = Rotation.from_euler(
-            "xyz", cfg.init_rot, degrees=True
+            "XYZ", cfg.init_rot, degrees=True
         ).as_matrix()
         world[:3, 3] = cfg.init_pos
     else:
