@@ -1,0 +1,680 @@
+program_id: gensim_task1176_tianji
+instruction: Open the storage drawer and place the wooden block, followed by the Rubik's
+  cube, inside. Close the drawer, then press the completion confirmation button once.
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: drawer_open_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_left_preshape
+    instruction: Set the drawer grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: left_safe_drawer_pregrasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_safe_drawer
+    instruction: Stage the left arm above the handle before approaching.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_approach
+        resources:
+          primary: left_safe_drawer
+    instruction: Approach the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_left_grip
+    instruction: Close the fingers on the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_1
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_1
+        resources:
+          primary: left_safe_drawer
+    instruction: Maintain the held handle on the native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_2
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_2
+        resources:
+          primary: left_safe_drawer
+    instruction: Maintain the held handle on the native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_3
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_3
+        resources:
+          primary: left_safe_drawer
+    instruction: Maintain the held handle on the native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_4
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_4
+        resources:
+          primary: left_safe_drawer
+    instruction: Maintain the held handle on the native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_left_loosen
+    instruction: Loosen the fingers before withdrawing.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_retreat
+        resources:
+          primary: left_safe_drawer
+    instruction: Withdraw from the handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_left_open
+    instruction: Open the gripper and verify the drawer joint position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: safe_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: safe_001
+      joint: drawer_slide
+      minimum_position: -0.133104242134152
+      maximum_position: -0.115524436569264
+  - kind: segment
+    name: step_01__clear_open_rail
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: step_01__clear_open_rail
+        resources:
+          primary: left
+    instruction: Move the end effector to step_01__clear_open_rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: safe_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: safe_001
+      joint: drawer_slide
+      minimum_position: -0.133104242134152
+      maximum_position: -0.115524436569264
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: wooden_block_001
+        resources:
+          primary: right_wooden_block
+        grasp: wooden_block_001_grasp
+    instruction: Pick up wooden_block_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02__transport
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: wooden_block_001
+          target: step_02__call_02__transport
+          reference: safe_001__drawer
+        resources:
+          primary: right_wooden_block
+    instruction: Move the held wooden_block_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: wooden_block_001
+        inside: inside__safe_001__wooden_block_001__part_26cbf8d19cc3344b
+        resources:
+          primary: right_wooden_block
+    instruction: Place wooden_block_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: puzzle_cube_001
+        resources:
+          primary: left
+        grasp: puzzle_cube_001_grasp
+    instruction: Pick up puzzle_cube_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02__transport
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: puzzle_cube_001
+          target: step_03__call_02__transport
+          reference: safe_001__drawer
+        resources:
+          primary: left
+    instruction: Move the held puzzle_cube_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: puzzle_cube_001
+        inside: inside__safe_001__puzzle_cube_001__part_26cbf8d19cc3344b
+        resources:
+          primary: left
+    instruction: Place puzzle_cube_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_preshape
+    instruction: Set the drawer grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_approach
+        resources:
+          primary: right
+    instruction: Approach the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_grip
+    instruction: Close the fingers on the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_rail_1
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_rail_1
+        resources:
+          primary: right
+    instruction: Guide the held drawer along its rail to close it.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_rail_2
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_rail_2
+        resources:
+          primary: right
+    instruction: Guide the held drawer along its rail to close it.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_rail_3
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_rail_3
+        resources:
+          primary: right
+    instruction: Guide the held drawer along its rail to close it.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_rail_4
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_rail_4
+        resources:
+          primary: right
+    instruction: Guide the held drawer along its rail to close it.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_loosen
+    instruction: Loosen the fingers before withdrawing.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_retreat
+        resources:
+          primary: right
+    instruction: Withdraw from the handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_open
+    instruction: Open the gripper and verify the drawer joint position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: safe_001
+      preset: drawer_closed
+    validators:
+    - kind: articulation_joint_position
+      articulation: safe_001
+      joint: drawer_slide
+      minimum_position: -0.008789902782444
+      maximum_position: 0.008789902782444
+  - kind: segment
+    name: safe_confirmation_closed_hand
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: safe_confirmation_closed_hand
+    instruction: Close the right hand for the confirmation button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: safe_confirmation_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: safe_confirmation_approach
+        resources:
+          primary: right
+    instruction: Approach the blue confirmation button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: safe_confirmation_press
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: safe_confirmation_press
+        resources:
+          primary: right
+    instruction: Press the blue confirmation button once.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: completion_button_001
+      joint: confirmation_button_slide
+      minimum_position: -0.0081
+      maximum_position: -0.0055
+  - kind: segment
+    name: safe_confirmation_release
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: safe_confirmation_release
+        resources:
+          primary: right
+    instruction: Withdraw to release the confirmation button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: completion_button_001
+      joint: confirmation_button_slide
+      minimum_position: -0.001
+      maximum_position: 0.0003
+  - kind: segment
+    name: step_05__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: safe_001
+      preset: closed_terminal
+    validators:
+    - kind: articulation_joint_position
+      articulation: safe_001
+      joint: drawer_slide
+      minimum_position: -0.008789902782444
+      maximum_position: 0.008789902782444
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

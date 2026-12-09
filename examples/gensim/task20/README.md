@@ -2,10 +2,18 @@
 
 The opt-in stock-CLI deployments for [Task1171 / Franka](tasks/task1171/README.md),
 [Task1171 / UR10 and Tianji](tasks/task1171/STOCK-CLI-DEMOS.md),
-[Task1172](tasks/task1172/STOCK-CLI-DEMOS.md), and
-[Task1173](tasks/task1173/STOCK-CLI-DEMOS.md) have separate reproduction
-instructions. They do not replace the original acceptance guards on the 60
-migration candidates below.
+[Task1172](tasks/task1172/STOCK-CLI-DEMOS.md),
+[Task1173](tasks/task1173/STOCK-CLI-DEMOS.md),
+[Task1174](tasks/task1174/STOCK-CLI-DEMOS.md),
+[Task1175](tasks/task1175/STOCK-CLI-DEMOS.md),
+[Task1176](tasks/task1176/STOCK-CLI-DEMOS.md),
+[Task1177](tasks/task1177/STOCK-CLI-DEMOS.md),
+[Task1178](tasks/task1178/STOCK-CLI-DEMOS.md),
+[Task1179](tasks/task1179/STOCK-CLI-DEMOS.md), and
+[Task1180](tasks/task1180/STOCK-CLI-DEMOS.md) have separate reproduction
+instructions. These demonstrations were reviewed against their videos; they
+do not replace the original acceptance guards on the 60 migration candidates
+below.
 
 This review suite covers tasks 1171 through 1190 on Franka, UR10, and Tianji.
 The deployments use the ordinary `embodichain run-task` configuration loader.
@@ -144,7 +152,7 @@ unsupported-outcome guard without replacing it with the required evidence.
 
 ## Stage short Tianji paths
 
-The opt-in Task1172 and Task1173 Tianji configs resolve to shortened asset
+The opt-in Tianji configs for Tasks1172 through 1180 resolve to shortened asset
 paths to avoid a DexSim path-length assertion. First verify and extract that
 task's archive from `sources.yaml` as above. From the repository root, stage
 the same input bytes and keep the robot dependencies' relative paths:
@@ -153,7 +161,7 @@ the same input bytes and keep the robot dependencies' relative paths:
 (
   set -eu
   suite="examples/gensim/task20"
-  task="${TASK20_TASK:-1172}"  # Set TASK20_TASK=1173 for Task1173.
+  task="${TASK20_TASK:-1172}"  # Set TASK20_TASK to the task number being staged.
   short="$(mktemp -d /tmp/t20.XXXXXX)"
   python - "$suite/assets/task$task" \
     "$suite/tasks/task$task/stock_cli/tianji/short-assets.yaml" "$short" <<'PY'

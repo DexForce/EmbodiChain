@@ -1,0 +1,422 @@
+embodiment_id: dual_franka_robotiq_arg2f_140
+simulation:
+  uid: DualFrankaPanda
+  urdf_cfg:
+    fname: dual_franka_robotiq_arg2f_140
+    name_case:
+      joint: original
+      link: original
+    components:
+    - component_type: left_arm
+      urdf_path: ../../../../assets/task1174/task20-minute-park-20261128/cohort60/asset-source-1174-franka/franka/task1174/bundle/robot_assets/Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - component_type: left_hand
+      urdf_path: ../../../../assets/task1174/task20-minute-park-20261128/cohort60/asset-source-1174-franka/franka/task1174/bundle/robot_assets/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
+    - component_type: right_arm
+      urdf_path: ../../../../assets/task1174/task20-minute-park-20261128/cohort60/asset-source-1174-franka/franka/task1174/bundle/robot_assets/Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - component_type: right_hand
+      urdf_path: ../../../../assets/task1174/task20-minute-park-20261128/cohort60/asset-source-1174-franka/franka/task1174/bundle/robot_assets/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
+  init_pos:
+  - -0.7
+  - 0.0
+  - 0.2268900513648987
+  init_rot:
+  - 0.0
+  - 0.0
+  - 180.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - -0.569
+  - -0.569
+  - 0.0
+  - 0.0
+  - -2.81
+  - -2.81
+  - 0.0
+  - 0.0
+  - 3.037
+  - 3.037
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  joint_drive_props:
+    stiffness:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 50.0
+      right_eef: 50.0
+    damping:
+      left_arm: 1000.0
+      right_arm: 1000.0
+      left_eef: 5.0
+      right_eef: 5.0
+    max_effort:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 5.0
+      right_eef: 500.0
+  control_parts:
+    left_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    right_arm:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    dual_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    brew_closed_hand:
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+    right_cup_open_hand:
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  solver_cfg:
+    left_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: left_fr3_link8
+      root_link_name: left_base
+      tcp:
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.2
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      num_samples: 15
+      pos_eps: 0.005
+    right_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: right_fr3_link8
+      root_link_name: right_base
+      tcp:
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.2
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      num_samples: 15
+      pos_eps: 0.005
+  link_attrs:
+    gen_sim_contact_pads:
+      link_names_expr:
+      - .*inner_finger_pad
+      attrs:
+        material_props:
+          static_friction: 2.85
+          dynamic_friction: 2.7
+  asset_physics_mode: overlay
+sensor:
+- sensor_type: ContactSensor
+  uid: brew_touch_brew_button
+  max_contacts_per_env: 32
+  filter_need_both_actor: true
+  articulation_cfg_list:
+  - articulation_uid: DualFrankaPanda
+    link_name_list: &id001
+    - right_left_inner_finger_pad
+    - right_inner_finger_pad
+  - articulation_uid: coffee_machine_001
+    link_name_list:
+    - brew_button
+- sensor_type: ContactSensor
+  uid: brew_touch_housing
+  max_contacts_per_env: 32
+  filter_need_both_actor: true
+  articulation_cfg_list:
+  - articulation_uid: DualFrankaPanda
+    link_name_list: *id001
+  - articulation_uid: coffee_machine_001
+    link_name_list:
+    - housing
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: dual_franka_robotiq_arg2f_140
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      command_preset: left_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+      gripper: left_eef
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      command_preset: right_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+      gripper: right_eef
+  - resource_id: brew_closed_hand
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: brew_closed_hand
+      command_preset: brew_closed_hand
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_cup_open_hand
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_cup_open_hand
+      command_preset: right_cup_open_hand
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - -0.569
+      - 0.0
+      - -2.81
+      - 0.0
+      - 3.037
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - -0.569
+      - 0.0
+      - -2.81
+      - 0.0
+      - 3.037
+      - 0.0
+  - preset_id: brew_closed_hand
+    control_part: brew_closed_hand
+    commands:
+      park:
+      - 0.7
+      - -0.7
+      - 0.7
+      - -0.7
+      - -0.7
+      - 0.7
+  - preset_id: right_cup_open_hand
+    control_part: right_cup_open_hand
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 10000
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 500
+        center_mode: centroid
+        filter_ground_collision: false
+        min_opening_width: 0.002
+        max_opening_width: 0.128
+        point_spacing: 0.012
+      right_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 10000
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 500
+        center_mode: centroid
+        filter_ground_collision: false
+        min_opening_width: 0.002
+        max_opening_width: 0.128
+        point_spacing: 0.012
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      minimum_displacement: 0.05
+grippers:
+  left_eef:
+    class_type: RobotiqArg2F140
+    mode: existing
+    motion_part: left_arm
+    control_part: left_eef
+    control_joint_names:
+    - finger_joint
+    - left_inner_knuckle_joint
+    - left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+    commands:
+      open:
+        finger_joint: 0.0
+        left_inner_knuckle_joint: 0.0
+        left_inner_finger_joint: 0.0
+        right_outer_knuckle_joint: 0.0
+        right_inner_knuckle_joint: 0.0
+        right_inner_finger_joint: 0.0
+      grasp:
+        finger_joint: 0.7
+        left_inner_knuckle_joint: -0.7
+        left_inner_finger_joint: 0.7
+        right_outer_knuckle_joint: -0.7
+        right_inner_knuckle_joint: -0.7
+        right_inner_finger_joint: 0.7
+    component_type: left_hand
+  right_eef:
+    class_type: RobotiqArg2F140
+    mode: existing
+    motion_part: right_arm
+    control_part: right_eef
+    control_joint_names:
+    - finger_joint
+    - left_inner_knuckle_joint
+    - left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+    commands:
+      open:
+        finger_joint: 0.0
+        left_inner_knuckle_joint: 0.0
+        left_inner_finger_joint: 0.0
+        right_outer_knuckle_joint: 0.0
+        right_inner_knuckle_joint: 0.0
+        right_inner_finger_joint: 0.0
+      grasp:
+        finger_joint: 0.7
+        left_inner_knuckle_joint: -0.7
+        left_inner_finger_joint: 0.7
+        right_outer_knuckle_joint: -0.7
+        right_inner_knuckle_joint: -0.7
+        right_inner_finger_joint: 0.7
+    component_type: right_hand

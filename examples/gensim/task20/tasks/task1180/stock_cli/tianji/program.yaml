@@ -1,0 +1,605 @@
+program_id: gensim_task1180_tianji
+instruction: First, move the cup in front of the cabinet onto the coaster to clear
+  space for operating the drawer. Then open the cutlery drawer, place the wooden spoon
+  from the countertop inside, and finally close the drawer.
+targets:
+  spoon_release_above_drawer_lip:
+    kind: scene_relative
+    entity: box_001__drawer
+    frame: parent
+    position:
+    - -0.00671011606483965
+    - 0.006719660127672547
+    - 0.23112571465805798
+    quaternion_xyzw:
+    - 0.42639554909021943
+    - 0.5357544944403011
+    - -0.5151477221065214
+    - 0.515535432159158
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: left_precup_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: left_precup_clearance
+        resources:
+          primary: left
+    instruction: Move the end effector to left_precup_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: prepare_cup_001_grasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: prepare_cup_001_grasp
+        resources:
+          primary: left
+    instruction: Stage the open hand along the calibrated grasp direction.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: cup_001
+          reference: cup_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_clear_for_drawer
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_preopen_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_preopen_clearance
+        resources:
+          primary: right
+    instruction: Move the end effector to right_preopen_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_preshape
+    instruction: Set the drawer grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_approach
+        resources:
+          primary: right
+    instruction: Approach the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_grip
+    instruction: Close the fingers on the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_1
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_1
+        resources:
+          primary: right
+    instruction: Move the storage drawer along its native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_2
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_2
+        resources:
+          primary: right
+    instruction: Move the storage drawer along its native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_3
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_3
+        resources:
+          primary: right
+    instruction: Move the storage drawer along its native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_rail_4
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_rail_4
+        resources:
+          primary: right
+    instruction: Move the storage drawer along its native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_loosen
+    instruction: Loosen the fingers before withdrawing.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_retreat
+        resources:
+          primary: right
+    instruction: Withdraw from the handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_open_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_open
+    instruction: Open the gripper and verify the drawer joint position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.15200000000000002
+      maximum_position: -0.128
+  - kind: segment
+    name: right_clear_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_open_drawer
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_open_drawer.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_park_clear_of_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.15200000000000002
+      maximum_position: -0.128
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: prepare_spoon_001_grasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: prepare_spoon_001_grasp
+        resources:
+          primary: right
+    instruction: Stage the open hand along the calibrated grasp direction.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: spoon_001
+        resources:
+          primary: right_spoon
+        grasp: spoon_001_grasp
+    instruction: Pick up spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: spoon_above_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: spoon_001
+          target: spoon_above_open_drawer
+          reference: box_001__drawer
+        resources:
+          primary: right_spoon
+    instruction: Move the held spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: spoon_001
+        resources:
+          primary: right_spoon
+        at:
+          kind: target_ref
+          target: spoon_release_above_drawer_lip
+    instruction: Place spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: right_preclose_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_preclose_clearance
+        resources:
+          primary: right
+    instruction: Move the end effector to right_preclose_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_preshape
+    instruction: Set the drawer grasp aperture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_approach
+        resources:
+          primary: right
+    instruction: Approach the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_grip
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_grip
+    instruction: Close the fingers on the storage drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_rail
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_rail
+        resources:
+          primary: right
+    instruction: Move the storage drawer along its native rail.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_loosen
+    instruction: Loosen the fingers before withdrawing.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_retreat
+        resources:
+          primary: right
+    instruction: Withdraw from the handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_right_open
+    instruction: Open the gripper and verify the drawer joint position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: box_001
+      preset: drawer_closed
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_pad_final
+    validators:
+    - kind: articulation_joint_position
+      articulation: box_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
