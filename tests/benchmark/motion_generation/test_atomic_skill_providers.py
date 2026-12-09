@@ -654,16 +654,28 @@ def test_axis_align_geometry_matches_the_axis_align_primitive(twist, offset) -> 
     object_pose[:, :3, 3] = torch.tensor([-0.4, 0.0, 0.03])
     object_pose[1, :3, :3] = _rotation_z(0.3)
     internal = torch.tensor([1.0, 0.0, 0.0])
-    action = SimpleNamespace(device=CPU, num_envs=2)
+    action = SimpleNamespace(
+        device=CPU,
+        num_envs=2,
+        _LEVEL_MIN_HORIZONTAL=AxisAlign._LEVEL_MIN_HORIZONTAL,
+    )
     action._axis_alignment_parameters = (
         lambda *args: AxisAlign._axis_alignment_parameters(action, *args)
     )
 
-    for target in (torch.tensor([0.0, 0.0, 1.0]), torch.tensor([0.0, 1.0, 0.0])):
+    steep = torch.nn.functional.normalize(torch.tensor([0.3, 0.3, 0.9]), dim=0)
+    for axis, target in (
+        (internal, torch.tensor([0.0, 0.0, 1.0])),
+        (internal, torch.tensor([0.0, 1.0, 0.0])),
+        # Nearly opposite level headings turn about the vertical, then tilt.
+        (internal, torch.tensor([-1.0, 0.0, 0.2])),
+        # An exactly opposite steep axis half-turns about the vertical.
+        (steep, -steep),
+    ):
         expected = AxisAlign._axis_alignment_parameters(
-            action, object_pose, internal, target
+            action, object_pose, axis, target
         )
-        actual = providers._axis_alignment_parameters(object_pose, internal, target)
+        actual = providers._axis_alignment_parameters(object_pose, axis, target)
         for left, right in zip(actual, expected, strict=True):
             assert torch.allclose(left, right, atol=1.0e-6)
 
