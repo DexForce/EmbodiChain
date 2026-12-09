@@ -2528,12 +2528,15 @@ The owned motion factory closes backend-local attachments on exit and makes no
 skill-phase decisions. Queries require CUDA graphs off, a static snapshot world
 and preserved native samples. No-payload exact trajectory checks retain observed
 passive locks; arbitrary trajectory checks with payload fail closed because their
-separate checker does not own those attachments.
+separate checker does not own those attachments. A held object is given by its
+object-local mesh and world pose at the plan's start; the planner fits it with
+spheres when its configuration sets ``held_object_spheres``.
 
 .. currentmodule:: embodichain.lab.sim.motion.planners.curobo.payload
 
 .. autosummary::
 
+   CuroboHeldObject
    CuroboPayload
    CuroboQuerySnapshot
    curobo_motion_generator
