@@ -1,0 +1,198 @@
+{
+  "layout": {
+    "robot": {
+      "position": [
+        0.409,
+        2.3778000667572017,
+        0.0
+      ],
+      "quaternion": [
+        0.7071067811865476,
+        0.0,
+        0.0,
+        0.7071067811865475
+      ]
+    },
+    "fixture": null,
+    "objects": {
+      "target": {
+        "pose": {
+          "position": [
+            0.49,
+            2.82580007,
+            0.8522766846127808
+          ],
+          "quaternion": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "asset": {
+          "res_id": "graspnet1b",
+          "uid": "0"
+        }
+      },
+      "container": {
+        "pose": {
+          "position": [
+            -0.217,
+            -0.69,
+            0.4277000075101852
+          ],
+          "quaternion": [
+            0.7071067811865476,
+            0.0,
+            0.0,
+            0.7071067811865475
+          ]
+        },
+        "asset": {
+          "res_id": "objects",
+          "uid": "0"
+        }
+      }
+    },
+    "initial_joints": {},
+    "horizon": 1750
+  },
+  "custom_objects": {
+    "target": {
+      "mass_kg": 0.26,
+      "colliders": [
+        "assets/dishware_mug_coffee_a01/contact_00.obj",
+        "assets/dishware_mug_coffee_a01/contact_01.obj",
+        "assets/dishware_mug_coffee_a01/contact_02.obj",
+        "assets/dishware_mug_coffee_a01/contact_03.obj"
+      ],
+      "collider_weights": [
+        0.9,
+        0.035,
+        0.03,
+        0.035
+      ],
+      "stage": "assets/dishware_mug_coffee_a01/dishware_mug_coffee_a01/simready_usd/sm_dishware_mug_coffee_a01_01.usd",
+      "visual_origin_m": [
+        -0.01988104358315468,
+        0.0,
+        0.04857668681070207
+      ],
+      "source": {
+        "name": "dishware_mug_coffee_a01",
+        "uri": "dextrove://assets/5e6cc937-ce71-4eb9-ba85-a90ae106f6ec/revisions/fe07e67b-23c0-4e07-8ea2-f3c1016f8249#sha256:a87b0663d535ea94d95b999cee297c729d35a2b9a400945bff38bd799849343b",
+        "display_name": "dishware_mug_coffee_a01",
+        "author": "NVIDIA",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "size_m": [
+          0.12076208740472794,
+          0.08100000023841858,
+          0.09715337250381711
+        ]
+      }
+    },
+    "container": {
+      "mass_kg": 1.0,
+      "colliders": [
+        "assets/D00943/contact_00.obj",
+        "assets/D00943/contact_01.obj",
+        "assets/D00943/contact_02.obj",
+        "assets/D00943/contact_03.obj",
+        "assets/D00943/contact_04.obj"
+      ],
+      "collider_weights": [
+        0.32,
+        0.17,
+        0.17,
+        0.17,
+        0.17
+      ],
+      "stage": "assets/D00943/D00943/simready_usd/D00943.usd",
+      "visual_origin_m": [
+        0.00040800124406814575,
+        -0.0019775032997131348,
+        0.0013085699174553156
+      ],
+      "source": {
+        "name": "D00943",
+        "uri": "dextrove://assets/22d20669-75bb-4c56-b464-d6e2bbe23fc7/revisions/6f211770-9e35-4f05-9b66-02697aed2df9#sha256:99015ba5ce4bc853f62d439e05e70fef40b7817d5a06aadbb0fd9345890a4fe0",
+        "display_name": "Wire Basket",
+        "author": "Palatial Platforms",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "size_m": [
+          0.4145040065050125,
+          0.323403000831604,
+          0.14937300025485456
+        ]
+      },
+      "inner_half_xy_m": [
+        0.20125200325250625,
+        0.155701500415802
+      ],
+      "release_floor_m": 0.0058,
+      "rim_height_m": 0.14937300025485456
+    }
+  },
+  "pickup": {
+    "stance_x": 0.49,
+    "stance_y": 2.48,
+    "stance_yaw": 90.0,
+    "grip_yaw": 0.0,
+    "grip_height_offset": 0.007,
+    "palm_depth_offset": 0.0,
+    "stiffness": 275.0,
+    "damping": 10.0,
+    "sync_history": true,
+    "approach_steps": 108,
+    "close_steps": 36,
+    "grip_settle_steps": 42,
+    "lift_steps": 60,
+    "accept_steps": 43,
+    "fruit_top": true,
+    "safe_ready": true,
+    "vertical_carton": false,
+    "physics_dt": 0.002,
+    "carry_solver": "h1"
+  },
+  "transport": {
+    "stride": 0.19,
+    "period": 0.59,
+    "dock_x": 0.24,
+    "dock_y": 0.0,
+    "crouch": 0.1,
+    "clearance": 0.039,
+    "style": "lane",
+    "tuck": 0.0,
+    "balanced_gait": true,
+    "lean": 0.0,
+    "torso_turn": 0.0,
+    "carton_insert": false
+  },
+  "grasp_reference": {
+    "position": [
+      0.03461903919948063,
+      -0.0070108637150811635,
+      0.11900123408591425
+    ],
+    "rotation": [
+      [
+        -0.335739649999968,
+        -0.0009176821933972295,
+        -0.9419543753692587
+      ],
+      [
+        0.04387071431995223,
+        -0.9989295968078796,
+        -0.014663595954067972
+      ],
+      [
+        -0.9409326478781337,
+        -0.04624736187761353,
+        0.33542053258022986
+      ]
+    ],
+    "tick": 70
+  }
+}

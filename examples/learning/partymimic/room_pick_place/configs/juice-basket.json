@@ -1,0 +1,191 @@
+{
+  "layout": {
+    "robot": {
+      "position": [
+        0.409,
+        2.3778000667572017,
+        0.0
+      ],
+      "quaternion": [
+        0.7071067811865476,
+        0.0,
+        0.0,
+        0.7071067811865475
+      ]
+    },
+    "fixture": null,
+    "objects": {
+      "target": {
+        "pose": {
+          "position": [
+            0.49,
+            2.825800066757202,
+            0.9030154967152441
+          ],
+          "quaternion": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "asset": {
+          "res_id": "graspnet1b",
+          "uid": "0"
+        }
+      },
+      "container": {
+        "pose": {
+          "position": [
+            -0.204,
+            -0.7799999999999999,
+            0.4277000075101852
+          ],
+          "quaternion": [
+            0.7071067811865475,
+            0.0,
+            0.0,
+            0.7071067811865475
+          ]
+        },
+        "asset": {
+          "res_id": "objects",
+          "uid": "0"
+        }
+      }
+    },
+    "initial_joints": {},
+    "horizon": 1750
+  },
+  "custom_objects": {
+    "target": {
+      "mass_kg": 0.26,
+      "colliders": [
+        "assets/D00029/contact_00.obj"
+      ],
+      "stage": "assets/D00029/D00029/simready_usd/D00029.usd",
+      "visual_origin_m": [
+        -6.200000643730164e-05,
+        0.0007259994745254517,
+        0.10040139746433852
+      ],
+      "release_floor_m": null,
+      "rim_height_m": null,
+      "inner_half_xy_m": null,
+      "source": {
+        "uri": "dextrove://assets/efbb3158-4687-4efb-b571-03b6c188512a/revisions/06bf04db-6e5a-42d3-b9e9-fdf15198c71b#sha256:cb34a235a0b6aaaf4f311336b225138472183cfed47fd05b26ae513a8622b01e",
+        "capabilities": [
+          "render"
+        ],
+        "name": "D00029",
+        "size_m": [
+          0.06826800107955933,
+          0.07173600047826767,
+          0.19863099670874362
+        ],
+        "author": "Palatial Platforms",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "display_name": "Juice Drink"
+      }
+    },
+    "container": {
+      "mass_kg": 0.55,
+      "colliders": [
+        "assets/utensil_breadBasket_a01/contact_00.obj",
+        "assets/utensil_breadBasket_a01/contact_01.obj",
+        "assets/utensil_breadBasket_a01/contact_02.obj",
+        "assets/utensil_breadBasket_a01/contact_03.obj",
+        "assets/utensil_breadBasket_a01/contact_04.obj"
+      ],
+      "stage": "assets/utensil_breadBasket_a01/utensil_breadBasket_a01/simready_usd/sm_utensil_breadBasket_a01_01.usda",
+      "visual_origin_m": [
+        -0.0005624368786811829,
+        -0.0006219521164894104,
+        0.0002268886164529249
+      ],
+      "release_floor_m": 0.0022,
+      "rim_height_m": 0.11924168858968187,
+      "inner_half_xy_m": [
+        0.16100154000520706,
+        0.09982950168848037
+      ],
+      "source": {
+        "uri": "dextrove://assets/1480c898-f969-4b4a-b0f7-ccf771cd3219/revisions/f8468905-9fa9-4962-88a1-b0147d9eda41#sha256:e1a8e5c80a0d8f1bf664e588bfd920c8a44efd0159d9284850f159489f0dd383",
+        "capabilities": [
+          "render"
+        ],
+        "name": "utensil_breadBasket_a01",
+        "size_m": [
+          0.3360030800104141,
+          0.21365900337696075,
+          0.11924168858968187
+        ],
+        "author": "NVIDIA",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "display_name": "utensil_breadBasket_a01"
+      }
+    }
+  },
+  "pickup": {
+    "stance_x": 0.49,
+    "stance_y": 2.44,
+    "stance_yaw": 90.0,
+    "grip_yaw": 0.0,
+    "grip_height_offset": 0.0,
+    "palm_depth_offset": 0.0,
+    "stiffness": 275.0,
+    "damping": 10.0,
+    "sync_history": true,
+    "approach_steps": 108,
+    "close_steps": 36,
+    "grip_settle_steps": 42,
+    "lift_steps": 60,
+    "accept_steps": 43,
+    "fruit_top": true,
+    "safe_ready": true,
+    "vertical_carton": true,
+    "physics_dt": 0.002,
+    "carry_solver": "soft"
+  },
+  "transport": {
+    "stride": 0.21,
+    "period": 0.56,
+    "dock_x": 0.25,
+    "dock_y": 0.0,
+    "crouch": 0.133,
+    "clearance": 0.028,
+    "style": "diagonal",
+    "tuck": 0.065,
+    "balanced_gait": true,
+    "lean": 0.13,
+    "torso_turn": 0.22,
+    "carton_insert": true
+  },
+  "grasp_reference": {
+    "position": [
+      0.002637254981151456,
+      0.010414468086019502,
+      0.17121497916420889
+    ],
+    "rotation": [
+      [
+        -0.11540633856302385,
+        0.9927343974561615,
+        -0.03405573559372099
+      ],
+      [
+        0.25063035958613294,
+        -0.00407374809520301,
+        -0.9680742881774018
+      ],
+      [
+        -0.9611793796546009,
+        -0.120257310313384,
+        -0.24833924265606525
+      ]
+    ],
+    "tick": 111
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "layout": {
+    "robot": {
+      "position": [
+        0.409,
+        2.3778000667572017,
+        0.0
+      ],
+      "quaternion": [
+        0.7071067811865476,
+        0.0,
+        0.0,
+        0.7071067811865475
+      ]
+    },
+    "fixture": null,
+    "objects": {
+      "target": {
+        "pose": {
+          "position": [
+            0.49,
+            2.825800066757202,
+            0.8544656170427799
+          ],
+          "quaternion": [
+            0.6946583704589973,
+            0.0,
+            0.0,
+            -0.7193398003386511
+          ]
+        },
+        "asset": {
+          "res_id": "graspnet1b",
+          "uid": "0"
+        }
+      },
+      "container": {
+        "pose": {
+          "position": [
+            -0.21,
+            -0.668,
+            0.4277000075101852
+          ],
+          "quaternion": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "asset": {
+          "res_id": "objects",
+          "uid": "0"
+        }
+      }
+    },
+    "initial_joints": {},
+    "horizon": 1750
+  },
+  "custom_objects": {
+    "target": {
+      "mass_kg": 0.31,
+      "colliders": [
+        "assets/food_canned_peach_a01/contact_00.obj"
+      ],
+      "stage": "assets/food_canned_peach_a01/food_canned_peach_a01/simready_usd/sm_food_canned_peach_a01_01.usd",
+      "visual_origin_m": [
+        0.0,
+        0.0005483292043209076,
+        0.050765618681907654
+      ],
+      "release_floor_m": null,
+      "rim_height_m": null,
+      "inner_half_xy_m": null,
+      "source": {
+        "uri": "dextrove://assets/2673722c-8b17-4dda-9cf1-5e42dc0c63a3/revisions/dc847279-47bf-45ed-938d-891c54c136c8#sha256:9bf4e1026015e1ef686efc4acaae2f2d61fc45732b4ccded9f900051ad088368",
+        "capabilities": [
+          "render"
+        ],
+        "name": "food_canned_peach_a01",
+        "size_m": [
+          0.07599897682666779,
+          0.0770956352353096,
+          0.10153123736381531
+        ],
+        "author": "NVIDIA",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "display_name": "food_canned_peach_a01"
+      }
+    },
+    "container": {
+      "mass_kg": 0.417,
+      "colliders": [
+        "assets/D00011/contact_00.obj",
+        "assets/D00011/contact_01.obj",
+        "assets/D00011/contact_02.obj",
+        "assets/D00011/contact_03.obj",
+        "assets/D00011/contact_04.obj"
+      ],
+      "stage": "assets/D00011/D00011/simready_usd/D00011.usd",
+      "visual_origin_m": [
+        0.00018650293350219727,
+        0.0013525038957595825,
+        0.0012246101396158338
+      ],
+      "release_floor_m": 0.084,
+      "rim_height_m": 0.12240600294899195,
+      "inner_half_xy_m": [
+        0.1411665027141571,
+        0.1411495004892349
+      ],
+      "source": {
+        "uri": "dextrove://assets/3b85f2d8-e74c-490b-bc9c-b908d6ec6629/revisions/6d7c2b3a-cdaa-402d-b7be-1bbf52801f30#sha256:b4324fa5f7001fcafdb32def4a4792f218d76011ec7e43b8a0a77c49d69279d9",
+        "capabilities": [
+          "render"
+        ],
+        "name": "D00011",
+        "size_m": [
+          0.3063330054283142,
+          0.30629900097846985,
+          0.12240600294899195
+        ],
+        "author": "Palatial Platforms",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "display_name": "Bamboo Steamer Board Wooden Container"
+      }
+    }
+  },
+  "pickup": {
+    "stance_x": 0.49,
+    "stance_y": 2.479,
+    "stance_yaw": 90.0,
+    "grip_yaw": 10,
+    "grip_height_offset": 0.011,
+    "palm_depth_offset": 0.0,
+    "stiffness": 275.0,
+    "damping": 10.0,
+    "sync_history": true,
+    "approach_steps": 108,
+    "close_steps": 36,
+    "grip_settle_steps": 42,
+    "lift_steps": 60,
+    "accept_steps": 43,
+    "fruit_top": true,
+    "safe_ready": true,
+    "vertical_carton": false,
+    "physics_dt": 0.002,
+    "carry_solver": "h1"
+  },
+  "transport": {
+    "stride": 0.19,
+    "period": 0.59,
+    "dock_x": 0.24,
+    "dock_y": 0.0,
+    "crouch": 0.1,
+    "clearance": 0.039,
+    "style": "lane",
+    "tuck": 0.0,
+    "balanced_gait": true,
+    "lean": 0.0,
+    "torso_turn": 0.0,
+    "carton_insert": false
+  },
+  "grasp_reference": {
+    "position": [
+      0.0076332074562949345,
+      0.02435172267334985,
+      0.1210277511022797
+    ],
+    "rotation": [
+      [
+        -0.040617690504439564,
+        0.9983485702472236,
+        0.0406243215747722
+      ],
+      [
+        -0.3419426771149095,
+        0.02431397114476533,
+        -0.9394062147839244
+      ],
+      [
+        -0.9388425899934316,
+        -0.05204770016529509,
+        0.3403904054492858
+      ]
+    ],
+    "tick": 69
+  }
+}
