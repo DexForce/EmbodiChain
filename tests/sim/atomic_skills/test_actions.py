@@ -5424,6 +5424,25 @@ def test_pick_downstream_screen_retries_from_neighbouring_seeds(screen: bool) ->
         torch.testing.assert_close(calls[7].args[1], target_qpos)
 
 
+def test_place_approach_clearance_matches_the_approach_height() -> None:
+    """A pickup screens the raised pose that Place actually approaches from."""
+    assert PlaceOptions(lift_height=0.1).approach_clearance == pytest.approx(0.1)
+    assert PlaceOptions(
+        lift_height=0.1, approach_lift_height=0.25
+    ).approach_clearance == pytest.approx(0.25)
+    assert (
+        PlaceOptions(lift_height=0.1, approach_lift_height=0.0).approach_clearance
+        == 0.0
+    )
+    # A capped approach depends on the release pose itself.
+    assert (
+        PlaceOptions(
+            lift_height=0.1, approach_lift_height=0.25, max_approach_retract_z=1.0
+        ).approach_clearance
+        == 0.0
+    )
+
+
 def test_pick_resolves_late_bound_scene_grasp_and_declares_dependency() -> None:
     generator = _motion_generator()
     target_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)

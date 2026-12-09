@@ -1673,7 +1673,7 @@ class CuroboPlanner(BasePlanner):
             None if tcp is None else tcp.tolist(),
         )
         cached = self._backend_cache.get(key)
-        passive_locks = self._observed_passive_locks()
+        passive_locks = self._observed_passive_locks(control_part)
         if cached is not None:
             gravity = self._timeopt_gravity(cached) if self.cfg.enable_timeopt else None
             if (
@@ -2034,27 +2034,45 @@ class CuroboPlanner(BasePlanner):
                 } or None
         return config
 
-    def _observed_passive_locks(self) -> dict[str, float] | None:
-        """Return observed positions of every robot joint for self-collision.
+    def _observed_passive_locks(self, control_part: str) -> dict[str, float] | None:
+        """Return observed robot joint positions for self-collision locks.
+
+        Self-collision pins the joints outside ``control_part`` where they are
+        observed, so only those joints must agree across environment rows. The
+        planned joints keep one start state per row.
+
+        Args:
+            control_part: Control part whose backend is built or reused.
 
         Returns:
-            Joint positions keyed by name, or ``None`` when self-collision is
-            off or an observed query snapshot owns the joint locks.
+            Joint positions of the first environment row keyed by name, or
+            ``None`` when self-collision is off or an observed query snapshot
+            owns the joint locks.
 
         Raises:
-            ValueError: Environment rows disagree by more than the lock
-                tolerance; one cuRobo model cannot represent them.
+            ValueError: Environment rows disagree on a joint outside
+                ``control_part`` by more than the lock tolerance; one cuRobo
+                model cannot represent them.
         """
         if not getattr(self.cfg, "self_collision", False):
             return None
         if getattr(self, "_query_snapshot", None) is not None:
             return None
         qpos = self.robot.get_qpos().detach().cpu()
+        planned = set(self._resolve_sim_joint_names(control_part))
+        locked = [
+            index
+            for index, name in enumerate(self.robot.joint_names)
+            if name not in planned
+        ]
         tolerance = float(self.cfg.self_collision_lock_tolerance)
-        if bool((qpos - qpos[:1]).abs().max() > tolerance):
+        if locked and bool(
+            (qpos[:, locked] - qpos[:1, locked]).abs().max() > tolerance
+        ):
             raise ValueError(
-                "cuRobo self-collision requires the joints of all environment "
-                "rows to agree within self_collision_lock_tolerance."
+                "cuRobo self-collision requires the joints outside the planned "
+                "control part to agree across environment rows within "
+                "self_collision_lock_tolerance."
             )
         return dict(zip(self.robot.joint_names, qpos[0].tolist(), strict=True))
 

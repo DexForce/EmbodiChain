@@ -1292,6 +1292,7 @@ def test_self_collision_checks_with_passive_joints_locked_where_observed(monkeyp
     planner = _self_collision_planner(monkeypatch, create_kwargs, cost_manager)
     planner.robot = SimpleNamespace(
         joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
         get_qpos=lambda: torch.tensor([[0.1, 0.7]]),
     )
 
@@ -1306,7 +1307,7 @@ def test_self_collision_checks_with_passive_joints_locked_where_observed(monkeyp
         scene_model=None,
         use_cuda_graph=False,
         planning_mode=MoveType.EEF_MOVE,
-        passive_locks=planner._observed_passive_locks(),
+        passive_locks=planner._observed_passive_locks("arm"),
     )
 
     assert create_kwargs["self_collision_check"] is True
@@ -1329,11 +1330,27 @@ def test_self_collision_rejects_rows_with_different_passive_joints(monkeypatch):
     planner = _self_collision_planner(monkeypatch, {}, SimpleNamespace())
     planner.robot = SimpleNamespace(
         joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
         get_qpos=lambda: torch.tensor([[0.1, 0.7], [0.1, 0.9]]),
     )
 
     with pytest.raises(ValueError, match="self_collision_lock_tolerance"):
-        planner._observed_passive_locks()
+        planner._observed_passive_locks("arm")
+
+
+def test_self_collision_accepts_rows_that_differ_only_in_planned_joints(monkeypatch):
+    planner = _self_collision_planner(monkeypatch, {}, SimpleNamespace())
+    planner.robot = SimpleNamespace(
+        joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
+        get_qpos=lambda: torch.tensor([[0.1, 0.7], [0.9, 0.7]]),
+    )
+
+    # Each row plans the arm from its own start; only the locked joint agrees.
+    assert planner._observed_passive_locks("arm") == {
+        "joint": pytest.approx(0.1),
+        "other": pytest.approx(0.7),
+    }
 
 
 def test_self_collision_ignore_keeps_sampled_pairs_checked(monkeypatch):

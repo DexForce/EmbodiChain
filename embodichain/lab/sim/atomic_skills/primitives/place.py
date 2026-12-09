@@ -180,10 +180,18 @@ class PlaceOptions(SkillOptions):
     def approach_clearance(self) -> float:
         """World-z distance (m) of the approach pose above the release pose.
 
-        Zero when ``max_approach_retract_z`` caps the approach, because the
-        capped height then depends on the release pose itself.
+        This is ``approach_lift_height`` when set and ``lift_height``
+        otherwise, the height :class:`Place` approaches from. Zero when
+        ``max_approach_retract_z`` caps the approach, because the capped
+        height then depends on the release pose itself.
         """
-        return 0.0 if self.max_approach_retract_z is not None else self.lift_height
+        if self.max_approach_retract_z is not None:
+            return 0.0
+        return (
+            self.lift_height
+            if self.approach_lift_height is None
+            else self.approach_lift_height
+        )
 
     def __post_init__(self) -> None:
         if (
