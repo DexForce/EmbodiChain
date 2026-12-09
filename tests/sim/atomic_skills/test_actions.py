@@ -8126,6 +8126,49 @@ def test_press_plans_close_approach_press_and_retract(
     assert torch.allclose(planned_targets[-1][:, :3, 3], expected_approach)
 
 
+def test_press_goes_as_deep_as_the_part_gives_way() -> None:
+    """A part's own stroke replaces the options' press distance."""
+    with pytest.raises(ValueError, match="press_distance"):
+        PressAffordance(press_distance=0.0)
+    affordance = PressAffordance(
+        press_axis=torch.tensor([1.0, 0.0, 0.0]),
+        press_position=(0.0, 0.0, 0.0),
+        press_distance=0.008,
+    )
+    generator = _motion_generator()
+    action = _bind_action(generator, Press())
+    options = PressOptions(hand_interp_steps=3, press_distance=0.02)
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="press",
+            goal=PressGoal(
+                ObjectSemantics(
+                    affordance=affordance,
+                    geometry={},
+                    label="button",
+                    entity_id="button",
+                ),
+                torch.eye(4),
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=24),
+            skill_options=options,
+        ),
+        _context(),
+    )
+
+    assert plan.plan_success.tolist() == [True, True]
+    contact_pose = affordance.get_press_pose(torch.eye(4).repeat(NUM_ENVS, 1, 1))
+    motion_lengths = Press._motion_segment_lengths(24, options.hand_interp_steps)
+    press_stop = motion_lengths[1] + motion_lengths[2] - 1
+    assert torch.allclose(
+        _cartesian_targets(generator)[press_stop - 1][:, :3, 3],
+        contact_pose[:, :3, 3] + contact_pose[:, :3, 2] * 0.008,
+    )
+
+
 def test_press_motion_gen_rejects_uncertified_contact_path() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, Press())

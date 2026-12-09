@@ -931,7 +931,9 @@ right-handed orthonormal rotation even for vertical or oblique press axes.
 
 `PressOptions` controls hand-close interpolation, approach distance,
 press distance, and an optional target-local `press_position`. An options-level
-position overrides the affordance's resolved surface point. The bound
+position overrides the affordance's resolved surface point. A part whose travel
+is known carries it as `PressAffordance.press_distance`, which replaces the
+options' press distance for that part. The bound
 `primary.grasp` endpoint must provide `grasp`; both endpoints come from the
 generic `SkillBinding`, and the action keeps the gripper closed for all arm
 motion segments. Applications that require force/contact confirmation must

@@ -150,7 +150,10 @@ class PressOptions(SkillOptions):
     """Distance from the press position opposite the press direction."""
 
     press_distance: float = 0.05
-    """Distance traveled into the target along its press axis."""
+    """Distance traveled into the target along its press axis.
+
+    A press affordance that carries its own ``press_distance`` replaces it.
+    """
 
     press_position: tuple[float, float, float] | None = None
     """Optional local-frame position overriding the affordance press position."""
@@ -208,6 +211,7 @@ class _RolledPressAffordance(PressAffordance):
             custom_config=deepcopy(source.custom_config),
             press_axis=source.press_axis,
             press_position=source.press_position,
+            press_distance=source.press_distance,
         )
         self._roll = roll
 
@@ -455,9 +459,15 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
             contact_xpos,
             -contact_xpos[:, :3, 2] * options.approach_distance,
         )
+        # A part whose travel is known is pressed by its own stroke.
+        press_distance = (
+            options.press_distance
+            if affordance.press_distance is None
+            else affordance.press_distance
+        )
         pressed_xpos = translate_pose_world(
             contact_xpos,
-            contact_xpos[:, :3, 2] * options.press_distance,
+            contact_xpos[:, :3, 2] * press_distance,
         )
         n_approach, n_contact, n_press, n_retract = self._motion_segment_lengths(
             request.motion_policy.sample_count,
