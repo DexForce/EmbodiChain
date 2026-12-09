@@ -1,0 +1,76 @@
+integration_id: robotwin_scan_object_v1
+program_id: robotwin_scan_object
+requires:
+  scene_contract: robotwin_scan_object
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_scan_object
+  registry_id: robotwin_scan_object
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: yellow_box
+    simulation_uid: obj_112_tea_box
+    dynamics: dynamic
+    semantic_type: box
+    affordances:
+    - entity_id: yellow_box_grasp
+      kind: antipodal_grasp
+  - entity_id: barcode_scanner
+    simulation_uid: obj_024_scanner
+    dynamics: dynamic
+    semantic_type: scanner
+    affordances:
+    - entity_id: barcode_scanner_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      prefer_least_joint_motion: true
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  settle_presets:
+    held_still:
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.2
+      min_steps: 2
+      max_steps: 60
+      check_interval_steps: 1
+      required_stable_checks: 3
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: yellow_box
+      target_id: yellow_box_initial_pose
+      pose:
+        kind: pose
+        position: [-0.191296, -0.007519, 0.900674]
+        quaternion_xyzw: [0.508603, 0.491237, 0.491203, 0.508653]
+    - object_id: barcode_scanner
+      target_id: yellow_box
+      pose:
+        kind: scene_entity
+        entity_id: yellow_box
+        relative_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.046445, 0.0, 0.0, 1.0, -0.091924, 0.0, 0.0, 0.0, 1.0]
+        world_orientation: [0.0, 0.783011, -0.622008, -1.0, 0.0, 0.0, 0.0, 0.622008, 0.783011]

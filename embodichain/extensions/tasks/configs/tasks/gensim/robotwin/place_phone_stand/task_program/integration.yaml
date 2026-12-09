@@ -1,0 +1,57 @@
+integration_id: robotwin_place_phone_stand_v1
+program_id: robotwin_place_phone_stand
+requires:
+  scene_contract: robotwin_place_phone_stand
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_phone_stand
+  registry_id: robotwin_place_phone_stand
+  rigid_objects:
+  - entity_id: work_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: phone_stand
+    simulation_uid: obj_078_phonestand
+    dynamics: static
+    semantic_type: phone_stand
+    affordances:
+    - entity_id: phone_stand_face
+      kind: support_surface
+      native_name: phone_stand_face
+      is_default: true
+      object_target_pose: [-0.000388, 0.00892, 0.99996, 0.00014, -0.886668, -0.462392, 0.00378, 0.153505, 0.462407,
+        -0.886631, 0.008088, 0.015692, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: phone
+    simulation_uid: obj_077_phone
+    dynamics: dynamic
+    semantic_type: phone
+    affordances:
+    - entity_id: phone_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      fixed_object_to_eef:
+        position: [0.0, -0.001, 0.0]
+        rotation_matrix: [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

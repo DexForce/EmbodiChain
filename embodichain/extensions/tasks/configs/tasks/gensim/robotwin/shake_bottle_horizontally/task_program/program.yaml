@@ -1,0 +1,35 @@
+program_id: robotwin_shake_bottle_horizontally
+instruction: There is a dark red bottle with an orange label and a grey cap lying on its side on the table to the
+  left of the middle, with its cap pointing away from the robot and its base toward the robot. Use the left arm
+  only. Pick up the bottle and lift it 10 cm above the table, keeping it horizontal and shaking it from side to
+  side several times while it is lifted. Keep holding the bottle lifted at the end; do not release it.
+targets:
+  bottle_held:
+    kind: pose
+    position: [-0.111284, -0.102404, 0.8789]
+    quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+program:
+- segment: pick_bottle
+  steps:
+    pick:
+      object: bottle_1
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: bottle_1
+      minimum_lift: 0.03
+- segment: shake_sideways_and_hold
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: lift_pose_10cm
+        object: bottle_1
+      resources:
+        primary: left
+  validators:
+  - object_near_target:
+      object: bottle_1
+      target: bottle_held
+      position_tolerance: 0.03

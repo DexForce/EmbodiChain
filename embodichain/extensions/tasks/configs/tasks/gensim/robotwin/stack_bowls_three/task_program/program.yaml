@@ -1,0 +1,95 @@
+program_id: robotwin_stack_bowls_three
+instruction: 'There are three blue bowls on the table: one on the left side, and two on the right side, one closer
+  to the robot and one farther away. First, use the right arm to pick up the closer right bowl and place it on the
+  middle of the table. Next, use the left arm to pick up the left bowl and place it inside the first bowl. Finally,
+  use the right arm to pick up the farther right bowl and place it inside the second bowl. Release each bowl after
+  placing it, so that the three bowls form one stack with all openings facing up.'
+targets: {}
+program:
+- segment: pick_closer_right_bowl
+  steps:
+    pick:
+      object: bowl_closer_right
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: bowl_closer_right
+      minimum_lift: 0.03
+- segment: place_bowl_in_middle
+  steps:
+  - place:
+      object: bowl_closer_right
+      'on': on__table_middle_location
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  validators:
+  - object_relative_position:
+      object: bowl_closer_right
+      reference: table
+      position_offset: [0.0, -0.15, 0.025]
+      position_tolerance: [0.03, 0.03, 0.02]
+- segment: pick_left_bowl
+  steps:
+    pick:
+      object: bowl_left
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: bowl_left
+      minimum_lift: 0.03
+- segment: place_left_bowl_inside_first
+  steps:
+  - place:
+      object: bowl_left
+      inside: inside__bowl_closer_right
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  validators:
+  - object_relative_position:
+      object: bowl_left
+      reference: bowl_closer_right
+      position_offset: [0.0, 0.0, 0.02]
+      position_tolerance: [0.03, 0.03, 0.03]
+- segment: pick_farther_right_bowl
+  steps:
+    pick:
+      object: bowl_farther_right
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: bowl_farther_right
+      minimum_lift: 0.03
+- segment: place_farther_bowl_inside_second
+  steps:
+  - place:
+      object: bowl_farther_right
+      inside: inside__bowl_left
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: bowl_farther_right
+  validators:
+  - object_relative_position:
+      object: bowl_farther_right
+      reference: bowl_left
+      position_offset: [0.0, 0.0, 0.02]
+      position_tolerance: [0.03, 0.03, 0.03]
