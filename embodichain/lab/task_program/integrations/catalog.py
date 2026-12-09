@@ -334,9 +334,6 @@ def _canonical_value(value: object) -> object:
         from embodichain.lab.sim.atomic_skills.primitives.coordinated_pickment import (
             CoordinatedPickmentOptions,
         )
-        from embodichain.lab.sim.atomic_skills.primitives.open_door import (
-            OpenDoorOptions,
-        )
         from embodichain.lab.sim.atomic_skills.policies import MotionPolicy
 
         inactive_additions = (
@@ -345,7 +342,6 @@ def _canonical_value(value: object) -> object:
             (PickUpOptions, "handover_exchange", None),
             (CoordinatedPickmentOptions, "release_clearance", None),
             (CoordinatedPickmentOptions, "partition_order", "preferred"),
-            (OpenDoorOptions, "grasp_variant", "original"),
             (HandOverOptions, "screen_downstream_targets", False),
             (PlaceOptions, "approach_waypoint_spacing", None),
             (HandOverOptions, "downstream_object_target_poses", ()),

@@ -1451,3 +1451,55 @@ def test_env_spec_derives_registration_and_injects_runtime_factory() -> None:
                 registration
             ),
         )
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "inactive"),
+    [
+        (
+            "embodichain.lab.sim.atomic_skills.primitives.pick_up",
+            "PickUpOptions",
+            {
+                "approach_waypoint_spacing",
+                "release_clearance",
+                "handover_exchange",
+                "least_motion_tolerance",
+                "least_motion_through_transport",
+            },
+        ),
+        (
+            "embodichain.lab.sim.atomic_skills.primitives.place",
+            "PlaceOptions",
+            {"approach_waypoint_spacing"},
+        ),
+        (
+            "embodichain.lab.sim.atomic_skills.primitives.hand_over",
+            "HandOverOptions",
+            {"screen_downstream_targets", "downstream_object_target_poses"},
+        ),
+        (
+            "embodichain.lab.sim.atomic_skills.primitives.coordinated_pickment",
+            "CoordinatedPickmentOptions",
+            {"release_clearance", "partition_order"},
+        ),
+        (
+            "embodichain.lab.sim.atomic_skills.primitives.open_door",
+            "OpenDoorOptions",
+            set(),
+        ),
+        (
+            "embodichain.lab.sim.atomic_skills.policies",
+            "MotionPolicy",
+            {"exclude_touched_obstacles", "dynamic_obstacle_fallback"},
+        ),
+    ],
+)
+def test_inactive_option_additions_stay_out_of_fingerprints(
+    module: str, name: str, inactive: set[str]
+) -> None:
+    from importlib import import_module
+
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    fields = _canonical_value(getattr(import_module(module), name)())["fields"]
+    assert not inactive & set(fields)
