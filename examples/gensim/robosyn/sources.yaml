@@ -29,6 +29,12 @@ archives:
     path: gen_sim_assets/robosyn/franka/handle_basket.zip
     sha256: 87be0d1cef58d992afbf2d87a3a2d5bb7d6a699ee9dfd86ba7ca5abbc1f51009
     source_root: handle_basket-generated-terminal
+  task02_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/handle_basket.zip
+    sha256: bdfdee2a73a327ee5d3e872649597d19c9e90f2ef1a6a72d81887cde74c4708e
+    source_root: handle_basket-generated-tianji-marvin
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

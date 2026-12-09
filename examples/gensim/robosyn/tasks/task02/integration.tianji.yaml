@@ -1,0 +1,249 @@
+integration_id: robosyn_handle_basket_tianji
+program_id: robosyn_handle_basket
+requires:
+  scene_contract: robosyn_handle_basket_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_handle_basket_scene
+  registry_id: robosyn_handle_basket_registry
+  rigid_objects:
+  - entity_id: milk_carton
+    simulation_uid: milk
+    dynamics: dynamic
+    affordances:
+    - entity_id: carton_grasp
+      kind: antipodal_grasp
+  - entity_id: basket
+    simulation_uid: basket
+    dynamics: dynamic
+    affordances:
+    - entity_id: basket_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__basket__milk_carton
+      kind: container
+      native_name: interior
+      object_target_pose:
+        position:
+        - 0.0
+        - 0.023000000000000007
+        - -0.023999999999999994
+        rotation_matrix:
+        - - 0.939810251064213
+          - 0.004136521600403842
+          - -0.34167171217152736
+        - - 0.0011852558863004825
+          - 0.9998812547160935
+          - 0.015365421071390314
+        - - 0.3416946962079799
+          - -0.014845624076413808
+          - 0.9396936511169601
+      is_default: true
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_rotation_threshold: 0.28
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_rotation_threshold: 0.35
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.035
+      lift_height: 0.04
+      hand_interp_steps: 12
+      grasp_settle_steps: 5
+      grasp_commit_fraction: 0.84
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+        position:
+        - -0.04124299211911778
+        - 0.2899112366912685
+        - 0.041
+        rotation_matrix:
+        - - 0.0
+          - -0.90630778703665
+          - 0.42261826174069944
+        - - 0.0
+          - -0.42261826174069944
+          - -0.90630778703665
+        - - 1.0
+          - 0.0
+          - 0.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      lift_height: 0.08
+      approach_lift_height: 0.068
+      cartesian_approach: true
+      cartesian_waypoint_count: 6
+      release_settle_steps: 6
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: basket
+      target_id: basket_carry_target
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.09499999999999997
+          - 0.07100000000000002
+          - 0.12299999999999989
+          rotation_matrix:
+          - - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 2.220446049250313e-16
+            - -1.0
+          - - 0.0
+            - 1.0
+            - 2.220446049250313e-16
+      waypoints:
+      - kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.09499999999999997
+          - -0.13
+          - 0.12299999999999989
+          rotation_matrix:
+          - - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 2.220446049250313e-16
+            - -1.0
+          - - 0.0
+            - 1.0
+            - 2.220446049250313e-16
+      preserve_current_object_orientation: false
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: carton_pregrasp
+      poses:
+      - - 0.9999930776910659
+        - 0.0011545814687749937
+        - -0.003537161514771018
+        - 0.610435014576482
+        - -9.901762254092838e-06
+        - -0.9498088412320164
+        - -0.3128308888512275
+        - 0.26429740564328363
+        - -0.0037208160267231823
+        - 0.3128287583633031
+        - -0.9498022549293978
+        - 1.0243606288895155
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: carton_reach
+      poses:
+      - - 0.9999930776910659
+        - 0.0011545814687749937
+        - -0.003537161514771018
+        - 0.6102935281158911
+        - -9.901762254092838e-06
+        - -0.9498088412320164
+        - -0.3128308888512275
+        - 0.25178417008923454
+        - -0.0037208160267231823
+        - 0.3128287583633031
+        - -0.9498022549293978
+        - 0.9863685386923395
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9999930776910659
+        - 0.0011545814687749937
+        - -0.003537161514771018
+        - 0.6101520416553002
+        - -9.901762254092838e-06
+        - -0.9498088412320164
+        - -0.3128308888512275
+        - 0.23927093453518541
+        - -0.0037208160267231823
+        - 0.3128287583633031
+        - -0.9498022549293978
+        - 0.9483764484951637
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: carton_withdraw
+      poses:
+      - - 0.9388085699203462
+        - -0.3377310007524277
+        - -0.0676477385778538
+        - 0.630075056170577
+        - -0.3415962259820349
+        - -0.8877435347037981
+        - -0.3085826494922516
+        - -0.085787773956677
+        - 0.04416407694613004
+        - 0.31280821169683354
+        - -0.9487890082759648
+        - 1.020409449588194
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9388085699203462
+        - -0.3377310007524277
+        - -0.0676477385778538
+        - 0.630075056170577
+        - -0.3415962259820349
+        - -0.8877435347037981
+        - -0.3085826494922516
+        - -0.085787773956677
+        - 0.04416407694613004
+        - 0.31280821169683354
+        - -0.9487890082759648
+        - 1.0654094495881938
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    carton_settled:
+      min_steps: 7
+      max_steps: 40
+      check_interval_steps: 2
+      required_stable_checks: 3
+    basket_still:
+      min_steps: 55
+      max_steps: 160
+      check_interval_steps: 1
+      required_stable_checks: 4
+      measurement: pose_delta
+      # The live render run measured about 1.05 mm/control of grasp jitter.
+      # Keep the 55-control hold and independent loaded geometry/return checks.
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
