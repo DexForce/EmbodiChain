@@ -54,6 +54,7 @@ from embodichain.utils.math import (
 )
 
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
+    hand_motion_steps,
     arm_qpos_from_state,
     plan_named_arm_trajectory,
     require_shared_task_state_key,
@@ -901,6 +902,19 @@ class PickUp(
             num_envs=context.batch_size,
             device=self.device,
             dtype=context.robot.qpos.dtype,
+        )
+        # A hand slower than the requested close keeps moving into the lift.
+        options = replace(
+            options,
+            hand_interp_steps=hand_motion_steps(
+                self.robot,
+                end_effector.joint_ids,
+                hand_open_qpos,
+                hand_grasp_qpos,
+                options.hand_interp_steps,
+                context.control_dt,
+                sample_count=request.motion_policy.sample_count,
+            ),
         )
         state = context
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))

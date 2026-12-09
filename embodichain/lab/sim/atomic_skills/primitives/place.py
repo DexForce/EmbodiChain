@@ -35,6 +35,7 @@ import torch
 from embodichain.utils.math import quat_error_magnitude, quat_from_matrix
 
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
+    hand_motion_steps,
     arm_qpos_from_state,
     plan_named_arm_trajectory,
     require_shared_task_state_key,
@@ -353,7 +354,17 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             )
         n_down, n_open, n_back = split_three_segments(
             request.motion_policy.sample_count,
-            options.hand_interp_steps,
+            # A hand slower than the requested opening is still closing on
+            # the object when the release check starts.
+            hand_motion_steps(
+                self.robot,
+                hand_joint_ids,
+                start_hand_qpos,
+                hand_open_qpos,
+                options.hand_interp_steps,
+                context.control_dt,
+                sample_count=request.motion_policy.sample_count,
+            ),
             first_segment_name="approach",
             third_segment_name="back",
         )

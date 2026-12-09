@@ -122,6 +122,10 @@ class OpenDoorGoal(ObjectSkillGoal):
             object.__setattr__(self, "open_fraction", float(self.open_fraction))
 
 
+# How far past a joint limit a resting hinge may read (rad).
+_LIMIT_OVERSHOOT_RAD = 0.02
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class OpenDoorOptions(SkillOptions):
     """Per-invocation approach, interpolation, release, and retract behavior."""
@@ -740,12 +744,17 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         fraction_valid = (
             torch.isfinite(fractions) & (fractions >= 0.0) & (fractions <= 1.0)
         )
+        # A simulated hinge rests slightly past a limit under load, such as a
+        # lid pressed onto its closed stop by gravity. Such a reading is the
+        # limit itself, not an invalid observation.
+        overshoot = max(tolerance, _LIMIT_OVERSHOOT_RAD)
         position_valid = (
             observation_valid
             & torch.isfinite(position)
-            & (position >= lower - tolerance)
-            & (position <= upper + tolerance)
+            & (position >= lower - overshoot)
+            & (position <= upper + overshoot)
         )
+        position = position.clamp(lower, upper)
         rotation = target_position - position
         directed_rotation = rotation * opening_direction
         forward_or_reached = directed_rotation >= -tolerance

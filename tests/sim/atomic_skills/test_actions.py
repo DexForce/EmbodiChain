@@ -7235,6 +7235,25 @@ def test_open_door_uses_affordance_owned_negative_opening_direction() -> None:
     assert valid.tolist() == [True, True]
 
 
+def test_open_door_reads_a_hinge_resting_just_past_its_limit_as_the_limit() -> None:
+    action = _bind_action(_motion_generator(), OpenDoor())
+    # A lid pressed onto its closed stop reads 0.008 rad below the lower
+    # limit in one row; the other is far outside the joint range.
+    rotation, active, _, valid = action._resolve_hinge_rotation(
+        1.0,
+        torch.tensor([[-0.168], [-0.5]]),
+        None,
+        (-0.16, 2.1),
+        1,
+        _context(),
+        tolerance=1.0e-4,
+    )
+
+    assert valid.tolist() == [True, False]
+    assert active.tolist() == [True, False]
+    assert rotation[0].item() == pytest.approx(2.26)
+
+
 def test_open_door_holds_failed_grasp_environment() -> None:
     semantics = ObjectSemantics(
         affordance=_door_affordance(),
@@ -12391,3 +12410,32 @@ def test_handover_retries_certified_sides_after_interior_path_failure(
     assert _joint_trajectory(plan).positions[
         0, plan.segment(approach).stop - 1, 0
     ] == pytest.approx(initial_approach["left_arm"])
+
+
+def test_hand_motion_steps_follow_the_hand_velocity_limit() -> None:
+    from embodichain.lab.sim.atomic_skills.primitives._helpers import hand_motion_steps
+
+    robot = Mock()
+    open_qpos = torch.full((NUM_ENVS, 2), 0.044)
+    closed_qpos = torch.zeros(NUM_ENVS, 2)
+
+    def steps(limit: float, requested: int = 5, sample_count: int = 140) -> int:
+        robot.get_qvel_limits.return_value = torch.full((NUM_ENVS + 1, 2), limit)
+        return hand_motion_steps(
+            robot,
+            [6, 7],
+            open_qpos,
+            closed_qpos,
+            requested,
+            0.04,
+            sample_count=sample_count,
+        )
+
+    # 44 mm at 0.1 m/s takes 11 control steps of 0.04 s.
+    assert steps(0.1) == 12
+    # A hand that is fast enough, or unlimited, keeps the requested count.
+    assert steps(1.0) == 5
+    assert steps(float("inf")) == 5
+    assert steps(0.1, requested=20) == 20
+    # The hand phase takes at most a quarter of the sample budget.
+    assert steps(0.01, sample_count=40) == 10
