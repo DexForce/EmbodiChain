@@ -93,6 +93,12 @@ archives:
     path: gen_sim_assets/robosyn/franka/item_assembly.zip
     sha256: 17bd8181f38f6dfcda4bf21ddc77bc393cb058fa6e0419d2ff9322ab1490a0dd
     source_root: item_assembly-generated-terminal
+  task08_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/item_assembly.zip
+    sha256: fd0ba6c55ce2a815f9f788a8af7b8bd88f7b5e56d89fc745f4fdbc7188a30ffb
+    source_root: item_assembly-generated-tianji-marvin
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1

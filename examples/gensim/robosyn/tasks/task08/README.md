@@ -16,16 +16,17 @@ option, rather than modifying the shared robot preset or skill.
 | Embodiment | Segments | Simulation seconds | Final insertion (mm) | Final radial error (mm) | Axis angle (deg) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Franka native / live recording | 8/8 | 21.32 / 21.32 | 9.16 / 9.16 | 2.40 / 2.40 | 1.79 / 1.79 |
+| Tianji native / live recording | 8/8 | 26.08 / 26.08 | 10.70 / 11.00 | 2.51 / 2.29 | 0.91 / 1.76 |
 
-Both runs passed all three YAML final conditions. The measured connector
+All runs passed all three YAML final conditions. The measured connector
 poses also satisfied the archived 6.0--14.2 mm insertion window, radial
 error below 2.87 mm, and axis angle at most 7 degrees at the docking boundary and
 throughout the return following release. Both connectors were lifted at
-least 60 mm and their final mesh bottoms were within 0.3 mm of the table.
+least 60 mm and their final mesh bottoms were within 0.4 mm of the table.
 There was no measured drift during the returns. These are pose and input
 geometry witnesses, not the original native-substep contact, bore-cooking
-or control-budget qualification. The 534-frame live recording was decoded
-and visually checked at 25 Hz (21.36 s).
+or control-budget qualification. The Franka (534 frames, 21.36 s) and Tianji
+(653 frames, 26.12 s) live recordings were decoded and visually checked at 25 Hz.
 
 Use the [suite instructions](../../README.md) with `task=8`,
 `name=item_assembly`. The recording used eye `[1.03, 0.07, 1.64]`, target
