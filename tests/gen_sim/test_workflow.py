@@ -2361,7 +2361,7 @@ def test_freed_arm_parks_before_the_other_arm_acts() -> None:
         "task_groups": [{"id": "step", "node_ids": ["pick_green", "place_green"]}],
     }
 
-    parks = _insert_idle_arm_parks(graph, semantic_planning_catalog()["calls"])
+    parks = _insert_idle_arm_parks(graph, semantic_planning_catalog()["calls"], {})
 
     # Only the left arm freed by its placement parks; holding arms never do.
     assert [park["call"]["resources"] for park in parks] == [{"primary": "left"}]
@@ -2374,6 +2374,68 @@ def test_freed_arm_parks_before_the_other_arm_acts() -> None:
     ]
     assert graph["nodes"][3]["depends_on"] == ["place_green", "place_green__park"]
     assert graph["task_groups"][0]["node_ids"][-1] == "place_green__park"
+
+
+def test_freed_default_arm_parks_before_the_other_arm_acts() -> None:
+    """A call bound to no arm runs with its skill's default arm."""
+    from embodichain.gen_sim._run_binding import _insert_idle_arm_parks
+    from embodichain.lab.task_program.language.semantic_contracts import (
+        semantic_planning_catalog,
+    )
+
+    catalog = semantic_planning_catalog()["calls"]
+    defaults = {
+        catalog["pick"]["skill"]: {"primary": "left"},
+        catalog["place"]["skill"]: {"primary": "left"},
+    }
+    graph = {
+        "nodes": [
+            dict(id="pick_green", call=dict(kind="pick", object="cube")),
+            dict(
+                id="place_green",
+                call=dict(kind="place", object="cube", on="pad"),
+                depends_on=["pick_green"],
+            ),
+            dict(
+                id="pick_red",
+                call=dict(kind="pick", object="cube", resources={"primary": "right"}),
+                depends_on=["place_green"],
+            ),
+            dict(
+                id="place_red",
+                call=dict(
+                    kind="place",
+                    object="cube",
+                    on="pad",
+                    resources={"primary": "right"},
+                ),
+                depends_on=["pick_red"],
+            ),
+            dict(
+                id="pick_blue",
+                call=dict(kind="pick", object="cube"),
+                depends_on=["place_red"],
+            ),
+        ],
+    }
+
+    parks = _insert_idle_arm_parks(graph, catalog, defaults)
+
+    # The default left arm parks before the right arm acts, and the right arm
+    # parks before the default left arm acts again.
+    assert [park["call"]["resources"] for park in parks] == [
+        {"primary": "left"},
+        {"primary": "right"},
+    ]
+    assert [item["id"] for item in graph["nodes"]] == [
+        "pick_green",
+        "place_green",
+        "place_green__park",
+        "pick_red",
+        "place_red",
+        "place_red__park",
+        "pick_blue",
+    ]
 
 
 @pytest.mark.parametrize("park_idle_arms", [False, True])

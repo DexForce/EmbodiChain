@@ -762,7 +762,9 @@ def _with_automatic_lowerers(
 
 
 def _insert_idle_arm_parks(
-    graph: dict[str, Any], catalog: dict[str, Any]
+    graph: dict[str, Any],
+    catalog: dict[str, Any],
+    defaults: dict[str, dict[str, str]],
 ) -> list[dict[str, Any]]:
     """Park an arm that a call leaves free before another arm acts next.
 
@@ -774,11 +776,18 @@ def _insert_idle_arm_parks(
     Args:
         graph: Semantic task graph with bound resources; modified in place.
         catalog: Semantic planning call catalog.
+        defaults: Profile resource defaults by skill. A call bound to no arm
+            runs with its skill's default, so that default is its arm here.
 
     Returns:
         The inserted park nodes, in graph order.
     """
     freed_slot = {"release": "primary", "transfer": "source"}
+
+    def arms(call: dict[str, Any]) -> dict[str, str]:
+        cid = call["call_id"] if call["kind"] == "registered" else call["kind"]
+        return call.get("resources") or defaults.get(catalog[cid]["skill"], {})
+
     nodes = graph["nodes"]
     parks = []
     index = 0
@@ -786,8 +795,8 @@ def _insert_idle_arm_parks(
         node, following = nodes[index], nodes[index + 1]
         call = node["call"]
         cid = call["call_id"] if call["kind"] == "registered" else call["kind"]
-        arm = call.get("resources", {}).get(freed_slot.get(catalog[cid]["effect"]))
-        next_arms = set(following["call"].get("resources", {}).values())
+        arm = arms(call).get(freed_slot.get(catalog[cid]["effect"]))
+        next_arms = set(arms(following["call"]).values())
         if arm is None or not next_arms or arm in next_arms:
             index += 1
             continue
@@ -1466,7 +1475,7 @@ def _bind_deployment(
             )
         )
     parks = (
-        _insert_idle_arm_parks(graph, catalog)
+        _insert_idle_arm_parks(graph, catalog, defaults)
         if cfg.binding.get("park_idle_arms", False)
         else []
     )
