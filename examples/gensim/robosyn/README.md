@@ -9,6 +9,7 @@ camera recorder.
 | --- | --- | --- | --- |
 | 01: Click bell | [YAML](tasks/task01/task.franka.stock-cli.yaml) | [YAML](tasks/task01/task.tianji.stock-cli.yaml) | [Task01](tasks/task01/README.md) |
 | 02: Handle basket | [YAML](tasks/task02/task.franka.stock-cli.yaml) | [YAML](tasks/task02/task.tianji.stock-cli.yaml) | [Task02](tasks/task02/README.md) |
+| 04: Table rearrangement | [YAML](tasks/task04/task.franka.stock-cli.yaml) | Not yet validated | [Task04](tasks/task04/README.md) |
 | 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
 
 ## Frozen inputs
