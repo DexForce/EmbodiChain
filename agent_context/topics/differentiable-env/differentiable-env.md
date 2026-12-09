@@ -121,6 +121,12 @@ native fallback rows.
 The [GS-World convex contact example](../../../examples/sim/gs_world/convex_contact_gradients/README.md)
 provides the pinned Newton trace patch and focused validation commands.
 
+The private `sim.diff._newton_soft_contacts` adapter replays Newton's
+soft-contact kernel for selected particle–static-cylinder rows. It preserves
+the reported world point and normal and returns first-order particle-position
+adjoints. The [cloth guide example](../../../examples/sim/gs_world/cloth_over_rod/README.md)
+assembles the NDM runtime and the goal-image comparison.
+
 ## Source of truth
 
 - `embodichain/lab/gym/envs/differentiable_env.py`
