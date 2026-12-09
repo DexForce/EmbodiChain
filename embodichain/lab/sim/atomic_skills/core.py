@@ -35,6 +35,7 @@ import torch
 
 from embodichain.compute.trajectory import differentiate_positions
 from embodichain.lab.sim.affordance.interactions import Affordance
+from embodichain.utils import logger
 
 from ._joint_frames import lower_joint_frames
 from .bindings import EndpointBinding, JointPositionTarget
@@ -326,32 +327,61 @@ class _ScreeningWorld:
         disabled_obstacles: tuple[str, ...],
         *,
         fallback: bool = False,
+        fallback_rows: torch.Tensor | None = None,
     ) -> None:
         self._generator = generator
         self._obstacle_poses = obstacle_poses
         self._disabled_obstacles = disabled_obstacles
-        self.fallback_world: _ScreeningWorld | None = (
-            _ScreeningWorld(generator, obstacle_poses, tuple(sorted(obstacle_poses)))
-            if fallback and set(obstacle_poses).difference(disabled_obstacles)
-            else None
+        self._fallback_rows = fallback_rows
+        self.obstacles_left_in = tuple(
+            sorted(set(obstacle_poses).difference(disabled_obstacles))
         )
-        """World without the dynamic obstacles, which the planner falls back to.
+        """Dynamic obstacles that the screens check."""
+        self.fallback = fallback and bool(self.obstacles_left_in)
+        """Whether a failed plan is planned once more with screens without them.
 
-        Set with :attr:`MotionPolicy.dynamic_obstacle_fallback` while some
-        dynamic obstacle is left in; see
-        :func:`~embodichain.lab.sim.atomic_skills._grasp_selection.screen_collision_free`.
+        Set with :attr:`MotionPolicy.dynamic_obstacle_fallback`; see
+        :meth:`without_dynamic_obstacles`.
         """
+        self.rejected = False
+        """Whether a screen has rejected some joint sample."""
+
+    def without_dynamic_obstacles(self, rows: torch.Tensor) -> _ScreeningWorld:
+        """Return this world with ``rows`` screened without the dynamic obstacles."""
+        return _ScreeningWorld(
+            self._generator,
+            self._obstacle_poses,
+            self._disabled_obstacles,
+            fallback_rows=rows,
+        )
 
     def validate_joint_trajectory(
         self, trajectory: torch.Tensor, *, control_part: str
     ) -> torch.Tensor:
         """Check ``(B, T, D)`` joint samples against the invocation's world."""
-        return self._generator.validate_joint_trajectory(
-            trajectory,
-            control_part=control_part,
-            obstacle_poses=self._obstacle_poses,
-            disabled_obstacles=self._disabled_obstacles,
+        rows = self._fallback_rows
+        worlds = []
+        if rows is None or not bool(rows.all()):
+            worlds.append(self._disabled_obstacles)
+        if rows is not None and bool(rows.any()):
+            worlds.append(tuple(sorted(self._obstacle_poses)))
+        valid = [
+            self._generator.validate_joint_trajectory(
+                trajectory,
+                control_part=control_part,
+                obstacle_poses=self._obstacle_poses,
+                disabled_obstacles=disabled,
+            )
+            for disabled in worlds
+        ]
+        result = (
+            valid[0]
+            if len(valid) == 1
+            else torch.where(rows.to(valid[0].device)[:, None], valid[1], valid[0])
         )
+        if not self.rejected and not bool(result.all()):
+            self.rejected = True
+        return result
 
 
 class AtomicSkill(Generic[GoalT, OptionsT], ABC):
@@ -679,19 +709,61 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
                 )
             self._validate_segment_motion_recovery(request, context)
         prepared = self._prepare_request(request, context)
+
+        def plan_once() -> SkillPlan:
+            plan = (
+                (self._plan if planner is None else planner)(prepared, context)
+                if nominal_source is None
+                else self._plan_from_nominal(prepared, context, nominal_source)
+            )
+            if not isinstance(plan, SkillPlan):
+                raise TypeError("AtomicSkill._plan() must return an SkillPlan.")
+            return plan
+
         # Candidate screens inside the plan check the world this plan sees.
-        self._screening_world = self._screening_checker(prepared, context)
+        screening = self._screening_checker(prepared, context)
+        self._screening_world = screening
         try:
             with _collect_left_out_obstacles() as left_out:
-                plan = (
-                    (self._plan if planner is None else planner)(prepared, context)
-                    if nominal_source is None
-                    else self._plan_from_nominal(prepared, context, nominal_source)
+                plan = plan_once()
+                pending = (
+                    plan.plan_success.new_ones(plan.plan_success.shape)
+                    if context.planning_mask is None
+                    else context.planning_mask.to(plan.plan_success.device)
                 )
+                planned = plan.plan_success & pending
+                if (
+                    isinstance(screening, _ScreeningWorld)
+                    and screening.fallback
+                    and screening.rejected
+                    and bool((pending & ~planned).any())
+                ):
+                    # As the planner plans once more without the dynamic
+                    # obstacles, so do the screens of the environments where
+                    # no candidate kept clear of them could be planned. The
+                    # others keep their screens, and a candidate clear of the
+                    # obstacles still wins wherever the first pass found one.
+                    noted = set(left_out)
+                    self._screening_world = screening.without_dynamic_obstacles(
+                        pending & ~planned
+                    )
+                    retried = plan_once()
+                    replanned = retried.plan_success & pending
+                    if bool((replanned & ~planned).any()) and not bool(
+                        (planned & ~replanned).any()
+                    ):
+                        logger.log_warning(
+                            f"{getattr(self, 'skill_id', 'skill')}: no candidate "
+                            "kept clear of the dynamic obstacles could be planned; "
+                            "planned with candidates screened without them."
+                        )
+                        left_out.update(screening.obstacles_left_in)
+                        plan = retried
+                    else:
+                        # A discarded pass leaves no obstacles noted.
+                        left_out.intersection_update(noted)
         finally:
             self._screening_world = None
-        if not isinstance(plan, SkillPlan):
-            raise TypeError("AtomicSkill._plan() must return an SkillPlan.")
         if not left_out <= set(plan.collision_ignored_entities):
             # The planner fell back to planning without these obstacles, so
             # their motion does not invalidate the plan either.
@@ -1028,11 +1100,12 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         With dynamic collision entities and
         :attr:`MotionPolicy.exclude_touched_obstacles`, screens check the same
         world the plan will see: live obstacle poses without the entities this
-        invocation touches. With :attr:`MotionPolicy.dynamic_obstacle_fallback`
-        the planner plans once more without the dynamic obstacles, so an
-        environment whose candidates all meet one is screened without them.
-        Otherwise the motion generator is returned and screens skip a world
-        that contains dynamic entities, as before.
+        invocation touches. With :attr:`MotionPolicy.dynamic_obstacle_fallback`,
+        :meth:`plan` plans an environment where no candidate kept clear of the
+        dynamic obstacles can be planned once more with screens without them,
+        as the planner plans once more without them. Otherwise the motion
+        generator is returned and screens skip a world that contains dynamic
+        entities, as before.
         """
         generator = self.motion_generator
         if (

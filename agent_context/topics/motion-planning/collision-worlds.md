@@ -156,9 +156,9 @@ and candidate screen the dynamic entities the call touches: the objects its
 endpoints hold, the entities its goal refers to and a placement's `supports`. A
 relative placement keeps the reference it is placed beside. With
 `dynamic_obstacle_fallback` a motion the dynamic obstacles block is planned once
-more without them, and the plan then ignores those obstacles too; candidate
-screens follow it, so an environment whose candidates all meet a dynamic
-obstacle is screened without them. A plan
+more without them, and the plan then ignores those obstacles too. Candidate
+screens follow it: when no candidate kept clear of them can be planned, the
+call is planned once more with screens without them. A plan
 compares collision revisions only for the entities it kept. When the planner
 reports `CollisionWorldInfo.change_resolution` (cuRobo's opt-in
 `world_change_at_collision_resolution`: the larger of activation distance and

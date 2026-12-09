@@ -2023,6 +2023,85 @@ def test_plan_leaves_out_obstacles_the_planner_planned_without() -> None:
     assert planned_around.planned_collision_world_revision == (2, 0)
 
 
+def test_plan_screens_without_dynamic_obstacles_only_where_none_plans() -> None:
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.atomic_skills.core import _ScreeningWorld
+
+    context = _context(
+        SceneSnapshot(
+            timestamp=0.0,
+            version=1,
+            collision_world_revision=(3, 1),
+            collision_entity_revisions={"can": (1, 1), "cup": (2, 0)},
+        )
+    )
+
+    def validate_joint_trajectory(
+        trajectory, *, control_part, obstacle_poses, disabled_obstacles
+    ):
+        # The cup blocks joints beyond 0.15.
+        valid = trajectory[..., 0] < 0.15
+        return valid | ("cup" in disabled_obstacles)
+
+    generator = SimpleNamespace(validate_joint_trajectory=validate_joint_trajectory)
+    obstacles = {"can": torch.eye(4)[None], "cup": torch.eye(4)[None]}
+    # The first environment has a candidate clear of the cup; the second none.
+    candidates = torch.tensor([[0.3, 0.1], [0.3, 0.4]])[..., None]
+    chosen = []
+
+    def plan_first_free(request, context):
+        free = skill._screening_world.validate_joint_trajectory(
+            candidates, control_part="arm"
+        )
+        chosen.append(torch.where(free.any(-1), free.int().argmax(-1), -1).tolist())
+        return SkillPlan(
+            skill_id="screen_test",
+            plan_success=free.any(-1),
+            commands=_command_sequence(env_ids=context.env_ids, frame_count=1),
+            recovery_policy=RecoveryPolicy(),
+            tracking_policy=TrackingPolicy.timed(),
+            planned_scene_version=context.scene.version,
+            planned_collision_world_revision=context.scene.collision_world_revisions(
+                context.batch_size, ignoring=("can",)
+            ),
+            collision_ignored_entities=("can",),
+            diagnostics=PlannerDiagnostics(
+                backend="test",
+                failure=(
+                    None
+                    if bool(free.any(-1).all())
+                    else PlanningFailure("planning_failed", retryable=True)
+                ),
+            ),
+        )
+
+    def plan_with(fallback: bool):
+        chosen.clear()
+        world = _ScreeningWorld(generator, obstacles, ("can",), fallback=fallback)
+        skill._screening_checker = lambda request, context: world
+        request = SimpleNamespace(motion_policy=MotionPolicy())
+        return AtomicSkill.plan(skill, request, context)
+
+    skill = SimpleNamespace(
+        require_goal=lambda request: None,
+        _prepare_request=lambda request, context: request,
+        _plan=plan_first_free,
+        _authorize_command_targets=lambda request, commands: commands,
+    )
+
+    plan = plan_with(False)
+    assert chosen == [[1, -1]] and plan.plan_success.tolist() == [True, False]
+    assert plan.collision_ignored_entities == ("can",)
+
+    plan = plan_with(True)
+    # The second pass screens only the second environment without the cup; the
+    # first keeps its candidate clear of it.
+    assert chosen == [[1, -1], [1, 0]] and plan.plan_success.all()
+    assert plan.collision_ignored_entities == ("can", "cup")
+    assert plan.planned_collision_world_revision == (0, 0)
+
+
 def test_collision_revisions_can_ignore_entities_a_plan_left_out() -> None:
     snapshot = SceneSnapshot(
         timestamp=0.0,

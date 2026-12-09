@@ -26,7 +26,6 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     motion_ranked_costs,
     select_ranked_grasp,
     plan_grasp_trajectory,
-    screen_collision_free,
 )
 from embodichain.lab.sim.atomic_skills.continuation import PlanContinuationResult
 from embodichain.lab.sim.atomic_skills.primitives.contact import (
@@ -2319,6 +2318,14 @@ class PickUp(
                     success | recovered,
                     torch.where(recovered[..., None], retried_qpos, qpos),
                 )
+        if options.screen_downstream_approach:
+            # A downstream pose whose arm configuration meets the static
+            # planning world, such as fingers set into the table by a low
+            # side grasp, cannot be planned to when the object is placed.
+            downstream_results = [
+                (success & self._collision_free(qpos, manipulator), qpos)
+                for success, qpos in downstream_results
+            ]
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
@@ -2330,15 +2337,6 @@ class PickUp(
                 lift_qpos,
                 manipulator,
                 options.lift_height,
-            )
-            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
-        if options.screen_downstream_approach:
-            # A downstream pose whose arm configuration meets the static
-            # planning world, such as fingers set into the table by a low
-            # side grasp, cannot be planned to when the object is placed.
-            # Screened last, so a fallback sees every other check.
-            pickup_success = self._collision_free(
-                pickup_success, [qpos for _, qpos in downstream_results], manipulator
             )
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
         if not pickup_success.any(dim=(1, 2)).all():
@@ -2412,29 +2410,24 @@ class PickUp(
         )
 
     def _collision_free(
-        self,
-        feasible: torch.Tensor,
-        qpos: list[torch.Tensor],
-        manipulator: JointPositionTarget,
+        self, qpos: torch.Tensor, manipulator: JointPositionTarget
     ) -> torch.Tensor:
-        """Keep candidates whose arm configurations are clear of the planning world.
+        """Check candidate arm configurations against the static planning world.
 
-        Args:
-            feasible: Candidate mask ``(B, N, V)``.
-            qpos: Joint solutions ``(B, N, V, dof)``, one per checked pose.
-            manipulator: Arm whose joint order the solutions use.
-
-        Returns:
-            ``feasible`` unchanged when the planner cannot validate joint
-            samples, or when its world contains obstacles that move with the
-            scene; see :func:`.screen_collision_free`.
+        Returns all-true when the planner cannot validate joint samples, or
+        when its world contains obstacles that move with the scene.
         """
-        return screen_collision_free(
-            self.screening_checker,
-            feasible,
-            qpos,
-            control_part=manipulator.control_part,
+        checker = self.screening_checker
+        free = torch.ones(qpos.shape[:-1], dtype=torch.bool, device=qpos.device)
+        if getattr(
+            checker, "supports_joint_trajectory_validation", False
+        ) is not True or getattr(checker, "dynamic_collision_entity_ids", ()):
+            return free
+        flat = qpos.reshape(qpos.shape[0], -1, qpos.shape[-1]).float()
+        valid = checker.validate_joint_trajectory(
+            flat, control_part=manipulator.control_part
         )
+        return valid.to(device=qpos.device, dtype=torch.bool).reshape(free.shape)
 
     def _handover_exchange_feasibility(
         self,

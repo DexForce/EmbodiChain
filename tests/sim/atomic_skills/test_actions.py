@@ -4894,69 +4894,6 @@ def test_reachable_path_rejects_arm_configurations_in_the_planning_world() -> No
     assert reachable_path(*args, collision_checker=live).tolist() == [[True] * 3]
 
 
-def test_candidate_screens_follow_the_dynamic_obstacle_fallback() -> None:
-    from embodichain.lab.sim.atomic_skills._grasp_selection import reachable_path
-    from embodichain.lab.sim.atomic_skills.core import AtomicSkill
-
-    # IK always succeeds; each candidate's joints carry its pose's x.
-    robot = SimpleNamespace(
-        compute_batch_ik=lambda *, pose, name, joint_seed, **_: (
-            torch.ones(pose.shape[:2], dtype=torch.bool),
-            pose[..., 0, 3, None].expand(*pose.shape[:2], 2),
-        )
-    )
-    poses = torch.eye(4).repeat(2, 3, 1, 1)
-    poses[0, :, 0, 3] = torch.tensor([0.1, 0.6, 0.2])
-    poses[1, :, 0, 3] = torch.tensor([0.3, 0.6, 0.4])
-
-    def validate_joint_trajectory(
-        trajectory, *, control_part, obstacle_poses, disabled_obstacles
-    ):
-        # The table rejects joints beyond 0.5 and the cup those beyond 0.15.
-        valid = trajectory[..., 0] < 0.5
-        if "cup" not in disabled_obstacles:
-            valid &= trajectory[..., 0] < 0.15
-        return valid
-
-    generator = SimpleNamespace(
-        supports_joint_trajectory_validation=True,
-        dynamic_collision_entity_ids=("can", "cup"),
-        validate_joint_trajectory=validate_joint_trajectory,
-    )
-    obstacles = {"can": torch.eye(4)[None], "cup": torch.eye(4)[None]}
-    skill = SimpleNamespace(
-        motion_generator=generator,
-        _touched_entities=lambda request, context: {"can"},
-    )
-    context = SimpleNamespace(
-        batch_size=2,
-        robot=SimpleNamespace(qpos=torch.zeros(2, 2)),
-        scene=SimpleNamespace(collision_obstacle_poses=lambda **_: obstacles),
-    )
-
-    def screened(fallback: bool) -> list[list[bool]]:
-        policy = MotionPolicy(
-            exclude_touched_obstacles=True, dynamic_obstacle_fallback=fallback
-        )
-        world = AtomicSkill._screening_checker(
-            skill, SimpleNamespace(motion_policy=policy), context
-        )
-        return reachable_path(
-            robot,
-            "arm",
-            torch.zeros(2, 2),
-            None,
-            (poses,),
-            collision_checker=world,
-        ).tolist()
-
-    assert screened(False) == [[True, False, False], [False, False, False]]
-    # The first environment keeps its candidate clear of the cup. Every
-    # candidate of the second meets the cup, so it is screened without it, as
-    # the planner plans then; the table still rejects 0.6.
-    assert screened(True) == [[True, False, False], [True, False, True]]
-
-
 def test_validated_grasp_checks_commanded_approach_before_selection() -> None:
     from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
 

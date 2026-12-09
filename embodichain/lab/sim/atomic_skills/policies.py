@@ -152,9 +152,9 @@ class MotionPolicy:
 
     ``False`` (default) reports the failure. ``True`` keeps a motion that the
     dynamic collision entities block plannable, as it is without them. With
-    :attr:`exclude_touched_obstacles`, candidate screens follow it: an
-    environment whose candidates all meet a dynamic obstacle is screened
-    without them.
+    :attr:`exclude_touched_obstacles`, candidate screens follow it: when no
+    candidate kept clear of the dynamic obstacles can be planned, the call is
+    planned once more with candidates screened without them.
     """
 
     require_final_velocity: bool = field(default=False, kw_only=True)

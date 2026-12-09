@@ -37,7 +37,6 @@ from embodichain.lab.sim.affordance.sampling import (
     AffordanceSamplingContext,
     _sample_pose_candidates,
 )
-from embodichain.utils import logger
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
@@ -841,10 +840,10 @@ def reachable_path(
     """Continue batch IK from approach to grasp and across skill-specific waypoints.
 
     Args:
-        collision_checker: Optional motion generator or invocation world.
-            When it validates joint samples, a candidate whose arm collides
-            with its world at any waypoint is infeasible: an IK solution under
-            the table cannot be planned to. See :func:`screen_collision_free`.
+        collision_checker: Optional motion generator. When it validates joint
+            samples against a static planning world, a candidate whose arm
+            collides with that world at any waypoint is infeasible: an IK
+            solution under the table cannot be planned to.
         return_joints: Also return the joint solution ``(B, M, dof)`` at each
             waypoint (valid where the path is feasible).
     """
@@ -862,76 +861,21 @@ def reachable_path(
         feasible = feasible & ok.reshape(poses.shape[:2]).bool()
         seed = torch.where(feasible[..., None], joints.reshape_as(seed), seed)
         joints_per_waypoint.append(seed)
-    feasible = screen_collision_free(
-        collision_checker, feasible, joints_per_waypoint, control_part=control_part
-    )
+    if (
+        collision_checker is not None
+        and getattr(collision_checker, "supports_joint_trajectory_validation", False)
+        is True
+        and not getattr(collision_checker, "dynamic_collision_entity_ids", ())
+        and feasible.any()
+    ):
+        for joints in joints_per_waypoint:
+            valid = collision_checker.validate_joint_trajectory(
+                joints.float(), control_part=control_part
+            )
+            feasible = feasible & valid.to(device=feasible.device, dtype=torch.bool)
     if return_joints:
         return feasible, joints_per_waypoint
     return feasible
-
-
-def screen_collision_free(
-    collision_checker: Any | None,
-    feasible: torch.Tensor,
-    joints: Iterable[torch.Tensor],
-    *,
-    control_part: str,
-) -> torch.Tensor:
-    """Keep the feasible candidates whose arm is clear of the checker's world.
-
-    Args:
-        collision_checker: Optional motion generator or invocation world. The
-            screen runs only when it validates joint samples against a world
-            without obstacles that move with the scene.
-        feasible: Candidate mask ``(B, ...)``.
-        joints: Joint solutions ``(B, ..., dof)`` that each candidate passes
-            through, one tensor per checked pose.
-        control_part: Control part whose joint order the solutions use.
-
-    Returns:
-        The screened mask, shaped like ``feasible``. A checker's
-        ``fallback_world`` follows the planner's dynamic-obstacle fallback: an
-        environment whose feasible candidates all meet a dynamic obstacle is
-        screened against that world, so the planner can plan them without the
-        dynamic obstacles; candidates clear of them are kept where they exist.
-    """
-    joints = list(joints)
-    if (
-        collision_checker is None
-        or getattr(collision_checker, "supports_joint_trajectory_validation", False)
-        is not True
-        or getattr(collision_checker, "dynamic_collision_entity_ids", ())
-        or not joints
-        or not bool(feasible.any())
-    ):
-        return feasible
-    rows = feasible.shape[0]
-    candidates = feasible.reshape(rows, -1)
-
-    def screen(checker: Any) -> torch.Tensor:
-        free = candidates
-        for joint in joints:
-            valid = checker.validate_joint_trajectory(
-                joint.reshape(rows, -1, joint.shape[-1]).float(),
-                control_part=control_part,
-            )
-            free = free & valid.to(device=feasible.device, dtype=torch.bool)
-        return free
-
-    screened = screen(collision_checker)
-    fallback = getattr(collision_checker, "fallback_world", None)
-    blocked = candidates.any(dim=-1) & ~screened.any(dim=-1)
-    if fallback is not None and bool(blocked.any()):
-        without_obstacles = screen(fallback)
-        rescued = blocked & without_obstacles.any(dim=-1)
-        if bool(rescued.any()):
-            logger.log_warning(
-                "Every candidate meets a dynamic obstacle in environments "
-                f"{rescued.nonzero().flatten().tolist()}; they are screened "
-                "without the dynamic obstacles, as the planner falls back to."
-            )
-            screened = torch.where(rescued[:, None], without_obstacles, screened)
-    return screened.reshape(feasible.shape)
 
 
 def offset_pose(poses: torch.Tensor, delta: torch.Tensor) -> torch.Tensor:
