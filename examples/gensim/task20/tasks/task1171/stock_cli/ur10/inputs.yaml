@@ -1,0 +1,139 @@
+environment:
+  base: task20-minute-park-20261128/cases/1171-ur10-main-v10/1171-ur10-zup/environment.yaml
+  resolved_sha256: dbc3d95c4e3ac460c93e639f9dcb46879b34c8bf65b459e0feb98a36fbd24ede
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1171-ur10/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-campaign-20261127/cases/1171-ur10-raw/embodiment.yaml
+  resolved_sha256: 712927afd4eaf7c57409d79a1e4f12d143afda13399dd7eee933559382319d13
+  changes:
+  - at: [simulation, control_parts, can_jaw_close]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, can_jaw_open]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, cup_jaw_close]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, cup_jaw_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: can_left_inner_finger_pad
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [can_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [left_inner_finger_pad]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: can_left_right_inner_finger_pad
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [can_001]
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [left_right_inner_finger_pad]
+    - sensor_type: ContactSensor
+      uid: cup_right_left_inner_finger_pad
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [paper_cup_001]
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_left_inner_finger_pad]
+    - sensor_type: ContactSensor
+      uid: cup_right_inner_finger_pad
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [paper_cup_001]
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_inner_finger_pad]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: can_free_arm
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm
+        command_preset: left_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: can_jaw_close
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: can_jaw_close
+        command_preset: can_jaw_close
+        capabilities: [motion.joint_position]
+    - resource_id: can_jaw_open
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: can_jaw_open
+        command_preset: can_jaw_open
+        capabilities: [motion.joint_position]
+    - resource_id: cup_free_arm
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: cup_jaw_close
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: cup_jaw_close
+        command_preset: cup_jaw_close
+        capabilities: [motion.joint_position]
+    - resource_id: cup_jaw_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: cup_jaw_open
+        command_preset: cup_jaw_open
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: can_jaw_close
+      control_part: can_jaw_close
+      commands:
+        park: [0.29, -0.29, 0.29, -0.29, -0.29, 0.29]
+    - preset_id: can_jaw_open
+      control_part: can_jaw_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - preset_id: cup_jaw_close
+      control_part: cup_jaw_close
+      commands:
+        park: [0.25, -0.25, 0.25, -0.25, -0.25, 0.25]
+    - preset_id: cup_jaw_open
+      control_part: cup_jaw_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

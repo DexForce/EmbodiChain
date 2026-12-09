@@ -1,0 +1,111 @@
+environment:
+  base: task20-minute-park-20261128/cases/1174-ur10-cohort60-v4/1174-ur10-zup/environment.yaml
+  resolved_sha256: 837a2a7b5040fe3aaa0516d0c0ecabd99a9d1d6427aa399e04a1c4ea02e6dafa
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1174-ur10/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/1174-ur10-cohort60-v4/embodiment.yaml
+  resolved_sha256: d9c8fbc7f4b1bf71c080db0874637401435533fc8a9a437593259af2f2763a29
+  changes:
+  - at: [simulation, control_parts, brew_closed_hand]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_cup_arm]
+    value: [right_Joint1, right_Joint2, right_Joint3, right_Joint4, right_Joint5, right_Joint6]
+  - at: [simulation, control_parts, right_cup_open_hand]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, solver_cfg, right_cup_arm]
+    value:
+      class_type: URSolver
+      ur_type: ur10
+      root_link_name: right_base_link
+      end_link_name: right_ee_link
+      tcp:
+      - [0.027932103044513542, -0.03771556189298331, 0.9988980298407205, -0.014608252764218857]
+      - [0.9587947732934604, 0.2836431850189784, -0.016101132973944415, 0.0006441498469182753]
+      - [-0.2827233383622402, 0.9581879438181976, 0.044084225208265826, 0.20124079743140524]
+      - [0.0, 0.0, 0.0, 1.0]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: brew_touch_brew_button
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+    - articulation_uid: coffee_machine_001
+      link_name_list: [brew_button]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: brew_touch_housing
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+      - articulation_uid: coffee_machine_001
+        link_name_list: [housing]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: brew_closed_hand
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: brew_closed_hand
+        command_preset: brew_closed_hand
+        capabilities: [motion.joint_position]
+    - resource_id: right_cup
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_cup_arm
+        command_preset: right_cup_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+    - resource_id: right_cup_open_hand
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_cup_open_hand
+        command_preset: right_cup_open_hand
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: brew_closed_hand
+      control_part: brew_closed_hand
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: right_cup_arm_postures
+      control_part: right_cup_arm
+      commands:
+        park: [3.141592653589793, -1.5707963267948966, 1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 0.0]
+    - preset_id: right_cup_open_hand
+      control_part: right_cup_open_hand
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

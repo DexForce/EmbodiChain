@@ -1,0 +1,107 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1177-franka-cohort60-v5/environment.yaml
+  resolved_sha256: 6899108c92601da863e9e4e67361c7e40c32c76a3beb34fa2ad5e49a8f9314c6
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1177-franka/diagnostics
+          use_videos: false
+  - at: [simulation, articulation, 0, joint_drive_props, friction, temperature_rotation]
+    value: 0.01
+embodiment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1177-franka-cohort60-v5/embodiment.yaml
+  resolved_sha256: b637f379051ba2bd306ce980795ff890f3e7fe243e3039c793f35a395c44a3ba
+  changes:
+  - at: [simulation, control_parts, oven_hand_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, oven_hand_preshape]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, oven_hand_grip]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1177_right_knob
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+    - articulation_uid: toaster_oven_001
+      link_name_list: [temperature_knob]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1177_right_housing
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+      - articulation_uid: toaster_oven_001
+        link_name_list: [housing]
+    - sensor_type: ContactSensor
+      uid: task1177_right_rack
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+      - articulation_uid: toaster_oven_001
+        link_name_list: [oven_rack]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: oven_hand_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_open
+        command_preset: oven_hand_open
+        capabilities: [motion.joint_position]
+    - resource_id: oven_hand_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_preshape
+        command_preset: oven_hand_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: oven_hand_grip
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_grip
+        command_preset: oven_hand_grip
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: oven_hand_open
+      control_part: oven_hand_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - preset_id: oven_hand_preshape
+      control_part: oven_hand_preshape
+      commands:
+        park: [0.595, -0.595, 0.595, -0.595, -0.595, 0.595]
+    - preset_id: oven_hand_grip
+      control_part: oven_hand_grip
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]

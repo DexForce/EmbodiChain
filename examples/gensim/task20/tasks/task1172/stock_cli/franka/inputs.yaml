@@ -1,0 +1,178 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1172-franka-cohort60-v10/environment.yaml
+  resolved_sha256: 0b9971884999fa492177064f087b040d7be3947a7a6e87b92641f1e21babbaed
+  changes:
+  - at: [env, dataset]
+    value:
+      drawer_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1172-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1172-franka-cohort60-v10/embodiment.yaml
+  resolved_sha256: d806281af455e2bf2f430da0b80bd0b9a94abb2f806cfa458dbc70f9fa230f2b
+  changes:
+  - at: [simulation, control_parts, drawer_jaw_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_jaw_close]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_jaw_preshape]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_jaw_loosen]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_open_park]
+    value:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  - at: [simulation, control_parts]
+    order: [left_arm, right_arm, drawer_jaw_open, drawer_jaw_close, drawer_jaw_preshape, drawer_jaw_loosen, dual_arm,
+      right_open_park]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: drawer_left_pad
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [right_left_inner_finger_pad]
+    - articulation_uid: cabinet_001
+      link_name_list: [drawer_handle]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: drawer_right_pad
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_inner_finger_pad]
+      - articulation_uid: cabinet_001
+        link_name_list: [drawer_handle]
+    - sensor_type: ContactSensor
+      uid: drawer_non_handle_pads
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+      - articulation_uid: cabinet_001
+        link_name_list: [drawer, cabinet]
+    - sensor_type: ContactSensor
+      uid: drawer_task_apple_plate_contact
+      max_contacts_per_env: 48
+      filter_need_both_actor: true
+      rigid_uid_list: [apple_001, fruit_plate_001]
+    - sensor_type: ContactSensor
+      uid: drawer_task_orange_plate_contact
+      max_contacts_per_env: 48
+      filter_need_both_actor: true
+      rigid_uid_list: [orange_001, fruit_plate_001]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: drawer_arm
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [motion.joint_position, motion.cartesian_pose, kinematics.forward, kinematics.inverse, kinematics.batch_inverse]
+    - resource_id: drawer_jaw_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_jaw_open
+        command_preset: drawer_jaw_open
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_jaw_close
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_jaw_close
+        command_preset: drawer_jaw_close
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_jaw_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_jaw_preshape
+        command_preset: drawer_jaw_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_jaw_loosen
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_jaw_loosen
+        command_preset: drawer_jaw_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: right_open_park
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_open_park
+        command_preset: right_open_park
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: drawer_jaw_open
+      control_part: drawer_jaw_open
+      commands:
+        park: [0.0, -0.0, 0.0, -0.0, -0.0, 0.0]
+    - preset_id: drawer_jaw_close
+      control_part: drawer_jaw_close
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_jaw_preshape
+      control_part: drawer_jaw_preshape
+      commands:
+        park: [0.56, -0.56, 0.56, -0.56, -0.56, 0.56]
+    - preset_id: drawer_jaw_loosen
+      control_part: drawer_jaw_loosen
+      commands:
+        park: [0.58, -0.58, 0.58, -0.58, -0.58, 0.58]
+    - preset_id: right_open_park
+      control_part: right_open_park
+      commands:
+        park:
+        - 0.0
+        - -0.569
+        - 0.0
+        - -2.81
+        - 0.0
+        - 3.037
+        - 0.0
+        - 0.0
+        - -0.0
+        - 0.0
+        - -0.0
+        - -0.0
+        - 0.0
