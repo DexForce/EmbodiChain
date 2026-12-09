@@ -14,6 +14,24 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Self-contained state-based Franka ChunkBC and ODS example."""
+"""Interactive imitation learning with expert-labelled policy rollouts."""
 
 from __future__ import annotations
+
+from .dagger import (
+    DaggerActions,
+    DaggerRound,
+    advance_round,
+    dagger_actions,
+    expert_window_mask,
+    mixed_rollout_step,
+)
+
+__all__ = [
+    "DaggerActions",
+    "DaggerRound",
+    "advance_round",
+    "dagger_actions",
+    "expert_window_mask",
+    "mixed_rollout_step",
+]
