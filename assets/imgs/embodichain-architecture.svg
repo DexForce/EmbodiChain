@@ -155,6 +155,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .stroke-20194f { stroke: #5141b5; }
   .stroke-271e61 { stroke: #5e4ebf; }
   .stroke-2d236e { stroke: #6a5cc4; }
+  .stroke-324ba9 { stroke: #a6baff; }
   .stroke-384caa { stroke: #aebaff; }
   .stroke-393073 { stroke: #7669c9; }
   .stroke-3a3175 { stroke: #786bca; }
@@ -266,14 +267,20 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <path id="Vector_8" d="M745 619.5L733.5 612.86V626.14L745 619.5Z" fill="#324BA9" class="fill-324ba9" />
 <path id="Vector_9" opacity="0.2" d="M745 732.5V731.35H679.35V732.5V733.65H745V732.5Z" fill="#384CAA" class="flow-track fill-384caa" />
 <path id="Vector_10" d="M669 732.5L680.5 739.14V725.86L669 732.5Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_11" d="M850.5 575H851.65V559H850.5H849.35V575H850.5ZM855.5 554V555.15H1025.5V554V552.85H855.5V554ZM1030.5 559H1029.35V564.65H1030.5H1031.65V559H1030.5ZM1025.5 554V555.15C1027.63 555.15 1029.35 556.874 1029.35 559H1030.5H1031.65C1031.65 555.603 1028.9 552.85 1025.5 552.85V554ZM850.5 559H851.65C851.65 556.874 853.374 555.15 855.5 555.15V554V552.85C852.103 552.85 849.35 555.603 849.35 559H850.5ZM1030.5 575L1037.14 563.5H1023.86L1030.5 575Z" fill="#324BA9" class="fill-324ba9" />
-<path id="Vector_12" d="M1030.5 680H1029.35V695.65H1030.5H1031.65V680H1030.5ZM1030.5 706L1037.14 694.5H1023.86L1030.5 706Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_13" d="M1465 183V184.15H1484.65V183V181.85H1465V183ZM1495 183L1483.5 176.36V189.64L1495 183Z" fill="#324BA9" class="fill-324ba9" />
-<path id="Vector_14" d="M1465 286.5V287.65H1484.65V286.5V285.35H1465V286.5ZM1495 286.5L1483.5 279.86V293.14L1495 286.5Z" fill="#324BA9" class="fill-324ba9" />
+<use href="#flow-action-tokens" opacity="0.2" stroke="#324BA9" stroke-width="2.3" class="flow-track stroke-324ba9" />
+<path id="Vector_11" d="M1030.5 575L1037.14 563.5H1023.86L1030.5 575Z" fill="#324BA9" class="fill-324ba9" />
+<use href="#flow-state-tokens" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
+<path id="Vector_12" d="M1030.5 706L1037.14 694.5H1023.86L1030.5 706Z" fill="#384CAA" class="fill-384caa" />
+<use href="#flow-imitation-learning" opacity="0.2" stroke="#324BA9" stroke-width="2.3" class="flow-track stroke-324ba9" />
+<path id="Vector_13" d="M1495 183L1483.5 176.36V189.64L1495 183Z" fill="#324BA9" class="fill-324ba9" />
+<use href="#flow-model-free-rl" opacity="0.2" stroke="#324BA9" stroke-width="2.3" class="flow-track stroke-324ba9" />
+<path id="Vector_14" d="M1495 286.5L1483.5 279.86V293.14L1495 286.5Z" fill="#324BA9" class="fill-324ba9" />
 <path id="Vector_15" opacity="0.2" d="M1136 286.5V287.65H1278.65V286.5V285.35H1136V286.5Z" fill="#384CAA" class="flow-track fill-384caa" />
 <path id="Vector_16" d="M1289 286.5L1277.5 279.86V293.14L1289 286.5Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_17" d="M1397 652V653.15H1398.15V652V650.85H1397V652ZM1408.5 652L1397 645.36V658.64L1408.5 652Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_18" d="M1516.5 652V653.15H1517.65V652V650.85H1516.5V652ZM1528 652L1516.5 645.36V658.64L1528 652Z" fill="#384CAA" class="fill-384caa" />
+<use href="#flow-state-action" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
+<path id="Vector_17" d="M1408.5 652L1402.5 648.54V655.46L1408.5 652Z" fill="#384CAA" class="fill-384caa" />
+<use href="#flow-next-state" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
+<path id="Vector_18" d="M1528 652L1522 648.54V655.46L1528 652Z" fill="#384CAA" class="fill-384caa" />
 <path id="Vector_19" opacity="0.2" d="M1124 435V436.15H1145V435V433.85H1124V435ZM1152 442H1150.85V577H1152H1153.15V442H1152ZM1152 595H1150.85V645H1152H1153.15V595H1152ZM1159 652V653.15H1278.65V652V650.85H1159V652ZM1152 645H1150.85C1150.85 649.501 1154.5 653.15 1159 653.15V652V650.85C1155.77 650.85 1153.15 648.231 1153.15 645H1152ZM1145 435V436.15C1148.23 436.15 1150.85 438.769 1150.85 442H1152H1153.15C1153.15 437.499 1149.5 433.85 1145 433.85V435Z" fill="#384CAA" class="flow-track fill-384caa" />
 <path id="Vector_20" d="M1289 652L1277.5 645.36V658.64L1289 652Z" fill="#384CAA" class="fill-384caa" />
 <path id="Vector_21" opacity="0.2" d="M1136 183V184.15H1278.65V183V181.85H1136V183Z" fill="#384CAA" class="flow-track fill-384caa" />
@@ -292,8 +299,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <path id="Vector_34" d="M430 989V990.15H461.65V989V987.85H430V989ZM472 989L460.5 982.36V995.64L472 989Z" fill="#324BA9" class="fill-324ba9" />
 <path id="Vector_35" d="M815 989V990.15H819.521V989V987.85H815V989ZM826.304 989V990.15H835.346V989V987.85H826.304V989ZM842.129 989V990.15H846.65V989V987.85H842.129V989ZM857 989L845.5 982.36V995.64L857 989Z" fill="#6A4AAA" class="fill-6a4aaa" />
 <path id="Vector_36" d="M1199 989V990.15H1202.98V989V987.85H1199V989ZM1208.94 989V990.15H1216.89V989V987.85H1208.94V989ZM1222.85 989V990.15H1230.8V989V987.85H1222.85V989ZM1236.76 989V990.15H1244.71V989V987.85H1236.76V989ZM1250.68 989V990.15H1254.65V989V987.85H1250.68V989ZM1265 989L1253.5 982.36V995.64L1265 989Z" fill="#783884" class="fill-783884" />
-<path id="Vector_37" d="M409 400H407.85V419.65H409H410.15V400H409ZM409 430L415.64 418.5H402.36L409 430Z" fill="#384CAA" class="fill-384caa" />
-<path id="Vector_38" d="M510 430H511.15V410.35H510H508.85V430H510ZM510 400L503.36 411.5H516.64L510 400Z" fill="#783884" class="fill-783884" />
+<use href="#flow-tasks-and-variants" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
+<path id="Vector_37" d="M409 430L415.64 418.5H402.36L409 430Z" fill="#384CAA" class="fill-384caa" />
+<use href="#flow-outcomes" opacity="0.2" stroke="#783884" stroke-width="2.3" class="flow-track stroke-783884" />
+<path id="Vector_38" d="M510 400L503.36 411.5H516.64L510 400Z" fill="#783884" class="fill-783884" />
 <path id="Vector_39" opacity="0.2" d="M1112 589H1145C1145 585.134 1148.13 582 1152 582C1155.87 582 1159 585.134 1159 589H1193.5C1197.37 589 1200.5 585.866 1200.5 582V395" stroke-width="2.3" stroke="#384CAA" class="flow-track stroke-384caa" />
 <path id="Vector_40" d="M1200.5 399C1202.71 399 1204.5 397.209 1204.5 395C1204.5 392.791 1202.71 391 1200.5 391C1198.29 391 1196.5 392.791 1196.5 395C1196.5 397.209 1198.29 399 1200.5 399Z" fill="#384CAA" class="fill-384caa" />
 </g>
@@ -324,6 +333,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <path d="M1256 919H999" stroke="#783884" class="stroke-783884" />
 <path d="M616 919H447" stroke="#783884" class="stroke-783884" />
 <path d="M29 919H19Q14 919 14 914V143Q14 138 19 138H28.5" stroke="#783884" class="stroke-783884" />
+<use href="#flow-tasks-and-variants" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-outcomes" stroke="#783884" class="stroke-783884" />
+<use href="#flow-learned-dynamics" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-imitation-learning" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-model-free-rl" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-policy-gradient" stroke="#6A4AAA" class="stroke-6a4aaa" />
+<use href="#flow-action-tokens" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-state-tokens" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-state-action" stroke="#0031F5" class="stroke-0031f5" />
+<use href="#flow-next-state" stroke="#0031F5" class="stroke-0031f5" />
 </g>
 <g id="Diagram nodes">
 <g id="Real2Sim">
@@ -497,10 +516,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <text id="PPO Â· GRPO" fill="#454B65" style="white-space: pre" xml:space="preserve" font-family="Embodi Manrope" font-size="16" letter-spacing="0px" font-weight="450" class="fill-454b65"><tspan x="1334.83" y="306.608">PPO · GRPO</tspan></text>
 </g>
 <g id="Learned dynamics model to model-based RL">
-<path id="Vector_41" d="M1462.5 544H1463.65V537H1462.5H1461.35V544H1462.5ZM1455.5 530V528.85H1328V530V531.15H1455.5V530ZM1321 523H1322.15V462.35H1321H1319.85V523H1321ZM1328 530V528.85C1324.77 528.85 1322.15 526.231 1322.15 523H1321H1319.85C1319.85 527.501 1323.5 531.15 1328 531.15V530ZM1462.5 537H1463.65C1463.65 532.499 1460 528.85 1455.5 528.85V530V531.15C1458.73 531.15 1461.35 533.769 1461.35 537H1462.5ZM1321 452L1314.36 463.5H1327.64L1321 452Z" fill="#384CAA" class="fill-384caa" />
+<use href="#flow-learned-dynamics" opacity="0.2" stroke="#384CAA" stroke-width="2.3" class="flow-track stroke-384caa" />
+<path id="Vector_41" d="M1321 452L1314.36 463.5H1327.64L1321 452Z" fill="#384CAA" class="fill-384caa" />
 </g>
 <g id="APG to neural policy">
-<path id="Vector_42" d="M1465 395V396.15H1470.61V395V393.85H1465V395ZM1479.04 395V396.15H1484.65V395V393.85H1479.04V395ZM1495 395L1483.5 388.36V401.64L1495 395Z" fill="#6A4AAA" class="fill-6a4aaa" />
+<use href="#flow-policy-gradient" opacity="0.2" stroke="#6A4AAA" stroke-width="2.3" stroke-dasharray="5.61 8.43" class="flow-track stroke-6a4aaa" />
+<path id="Vector_42" d="M1495 395L1483.5 388.36V401.64L1495 395Z" fill="#6A4AAA" class="fill-6a4aaa" />
 </g>
 <g id="Model-based RL Â· Analytic policy gradients">
 <rect id="Module card surface_19" x="1289.5" y="332.5" width="175" height="119" rx="9.5" fill="#E6E8FF" stroke="#A5A8FA" class="fill-e6e8ff stroke-a5a8fa" />
@@ -745,6 +766,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </g>
 </g>
 <defs>
+<path id="flow-tasks-and-variants" d="M409 400V418.5" />
+<path id="flow-outcomes" d="M510 430V411.5" />
+<path id="flow-learned-dynamics" d="M1462.5 544V537A7 7 0 0 0 1455.5 530H1328A7 7 0 0 1 1321 523V463.5" />
+<path id="flow-imitation-learning" d="M1465 183H1483.5" />
+<path id="flow-model-free-rl" d="M1465 286.5H1483.5" />
+<path id="flow-policy-gradient" d="M1465 395H1483.5" />
+<path id="flow-action-tokens" d="M850.5 575V559A5 5 0 0 1 855.5 554H1025.5A5 5 0 0 1 1030.5 559V563.5" />
+<path id="flow-state-tokens" d="M1030.5 680V694.5" />
+<path id="flow-state-action" d="M1397 652H1402.5" />
+<path id="flow-next-state" d="M1516.5 652H1522" />
 <clipPath id="clip0_0_1">
 <rect width="26" height="26" fill="white" transform="translate(46.5 581.5)" class="card-fill" />
 </clipPath>
