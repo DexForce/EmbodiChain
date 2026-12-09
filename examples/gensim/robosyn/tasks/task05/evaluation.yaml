@@ -1,0 +1,79 @@
+graph:
+  roots:
+  - pen_inserted
+  - holder_stable
+  - left_home
+  - right_home
+  rules:
+    pen_inserted:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/pen/frame
+        frame: rigid_objects/pen_holder/frame
+      params:
+        corners:
+        - - -0.045
+          - -0.00792452
+          - -0.00771554
+        - - -0.045
+          - -0.00792452
+          - 0.00771554
+        - - -0.045
+          - 0.00792452
+          - -0.00771554
+        - - -0.045
+          - 0.00792452
+          - 0.00771554
+        - - -0.015
+          - -0.00792452
+          - -0.00771554
+        - - -0.015
+          - -0.00792452
+          - 0.00771554
+        - - -0.015
+          - 0.00792452
+          - -0.00771554
+        - - -0.015
+          - 0.00792452
+          - 0.00771554
+        lower:
+        - -0.031
+        - -0.004
+        - -0.031
+        upper:
+        - 0.031
+        - 0.095
+        - 0.031
+        tolerance: 0.0
+    holder_stable:
+      kind: inside_region
+      bindings:
+        position: rigid_objects/pen_holder/pose
+      params:
+        lower:
+        - 0.4893836459930806
+        - 0.08808510345397004
+        - 0.8170000000000001
+        upper:
+        - 0.5133836459930806
+        - 0.11208510345397003
+        - 0.8410000000000001
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+final_acceptance:
+- pen_inserted
+- holder_stable
+- left_home
+- right_home

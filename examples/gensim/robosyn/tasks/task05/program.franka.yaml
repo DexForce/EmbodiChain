@@ -1,0 +1,187 @@
+program_id: robosyn_items_handover
+targets:
+  pen_exchange_prepose:
+    kind: pose
+    position:
+    - 0.6
+    - -0.08
+    - 0.94
+    quaternion_xyzw:
+    - 0.3826834323650898
+    - 0.0
+    - 0.0
+    - 0.9238795325112867
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: pick_pen
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: pen
+        resources:
+          primary: right
+    instruction: Grasp and lift the original pen with the right hand.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: object_lifted
+      object: pen
+      minimum_lift: 0.02
+  - kind: segment
+    name: orient_for_exchange
+    instruction: Roll the held pen to a physically validated receiving approach before
+      the transfer.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: pen_exchange_prepose
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_target
+      object: pen
+      target: pen_exchange_prepose
+      position_tolerance: 0.025
+    contract:
+      prerequisites:
+      - kind: held
+        ref: pen
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: hand_over_pen
+    steps:
+      kind: invoke
+      call:
+        kind: hand_over
+        object: pen
+        resources:
+          source: right
+          destination: left
+    instruction: Transfer the pen from the right hand to the left hand at the archived
+      exchange pose.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      prerequisites:
+      - kind: held
+        ref: pen
+  - kind: segment
+    name: place_pen
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: pen
+        inside: inside__pen_holder__pen
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: pen
+      preset: pen_still
+    instruction: Release the pen inside the holder and wait for it to settle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+      prerequisites:
+      - kind: held
+        ref: pen
+    validators:
+    - &id001
+      kind: condition
+      ref: pen_inserted
+    - &id002
+      kind: condition
+      ref: holder_stable
+  - kind: segment
+    name: return_right
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Return the right arm to its original posture.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - *id001
+  - kind: segment
+    name: raise_left_clear_of_work
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: raise_left_clear_of_work
+        resources:
+          primary: left
+    instruction: Raise the released left hand clear of the holder.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - *id001
+  - kind: segment
+    name: return_left
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Return the left arm and confirm the pen remains in the holder.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - *id001
+    - *id002
+instruction: Grasp the pen with the right hand, transfer it to the left hand, place
+  it in the holder, and return both arms.

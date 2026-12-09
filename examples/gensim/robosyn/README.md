@@ -10,6 +10,7 @@ camera recorder.
 | 01: Click bell | [YAML](tasks/task01/task.franka.stock-cli.yaml) | [YAML](tasks/task01/task.tianji.stock-cli.yaml) | [Task01](tasks/task01/README.md) |
 | 02: Handle basket | [YAML](tasks/task02/task.franka.stock-cli.yaml) | [YAML](tasks/task02/task.tianji.stock-cli.yaml) | [Task02](tasks/task02/README.md) |
 | 04: Table rearrangement | [YAML](tasks/task04/task.franka.stock-cli.yaml) | [YAML](tasks/task04/task.tianji.stock-cli.yaml) | [Task04](tasks/task04/README.md) |
+| 05: Items handover | [YAML](tasks/task05/task.franka.stock-cli.yaml) | Not yet validated | [Task05](tasks/task05/README.md) |
 | 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
 
 ## Frozen inputs
@@ -49,11 +50,20 @@ python -m embodichain run-task --gym_config "$cfg" --seed 0 --device cpu \
   --filter-dataset-saving --record_trajectory --trajectory_save_dir "$state/trajectory"
 ```
 
-For tasks with a separately pinned derived collision mesh, append
-`--collision-cache /path/to/verified-mesh.obj` to prepare the exact recorded
-input. Task notes identify when that file is retained locally rather than in
-the original public archive. Cold-cache equivalence is a separate validation
-step. Generated grasp labels, if required, must match the pinned runtime.
+For tasks with separately pinned derived collision meshes, append
+`--collision-cache /path/to/verified-mesh.obj` for each declared mesh to
+prepare the exact recorded inputs. Supply all declared meshes together when
+using this optional argument. Task notes identify when those files are
+retained locally rather than in the original public archive. Cold-cache
+equivalence is a separate validation step. Generated grasp labels, if required,
+must match the pinned runtime.
+
+For a deployment that samples a grasp or receiving grasp, prepare its current
+physical labels before execution rather than loading an archived label file:
+
+```bash
+python -m embodichain affordance precompute-grasp-cache --gym-config "$cfg"
+```
 
 To record, copy the environment component beside the original and add the
 following stock event under `env.events`. Select that component in a separate
