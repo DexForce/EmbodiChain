@@ -23,7 +23,7 @@ qualifications.
 
 Stage the pinned Task1173 archive listed in
 [`sources.yaml`](../../sources.yaml) at `examples/gensim/task20/assets/task1173`
-using the [suite instructions](../../README.md#stage-assets-and-inspect-a-candidate).
+using the [suite instructions](../../README.md#stage-assets-and-inspect-a-deployment).
 Preserve the collision meshes and relative USD dependencies. For Tianji,
 follow [the short-path staging step](../../README.md#stage-short-tianji-paths)
 with `TASK20_TASK=1173` before using its selector.
@@ -44,6 +44,7 @@ simulator at a time on a shared machine, under the resource supervisor.
   config="examples/gensim/task20/tasks/task1173/task.$robot.stock-cli.yaml"
   root="$(mktemp -d)"
   export EMBODICHAIN_DATA_ROOT="$root/data"
+  python examples/gensim/task20/prepare_stock_cli.py 1173
   python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config" --strict-contracts
   python -m embodichain affordance label-grasps --gym-config "$config" --output-dir "$root/labels"
   python -m embodichain.lab.scripts.run_task \

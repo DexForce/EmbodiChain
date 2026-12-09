@@ -1,0 +1,140 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1180-franka-cohort60-v20/environment.yaml
+  resolved_sha256: b09ccba36238ef127928bf5ce2143d1bbd8aad9cc2c347683663068c56acb860
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1180-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1180-franka-cohort60-v20/embodiment.yaml
+  resolved_sha256: 6890cec214f14049610d5ad41a11b1c0d046b281def25fdc77ab6e13c5e4e80b
+  changes:
+  - at: [simulation, control_parts, right_spoon_arm]
+    value: [right_fr3_joint1, right_fr3_joint2, right_fr3_joint3, right_fr3_joint4, right_fr3_joint5, right_fr3_joint6,
+      right_fr3_joint7]
+  - at: [simulation, control_parts, drawer_right_preshape]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_grip]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_loosen]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, drawer_right_open]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, solver_cfg, right_spoon_arm]
+    value:
+      root_link_name: right_base
+      end_link_name: right_fr3_link8
+      tcp:
+      - [-0.8962954313900664, 0.4124697992531088, -0.16285933922681736, -0.0020903491236608533]
+      - [0.1173416530193242, -0.13356608610096538, -0.9840686140256494, 0.04035119031212925]
+      - [-0.4276510682039598, -0.9011263870000535, 0.07131478469603877, 0.21014701748466055]
+      - [0.0, 0.0, 0.0, 1.0]
+      class_type: FEPSolver
+      redundancy_search: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1180_right_handle_pad_1
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [right_left_inner_finger_pad]
+    - articulation_uid: box_001
+      link_name_list: [drawer_handle]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1180_right_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [right_inner_finger_pad]
+      - articulation_uid: box_001
+        link_name_list: [drawer_handle]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_spoon
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_spoon_arm
+        command_preset: right_spoon_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+    - resource_id: drawer_right_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_preshape
+        command_preset: drawer_right_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_grip
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_grip
+        command_preset: drawer_right_grip
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_loosen
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_loosen
+        command_preset: drawer_right_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_open
+        command_preset: drawer_right_open
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_spoon_postures
+      control_part: right_spoon_arm
+      commands:
+        park: [0.0, -0.569, 0.0, -2.81, 0.0, 3.037, 0.0]
+    - preset_id: drawer_right_preshape
+      control_part: drawer_right_preshape
+      commands:
+        park: [0.595, -0.595, 0.595, -0.595, -0.595, 0.595]
+    - preset_id: drawer_right_grip
+      control_part: drawer_right_grip
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: drawer_right_loosen
+      control_part: drawer_right_loosen
+      commands:
+        park: [0.385, -0.385, 0.385, -0.385, -0.385, 0.385]
+    - preset_id: drawer_right_open
+      control_part: drawer_right_open
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

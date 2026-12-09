@@ -1,6 +1,6 @@
 # Task1171: UR10 and Tianji stock CLI demonstration
 
-The opt-in `task.ur10.stock-cli.yaml` and `task.tianji.stock-cli.yaml` execute from reset with the standard Task Program CLI. They use the Task1171 archive in [`sources.yaml`](../../sources.yaml), in its original layout. Keep `task.ur10.yaml` and `task.tianji.yaml` unchanged as the original strict migration candidates. The [Franka stock CLI sample](README.md) has its own notes.
+The opt-in `task.ur10.stock-cli.yaml` and `task.tianji.stock-cli.yaml` execute from reset with the standard Task Program CLI. They use the Task1171 archive in [`sources.yaml`](../../sources.yaml), in its original layout. These demonstrations do not replace the original acceptance criteria. The [Franka stock CLI sample](README.md) has its own notes.
 
 The tested runtime is EmbodiChain main `32eaf155aa91ce9e87359db6e0f0314d740e688e` (runtime tree identical to PR head `8609643263b13640b8f44fc0c92c60bbe15127fb`), with DexSim `0.7.0rc1` and seed 0. Do not install wheels or invoke scripts from the scenario archive. The reference passes used a dedicated data root and a single native simulator process at a time.
 
@@ -20,6 +20,7 @@ Stage the pinned Task1171 archive following the verification and extraction comm
   mkdir "$run"
   cp -a "$assets/task20-light-20261126/task1171/main-native/local_data" "$run/data"
   export EMBODICHAIN_DATA_ROOT="$PWD/$run/data"
+  python examples/gensim/task20/prepare_stock_cli.py 1171
   python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$task" --strict-contracts
   python -m embodichain.lab.scripts.run_task \
     --gym_config "$task" --seed 0 --device cpu --headless --renderer no-render \

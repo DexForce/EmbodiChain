@@ -1,9 +1,9 @@
 id: GenSimTask1172FrankaPaced06StockCli-v0
 seed: 0
 environment:
-  component: stock_cli/franka/environment.yaml
+  component: ../../assets/stock_cli_prepared/task1172/franka/environment.yaml
 embodiment:
-  component: stock_cli/franka/embodiment.yaml
+  component: ../../assets/stock_cli_prepared/task1172/franka/embodiment.yaml
 task_program:
   program: stock_cli/franka/program.yaml
   integration: stock_cli/franka/integration.yaml

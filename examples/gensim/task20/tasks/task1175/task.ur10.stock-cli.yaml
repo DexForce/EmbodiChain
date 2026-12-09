@@ -1,9 +1,9 @@
 id: GenSimTask1175Ur10CanRelease30StockCli-v0
 seed: 0
 environment:
-  component: stock_cli/ur10/environment.yaml
+  component: ../../assets/stock_cli_prepared/task1175/ur10/environment.yaml
 embodiment:
-  component: stock_cli/ur10/embodiment.yaml
+  component: ../../assets/stock_cli_prepared/task1175/ur10/embodiment.yaml
 task_program:
   program: stock_cli/ur10/program.yaml
   integration: stock_cli/ur10/integration.yaml

@@ -1,0 +1,84 @@
+environment:
+  base: task20-minute-park-20261128/cases/1178-ur10-cohort60-v2/environment.yaml
+  resolved_sha256: bd76eadeaa943416eda34b3dd8f76be36bb5e338cbd9b50f0785d3280aec8924
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1178-ur10/diagnostics
+          use_videos: false
+  - at: [simulation, rigid_object, 8, attrs, rigid_props, sleep_threshold]
+    value: 0.0
+embodiment:
+  base: task20-minute-park-20261128/cases/1178-ur10-cohort60-v2/embodiment.yaml
+  resolved_sha256: de710ebe9f0f5845452bd1aafa72d133595df2de31c78c3dd0b0bedddae1582d
+  changes:
+  - at: [simulation, control_parts, left_bottle_arm]
+    value: [left_Joint1, left_Joint2, left_Joint3, left_Joint4, left_Joint5, left_Joint6]
+  - at: [simulation, solver_cfg, left_bottle_arm]
+    value:
+      class_type: URSolver
+      ur_type: ur10
+      root_link_name: left_base_link
+      end_link_name: left_ee_link
+      tcp:
+      - [-0.06518340327736347, -0.9959734073224192, 0.061547508834642314, 0.0037760743871331215]
+      - [0.9974406391738059, -0.06321499089686869, 0.03340712873711064, -0.004109623841941357]
+      - [-0.02938188662645194, 0.063567576896391, 0.9975449202445928, 0.38014429235458375]
+      - [0.0, 0.0, 0.0, 1.0]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1178_tray_left
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [serving_tray_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualUR10
+      link_name_list: [left_inner_finger_pad, left_right_inner_finger_pad]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1178_tray_right
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      rigid_uid_list: [serving_tray_001]
+      articulation_cfg_list:
+      - articulation_uid: DualUR10
+        link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: left_bottle
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_bottle_arm
+        command_preset: left_bottle_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+      members: [left]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: left_bottle_postures
+      control_part: left_bottle_arm
+      commands:
+        park: [3.141592653589793, -1.5707963267948966, 1.5707963267948966, -1.5707963267948966, 1.5707963267948966, 0.0]
