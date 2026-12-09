@@ -4977,6 +4977,75 @@ def test_validated_grasp_pairs_use_reachable_sides_and_retry_the_same_group() ->
     )
 
 
+def test_validated_grasp_least_motion_keeps_cache_order_within_tolerance() -> None:
+    from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
+
+    poses = torch.eye(4).repeat(4, 1, 1)
+    poses[:, 0, 3] = torch.tensor([0.0, 0.01, 0.02, 0.03])
+    args = (
+        (poses, torch.arange(4).expand(2, -1), "physical"),
+        torch.eye(4).expand(2, -1, -1),
+        torch.arange(2),
+        "pick",
+        lambda p: (p[..., 0, 3] - 0.02).abs() > 1e-6,  # label 2 is unreachable
+    )
+
+    # Row zero travels 3 rad to label 0, 1 rad to label 1 and 0.5 rad to label
+    # 3; every label costs row one the same, so cache order decides there.
+    def motion(p: torch.Tensor) -> torch.Tensor:
+        x = p[..., 0, 3]
+        cost = torch.ones_like(x)
+        cost[0] = torch.where(x[0] < 0.005, 3.0, torch.where(x[0] > 0.025, 0.5, 1.0))
+        return cost
+
+    assert select_ranked_grasp(*args).metadata["candidate_ids"] == [0, 0]
+    least = select_ranked_grasp(*args, motion_cost=motion)
+    assert least.metadata["candidate_ids"] == [3, 0]
+    # Within the tolerance of the least travel the cache order decides, so row
+    # zero keeps label 1 and only label 0, two radians more, ranks later.
+    tolerant = select_ranked_grasp(*args, motion_cost=motion, motion_tolerance=1.0)
+    assert tolerant.metadata["candidate_ids"] == [1, 0]
+
+
+@pytest.mark.parametrize("through_transport", [False, True])
+def test_pick_least_motion_can_count_the_swing_of_the_transport(
+    through_transport: bool,
+) -> None:
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def solve(poses, seed, manipulator):
+        # Joint 0 follows the TCP height; joint 1 swings 3 rad when the second
+        # candidate (x = 0.1) is held at the raised downstream target.
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        qpos[..., 0] = poses[..., 2, 3]
+        qpos[..., 1] = torch.where(poses[..., 2, 3] > 0.5, 30.0 * poses[..., 0, 3], 0.0)
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = solve
+    grasps = torch.eye(4).repeat(NUM_ENVS, 2, 1, 1, 1)
+    grasps[:, 1, :, 0, 3] = 0.1
+    target = torch.eye(4)
+    target[2, 3] = 1.0
+    options = PickUpOptions(
+        downstream_object_target_poses=(target,),
+        least_motion_through_transport=through_transport,
+    )
+    _, travel = action._grasp_path_feasibility(
+        grasps,
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        options,
+        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+        return_travel=True,
+    )
+    # Up to the pre-grasp and down to the grasp; through the transport also up
+    # through the lift to the target 1 m high, plus the 3 rad swing.
+    approach = 2 * options.pre_grasp_distance
+    expected = [approach + 1.0, approach + 4.0] if through_transport else [approach] * 2
+    torch.testing.assert_close(travel[..., 0], torch.tensor([expected] * NUM_ENVS))
+
+
 def test_validated_grasp_pairs_rank_groups_and_break_rotation_ties() -> None:
     from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
 

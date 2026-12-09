@@ -364,6 +364,19 @@ class PickUpOptions(SkillOptions):
     least_motion_candidates: int = field(default=32, kw_only=True)
     """Number of reachable grasp candidates compared by ``prefer_least_joint_motion``."""
 
+    least_motion_tolerance: float = field(default=0.0, kw_only=True)
+    """Weighted joint travel within which ``prefer_least_joint_motion`` counts candidate
+    grasps as equal to the least, so the cache/cost order decides among them and only a
+    grasp needing more travel ranks later. ``0`` ranks strictly by travel. A quarter
+    turn (``pi / 2``) keeps the cache order unless a grasp needs another
+    inverse-kinematics branch, which costs about half a turn."""
+
+    least_motion_through_transport: bool = field(default=False, kw_only=True)
+    """Measure the travel ranked by ``prefer_least_joint_motion`` on through the lift and
+    each ``downstream_object_target_poses`` pose, solved as the pickup screen solves
+    them. A grasp that swings the transport into another inverse-kinematics branch then
+    ranks after the others, although its own approach is short."""
+
     joint_motion_weights: tuple[float, ...] = field(default=(), kw_only=True)
     """Per-arm-joint weights of the joint-travel cost; empty weighs every joint 1."""
 
@@ -397,6 +410,7 @@ class PickUpOptions(SkillOptions):
         for name in (
             "prefer_least_joint_motion",
             "prefer_least_joint_motion_within_pair",
+            "least_motion_through_transport",
         ):
             if type(getattr(self, name)) is not bool:
                 raise TypeError(f"{name} must be boolean.")
@@ -405,6 +419,13 @@ class PickUpOptions(SkillOptions):
             or self.least_motion_candidates < 1
         ):
             raise ValueError("least_motion_candidates must be a positive integer.")
+        if (
+            isinstance(self.least_motion_tolerance, bool)
+            or not isinstance(self.least_motion_tolerance, (int, float))
+            or not math.isfinite(self.least_motion_tolerance)
+            or self.least_motion_tolerance < 0.0
+        ):
+            raise ValueError("least_motion_tolerance must be finite and non-negative.")
         object.__setattr__(
             self, "joint_motion_weights", tuple(self.joint_motion_weights)
         )
@@ -1787,7 +1808,11 @@ class PickUp(
         if options.prefer_least_joint_motion and valid.any():
             # The screening's own IK solutions give the joint travel.
             costs = self._least_motion_costs(
-                costs, valid, travel, options.least_motion_candidates
+                costs,
+                valid,
+                travel,
+                options.least_motion_candidates,
+                tolerance=options.least_motion_tolerance,
             )
         feasible = AffordancePoseCandidates(
             poses=poses,
@@ -1808,6 +1833,8 @@ class PickUp(
         valid: torch.Tensor,
         travel: torch.Tensor,
         limit: int,
+        *,
+        tolerance: float = 0.0,
     ) -> torch.Tensor:
         """Order reachable candidates: the first ``limit`` by joint travel, then the rest.
 
@@ -1822,7 +1849,9 @@ class PickUp(
         ranked = costs.masked_fill(~valid, torch.inf).argsort(dim=1, stable=True)
         shortlist = torch.zeros_like(valid)
         shortlist.scatter_(1, ranked[:, :limit], True)
-        return motion_ranked_costs(costs, valid, shortlist & valid, travel)
+        return motion_ranked_costs(
+            costs, valid, shortlist & valid, travel, tolerance=tolerance
+        )
 
     def _motion_origin(
         self,
@@ -2132,6 +2161,7 @@ class PickUp(
             ),
             motion_cost=travel if options.prefer_least_joint_motion else None,
             motion_candidates=options.least_motion_candidates,
+            motion_tolerance=options.least_motion_tolerance,
         )
 
     def _joint_motion_cost(
@@ -2320,10 +2350,36 @@ class PickUp(
             )
 
         if return_travel:
-            return pickup_success, self._weighted_travel(
+            travel = self._weighted_travel(
                 start_qpos, pre_grasp_qpos, grasp_qpos, options, origin=origin
             )
+            if options.least_motion_through_transport:
+                # Continue through the lift and each transport pose as the
+                # screen solved them, so a grasp that swings the transport
+                # into another branch costs that swing.
+                weights = self._joint_motion_weights(options, grasp_qpos)
+                previous = grasp_qpos
+                for qpos in (lift_qpos, *(qpos for _, qpos in downstream_results)):
+                    travel = travel + ((qpos - previous).abs() * weights).sum(-1)
+                    previous = qpos
+            return pickup_success, travel
         return pickup_success
+
+    @staticmethod
+    def _joint_motion_weights(
+        options: PickUpOptions, like: torch.Tensor
+    ) -> torch.Tensor:
+        """Per-joint weights of the joint-travel cost, ``(D,)`` like ``like``."""
+        dof = like.shape[-1]
+        weights = torch.ones(dof, dtype=like.dtype, device=like.device)
+        if options.joint_motion_weights:
+            given = torch.tensor(
+                options.joint_motion_weights[:dof],
+                dtype=like.dtype,
+                device=like.device,
+            )
+            weights[: len(given)] = given
+        return weights
 
     @staticmethod
     def _weighted_travel(
@@ -2340,15 +2396,7 @@ class PickUp(
         clearance waypoint of an initial lift); its own travel from the start is
         included.
         """
-        dof = pre_qpos.shape[-1]
-        weights = torch.ones(dof, dtype=pre_qpos.dtype, device=pre_qpos.device)
-        if options.joint_motion_weights:
-            given = torch.tensor(
-                options.joint_motion_weights[:dof],
-                dtype=pre_qpos.dtype,
-                device=pre_qpos.device,
-            )
-            weights[: len(given)] = given
+        weights = PickUp._joint_motion_weights(options, pre_qpos)
         start = start_qpos.to(pre_qpos)[:, None, None, :]
         lift = torch.zeros_like(start[..., 0])
         if origin is not None:

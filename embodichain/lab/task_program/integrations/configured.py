@@ -1134,6 +1134,8 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "prefer_least_joint_motion",
                 "prefer_least_joint_motion_within_pair",
                 "least_motion_candidates",
+                "least_motion_tolerance",
+                "least_motion_through_transport",
                 "grasp_variant",
                 "joint_motion_weights",
                 "grasp_commit_fraction",
@@ -1219,6 +1221,8 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "prefer_least_joint_motion_within_pair",
                             "grasp_variant",
                             "least_motion_candidates",
+                            "least_motion_tolerance",
+                            "least_motion_through_transport",
                             "joint_motion_weights",
                             "screen_downstream_approach",
                         )
@@ -1241,9 +1245,16 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         for name in (
             "prefer_least_joint_motion",
             "prefer_least_joint_motion_within_pair",
+            "least_motion_through_transport",
         ):
             if name in config:
                 kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
+        if "least_motion_tolerance" in config:
+            kwargs["least_motion_tolerance"] = _real(
+                config["least_motion_tolerance"],
+                path=f"{path}.least_motion_tolerance",
+                minimum=0.0,
+            )
         if "least_motion_candidates" in config:
             kwargs["least_motion_candidates"] = _integer(
                 config["least_motion_candidates"],

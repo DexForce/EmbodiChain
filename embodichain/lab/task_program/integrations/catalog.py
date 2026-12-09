@@ -302,6 +302,13 @@ def _canonical_value(value: object) -> object:
             metadata.pop("prefer_least_joint_motion_within_pair")
         if isinstance(value, PickUpOptions) and value.least_motion_candidates == 32:
             metadata.pop("least_motion_candidates")
+        if isinstance(value, PickUpOptions) and value.least_motion_tolerance == 0.0:
+            metadata.pop("least_motion_tolerance")
+        if (
+            isinstance(value, PickUpOptions)
+            and not value.least_motion_through_transport
+        ):
+            metadata.pop("least_motion_through_transport")
         if isinstance(value, PickUpOptions) and not value.joint_motion_weights:
             metadata.pop("joint_motion_weights")
         if isinstance(value, HandOverOptions) and value.grasp_retract_distance == 0.0:

@@ -119,11 +119,15 @@ def test_pick_options_decode_the_grasp_selection_extensions():
             kind="pick_up",
             approach_waypoint_spacing=0.01,
             release_clearance=0.005,
+            least_motion_tolerance=1.5707963,
+            least_motion_through_transport=True,
         ),
         path="options",
     )
     assert pick.approach_waypoint_spacing == 0.01
     assert pick.release_clearance == 0.005
+    assert pick.least_motion_tolerance == 1.5707963
+    assert pick.least_motion_through_transport is True
     hold = _decode_skill_options(
         dict(
             kind="coordinated_pickment",
