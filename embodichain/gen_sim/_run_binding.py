@@ -840,6 +840,10 @@ def _pointed_rotation(rotation: Any, axis: Any, target: Any) -> Any:
 
 # A region placement lands this far inside every boundary of its region.
 _REGION_MARGIN_M = 0.03
+# A generated mesh splits one flat container floor into near-coplanar facets
+# about a millimetre apart; the floor is every upward face this close in height
+# to its largest facet.
+_FLOOR_HEIGHT_TOLERANCE_M = 0.002
 # Near the centre of a support: within this fraction of its smaller extent.
 _NEAR_CENTER_FRACTION = 0.25
 # Near a located point on a support.
@@ -1128,6 +1132,36 @@ def _raised(pose: list[float], height: float) -> list[float]:
     return raised
 
 
+def _fitting_turns(vertices: Any) -> list[float]:
+    """Return turns about the vertical, in degrees, to try for a landing.
+
+    The turns that square the smallest rectangle around the footprint with the
+    reference axes come first, as one turns an object to fit a box, then turns
+    in 15 degree steps up to 90 degrees; the smaller turn first in each.
+    """
+    import numpy as np
+    from shapely.geometry import MultiPoint
+
+    turns: list[float] = []
+    rectangle = MultiPoint(np.asarray(vertices)[:, :2]).minimum_rotated_rectangle
+    if rectangle.geom_type == "Polygon":
+        corners = np.asarray(rectangle.exterior.coords)
+        edge = corners[1] - corners[0]
+        angle = math.degrees(math.atan2(edge[1], edge[0])) % 90.0
+        turns = sorted(
+            (
+                turn
+                for turn in (-angle, 90.0 - angle, -90.0 - angle)
+                if -90.0 <= turn <= 90.0 and abs(turn) > 0.5
+            ),
+            key=lambda turn: (abs(turn), -turn),
+        )
+    steps = (sign * step for step in range(15, 91, 15) for sign in (1.0, -1.0))
+    return turns + [
+        step for step in steps if all(abs(step - turn) > 1.0 for turn in turns)
+    ]
+
+
 def _clear_landing_xy(
     reference: Any,
     vertices: Any,
@@ -1215,6 +1249,10 @@ def _placement(
     preferred_xy: Any = None,
     region: Any = None,
     closest_landing: list[str] | None = None,
+    floor_tolerance: float | None = None,
+    companions: list[tuple[dict[str, Any], Any]] | None = None,
+    clear_above: float | None = None,
+    turn_to_fit: bool = False,
 ) -> tuple[list[float], list[float]]:
     """Return a placement pose on or in a reference and its world offset.
 
@@ -1237,6 +1275,21 @@ def _placement(
             object is set down over the reference top at the preferred point,
             or the nearest point clear of earlier landings, or else the point
             that overlaps them least, and a note saying so is appended.
+        floor_tolerance: Height tolerance of the measured reference floor,
+            as ``select_container_landing`` takes it.
+        companions: Scene entries of the objects set down on the reference
+            later in the plan, each with the world orientation it is known to
+            have by now (None for its scene one); empty for the last of them.
+            The landing then leaves them room, as ``select_container_landing``
+            describes.
+        clear_above: Release height above the reference floor; floor under a
+            part of the reference reaching higher, such as a handle, is not a
+            landing.
+        turn_to_fit: With ``closest_landing``, an object that cannot land on
+            the measured landing region at its heading is tried turned about
+            the vertical, squared with the reference first and then by 15 to
+            90 degrees (see ``_fitting_turns``), and lands at the first heading
+            that fits; a note saying so is appended.
 
     Returns:
         The flattened 4x4 object pose in the reference frame and the world
@@ -1301,15 +1354,75 @@ def _placement(
             - footprint_center
         )
         landing_region = affine_transform(region, [*inverse[0], *inverse[1], *offset])
+    later = None
+    if companions is not None:
+        later = []
+        for entry, turned in companions:
+            # Each later object lands with the orientation it has by now.
+            turned = (
+                Rotation.from_euler(
+                    _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
+                ).as_matrix()
+                if turned is None
+                else np.asarray(turned, dtype=float)
+            )
+            later.append(
+                np.asarray(_z_up_mesh(entry, export).vertices)
+                @ (reference_rotation.T @ turned).T
+            )
     try:
         landing = select_container_landing(
-            ref, vertices, preferred, occupied=occupied, within=landing_region
+            ref,
+            vertices,
+            preferred,
+            occupied=occupied,
+            within=landing_region,
+            floor_tolerance=floor_tolerance,
+            companions=later,
+            clear_above=clear_above,
         )
         failure = "it has no measured planar landing region"
     except ValueError as error:
         if closest_landing is None:
             raise
         landing, failure = None, str(error)
+        from shapely.affinity import translate
+
+        for turn in _fitting_turns(vertices) if turn_to_fit else ():
+            turning = Rotation.from_euler("z", turn, degrees=True).as_matrix()
+            turned_vertices = np.asarray(obj.vertices) @ (turning @ relative_rotation).T
+            # The preferred point and region place the footprint centre.
+            shift = footprint_center - turned_vertices[:, :2].mean(axis=0)
+            turned_preferred = preferred.copy()
+            if preferred_xy is not None:
+                turned_preferred[:2] += shift
+            try:
+                landing = select_container_landing(
+                    ref,
+                    turned_vertices,
+                    turned_preferred,
+                    occupied=occupied,
+                    within=(
+                        None
+                        if landing_region is None
+                        else translate(landing_region, *shift)
+                    ),
+                    floor_tolerance=floor_tolerance,
+                    companions=later,
+                    clear_above=clear_above,
+                )
+            except ValueError:
+                continue
+            relative_rotation = turning @ relative_rotation
+            vertices = turned_vertices
+            footprint_center = vertices[:, :2].mean(axis=0)
+            closest_landing.append(
+                f"{object_entry['uid']!r} is turned {abs(turn):.0f} degrees "
+                f"{'counterclockwise' if turn > 0 else 'clockwise'}, seen from "
+                f"above, to fit the measured landing region of "
+                f"{reference_entry['uid']!r} ({failure})"
+            )
+            break
     if landing is None:
         if closest_landing is None:
             raise ValueError(
@@ -2134,6 +2247,56 @@ def _bind_deployment(
             or annotations.get(node["id"], {}).get("object")
         )
 
+    # The objects a lowered plan sets down on each reference at a measured
+    # landing, without a region or a return to where it started, in plan order.
+    shared_landings: dict[str, list[tuple[str, str]]] = {}
+    for node in graph["nodes"] if lowered is not None else ():
+        call = node["call"]
+        intent = annotations.get(node["id"], {}).get("intent", {})
+        if intent.get("region") or intent.get("return_to_start"):
+            continue
+        if (
+            call["kind"] == "registered"
+            and call["call_id"] == "simulation.coordinated_transport"
+            and resolved_placements is None
+        ):
+            subject = call["arguments"]["object"]
+        elif (
+            call["kind"] == "place"
+            and ("on" in call or "inside" in call)
+            and not ("inside" in call and lowered.hints.get(node["id"], {}).get("part"))
+            and node["id"] not in (resolved_placements or {})
+        ):
+            subject = call["object"]
+        else:
+            continue
+        shared_landings.setdefault(annotations[node["id"]]["reference"], []).append(
+            (node["id"], subject)
+        )
+
+    def companions_of(
+        node_id: str, reference: str, subject: str
+    ) -> list[tuple[dict[str, Any], Any]] | None:
+        """Return the objects set down on ``reference`` after this landing.
+
+        Each comes with the orientation an earlier call turned it to, if any;
+        the list is empty for the last object, or the only one, set down there.
+        None for a landing with a region or a return to where it started.
+        """
+        group = shared_landings.get(reference, [])
+        ids = [item for item, _ in group]
+        if node_id not in ids:
+            return None
+        later = dict.fromkeys(
+            other
+            for _, other in group[ids.index(node_id) + 1 :]
+            if other != subject and other in rigid
+        )
+        return [
+            (entries[bindings["objects"][other]], held_rotations.get(other))
+            for other in later
+        ]
+
     for node in graph["nodes"]:
         # Uprightness is measured on local +Z; align it with the length axis of
         # every object that is aligned or carried upright.
@@ -2259,6 +2422,9 @@ def _bind_deployment(
                 preferred_xy=preferred_xy,
                 region=region,
                 closest_landing=binding_approximations,
+                floor_tolerance=_FLOOR_HEIGHT_TOLERANCE_M,
+                companions=companions_of(node["id"], ref, obj),
+                clear_above=release_clearance,
             )
             carry = {"object_target_pose": pose, "displacement": displacement}
             held_poses.pop(obj, None)
@@ -2647,7 +2813,26 @@ def _bind_deployment(
                     closest_landing=(
                         binding_approximations if lowered is not None else None
                     ),
+                    floor_tolerance=(
+                        _FLOOR_HEIGHT_TOLERANCE_M if lowered is not None else None
+                    ),
+                    companions=companions_of(node["id"], reference, subject),
+                    clear_above=release_clearance if lowered is not None else None,
+                    # An aligned or pointed object keeps the heading its plan
+                    # gives it.
+                    turn_to_fit=lowered is not None and subject not in aligned_objects,
                 )
+                placed = (
+                    scene_rotation(reference)
+                    @ np.asarray(pose, dtype=float).reshape(4, 4)[:3, :3]
+                )
+                if lowered is not None and not np.allclose(
+                    placed,
+                    held_rotations.get(subject, scene_rotation(subject)),
+                    atol=1e-6,
+                ):
+                    # The object was turned to fit and keeps that heading.
+                    held_rotations[subject] = placed
             else:
                 pose = placement["object_target_pose"]
                 displacement = placement["displacement"]

@@ -144,6 +144,80 @@ def test_landing_is_chosen_inside_a_requested_region():
         )
 
 
+def test_a_floor_split_into_near_coplanar_pieces_is_measured_whole():
+    # Five strips 1 mm apart in height, as a generated mesh splits one flat
+    # floor; none alone covers a quarter of the footprint. A ledge 1 cm up
+    # beside them is not part of the floor.
+    pieces = [
+        trimesh.creation.box(
+            extents=(0.3, 0.08, 0.01),
+            transform=trimesh.transformations.translation_matrix(
+                (0.0, -0.16 + 0.08 * index, 0.001 * (index % 2))
+            ),
+        )
+        for index in range(5)
+    ]
+    ledge = trimesh.creation.box(
+        extents=(0.3, 0.08, 0.01),
+        transform=trimesh.transformations.translation_matrix((0.0, 0.24, 0.01)),
+    )
+    floor = trimesh.util.concatenate([*pieces, ledge])
+
+    assert planar_floor_region(floor) is None
+    region, height = planar_floor_region(floor, height_tolerance=0.002)
+    assert region.area == pytest.approx(0.3 * 0.4)
+    assert region.bounds == pytest.approx((-0.15, -0.2, 0.15, 0.2))
+    assert height == pytest.approx(0.006)
+
+
+def test_objects_sharing_a_floor_leave_each_other_the_largest_margin():
+    tray = trimesh.creation.box(extents=(0.14, 0.10, 0.02))
+    cube = trimesh.creation.box(extents=(0.04, 0.04, 0.04)).vertices
+    radius = float(np.linalg.norm(cube[:, :2], axis=1).max())
+    arm = np.zeros(3)
+
+    # One at a time, the first cube takes the middle and the second has no room.
+    first = select_container_landing(tray, cube, arm)
+    with pytest.raises(ValueError, match="no remaining landing space"):
+        select_container_landing(tray, cube, arm, occupied=[(*first[:2], radius)])
+
+    # Chosen with room for the second, the cubes sit in opposite corners: 2 cm
+    # does not fit, and both keep the largest margin that does, about 1.6 cm.
+    first = select_container_landing(tray, cube, arm, companions=[cube])
+    second = select_container_landing(
+        tray, cube, arm, occupied=[(*first[:2], radius)], companions=[]
+    )
+    # Wall gaps of each 4 cm cube in the 14 x 10 cm tray, then their own gap.
+    gaps = [
+        *(0.05 - abs(x) for x, _, _ in (first, second)),
+        *(0.03 - abs(y) for _, y, _ in (first, second)),
+        np.hypot(first[0] - second[0], first[1] - second[1]) - 2 * radius,
+    ]
+    assert 0.014 <= min(gaps) < 0.02
+    assert first[2] == second[2] == pytest.approx(0.031)
+
+
+def test_floor_under_a_handle_is_not_a_landing():
+    # A 20 x 12 cm tray with a 2 cm wide handle bar 10 cm over its middle.
+    floor = trimesh.creation.box(
+        extents=(0.20, 0.12, 0.01),
+        transform=trimesh.transformations.translation_matrix((0.0, 0.0, 0.005)),
+    )
+    handle = trimesh.creation.box(
+        extents=(0.02, 0.12, 0.01),
+        transform=trimesh.transformations.translation_matrix((0.0, 0.0, 0.105)),
+    )
+    tray = trimesh.util.concatenate([floor, handle])
+    cube = trimesh.creation.box(extents=(0.04, 0.04, 0.04)).vertices
+    arm = np.zeros(3)
+
+    assert select_container_landing(tray, cube, arm)[:2] == pytest.approx((0, 0))
+    x, y, height = select_container_landing(tray, cube, arm, clear_above=0.02)
+    # 2 cm from the floor under the handle, which ends at |x| = 1 cm.
+    assert (abs(x), y) == pytest.approx((0.05, 0.0), abs=1e-6)
+    assert height == pytest.approx(0.031)
+
+
 def test_measurements_equal_frozen_b0_rows_and_transformed_frames():
     reference = json.loads(
         (Path(__file__).parent / "fixtures/planar_placement_b0.json").read_text()

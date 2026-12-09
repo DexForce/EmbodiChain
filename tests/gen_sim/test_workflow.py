@@ -3230,6 +3230,132 @@ def test_lowered_repeated_relative_placements_bind_one_route_each(
     assert [route["stage_id"] for route in lowerer["routes"]] == stages
 
 
+def test_lowered_objects_put_in_one_tray_leave_each_other_room(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two cubes put in one 18 x 10 cm tray both keep 2 cm from its edges.
+
+    Placed one at a time, the first cube takes the free point nearest the
+    preferred side and the second keeps only 5 mm from it. The first now
+    leaves the second room for the same 2 cm.
+    """
+
+    def inside_tray(subject: str) -> dict:
+        return {
+            "effects": [
+                _effect("relation", subject, references=["tray"], value="inside")
+            ]
+        }
+
+    program, _, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube_a": ("object", None),
+            "cube_b": ("object", None),
+            "tray": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube_a"], {}),
+            ("place", ["cube_a"], inside_tray("cube_a")),
+            ("pick", ["cube_b"], {}),
+            ("place", ["cube_b"], inside_tray("cube_b")),
+        ],
+        {"cube_a": "cube_a", "cube_b": "cube_b", "tray": "tray", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("tray", [0.18, 0.02, 0.10], [0.45, 0.0, 0.33], "static"),
+            ("cube_a", [0.04, 0.04, 0.04], [0.40, -0.12, 0.34], "dynamic"),
+            ("cube_b", [0.04, 0.04, 0.04], [0.40, 0.12, 0.34], "dynamic"),
+        ),
+    )
+
+    first, second = (
+        validator["displacement"]
+        for item in program["program"]["items"]
+        for validator in item.get("validators", [])
+        if validator["kind"] == "object_near_relative_target"
+    )
+    # Cube origins in the level tray's frame: 2 cm from each edge of the
+    # 18 x 10 cm top, and their 2.83 cm footprint radii plus 2 cm apart.
+    for x, y, _ in (first, second):
+        assert abs(x) <= 0.05 + 1e-6
+        assert abs(y) <= 0.01 + 1e-6
+    apart = math.hypot(first[0] - second[0], first[1] - second[1])
+    assert apart >= 2 * 0.02 * math.sqrt(2) + 0.02 - 1e-6
+
+
+def test_lowered_placement_turns_an_object_to_fit_and_keeps_the_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 16 cm stick fits a 10 x 20 cm tray only turned a quarter turn.
+
+    Without the turn it would be set down over the tray top. Put on the table
+    afterwards, it keeps the turn rather than being turned back.
+    """
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "stick": ("object", None),
+            "tray": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["stick"], {}),
+            (
+                "place",
+                ["stick"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "stick", references=["tray"], value="inside"
+                        )
+                    ]
+                },
+            ),
+            ("pick", ["stick"], {}),
+            (
+                "place",
+                ["stick"],
+                {
+                    "effects": [
+                        _effect("relation", "stick", references=["table"], value="on")
+                    ]
+                },
+            ),
+        ],
+        {"stick": "stick", "tray": "tray", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("tray", [0.10, 0.02, 0.20], [0.45, 0.0, 0.33], "static"),
+            ("stick", [0.16, 0.03, 0.03], [0.40, -0.20, 0.335], "dynamic"),
+        ),
+    )
+
+    quarter_turn = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    destinations = [
+        np.asarray(affordance["object_target_pose"]).reshape(4, 4)
+        for item in integration["scene_binding"]["rigid_objects"]
+        for affordance in item["affordances"]
+        if affordance["entity_id"].startswith("gensim_destination_")
+    ]
+    assert len(destinations) == 2
+    for pose in destinations:
+        np.testing.assert_allclose(pose[:3, :3], quarter_turn, atol=1e-6)
+    (note,) = report["binding_approximations"]
+    assert "'stick' is turned 90 degrees counterclockwise" in note
+    # The turned stick keeps 2 cm from the ends of the tray top.
+    into_tray, _ = (
+        validator["displacement"]
+        for item in program["program"]["items"]
+        for validator in item.get("validators", [])
+        if validator["kind"] == "object_near_relative_target"
+    )
+    assert abs(into_tray[1]) <= 0.02 + 1e-6
+
+
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
