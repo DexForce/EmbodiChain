@@ -332,6 +332,11 @@ def run(args):
             releases={},
         )
         metrics = args.output / "metrics.json"
+        if args.replay_theta is not None:
+            theta = study.origin.new_tensor(args.replay_theta)
+            report["replay"] = study.released(theta, args.output / "recorded-replay")
+            write_json(metrics, report)
+            return
         for mode in args.modes:
             row = study.gradient(mode)
             report["ablation"][mode] = row
@@ -395,6 +400,13 @@ def main():
         help="Optional DexSim wheel or source path for the rendering process",
     )
     parser.add_argument("--render-gpu", default="0")
+    parser.add_argument(
+        "--replay-theta",
+        type=float,
+        nargs=4,
+        metavar=("PULL", "LIFT", "STAGGER", "LATERAL"),
+        help="Replay a fixed four-parameter stroke in metres",
+    )
     parser.add_argument(
         "--audit-only", action="store_true", help="Skip the placement replays"
     )

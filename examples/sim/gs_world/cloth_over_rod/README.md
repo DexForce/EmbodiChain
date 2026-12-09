@@ -113,4 +113,15 @@ over the trailing edge about 0.54 seconds after the second side is released.
 | Accepted-state adjoint and lateral movement | 12.89 mm | 7.17 mm |
 
 The release metrics are scenario results. Small pose or numeric changes can
-alter contact branches and the winning candidate.
+alter contact branches and the winning candidate. A fresh run of the
+packaged example selected +12 mm for the native branch and reached 12.59 mm.
+Its warm-start error was 35.78 mm.
+
+For a fixed-action check of the recorded 7.17 mm row, run the same command
+with a new output directory and append the following four wrist parameters
+in metres. This takes the recorded stroke directly through the sequential
+release.
+
+```bash
+--replay-theta 0.13980142465154746 0.007018230850250359 0.02862178314298898 0.018
+```
