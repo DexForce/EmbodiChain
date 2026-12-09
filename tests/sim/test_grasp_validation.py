@@ -228,6 +228,8 @@ def trial_validator() -> GraspValidator:
     validator = GraspValidator.__new__(GraspValidator)
     validator._show_trials = False
     validator.enable_disturbance = True
+    validator.disturbance_leg_steps = 30
+    validator.hold_steps = 300
     validator.close_wait_steps = 20
     validator.initial = validator.root_tcp = validator.root_contact = torch.eye(4)
     validator.axes = [0, 1, 2]
@@ -276,10 +278,15 @@ def test_fixed_mount_offset_places_calibrated_root_at_pregrasp(
     torch.testing.assert_close(mount_pose[0] @ mount_from_root, expected)
 
 
-@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize(
+    ("enabled", "leg_steps", "hold_steps"),
+    [(True, 30, 300), (False, 30, 300), (True, 20, 40), (False, 20, 40)],
+)
 def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     trial_validator: GraspValidator,
     enabled: bool,
+    leg_steps: int,
+    hold_steps: int,
 ) -> None:
     validator = trial_validator
     commands = []
@@ -288,6 +295,8 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
 
     validator.enable_disturbance = enabled
+    validator.disturbance_leg_steps = leg_steps
+    validator.hold_steps = hold_steps
     # The hand is rotated 90° around world Z. Its local stage axes differ from
     # the world X and Y translation directions requested by the protocol.
     pose = np.eye(4)
@@ -305,21 +314,28 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
     assert commands[160 - 1].tolist() == pytest.approx([0, 0, 0.13, 1])
     world_xy = torch.stack(commands).numpy()[:, :2] @ pose[:2, :2].T
-    # Lift ends at step 200; each leg takes 30 steps, followed by the 3 s hold.
+    # Lift ends at step 200, before either world-axis round trip.
     if enabled:
         np.testing.assert_allclose(
-            world_xy[[199, 229, 259, 289, 319]],
+            world_xy[199 + leg_steps * np.arange(5)],
             [[0, 0], [0.03, 0], [0, 0], [0, 0.03], [0, 0]],
             atol=1e-7,
         )
-        assert len(commands) == 620
-        assert trial["disturbance"]["duration_s"] == pytest.approx(1.2)
+        assert len(commands) == 200 + 4 * leg_steps + hold_steps
+        assert trial["disturbance"]["duration_s"] == pytest.approx(4 * leg_steps * 0.01)
     else:
         np.testing.assert_allclose(world_xy, 0)
-        assert len(commands) == 500 and trial["disturbance"] is None
+        assert len(commands) == 200 + hold_steps and trial["disturbance"] is None
         assert trial["peak_acceleration_m_s2"] is None
-    np.testing.assert_allclose(world_xy[-300:], 0)
-    assert trial["hold"]["duration_s"] == pytest.approx(3.0)
+    np.testing.assert_allclose(world_xy[-hold_steps:], 0)
+    assert trial["hold"]["duration_s"] == pytest.approx(hold_steps * 0.01)
+    if hold_steps == 40:
+        assert trial["retention"] == {
+            "0.4": True,
+            "0.5": None,
+            "1.0": None,
+            "3.0": None,
+        }
     validator.sim.open_viewer.assert_not_called()
 
 

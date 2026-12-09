@@ -14,13 +14,19 @@ directory from the [subset downloader](../../../../scripts/tools/README.md).
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
   --dextrove-root outputs/dextrove_subset --headless --resume \
+  --workers 4 --candidate-limit 256 --num-envs 256 \
+  --physx-found-lost-pairs-capacity 262144 \
   --output outputs/benchmarks/grasp-dextrove-256
 ```
 
 The runner discovers every downloaded UUID in `categories/` and checks
 whether the selected backend can import it as one rigid object with collision
 geometry. It evaluates every eligible object in its source orientation with the
-bundled seven grippers and desk physics settings. The output directory contains
+bundled seven grippers. This example uses four workers and a smaller PhysX
+pair buffer to leave memory for larger objects. The headless default is six
+workers. Each object–gripper pair uses 10,000 antipodal samples,
+80 disturbance steps and 40 hold steps under the bundled protocol. Matching
+v10 checkpoints resume in the same output directory. The output directory contains
 `dextrove_inventory.json` with the category and eligibility of every UUID,
 reasons for exclusions, and the planned case count. Success metrics cover
 eligible objects. Add `--preflight-only` to write the inventory without starting
@@ -30,9 +36,9 @@ grasp trials.
 
 Use `run --workers N` to evaluate up to N cases at once. Each worker owns a
 separate simulation on the same GPU and takes the next object, gripper,
-placement, seed and algorithm combination when ready. The default is one
-worker. Two workers with 256 arenas each can test up to 512 grasps at once
-across two cases.
+placement, seed and algorithm combination when ready. Headless runs default
+to six workers. With 256 occupied arenas in each of six cases, up to 1,536
+grasps can run at once. Windowed playback defaults to one worker.
 
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
@@ -45,18 +51,50 @@ Each active worker needs GPU and host memory for its own scene. Use
 size each scene. You can change the worker count when resuming in the same
 output directory. Keep one worker for native window playback.
 
-For each gripper, object, placement, seed and algorithm, `run` freezes up to
-256 candidate poses in rank order. By default, a full set of 256 grasps runs in
-one batch of 256 independent arenas. Each arena contains the same hand and
-target and receives one candidate. If fewer candidates need testing, the
-runner sizes the validation scene to the pending count. A case with zero
-candidates completes with zero physical attempts.
+For each gripper, object, placement, seed and algorithm, `--candidate-limit`
+sets how many ranked poses to retain, and `--num-envs` sets how many to
+simulate at once. Both default to 256 in an ordinary suite. The runner sizes
+each scene to the smaller of the pending count and the arena limit, and
+processes remaining ranks in subsequent batches. A case with zero candidates
+completes with zero physical attempts. Visual checks use one pose and one
+arena. `validate --poses FILE` processes every supplied rank.
 
-Set `--num-envs N` to use a smaller validation batch on a GPU with less
-memory. The candidate budget stays at 256 and the runner processes the
-remaining ranks in subsequent batches. `validate --poses FILE` processes
-every supplied rank. Use the same inputs, arena cap and output directory with
-`--resume` to reuse completed trials.
+On the default PhysX backend, `run --physx-found-lost-pairs-capacity N`
+reserves N broad-phase records per scene for pairs of shapes whose bounding
+boxes start or stop overlapping in a simulation step. The arenas in a scene
+share the buffer, and each concurrent worker allocates its own. The worker sets the
+capacity before it creates either the candidate-generation or validation
+World and checks the value reported by PhysX. With an explicit capacity,
+the spawned suite workers use the project's GPU memory configuration with
+that one value overridden. Without the option,
+the first World in a fresh process starts with the engine's initial buffer
+sizes.
+
+In a controlled comparison on one RTX 5090 D v2, four headless workers
+replayed 256 frozen poses each under the v9 protocol. Lowering the explicit
+capacity from 33,554,432 to 262,144 records per scene reduced their combined
+peak GPU memory from 14,808 to 10,756 MiB. Both runs took about 194 seconds
+and scored 818 successes out of 1,024, with six individual outcomes differing.
+To repeat the comparison, use the same frozen inputs and worker and arena
+counts, set the capacity explicitly in both runs, and measure the simultaneous
+GPU memory use across worker PIDs.
+
+The following command tests up to 512 poses per case in a single worker
+with a smaller pair buffer.
+
+```bash
+python -m embodichain benchmark grasp-pose-generator run \
+  --suite "$d/suite.yaml" --headless --workers 1 \
+  --candidate-limit 512 --num-envs 512 --physx-found-lost-pairs-capacity 262144 \
+  --resume --output outputs/benchmarks/grasp-desk-512-tuned
+```
+
+For comparisons using the original 256 poses per case, keep the candidate
+limit at 256 and use `--workers` to run several cases at once. Scenes with
+more simultaneous overlaps can need a larger pair buffer. If PhysX reports
+a broad-phase pair overflow, increase the capacity and rerun the affected
+work. Checkpoints include the explicit capacity, candidate limit and arena
+limit. Keep these settings and the inputs fixed when resuming a run.
 
 To watch the suite execute grasps, use `run --no-headless`. The terminal
 shows scene preparation and candidate generation. The window opens when
@@ -80,9 +118,9 @@ python -m embodichain benchmark grasp-pose-generator run --suite "$d/visual_chec
 The preset references `suite.yaml` for hand calibration, object physics and
 placement. Its `objects` mapping selects one model ID per category. Each of
 the 35 hand/category pairs uses the first configured seed, method and placement.
-The antipodal generator samples 2,000 rays per pair; `sample_count` controls
-this budget. The native window shows the top-ranked candidate's lift,
-optional disturbance and three-second hold. A pair with zero candidates skips playback and
+The visual preset's `sample_count` sets a budget of 2,000 surface rays per
+pair. The native window shows the top-ranked candidate's lift,
+optional disturbance and 0.4 s hold. A pair with zero candidates skips playback and
 counts as a failed check with the reason `no candidate`.
 The terminal shows progress, and `report.md` lists each pair's outcome and
 failure stage. Use `--headless` to run the same checks without a window.
@@ -182,7 +220,8 @@ its own mimic constraints.
 
 `algorithms` maps method names to ranked JSONL filename templates, supporting
 `{object}`, `{category}`, `{gripper}`, `{placement}` and `{seed}`. A null value runs the
-built-in antipodal generator on the object's semantic mesh. Use an empty file
+built-in antipodal generator on the object's semantic mesh. In an ordinary
+suite, each call samples 10,000 surface rays. Use an empty file
 to record an algorithm's abstention. Missing files are input errors.
 
 The suite-wide `collision_threshold` sets the open-gripper clearance in metres
@@ -210,18 +249,21 @@ key in the case YAML. The lift travels 10 cm in 80 steps.
 to `true` in suite and single-case YAML. The visual preset inherits the suite
 value. With the fingers closed at lift height, the gripper moves 3 cm along
 world +X, returns to the lift position, moves 3 cm along world +Y and returns
-again. Each minimum-jerk leg takes 0.30 s, for 1.20 s of motion in one grasp.
-The gripper then holds still for 3 s. Setting `enable_disturbance: false`
+again. Each minimum-jerk leg takes 20 steps (0.20 s), for 80 steps (0.80 s)
+of motion in one grasp. The gripper then holds still for 40 steps (0.40 s).
+Setting `enable_disturbance: false`
 starts the same hold immediately after lift.
 
 ### Reading the report
 
-Protocol v9 records geometric filtering and same-frame contacts at the end of
-the closing dwell. Each object-instance/gripper/placement/seed/method case
-freezes its ranked poses before validation. A checkpoint includes the backend,
-asset fingerprints, settings and candidate/arena limits. Matching v9 runs can
-resume. A v8 checkpoint supports rescoring its saved ranks, but measuring
-pre-collision candidates and pre-lift contacts requires running the new protocol.
+Protocol v10 uses the shorter disturbance and hold and the 10,000-ray
+sampling budget for ordinary suites. At the same 3 cm amplitude, the shorter
+leg raises the commanded peak acceleration from 1.92 to 4.33 m/s².
+Each object-instance/gripper/placement/seed/method
+case freezes its ranked poses before validation. A checkpoint includes the
+protocol version, backend, asset fingerprints, settings and candidate/arena limits.
+Matching v10 runs can resume. Starting this version with `--resume` in a v9
+output directory runs fresh cases under the new protocol.
 
 `report.md` ranks methods by **Precision@10**. Each case scores its successful
 grasps in the first ten slots divided by ten. Missing candidate slots score zero.
@@ -245,7 +287,7 @@ Each percentage shows its numerator and measured denominator.
 | Lift | Object at least 2 cm above the table with finger contact and no support / observed lifts. The conditional column restricts both counts to trials with bilateral contact at close. |
 | Shake without drop | No loss of all pad contacts and no table contact during both X/Y round trips / observed trials that entered the disturbance. |
 | Shake protocol pass | Pass the same window with continuous 2 cm clearance and bilateral end contact / observed trials that entered the disturbance. |
-| Hold protocol pass | Pass the 3 s window with continuous clearance, retention and bilateral end contact / trials with an observed hold after entry. With disturbance disabled, the hold follows the lift directly. |
+| Hold protocol pass | Pass the 0.4 s window with continuous clearance, retention and bilateral end contact / trials with an observed hold after entry. With disturbance disabled, the hold follows the lift directly. |
 | Final pass after collision check | Successful generator poses / selected, physically executed generator poses with collision evidence and a known final outcome. |
 
 The report shows selected poses and recorded trials alongside the geometry
@@ -256,8 +298,9 @@ measured stage. A retry replaces the record for that rank.
 
 `report.json` also includes the protocol, case inventory, raw stage counts and
 rates, and close contact counts for left only, right only, both and neither.
-For complete cases it reports retention at 0.5/1/3 s across all trials and,
-for entered disturbance/hold windows, conditional retention, drops, and the
+For complete cases it reports retention at the 0.4 s endpoint. The
+0.5/1/3 s fields are null for this protocol. For entered disturbance/hold
+windows, the report gives conditional retention, drops, and the
 50th/95th percentiles of relative COM slip (mm) and rotation (degrees). With
 at least two objects and complete scores, the report gives 95% object-bootstrap
 intervals and, for multiple methods, paired differences. Timing by hand/category/
@@ -267,7 +310,7 @@ time for the current invocation. Per-case timings can include GPU contention
 between workers or come from checkpoints reused by `--resume`. Compare wall
 times on the same suite using fresh output directories to measure throughput.
 
-`trials/v9/<case-hash>.parquet` records one row per observed rank, including
+`trials/v10/<case-hash>.parquet` records one row per observed rank, including
 identity, contact and lift evidence, outcome/failure stage, retention,
 drop time/censoring, motion, bilateral contact fraction and peak acceleration.
 `<case-hash>.json` stores frozen object-local TCP poses, candidate metadata

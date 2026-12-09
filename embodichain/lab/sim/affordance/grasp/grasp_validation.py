@@ -307,7 +307,10 @@ class GraspValidator:
         close_wait_steps: Extra physics steps to hold the fully closed command
             at the grasp pose after the 40-step closing ramp and before lifting.
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
-            then 3 cm along +Y and back, before the three-second hold.
+            then 3 cm along +Y and back, before holding still.
+        disturbance_leg_steps: Physics steps per outbound or return leg.
+        hold_steps: Physics steps to observe retention after the lift and
+            optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
     """
 
@@ -332,8 +335,16 @@ class GraspValidator:
         close_wait_steps: int = 0,
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
+        disturbance_leg_steps: int = _LEG_STEPS,
+        hold_steps: int = _HOLD_STEPS,
         settle_on_init: bool = True,
     ) -> None:
+        if type(disturbance_leg_steps) is not int or disturbance_leg_steps < 1:
+            raise ValueError("disturbance_leg_steps must be a positive integer")
+        if type(hold_steps) is not int or hold_steps < 1:
+            raise ValueError("hold_steps must be a positive integer")
+        self.disturbance_leg_steps = disturbance_leg_steps
+        self.hold_steps = hold_steps
         self.sim = _validation_scene(num_envs, physics, headless, render_cfg)
         self.temp = TemporaryDirectory()
         try:
@@ -717,6 +728,8 @@ class GraspValidator:
             final step before lifting. `lift_success` records the airborne
             grasp at the end of lift. Unavailable stage evidence is None.
             Disturbance and hold windows describe the phases reached after lift.
+            Retention is evaluated at the configured hold endpoint. The
+            0.5, 1 and 3 second checkpoints are None when beyond that endpoint.
         """
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
@@ -764,8 +777,9 @@ class GraspValidator:
         unavailable = torch.zeros(n, device=axis.device, dtype=torch.bool)
         lift_start = _APPROACH_STEPS + _CLOSE_STEPS + self.close_wait_steps
         lift_end = lift_start + _LIFT_STEPS
-        disturbance_end = lift_end + (4 * _LEG_STEPS if self.enable_disturbance else 0)
-        end = disturbance_end + _HOLD_STEPS
+        leg_steps = self.disturbance_leg_steps
+        disturbance_end = lift_end + (4 * leg_steps if self.enable_disturbance else 0)
+        end = disturbance_end + self.hold_steps
         deadline = time.monotonic() if self._show_trials else None
         previous = velocity = None
         for step in range(1, end + 1):
@@ -780,8 +794,8 @@ class GraspValidator:
                 (step - lift_start) / _LIFT_STEPS
             )
             if lift_end < step <= disturbance_end:
-                leg, tick = divmod(step - lift_end - 1, _LEG_STEPS)
-                progress = _smooth((tick + 1) / _LEG_STEPS)
+                leg, tick = divmod(step - lift_end - 1, leg_steps)
+                progress = _smooth((tick + 1) / leg_steps)
                 # Each arena follows the same out-and-back in world X, then Y.
                 position[:, leg // 2] += 0.03 * (1 - progress if leg % 2 else progress)
             q = (
@@ -838,6 +852,8 @@ class GraspValidator:
                 row,
                 self.enable_disturbance,
                 bad,
+                disturbance_leg_steps=leg_steps,
+                hold_steps=self.hold_steps,
                 close_contacts=(None, None) if close_lost else (left, right),
                 lift_lost=lift_lost,
                 disturbance_lost=disturbance_lost,
@@ -875,11 +891,13 @@ def _result(
     enable_disturbance,
     bad,
     *,
+    disturbance_leg_steps=_LEG_STEPS,
+    hold_steps=_HOLD_STEPS,
     close_contacts=(None, None),
     lift_lost=False,
     disturbance_lost=None,
 ):
-    hold_start = 4 * _LEG_STEPS if enable_disturbance else 0
+    hold_start = 4 * disturbance_leg_steps if enable_disturbance else 0
     lifted = None
     if (
         len(row)
@@ -894,7 +912,7 @@ def _result(
         "close_right_contact": close_contacts[1],
         "lift_success": lifted,
     }
-    if bad or len(row) != hold_start + _HOLD_STEPS + 1 or not np.isfinite(row).all():
+    if bad or len(row) != hold_start + hold_steps + 1 or not np.isfinite(row).all():
         # A later loss during hold leaves a fully observed disturbance usable.
         if enable_disturbance and lifted:
             shake = row[: hold_start + 1]
@@ -915,15 +933,21 @@ def _result(
         else:
             hold = _window(hold_trace)
             failure_stage = None if hold["success"] else "hold"
-    cutoffs = {
-        str(s): hold is not None and _window(hold_trace[: round(s / DT) + 1])["success"]
-        for s in (0.5, 1.0, 3.0)
-    }
+    cutoffs = {}
+    for seconds in (0.5, 1.0, 3.0):
+        steps = round(seconds / DT)
+        if steps > hold_steps:
+            cutoffs[str(seconds)] = None
+        elif steps < hold_steps:
+            cutoffs[str(seconds)] = (
+                hold is not None and _window(hold_trace[: steps + 1])["success"]
+            )
+    cutoffs[str(round(hold_steps * DT, 9))] = hold is not None and hold["success"]
     peak_acceleration = peak_axis_acceleration = None
     if enable_disturbance:
         acceleration = row[1 : hold_start + 1, _ACCEL:]
         peak_acceleration = float(np.linalg.norm(acceleration, axis=1).max())
-        axis_change = 2 * _LEG_STEPS
+        axis_change = 2 * disturbance_leg_steps
         peak_axis_acceleration = float(
             max(
                 np.abs(acceleration[:axis_change, 0]).max(),

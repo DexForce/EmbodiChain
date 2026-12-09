@@ -152,7 +152,7 @@ Tests target production owners rather than importing tutorial implementations.
 
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
 one object-from-TCP pose per replicated arena. The hand closes, lifts, optionally
-moves 3 cm out and back along world +X and then +Y, and holds for three seconds.
+moves 3 cm out and back along world +X and then +Y, and by default holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting
 poses, including a different pose in each arena.
 
@@ -190,9 +190,13 @@ go directly to physical validation. The leaderboard ranks by Precision@10.
 Category stage rates use measured cases for sampling, pre-budget poses for
 collision checks and observed trials for each physical stage. The final
 pre-lift frame supplies bilateral close contact independently of the lift result.
-Headless `run --workers N` schedules independent cases in spawned processes
-on the same GPU. Each case validates up to 256 ranked candidates with one
-arena per pending candidate up to its `--num-envs` cap (default 256).
-Worker count can change when resuming the same checkpoints.
+The benchmark uses shorter disturbance and hold windows than offline labeling.
+Headless benchmark suites schedule up to six independent cases by default
+in spawned processes on the same GPU. `--workers` controls that limit.
+`--candidate-limit` bounds the ranks per case and
+`--num-envs` bounds simultaneously active arenas per case (both default to
+256). PhysX suite workers can set `--physx-found-lost-pairs-capacity` before
+creating each World. The two limits and explicit buffer capacity identify
+checkpoints. Worker count can change when resuming the same checkpoints.
 `run --dextrove-root DIR` discovers the downloaded subset's exclusive
 categories and records single-rigid eligibility for the chosen backend.

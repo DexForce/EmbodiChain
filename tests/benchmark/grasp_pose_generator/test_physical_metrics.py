@@ -113,6 +113,25 @@ def test_all_rank_pass_rate_and_motion_percentiles():
     )
 
 
+def test_hold_retention_pools_only_trials_observed_at_each_cutoff():
+    short = _trace(41)
+    short[-1, 13:15] = 0
+    short_trial = _result(short, False, False, hold_steps=40)
+    long_trial = _result(_trace(301), False, False)
+    pair = dict(gripper="hand", category="boxes", algorithm="test", count=1)
+    cases = [
+        dict(pair, object=name, trials=[dict(outcome, rank=1)])
+        for name, outcome in (("short", short_trial), ("long", long_trial))
+    ]
+    stats = summarize(cases)["overall"]["algorithms"]["test"]
+    assert stats["diagnostics"]["hold_retention"] == {
+        "0.4": 0.0,
+        "0.5": 1.0,
+        "1.0": 1.0,
+        "3.0": 1.0,
+    }
+
+
 def test_flow_pools_observed_stages_with_partial_cases_and_external_candidates():
     def trial(trace, rank, left, right):
         return dict(
@@ -342,9 +361,11 @@ def test_inline_suite_reports_gripper_category_and_instance(
         trials = [
             dict(
                 _result(
-                    _trace(421 if enabled else 301),
+                    _trace(121 if enabled else 41),
                     enabled,
                     False,
+                    disturbance_leg_steps=20,
+                    hold_steps=40,
                     close_contacts=(True, True),
                 ),
                 rank=1,
@@ -376,17 +397,31 @@ def test_inline_suite_reports_gripper_category_and_instance(
             str(config),
             "--close-wait-steps",
             "260",
+            "--physx-found-lost-pairs-capacity",
+            "262144",
             "--output",
             str(tmp_path),
         ]
     )
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["protocol"]["close_wait_steps"] == 260
+    assert report["protocol"]["hold_s"] == 0.4
+    assert report["protocol"]["sample_count"] == 10_000
+    assert report["protocol"]["physx_found_lost_pairs_capacity"] == 262144
     stats = report["by_gripper_category"][hand]["boxes"]["algorithms"]["antipodal"]
     assert stats["metrics"] == {"Precision@10": 0.1, "Hit@10": 1.0}
     assert report["protocol"]["enable_disturbance"] is False
     assert stats["diagnostics"]["disturbance"]["conditional_retention"] is None
-    trials = pl.read_parquet(tmp_path / "trials" / "v9" / "case1.parquet")
+    assert stats["diagnostics"]["hold_retention"] == {
+        "0.4": 1.0,
+        "0.5": None,
+        "1.0": None,
+        "3.0": None,
+    }
+    trials = pl.read_parquet(tmp_path / "trials" / "v10" / "case1.parquet")
+    assert trials.select(
+        "retained_0.4s", "retained_0.5s", "retained_1.0s", "retained_3.0s"
+    ).row(0) == (True, None, None, None)
     assert trials["enable_disturbance"].to_list() == [False]
     assert trials.select(
         "candidate_source", "close_left_contact", "close_right_contact", "lift_success"
@@ -510,6 +545,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         cli.main(command + ["--num-envs", "3"])
     with pytest.raises(SystemExit):
         cli.main(command + ["--workers", "2"])
+    with pytest.raises(SystemExit):
+        cli.main(command + ["--candidate-limit", "2"])
     assert not attempts
     for headless in (False, True):
         attempts.clear()
@@ -518,6 +555,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
                 cli.main(command + ["--headless"])
         else:
             cli.main(command)
+            report = json.loads((tmp_path / "results" / "report.json").read_text())
+            assert report["workers"] == 1
         assert len(attempts) == 35
         assert {
             (s["gripper"], s["category"], s["object"]) for s, *_ in attempts
@@ -586,7 +625,8 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     (poses,) = validator.validate.call_args.args
     np.testing.assert_array_equal(poses, first[None])
     assert result["protocol"]["enable_disturbance"] is True
-    assert result["provenance"]["version"] > 5
+    assert result["protocol"]["leg_s"] == 0.2
+    assert result["protocol"]["hold_s"] == 0.4
     assert [row["rank"] for row in result["trials"]] == [1]
     catalog = resolve_gripper_defaults(spec["gripper"])["joint_commands"]
     explicit = visual | {"open_qpos": catalog["open"], "close_qpos": catalog["grasp"]}
@@ -609,6 +649,7 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     validator.restore_placement.reset_mock()
     full = run(spec, candidates)
     assert full["finished"] and "error" not in full
+    assert "sample_count" not in full["protocol"]
     assert [row["rank"] for row in full["trials"]] == [1, 2]
     assert len({row["trial_id"] for row in full["trials"]}) == 2
     assert full["trials"][:1] == partial["trials"]
@@ -751,6 +792,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     monkeypatch.setattr(cli, "_run_individual", run_without_candidates)
     cli.main(args)
     report = json.loads((output / "report.json").read_text())
+    assert report["workers"] == 6
     assert {k: report["dextrove"][k] for k in counts} == counts
     assert report["dextrove"]["inventory"] == "dextrove_inventory.json"
     assert report["complete"]
@@ -925,7 +967,12 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
         **cli._suite_grippers({hand: calibration})[hand],
     )
     options = SimpleNamespace(
-        physics="default", num_envs=1, resume=False, headless=True, command="run"
+        physics="default",
+        num_envs=1,
+        resume=False,
+        headless=True,
+        command="run",
+        candidate_limit=512,
     )
     validator = Mock()
     validator.return_value.cfg.joint_commands = {
@@ -945,6 +992,8 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
         cli._run_case(spec, "antipodal", None, tmp_path, tmp_path, options)
     assert validator.call_args.kwargs["close_wait_steps"] == 25
     assert validator.call_args.kwargs["enable_disturbance"] is False
+    assert validator.call_args.kwargs["disturbance_leg_steps"] == 20
+    assert validator.call_args.kwargs["hold_steps"] == 40
     assert validator.call_args.kwargs["rotation_shift_deg"] == [0, 90, 0]
     assert validator.call_args.kwargs["stiffness"] == 0.0
     assert validator.call_args.kwargs["max_effort"] == 27.0
@@ -952,7 +1001,8 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
     assert validator.call_args.kwargs["close_qpos"] == calibration["close_qpos"]
     assert validator.call_args.kwargs["variant"] == "right"
     assert generator.call_args.kwargs["collision_cfg"].collision_threshold == 0.005
-    assert generator.call_args.kwargs["algorithm_cfg"].max_candidates == 256
+    assert generator.call_args.kwargs["algorithm_cfg"].max_candidates == 512
+    assert generator.call_args.kwargs["algorithm_cfg"].sample_count == 10_000
     assert validator.call_args.kwargs["gripper_urdf"] == urdf
     np.testing.assert_allclose(validator.call_args.kwargs["root_from_tcp"], tcp)
     assert geometry.call_args.args[0]["root_link"] == "right_hand_base_link"
@@ -1079,19 +1129,32 @@ def test_gpu_cli_isolates_missed_and_held_grasps(tmp_path: Path, physics: str) -
         assert trials[rank]["failure_stage"] == "lift" and not trials[rank]["success"]
     centred = trials[3]
     assert centred["disturbance"]["entered"]
-    assert centred["disturbance"]["duration_s"] == pytest.approx(1.2)
+    assert centred["disturbance"]["duration_s"] == pytest.approx(0.8)
+    command_peak = case["protocol"]["command_peak_m_s2"]
     assert (
-        1.5
+        0.75 * command_peak
         < centred["peak_axis_acceleration_m_s2"]
         <= centred["peak_acceleration_m_s2"]
     )
     if physics == "default":
         assert centred["success"]
-        assert centred["peak_acceleration_m_s2"] < 2.5
+        assert centred["peak_acceleration_m_s2"] < 1.3 * command_peak
 
 
+@pytest.mark.parametrize(
+    ("available", "limits", "selected", "arenas"),
+    [
+        (17, [], 17, 17),
+        (513, ["--candidate-limit", "512", "--num-envs", "256"], 512, 256),
+    ],
+)
 def test_short_pair_and_partial_resume_use_only_pending_arenas(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    available: int,
+    limits: list[str],
+    selected: int,
+    arenas: int,
 ) -> None:
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
     block = yaml.safe_load((fixtures / "block.yaml").read_text())
@@ -1109,13 +1172,14 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     )
     (tmp_path / "empty.jsonl").touch()
     candidates = []
-    for rank in range(1, 18):
+    for rank in range(1, available + 1):
         pose = np.eye(4)
         pose[0, 3] = rank / 1000
         candidates.append(json.dumps({"T_object_tcp": pose.tolist()}))
     (tmp_path / "short.jsonl").write_text("\n".join(candidates))
     batches = []
     arena_counts = []
+    outcome = _result(_trace(121), True, False, disturbance_leg_steps=20, hold_steps=40)
 
     def validator(*, num_envs, **kwargs):
         arena_counts.append(num_envs)
@@ -1123,7 +1187,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
         def validate(batch):
             assert batch.shape == (num_envs, 4, 4)
             batches.append(np.rint(batch[:, 0, 3] * 1000).astype(int).tolist())
-            return [_result(_trace(), True, False) for _ in batch]
+            return [outcome] * len(batch)
 
         return Mock(
             initial=torch.eye(4),
@@ -1138,21 +1202,23 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda device: 0)
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 0)
     out = tmp_path / "results"
-    args = ["run", "--suite", str(suite), "--resume", "--output", str(out)]
-    cli.main(args)
-    assert arena_counts == [17]
-    assert batches == [list(range(1, 18))]
+    args = ["run", "--suite", str(suite), "--resume", "--output", str(out), *limits]
+    cli.main(args + ["--workers", "1"])
+    assert arena_counts == [arenas]
+    assert [rank for batch in batches for rank in batch] == list(range(1, selected + 1))
     report = json.loads((out / "report.json").read_text())
     assert report["complete"]
+    assert report["protocol"]["candidate_limit"] == (512 if limits else 256)
+    assert report["protocol"]["arena_limit"] == 256
     inventory = {case["object"]: case for case in report["case_inventory"]}
     assert inventory["empty"]["count"] == 0
     checkpoint = out / (inventory["short"]["trial_id_prefix"] + ".json")
     short = json.loads(checkpoint.read_text())
-    pending_ranks = [4, 17]
+    pending_ranks = [4, selected]
     done = [row for row in short["trials"] if row["rank"] not in pending_ranks]
     checkpoint.write_text(json.dumps(short | {"finished": False, "trials": done}))
-    cli.main(args + ["--workers", "2"])
-    assert arena_counts == [17, 2] and batches[-1] == pending_ranks
+    cli.main(args)
+    assert arena_counts == [arenas, 2] and batches[-1] == pending_ranks
     assert json.loads(checkpoint.read_text())["trials"] == short["trials"]
     resumed = json.loads((out / "report.json").read_text())
     assert resumed["workers"] == 2 and report["workers"] == 1

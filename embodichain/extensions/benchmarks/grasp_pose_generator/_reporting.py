@@ -25,9 +25,9 @@ from pathlib import Path
 from statistics import median
 import tempfile
 
-from .metrics import _FLOW_STAGES, _METRICS
+from .metrics import _FLOW_STAGES, _METRICS, _RETENTION_TIMES
 
-_PROTOCOL_VERSION = 9
+_PROTOCOL_VERSION = 10
 
 
 def _export_trials(out, cases, inventory):
@@ -59,8 +59,8 @@ def _export_trials(out, cases, inventory):
         peak_acceleration_m_s2=pl.Float64,
         peak_axis_acceleration_m_s2=pl.Float64,
     )
-    for exponent in ("0.5", "1.0", "3.0"):
-        schema[f"retained_{exponent}s"] = pl.Boolean
+    for time_s in _RETENTION_TIMES:
+        schema[f"retained_{time_s}s"] = pl.Boolean
     for phase in ("hold", "disturbance"):
         schema[f"{phase}_success"] = pl.Boolean
         schema[f"{phase}_entered"] = pl.Boolean
@@ -152,11 +152,19 @@ def _metric_groups(report):
 
 def _post_lift_motion(protocol: dict) -> str:
     if protocol["enable_disturbance"]:
-        return (
+        motion = (
             "After lift the gripper moved 3 cm along world +X and returned, "
             "then moved 3 cm along world +Y and returned before the hold."
         )
-    return "The hold started immediately after lift with the disturbance disabled."
+        if "leg_s" in protocol:
+            motion += f" Each leg lasted {protocol['leg_s']:g} s."
+    else:
+        motion = (
+            "The hold started immediately after lift with the disturbance disabled."
+        )
+    if "hold_s" in protocol:
+        motion += f" The hold lasted {protocol['hold_s']:g} s."
+    return motion
 
 
 def _stage_cell(flow: dict, key: str) -> str:
@@ -255,6 +263,17 @@ def _write_report(out, report):
         _post_lift_motion(protocol),
         "",
     ]
+    if (sample_count := protocol.get("sample_count")) is not None:
+        lines.extend(
+            [
+                f"The antipodal generator sampled {sample_count:,} surface rays per case.",
+                "",
+            ]
+        )
+    if (capacity := protocol.get("physx_found_lost_pairs_capacity")) is not None:
+        lines.extend(
+            [f"The PhysX found/lost pair limit per scene was {capacity:,}.", ""]
+        )
     if dataset := report.get("dextrove"):
         lines.extend(
             [

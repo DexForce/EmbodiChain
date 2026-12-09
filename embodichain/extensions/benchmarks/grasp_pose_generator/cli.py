@@ -31,11 +31,12 @@ import hashlib
 import json
 import math
 import os
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from itertools import islice, product
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 import yaml
@@ -59,23 +60,32 @@ from ._reporting import (
 
 __all__ = ["main"]
 
+if TYPE_CHECKING:
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+
 _RUN_CANDIDATES = 256
+_RUN_WORKERS = 6
+_ANTIPODAL_SAMPLES = 10_000
+_PHYSICS_DT_S = 0.01
+_HOLD_STEPS = 40
+_DISTURBANCE_LEG_STEPS = 20
+_DISTURBANCE_LEG_S = _DISTURBANCE_LEG_STEPS * _PHYSICS_DT_S
 _BASE_PROTOCOL = dict(
     lift_m=0.10,
     clearance_m=0.02,
-    hold_s=3.0,
-    physics_dt_s=0.01,
+    hold_s=_HOLD_STEPS * _PHYSICS_DT_S,
+    physics_dt_s=_PHYSICS_DT_S,
     solver_substeps=4,
 )
 _DISTURBANCE_PROTOCOL = dict(
     amplitude_m=0.03,
-    leg_s=0.30,
+    leg_s=_DISTURBANCE_LEG_S,
     round_trip_axes=["+world_x", "+world_y"],
-    command_peak_m_s2=10 / np.sqrt(3) * 0.03 / 0.30**2,
+    command_peak_m_s2=10 / np.sqrt(3) * 0.03 / _DISTURBANCE_LEG_S**2,
 )
 
 
-def _physics_protocol(physics):
+def _physics_protocol(physics: str, pair_capacity: int | None = None) -> dict:
     if physics == "newton":
         return dict(
             physics="newton",
@@ -83,12 +93,15 @@ def _physics_protocol(physics):
             coupling="two_way",
             contact_evidence="positive_impulse_or_nonpositive_signed_distance",
         )
-    return dict(
+    protocol = dict(
         physics="default",
         solver="default",
         mimic_coupling="hard",
         contact_evidence="positive_impulse",
     )
+    if pair_capacity is not None:
+        protocol["physx_found_lost_pairs_capacity"] = pair_capacity
+    return protocol
 
 
 def _close_wait_steps(config: dict) -> int:
@@ -175,6 +188,13 @@ def _load_suite(path: Path) -> tuple[dict, Path, dict | None]:
     return suite, base.parent, check
 
 
+def _run_candidate_limit(args: argparse.Namespace, visual: dict | None) -> int:
+    if visual is not None:
+        return 1
+    limit = getattr(args, "candidate_limit", None)
+    return _RUN_CANDIDATES if limit is None else limit
+
+
 def _trial_protocol(
     physics: str,
     close_wait_steps: int,
@@ -183,6 +203,8 @@ def _trial_protocol(
     *,
     arena_limit: int,
     candidate_limit: int | None,
+    generate_candidates: bool,
+    pair_capacity: int | None = None,
 ) -> dict:
     protocol = dict(
         _BASE_PROTOCOL,
@@ -191,18 +213,20 @@ def _trial_protocol(
         enable_disturbance=enable_disturbance,
         arena_limit=arena_limit,
         candidate_limit=candidate_limit,
-        **_physics_protocol(physics),
+        **_physics_protocol(physics, pair_capacity),
     )
     if enable_disturbance:
         protocol.update(_DISTURBANCE_PROTOCOL)
-    if visual is None:
-        return protocol
-    return dict(
-        protocol,
-        mode="visual_check",
-        num_envs=1,
-        sample_count=visual["sample_count"],
-    )
+    if visual is not None:
+        return dict(
+            protocol,
+            mode="visual_check",
+            num_envs=1,
+            sample_count=visual["sample_count"],
+        )
+    if generate_candidates:
+        protocol["sample_count"] = _ANTIPODAL_SAMPLES
+    return protocol
 
 
 class _GripperOptions(TypedDict, total=False):
@@ -274,8 +298,9 @@ def _generate(
     root_from_tcp,
     seed,
     direction,
-    sample_count=None,
     *,
+    sample_count: int = _ANTIPODAL_SAMPLES,
+    candidate_limit: int,
     collision_threshold=0.0,
 ):
     import torch
@@ -292,10 +317,8 @@ def _generate(
 
     gen = AntipodalGraspPoseGenerator(
         **grasp_generator_parameters(defaults),
-        algorithm_cfg=(
-            AntipodalGraspPoseGeneratorCfg(sample_count=sample_count, max_candidates=1)
-            if sample_count is not None
-            else AntipodalGraspPoseGeneratorCfg(max_candidates=_RUN_CANDIDATES)
+        algorithm_cfg=AntipodalGraspPoseGeneratorCfg(
+            sample_count=sample_count, max_candidates=candidate_limit
         ),
         collision_geometry=build_gripper_collision_geometry(
             defaults | {"joint_commands": v.cfg.joint_commands},
@@ -388,9 +411,9 @@ def _run_case(spec, method, source, root, out, args):
     root_from_tcp = spec.get("root_from_tcp")
     close_wait_steps = _close_wait_steps(spec)
     visual = spec.get("visual_check") if args.command == "run" else None
-    candidate_limit = _RUN_CANDIDATES if args.command == "run" else None
-    if visual is not None:
-        candidate_limit = 1
+    candidate_limit = (
+        _run_candidate_limit(args, visual) if args.command == "run" else None
+    )
     gripper_urdf = None
     gripper_files = {}
     if "gripper_urdf" in spec:
@@ -404,11 +427,12 @@ def _run_case(spec, method, source, root, out, args):
             mesh_paths={},
             extract_subtree=False,
         )
+    pair_capacity = getattr(args, "physx_found_lost_pairs_capacity", None)
     protocol = {
         "version": _PROTOCOL_VERSION,
         "candidate_limit": candidate_limit,
         "arena_limit": args.num_envs,
-        **_physics_protocol(args.physics),
+        **_physics_protocol(args.physics, pair_capacity),
         "gripper_defaults": defaults,
         "dexsim": version("dexsim-engine"),
         "object_files": digests,
@@ -423,6 +447,8 @@ def _run_case(spec, method, source, root, out, args):
         visual,
         arena_limit=args.num_envs,
         candidate_limit=candidate_limit,
+        generate_candidates=source is None,
+        pair_capacity=pair_capacity,
     )
     case["provenance"] = protocol
     checkpoint_spec = spec
@@ -458,6 +484,8 @@ def _run_case(spec, method, source, root, out, args):
         close_qpos=spec.get("close_qpos"),
         close_wait_steps=close_wait_steps,
         enable_disturbance=enable_disturbance,
+        disturbance_leg_steps=_DISTURBANCE_LEG_STEPS,
+        hold_steps=_HOLD_STEPS,
     )
     try:
         options["object_cfg"] = RigidObjectCfg.from_dict(rigid)
@@ -470,13 +498,50 @@ def _run_case(spec, method, source, root, out, args):
         return dict(case, finished=False, error=str(exc) or type(exc).__name__)
 
 
+def _make_validator(
+    options: dict,
+    *,
+    num_envs: int,
+    pair_capacity: int | None,
+    settle_on_init: bool = True,
+) -> GraspValidator:
+    """Apply a suite worker's optional PhysX budget before constructing its World."""
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+
+    if pair_capacity is not None:
+        import dexsim
+        from embodichain.lab.sim.cfg.physics import GPUMemoryCfg
+
+        # PhysX snapshots these process-local settings when constructing the
+        # World. Backend activation later installs its defaults for the next
+        # World, so repeat this for both candidate generation and validation.
+        memory = GPUMemoryCfg(found_lost_pairs_capacity=pair_capacity)
+        dexsim.set_physics_gpu_memory_config(**memory.to_dict())
+    validator = GraspValidator(
+        num_envs=num_envs, settle_on_init=settle_on_init, **options
+    )
+    if pair_capacity is not None:
+        try:
+            scene = json.loads(validator.sim.get_physics_scene().dump_scene_config())
+            applied = scene["scene_desc"]["PxSceneDesc"]["gpuDynamicsConfig"][
+                "foundLostPairsCapacity"
+            ]
+            if applied != pair_capacity:
+                raise RuntimeError(
+                    f"PhysX applied found/lost pair capacity {applied}, requested {pair_capacity}"
+                )
+        except BaseException:
+            validator.close()
+            raise
+    return validator
+
+
 def _evaluate_case(case, source, options, defaults, path, args):
     import psutil
     import torch
-    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 
     spec = case["case_config"]
-    visual = spec.get("visual_check") if args.command == "run" else None
+    pair_capacity = case["protocol"].get("physx_found_lost_pairs_capacity")
     label = f"{spec['category']} / {spec['object']} with {spec['gripper']}"
     clock = time.perf_counter()
     process = psutil.Process()
@@ -494,7 +559,9 @@ def _evaluate_case(case, source, options, defaults, path, args):
             candidates = source
             if candidates is None:
                 # Only one settled pose and one semantic mesh enter the generator.
-                validator = GraspValidator(num_envs=1, **options)
+                validator = _make_validator(
+                    options, num_envs=1, pair_capacity=pair_capacity
+                )
                 if not args.headless:
                     print(f"Generating grasp candidates for {label}", flush=True)
                 candidates, case["generation"] = _generate(
@@ -503,7 +570,8 @@ def _evaluate_case(case, source, options, defaults, path, args):
                     options["root_from_tcp"],
                     spec["seed"],
                     spec.get("approach_direction", [0, 0, -1]),
-                    sample_count=visual["sample_count"] if visual is not None else None,
+                    sample_count=case["protocol"]["sample_count"],
+                    candidate_limit=case["protocol"]["candidate_limit"],
                     collision_threshold=spec.get("collision_threshold", 0.0),
                 )
                 case["initial"] = validator.initial.cpu().tolist()
@@ -532,8 +600,11 @@ def _evaluate_case(case, source, options, defaults, path, args):
                 if frozen is not None:
                     # The recorded resting transform includes the configured rotation.
                     options["rotation_shift_deg"] = None
-                validator = GraspValidator(
-                    num_envs=arena_count, settle_on_init=frozen is None, **options
+                validator = _make_validator(
+                    options,
+                    num_envs=arena_count,
+                    pair_capacity=pair_capacity,
+                    settle_on_init=frozen is None,
                 )
                 if frozen is not None:
                     validator.restore_placement(np.asarray(frozen))
@@ -622,13 +693,15 @@ class _CaseRun:
 
 def _case_runs(jobs, args, visual) -> Iterator[_CaseRun]:
     """Load external candidates only when a worker is ready for their case."""
-    limit = 1 if visual is not None else _RUN_CANDIDATES
+    limit = _run_candidate_limit(args, visual)
     for index, (spec, method, pose_file) in enumerate(jobs):
         source = None
         if pose_file is not None:
             with pose_file.open() as stream:
                 lines = (line for line in stream if line.strip())
-                source = [json.loads(line) for line in islice(lines, limit)]
+                source = [
+                    json.loads(line) for line in islice(lines, min(limit, sys.maxsize))
+                ]
         if visual is not None:
             print(
                 f"Visual check {index + 1}/{len(jobs)}: {spec['gripper']} / {spec['category']} / {spec['object']}",
@@ -735,13 +808,27 @@ def main(argv: list[str] | None = None) -> None:
         help="Override the suite's dwell after the closing ramp and before lift.",
     )
     run.add_argument(
+        "--candidate-limit",
+        type=int,
+        help=(
+            f"Maximum ranked candidates tested per case (default {_RUN_CANDIDATES}, "
+            "or 1 for visual checks). Applies to generated and supplied candidates. "
+            "--num-envs controls the number tested simultaneously."
+        ),
+    )
+    run.add_argument(
         "--workers",
         type=int,
-        default=1,
         help=(
-            "Maximum concurrent case processes (default 1). Each worker uses "
+            f"Maximum concurrent case processes (default {_RUN_WORKERS} headless, 1 for playback). Each worker uses "
             "up to --num-envs arenas on the same GPU. Multiple workers require headless mode."
         ),
+    )
+    run.add_argument(
+        "--physx-found-lost-pairs-capacity",
+        type=int,
+        metavar="N",
+        help="Set the GPU broad-phase found/lost pair capacity per PhysX scene in suite workers.",
     )
     for p in (run, validate):
         p.add_argument(
@@ -772,7 +859,20 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.num_envs is not None and args.num_envs < 1:
         parser.error("--num-envs must be positive")
-    if args.command == "run" and args.workers < 1:
+    if (
+        args.command == "run"
+        and args.candidate_limit is not None
+        and args.candidate_limit < 1
+    ):
+        parser.error("--candidate-limit must be positive")
+    if args.command == "run" and args.physx_found_lost_pairs_capacity is not None:
+        if args.physics != "default":
+            parser.error("--physx-found-lost-pairs-capacity requires --physics default")
+        if not 1 <= args.physx_found_lost_pairs_capacity <= 2**32 - 1:
+            parser.error(
+                "--physx-found-lost-pairs-capacity must be between 1 and 4294967295"
+            )
+    if args.command == "run" and args.workers is not None and args.workers < 1:
         parser.error("--workers must be positive")
     if args.command == "run" and args.preflight_only and args.dextrove_root is None:
         parser.error("--preflight-only requires --dextrove-root")
@@ -811,12 +911,17 @@ def main(argv: list[str] | None = None) -> None:
         args.num_envs = 1 if visual is not None else _RUN_CANDIDATES
     if args.headless is None:
         args.headless = visual is None
+    if args.workers is None:
+        args.workers = _RUN_WORKERS if args.headless else 1
     if args.workers > 1 and not args.headless:
         parser.error(
             "Multiple workers require --headless. Use --workers 1 for playback."
         )
     if visual is not None and args.num_envs != 1:
         parser.error("A visual check runs in a single arena; use --num-envs 1")
+    if visual is not None and args.candidate_limit not in (None, 1):
+        parser.error("A visual check tests one candidate; use --candidate-limit 1")
+    args.candidate_limit = _run_candidate_limit(args, visual)
     if args.close_wait_steps is not None:
         suite["close_wait_steps"] = args.close_wait_steps
     close_wait_steps = _close_wait_steps(suite)
@@ -935,8 +1040,10 @@ def main(argv: list[str] | None = None) -> None:
         close_wait_steps,
         enable_disturbance,
         visual,
+        pair_capacity=args.physx_found_lost_pairs_capacity,
         arena_limit=args.num_envs,
-        candidate_limit=1 if visual is not None else _RUN_CANDIDATES,
+        candidate_limit=args.candidate_limit,
+        generate_candidates=any(algorithms[method] is None for method in methods),
     )
     if visual is not None:
         report = _visual_report(cases, protocol)

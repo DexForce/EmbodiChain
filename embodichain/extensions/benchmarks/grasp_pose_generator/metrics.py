@@ -27,7 +27,7 @@ import numpy as np
 __all__ = ["summarize"]
 
 _METRICS = ("Precision@10", "Hit@10")
-_RETENTION_TIMES = ("0.5", "1.0", "3.0")
+_RETENTION_TIMES = ("0.4", "0.5", "1.0", "3.0")
 
 
 # Stage rates are ratios of pooled measured counts within the reporting group.
@@ -202,7 +202,12 @@ def _case_observations(rows):
     observations = {
         "trials": len(rows),
         "successful_trials": sum(r["success"] for r in rows),
-        "retained": [sum(r["retention"][t] for r in rows) for t in _RETENTION_TIMES],
+        "retained": Counter(
+            (time_s, retained)
+            for row in rows
+            for time_s, retained in row["retention"].items()
+            if retained is not None
+        ),
     }
     for phase in ("hold", "disturbance"):
         windows = [
@@ -218,17 +223,16 @@ def _case_observations(rows):
     return observations
 
 
-def _diagnostics(observations, trial_count):
-    info = {
-        "hold_retention": {
-            t: (
-                sum(c["retained"][i] for c in observations) / trial_count
-                if trial_count
-                else None
-            )
-            for i, t in enumerate(_RETENTION_TIMES)
-        }
-    }
+def _diagnostics(observations):
+    retention = Counter()
+    for case in observations:
+        retention.update(case["retained"])
+    rates = {}
+    for time_s in _RETENTION_TIMES:
+        passed = retention[time_s, True]
+        measured = passed + retention[time_s, False]
+        rates[time_s] = passed / measured if measured else None
+    info = {"hold_retention": rates}
     for phase in ("hold", "disturbance"):
         windows = [c[phase] for c in observations if len(c[phase]["motion"])]
         entered = sum(len(w["motion"]) for w in windows)
@@ -314,7 +318,7 @@ def _group_summary(scenes, methods, repeats):
             "trial_success_rate": successes / trials if trials else None,
             "metrics": None,
             "ci95": None,
-            "diagnostics": _diagnostics(observed, trials),
+            "diagnostics": _diagnostics(observed),
         }
         if not missing:
             values = np.array([np.mean(scores[pair], axis=0) for pair in pairs])
