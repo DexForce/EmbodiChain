@@ -13,6 +13,7 @@ camera recorder.
 | 05: Items handover | [YAML](tasks/task05/task.franka.stock-cli.yaml) | [YAML](tasks/task05/task.tianji.stock-cli.yaml) | [Task05](tasks/task05/README.md) |
 | 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
 | 07: Mixer operating | [YAML](tasks/task07/task.franka.stock-cli.yaml) | [YAML](tasks/task07/task.tianji.stock-cli.yaml) | [Task07](tasks/task07/README.md) |
+| 08: Item assembly | [YAML](tasks/task08/task.franka.stock-cli.yaml) | Not yet validated | [Task08](tasks/task08/README.md) |
 
 ## Frozen inputs
 

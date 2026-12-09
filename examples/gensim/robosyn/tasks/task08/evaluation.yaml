@@ -1,0 +1,39 @@
+graph:
+  roots:
+  - connectors_axial
+  - left_home
+  - right_home
+  rules:
+    connectors_axial:
+      kind: relative_position
+      bindings:
+        pose: rigid_objects/left_tube/frame
+        reference: rigid_objects/right_tube/frame
+      params:
+        offset:
+        - 0.166
+        - 0.0
+        - 0.0
+        tolerances:
+        - 0.01
+        - 0.009
+        - 0.009
+        parent_axes: true
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+final_acceptance:
+- connectors_axial
+- left_home
+- right_home
