@@ -317,7 +317,9 @@ every call names it only as the reference of a side placement (`left_of`,
 dynamic obstacles whose poses are updated for every plan; each call leaves out the
 objects it holds or refers to. It requires the execution policy's
 `motion.exclude_touched_obstacles`, otherwise every call would plan around the
-objects it handles.
+objects it handles. Because the scene then has dynamic collision entities, a
+`safe` execution policy also needs `motion_gen` for every `skill_motion` entry;
+a policy that plans contact skills with `ik_interp` uses another preset ID.
 `binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one

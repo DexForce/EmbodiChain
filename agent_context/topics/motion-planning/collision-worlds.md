@@ -151,6 +151,19 @@ before planner construction; duplicate or undeclared dynamic IDs fail early.
 This validation prevents apparently successful plans against stale/incomplete
 worlds, which cannot be repaired by retrying with different motion parameters.
 
+`MotionPolicy.exclude_touched_obstacles` (off by default) leaves out of each plan
+and candidate screen the dynamic entities the call touches: the objects its
+endpoints hold, the entities its goal refers to and a placement's `supports`. A
+relative placement keeps the reference it is placed beside. With
+`dynamic_obstacle_fallback` a motion the dynamic obstacles block is planned once
+more without them, and the plan then ignores those obstacles too. A plan
+compares collision revisions only for the entities it kept. When the planner
+reports `CollisionWorldInfo.change_resolution` (cuRobo's opt-in
+`world_change_at_collision_resolution`: the larger of activation distance and
+voxel size), the scene provider counts an obstacle as moved only past that
+resolution, and a move made while resting on or in an ignored entity does not
+count for a plan that ignores the carrier.
+
 ## Focused validation
 
 Use `tests/sim/motion/planners/test_curobo_planner.py` for config, conversion,
