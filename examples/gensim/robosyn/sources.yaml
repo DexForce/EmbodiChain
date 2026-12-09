@@ -81,6 +81,12 @@ archives:
     path: gen_sim_assets/robosyn/franka/mixer_operating.zip
     sha256: 4647d790fcaed84982e77cef6713ab4e21d1d35e9739af8a160a12c660c02465
     source_root: mixer_operating-generated-terminal
+  task07_tianji_generated:
+    repository: DexForceAI/embodichain_data
+    revision: 3f148904900af603206639ba398d81c572f22587
+    path: gen_sim_assets/robosyn/tianji/mixer_operating.zip
+    sha256: 97e88b81046d62a3021cac7cb17fbe8ca44e057d1e1e53e8272e2ad791528624
+    source_root: mixer_operating-generated-tianji-marvin
 runtime:
   base_commit: 059f59f008f6d61c8dfbe6bba1292ccc3a051062
   dexsim_engine: 0.7.0rc1
