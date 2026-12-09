@@ -106,6 +106,7 @@ def edit_scene(
                 geometry_generation_client=geometry_generation_client,
                 image_segmentation_client=image_segmentation_client,
                 vlm_client=vlm_client,
+                services=services,
             )
         finally:
             image_generation_client.close()
