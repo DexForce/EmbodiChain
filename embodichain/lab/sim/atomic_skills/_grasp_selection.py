@@ -37,6 +37,12 @@ from embodichain.lab.sim.affordance.sampling import (
     AffordanceSamplingContext,
     _sample_pose_candidates,
 )
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
@@ -563,27 +569,37 @@ def _retry_grasp_motion(
     merge: Callable[[_Motion, _Motion, torch.Tensor], _Motion],
     active: torch.Tensor | None,
 ) -> tuple[AffordanceSample, torch.Tensor, _Motion]:
-    """Retry the failed rows on the certified sibling using the complete native planner."""
-    success, phases = plan_motion(sample.poses)
+    """Retry the failed rows on the certified sibling using the complete native planner.
+
+    What each plan left out is noted only for the rows that keep that plan.
+    """
+    with _collect_candidate_left_out_obstacles() as planned_without:
+        success, phases = plan_motion(sample.poses)
     success = success.reshape_as(sample.success) & sample.success
-    if not isinstance(sample, _PairedGraspSample):
-        return sample, success, phases
-    failed = ~success & validated_alternate_rows(sample)
-    if active is not None:
-        failed &= active
-    alternative = alternate_grasp_sample(sample, failed)
-    if alternative is None:
-        return sample, success, phases
-    retry_success, retry_phases = plan_motion(alternative.poses)
-    restored = failed & retry_success.reshape_as(failed)
-    adopted = alternate_grasp_sample(sample, restored)
-    if adopted is None:
-        return sample, success, phases
-    return (
-        adopted,
-        success | restored,
-        merge(phases, retry_phases, restored),
-    )
+    left_out = _left_out_rows(planned_without, success)
+    result = sample, success, phases
+    failed = None
+    if isinstance(sample, _PairedGraspSample):
+        failed = ~success & validated_alternate_rows(sample)
+        if active is not None:
+            failed &= active
+    alternative = None if failed is None else alternate_grasp_sample(sample, failed)
+    if alternative is not None:
+        with _collect_candidate_left_out_obstacles() as planned_without:
+            retry_success, retry_phases = plan_motion(alternative.poses)
+        restored = failed & retry_success.reshape_as(failed)
+        adopted = alternate_grasp_sample(sample, restored)
+        if adopted is not None:
+            left_out = _merge_left_out_rows(
+                left_out, _left_out_rows(planned_without, restored), restored
+            )
+            result = (
+                adopted,
+                success | restored,
+                merge(phases, retry_phases, restored),
+            )
+    _note_kept_left_out_obstacles(left_out, result[1])
+    return result
 
 
 def plan_grasp_motion(

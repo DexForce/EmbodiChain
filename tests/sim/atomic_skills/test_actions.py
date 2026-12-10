@@ -5224,6 +5224,78 @@ def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
     assert planned == [[0.0] * NUM_ENVS, next_label] + [next_label] * bool(tilts)
 
 
+@pytest.mark.parametrize("left_out_label", [0.0, 0.01], ids=["rejected", "chosen"])
+@pytest.mark.parametrize("tilts", [(), (0.3,)], ids=["vertical", "tilted"])
+def test_pick_notes_only_what_the_plan_of_its_chosen_grasp_left_out(
+    monkeypatch: pytest.MonkeyPatch, tilts: tuple[float, ...], left_out_label: float
+) -> None:
+    """A grasp the host check rejects takes the obstacles its plan left out along."""
+    from embodichain.lab.sim.atomic_skills.primitives import pick_up as pick_up_module
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _note_left_out_obstacles,
+    )
+
+    action = _bind_action(_motion_generator(), PickUp())
+    local = torch.eye(4).repeat(3, 1, 1)
+    local[:, 0, 3] = torch.tensor([0.0, 0.01, 0.02])
+    order = torch.arange(3).expand(NUM_ENVS, -1)
+    monkeypatch.setattr(
+        pick_up_module,
+        "validated_label_provider",
+        lambda generator, hand, **_: lambda *args, **kwargs: (local, order, "labels"),
+    )
+    action._grasp_path_feasibility = lambda poses, *args, **kwargs: torch.ones(
+        poses.shape[:3], dtype=torch.bool
+    )
+    planned = []
+    plan_pickup = action._get_full_pickup_trajectory
+
+    def pickup_planned_without_pot(grasp_xpos, *args, **kwargs):
+        planned.append(grasp_xpos[:, 0, 3].clone())
+        if torch.allclose(grasp_xpos[:, 0, 3], torch.tensor(left_out_label)):
+            # What cuRobo notes when it plans this grasp again without the pot.
+            _note_left_out_obstacles(("pot",))
+        return plan_pickup(grasp_xpos, *args, **kwargs)
+
+    action._get_full_pickup_trajectory = pickup_planned_without_pot
+
+    def check_approach(env_ids, approach):
+        # The host world keeps the pot, and it blocks the best label's approach.
+        return planned[-1][env_ids] > 0.005
+
+    semantics = ObjectSemantics(
+        entity_id="target",
+        label="target",
+        geometry={},
+        affordance=AntipodalAffordance(
+            mesh_vertices=torch.eye(3) * 0.01, mesh_triangles=torch.tensor([[0, 1, 2]])
+        ),
+    )
+    scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
+    invocation = replace(
+        _invocation(action, GraspGoal(semantics=semantics)),
+        skill_options=PickUpOptions(approach_tilts=tilts),
+    )
+    base = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    base[:, 0, 3] = -1.0
+    action.robot.get_control_part_base_pose = Mock(return_value=base)
+    context = replace(
+        _context(scene=scene),
+        affordance_sampling=AffordanceSamplingContext(
+            check_grasp_approach=check_approach
+        ),
+    )
+
+    plan = _plan_action(action, invocation, context)
+
+    assert plan.plan_success.tolist() == [True] * NUM_ENVS
+    assert planned[0].tolist() == [0.0] * NUM_ENVS
+    assert planned[-1].tolist() == pytest.approx([0.01] * NUM_ENVS)
+    # The plan executes the next label, so the pot's motion still counts for
+    # it unless that label's own plan was computed without the pot.
+    assert ("pot" in plan.collision_ignored_entities) is (left_out_label == 0.01)
+
+
 @pytest.mark.parametrize("along_axis", [False, True])
 def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
     monkeypatch: pytest.MonkeyPatch, along_axis: bool
@@ -7474,6 +7546,98 @@ def test_open_door_gives_a_label_whose_motion_fails_way_to_the_next() -> None:
     assert grasp["candidate_ids"] == [1] * NUM_ENVS
     # The selection planned the best label, then the next; the plan reuses it.
     assert planned == [[1.0] * NUM_ENVS, pytest.approx([1.1] * NUM_ENVS)]
+
+
+@pytest.mark.parametrize("left_out_label", [1.0, 1.1], ids=["failed", "chosen"])
+def test_open_door_notes_only_what_the_plan_of_its_chosen_label_left_out(
+    left_out_label: float,
+) -> None:
+    """A label whose arc fails takes the obstacles its plan left out along."""
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _note_left_out_obstacles,
+    )
+
+    action = _bind_action(_motion_generator(), OpenDoor())
+    service = _GRASP_GENERATORS[id(action)]
+    poses = torch.eye(4).repeat(2, 1, 1)
+    poses[:, 0, 3] = torch.tensor([1.0, 1.1])
+    service.validated_labels = Mock(
+        spec=ValidatedGraspCache,
+        return_value=(poses, torch.arange(2).expand(NUM_ENVS, -1), "handle"),
+    )
+    native = action._plan_grasp_trajectory
+    planned = []
+
+    def plan_grasp_trajectory(request, context, grasp_xpos, *args):
+        planned.append(grasp_xpos[:, 0, 3].tolist())
+        if torch.allclose(grasp_xpos[:, 0, 3], torch.tensor(left_out_label)):
+            # The approach was planned again without the pot.
+            _note_left_out_obstacles(("pot",))
+        success, full, lengths = native(request, context, grasp_xpos, *args)
+        # As a wrist joint reaching its limit along the arc would.
+        return success & (grasp_xpos[:, 0, 3] > 1.05), full, lengths
+
+    action._plan_grasp_trajectory = plan_grasp_trajectory
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="open_door",
+            goal=OpenDoorGoal(
+                ObjectSemantics(
+                    affordance=_door_affordance(), geometry={}, entity_id=DOOR_ENTITY_ID
+                ),
+                SceneEntityPose("target"),
+                open_fraction=1 / 3,
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=60),
+            skill_options=OpenDoorOptions(hand_interp_steps=3),
+        ),
+        _context(scene=_door_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1))),
+    )
+
+    assert plan.plan_success.all()
+    # The plan reuses the selection's plan of the next label, record included.
+    assert planned == [[1.0] * NUM_ENVS, pytest.approx([1.1] * NUM_ENVS)]
+    assert ("pot" in plan.collision_ignored_entities) is (left_out_label == 1.1)
+
+
+def test_grasp_retry_notes_only_what_the_plans_it_keeps_left_out() -> None:
+    """Rows restored on their other side keep that plan's record, not the first one's."""
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        _PairedGraspSample,
+        plan_grasp_motion,
+    )
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _collect_left_out_obstacles,
+        _note_left_out_obstacles,
+    )
+
+    other_side = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    other_side[:, 1, 3] = 0.2
+    sample = _PairedGraspSample(
+        success=torch.tensor([True, True]),
+        poses=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        metadata={"candidate_ids": [3, 4], "candidate_sides": [0, 0]},
+        alternate_ids=torch.tensor([5, 6]),
+        alternate_poses=other_side,
+    )
+
+    def plan_motion(poses):
+        other = bool((poses[:, 1, 3] > 0.1).all())
+        # Both plans fell back; only the other side's motion then succeeds.
+        _note_left_out_obstacles(("cup",) if other else ("pot",))
+        motion = {"approach": torch.full((NUM_ENVS, 3, ARM_DOF), float(other))}
+        return torch.full((NUM_ENVS,), other), motion
+
+    with _collect_left_out_obstacles() as left_out:
+        adopted, success, motion = plan_grasp_motion(sample, plan_motion)
+
+    assert success.tolist() == [True, True]
+    assert adopted.poses[:, 1, 3].tolist() == pytest.approx([0.2, 0.2])
+    assert bool((motion["approach"] == 1.0).all())
+    assert left_out == {"cup"}
 
 
 @pytest.mark.parametrize(

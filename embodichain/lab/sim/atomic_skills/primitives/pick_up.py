@@ -44,6 +44,12 @@ import torch
 
 from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
 
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.motion.planners.utils import interpolate_xpos_batched
 from embodichain.utils import logger
 from embodichain.utils.math import (
@@ -1050,6 +1056,8 @@ class PickUp(
         checked_trajectory = None
         checked_poses = None
         checked_direction = None
+        # The obstacles each row of the checked trajectory was planned without.
+        checked_left_out: dict[str, torch.Tensor] = {}
 
         def pickup_trajectory(
             poses: torch.Tensor,
@@ -1083,6 +1091,7 @@ class PickUp(
                 poses: torch.Tensor, active: torch.Tensor
             ) -> torch.Tensor:
                 nonlocal checked_trajectory, checked_poses, checked_direction
+                nonlocal checked_left_out
                 # A retry for another row can produce a different IK solution.
                 # Keep a row's accepted commands when its exact grasp is
                 # selected again along the same approach direction.
@@ -1095,7 +1104,10 @@ class PickUp(
                     keep = active & settled & (checked_poses == poses).all((-2, -1))
                     if torch.equal(keep, active):
                         return keep
-                success, full, lengths = pickup_trajectory(poses, direction)
+                # A grasp the check rejects is discarded with its plan, so what
+                # that plan left out stays with its rows.
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    success, full, lengths = pickup_trajectory(poses, direction)
                 selected = active & ~keep & success.reshape_as(active)
                 clear = selected.clone()
                 if scope is not None:
@@ -1105,11 +1117,14 @@ class PickUp(
                     clear[selected] = check_path(
                         context.env_ids[selected], full[selected, : lengths["approach"]]
                     )
+                left_out = _left_out_rows(planned_without, clear)
                 if checked_trajectory is not None and keep.any():
                     clear = torch.where(keep, checked_trajectory[0], clear)
                     full, lengths = merge_grasp_trajectories(
                         (full, lengths), checked_trajectory[1:], keep
                     )
+                    left_out = _merge_left_out_rows(left_out, checked_left_out, keep)
+                checked_left_out = left_out
                 checked_poses = poses
                 checked_direction = direction
                 checked_trajectory = (clear, full, lengths)
@@ -1242,14 +1257,19 @@ class PickUp(
                 request, context, message="Failed to resolve a grasp pose."
             )
 
+        # Only the plans kept for a row note what they were computed without.
         if checked_trajectory is not None:
             trajectory_success, full, segment_lengths = checked_trajectory
+            planned_without = checked_left_out
         elif affordance_sample is not None:
-            affordance_sample, trajectory_success, full, segment_lengths = (
-                plan_grasp_trajectory(
-                    affordance_sample, pickup_trajectory, active=context.planning_mask
+            with _collect_candidate_left_out_obstacles() as planned_without:
+                affordance_sample, trajectory_success, full, segment_lengths = (
+                    plan_grasp_trajectory(
+                        affordance_sample,
+                        pickup_trajectory,
+                        active=context.planning_mask,
+                    )
                 )
-            )
             grasp_xpos = affordance_sample.poses
             if options.approach_tilts and check_path is not None:
                 # Tilted rows are planned again after their selection check, so
@@ -1269,15 +1289,31 @@ class PickUp(
                         full[rows, : segment_lengths["approach"]],
                     )
         else:
-            trajectory_success, full, segment_lengths = pickup_trajectory(grasp_xpos)
+            with _collect_candidate_left_out_obstacles() as planned_without:
+                trajectory_success, full, segment_lengths = pickup_trajectory(
+                    grasp_xpos
+                )
             if authored_grasp is not None:
-                grasp_xpos, trajectory_success, full, segment_lengths = (
-                    self._fall_back_to_authored_grasp(
-                        authored_grasp,
-                        grasp_xpos,
-                        (trajectory_success, full, segment_lengths),
-                        pickup_trajectory,
+                planned = normalize_success_mask(
+                    trajectory_success,
+                    num_envs=self.num_envs,
+                    device=self.device,
+                    name="Pick-up trajectory success",
+                )
+                with _collect_candidate_left_out_obstacles() as authored_without:
+                    grasp_xpos, trajectory_success, full, segment_lengths = (
+                        self._fall_back_to_authored_grasp(
+                            authored_grasp,
+                            grasp_xpos,
+                            (trajectory_success, full, segment_lengths),
+                            pickup_trajectory,
+                        )
                     )
+                restored = trajectory_success & ~planned
+                planned_without = _merge_left_out_rows(
+                    _left_out_rows(planned_without, planned),
+                    _left_out_rows(authored_without, restored),
+                    restored,
                 )
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
@@ -1285,6 +1321,7 @@ class PickUp(
             device=self.device,
             name="Pick-up trajectory success",
         )
+        _note_kept_left_out_obstacles(planned_without, success_mask)
         return self._assemble_pick_plan(
             request,
             context,

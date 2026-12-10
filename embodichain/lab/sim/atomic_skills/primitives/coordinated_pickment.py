@@ -43,6 +43,12 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     reachable_path,
 )
 from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -1677,7 +1683,13 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 active,
             )
 
-        success_mask, full = plan_pair(left_grasp_xpos, right_grasp_xpos, grasp_success)
+        # A pair whose plan fails is discarded with it, so what each plan left
+        # out stays with the rows that keep it.
+        with _collect_candidate_left_out_obstacles() as planned_without:
+            success_mask, full = plan_pair(
+                left_grasp_xpos, right_grasp_xpos, grasp_success
+            )
+        left_out = _left_out_rows(planned_without, success_mask)
         grasp_metadata = {}
 
         def record(
@@ -1735,13 +1747,18 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     trial[role] = alternate
                 left = trial["left"].poses if "left" in trial else left_grasp_xpos
                 right = trial["right"].poses if "right" in trial else right_grasp_xpos
-                restored, retry_trajectory = plan_pair(left, right, pending)
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    restored, retry_trajectory = plan_pair(left, right, pending)
+                left_out = _merge_left_out_rows(
+                    left_out, _left_out_rows(planned_without, restored), restored
+                )
                 full[restored] = retry_trajectory[restored]
                 left_grasp_xpos[restored] = left[restored]
                 right_grasp_xpos[restored] = right[restored]
                 success_mask |= restored
                 record(trial, restored)
 
+        _note_kept_left_out_obstacles(left_out, success_mask)
         for role, poses in (("left", left_grasp_xpos), ("right", right_grasp_xpos)):
             if role in grasp_metadata:
                 info = grasp_metadata[role]

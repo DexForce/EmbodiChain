@@ -44,6 +44,12 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     sample_link_grasp,
 )
 from embodichain.lab.sim.affordance.interactions import OpenDoorAffordance
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -319,6 +325,8 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         # The last planned selection: poses, success, trajectory and lengths.
         checked: tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, int]] | None
         checked = None
+        # The obstacles each row of that selection was planned without.
+        checked_left_out: dict[str, torch.Tensor] = {}
 
         def check_selection(
             poses: torch.Tensor, selected: torch.Tensor
@@ -328,7 +336,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             # wrist joint reaches its limit and the IK switches branch. Plan
             # each selected label as it will execute; a label whose motion
             # fails gives way to the next ranked one, as in PickUp.
-            nonlocal checked
+            nonlocal checked, checked_left_out
             poses = poses.to(device=self.device, dtype=torch.float32)
             selected = selected.to(device=active.device) & active
             keep = torch.zeros_like(selected)
@@ -336,24 +344,30 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 # Keep a row's accepted plan while another row reselects.
                 keep = selected & checked[1] & (checked[0] == poses).all((-2, -1))
             if checked is None or not torch.equal(keep, selected):
-                success, full, lengths = self._plan_grasp_trajectory(
-                    request,
-                    context,
-                    poses,
-                    link_pose,
-                    hinge_rotation,
-                    selected & ~keep,
-                    affordance,
-                    start_arm_qpos,
-                    hand_commands,
-                )
+                # A label whose motion fails is discarded with its plan, so
+                # what that plan left out stays with its rows.
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    success, full, lengths = self._plan_grasp_trajectory(
+                        request,
+                        context,
+                        poses,
+                        link_pose,
+                        hinge_rotation,
+                        selected & ~keep,
+                        affordance,
+                        start_arm_qpos,
+                        hand_commands,
+                    )
                 clear = selected & success
+                left_out = _left_out_rows(planned_without, clear & ~keep)
                 if checked is not None and keep.any():
                     clear = torch.where(keep, checked[1], clear)
                     full, lengths = merge_grasp_trajectories(
                         (full, lengths), (checked[2], checked[3]), keep
                     )
+                    left_out = _merge_left_out_rows(left_out, checked_left_out, keep)
                 checked = (poses, clear, full, lengths)
+                checked_left_out = left_out
             # Only in-scope failures may drive selection of another label.
             return (checked[1] | ~retry_active).to(selected.device)
 
@@ -397,7 +411,9 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
             poses = poses.to(device=self.device, dtype=torch.float32)
             if checked is not None and torch.equal(checked[0], poses):
-                # The selection already planned every selected label.
+                # The selection already planned every selected label; its
+                # record comes along with the plans it reuses.
+                _note_kept_left_out_obstacles(checked_left_out, checked[1])
                 return checked[1], checked[2], checked[3]
             return self._plan_grasp_trajectory(
                 request,
