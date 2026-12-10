@@ -123,15 +123,17 @@ class _RunCfg:
         ):
             if type(self.binding.get(name, False)) is not bool:
                 raise TypeError(f"{name} must be a boolean")
-        for name in (
-            "lowest_reachable_release",
-            "reference_obstacles",
-            "used_object_obstacles",
-        ):
+        for name in ("reference_obstacles", "used_object_obstacles"):
             if self.binding.get(name, False) and not self.binding.get(
                 "collision_world", False
             ):
                 raise ValueError(f"{name} requires collision_world")
+        if self.binding.get("lowest_reachable_release", False) and not (
+            self.binding.get("used_object_obstacles", False)
+        ):
+            # A release height is judged by planning the pick around the
+            # container, which only a used-object obstacle puts in its world.
+            raise ValueError("lowest_reachable_release requires used_object_obstacles")
         clearance = self.binding.get("release_clearance", 0.02)
         if (
             isinstance(clearance, bool)

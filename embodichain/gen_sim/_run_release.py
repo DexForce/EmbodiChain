@@ -212,7 +212,9 @@ def _release_probe(
 
     The target and the pose above it, from which the place approaches it, are
     raised together along the container's vertical, as the binder raises a
-    target by its release clearance.
+    target by its release clearance. The pick is planned without the policy's
+    fallback that leaves the dynamic obstacles out, so a plan keeps clear of
+    the container.
 
     Args:
         assembly: Runtime assembled for the deployment's program.
@@ -269,6 +271,15 @@ def _release_probe(
                     max_screened_labels=_SCREENED_LABELS,
                 ),
             )
+        )
+        # The hand must keep clear of the container. A policy's fallback plans
+        # once more with the dynamic obstacles, the container among them, left
+        # out, which would accept a grasp that meets the container walls.
+        request = replace(
+            request,
+            motion_policy=replace(
+                request.motion_policy, dynamic_obstacle_fallback=False
+            ),
         )
         plan = assembly.engine.plan_request(request, context)
         return bool(plan.plan_success.all()), list(plan.diagnostics.messages)

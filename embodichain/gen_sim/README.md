@@ -320,15 +320,18 @@ objects it holds or refers to. It requires the execution policy's
 objects it handles. Because the scene then has dynamic collision entities, a
 `safe` execution policy also needs `motion_gen` for every `skill_motion` entry;
 a policy that plans contact skills with `ik_interp` uses another preset ID.
-`binding.lowest_reachable_release: true` (off by default, needs `collision_world`)
-lets an object that an authoring-only plan puts in a container be let go above the
+`binding.lowest_reachable_release: true` (off by default, needs
+`used_object_obstacles`, so that the container is an obstacle of the pick) lets an
+object that an authoring-only plan puts in a container be let go above the
 container floor when the hand cannot follow it down. The binder lands the object on
 the floor as before and lists heights 2 cm apart, from that landing up to the
 container top, in `release_heights.json` beside the deployment. After grasp
 preparation, a `release_selection` stage builds the environment as execution does
 and plans the program's first pick with its place target raised to these heights:
 the floor first, then the top, then halving the range between them. Each probe
-screens at most the first 100 ranked grasp labels along each approach direction.
+screens at most the first 100 ranked grasp labels along each approach direction,
+and plans without the policy's `dynamic_obstacle_fallback`, so a height counts
+only when the hand keeps clear of the container.
 The object is let go at the lowest height a pick can be planned to. Above the floor
 it is checked to end inside the container, as an object let go over the container
 top is, and `intent_lowering.json` notes the height. If even the top cannot be

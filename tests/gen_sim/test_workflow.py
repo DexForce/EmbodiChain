@@ -1980,6 +1980,14 @@ def test_run_config_rejects_invalid_room_and_recording(run_cfg: _RunCfg) -> None
         _RunCfg(**{**run_cfg.to_dict(), "room": "wood lab"})
     with pytest.raises(TypeError, match="recording must be a boolean"):
         _RunCfg(**{**run_cfg.to_dict(), "recording": "yes"})
+    # A release height is judged around the container: it must be an obstacle.
+    with pytest.raises(ValueError, match="requires used_object_obstacles"):
+        _RunCfg(
+            **{
+                **run_cfg.to_dict(),
+                "binding": {"collision_world": True, "lowest_reachable_release": True},
+            }
+        )
 
 
 def test_episode_recording_keeps_every_camera_frame_and_state(tmp_path: Path) -> None:
@@ -3698,9 +3706,13 @@ def test_container_placement_lists_heights_to_let_go_at(
     )
     from embodichain.gen_sim._run_release import _raise_release
 
+    policy = yaml.safe_load(run_cfg.execution_policy.read_text())
+    policy["motion"]["exclude_touched_obstacles"] = True
+    run_cfg.execution_policy.write_text(yaml.safe_dump(policy))
     run_cfg.binding = {
         **run_cfg.binding,
         "collision_world": True,
+        "used_object_obstacles": True,
         "lowest_reachable_release": listed,
     }
     program, integration, _ = _bind_authoring_plan(
@@ -3834,11 +3846,13 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     from embodichain.gen_sim import _run_release
     from embodichain.lab.sim.atomic_skills import goals
     from embodichain.lab.sim.atomic_skills.goals import SceneEntityPose
+    from embodichain.lab.sim.atomic_skills.policies import MotionPolicy
     from embodichain.lab.sim.atomic_skills.primitives.pick_up import PickUpOptions
 
     @dataclass(frozen=True)
     class Invocation:
         skill_options: PickUpOptions
+        motion_policy: MotionPolicy = MotionPolicy(dynamic_obstacle_fallback=True)
 
     # The bin is turned a quarter turn about x, so its vertical is world -y.
     turned = torch.eye(4).unsqueeze(0)
@@ -3851,7 +3865,7 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
             return invocation
 
         def plan_request(self, request: Invocation, context: Any) -> Any:
-            planned.append(request.skill_options)
+            planned.append(request)
             return SimpleNamespace(
                 plan_success=torch.tensor([False]),
                 diagnostics=SimpleNamespace(messages=("no grasp",)),
@@ -3872,7 +3886,10 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     )
 
     assert probe(0.1) == (False, ["no grasp"])
-    (screened,) = planned
+    (request,) = planned
+    # Planned around the container, without the fallback that leaves it out.
+    assert request.motion_policy.dynamic_obstacle_fallback is False
+    screened = request.skill_options
     assert screened.max_screened_labels == _run_release._SCREENED_LABELS
     above, place, later = screened.downstream_object_target_poses
     assert above.world_displacement.ravel().tolist() == pytest.approx([0, -0.1, 0.05])
