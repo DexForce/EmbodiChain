@@ -46,7 +46,21 @@ def test_source_and_output_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
         paths.output_dir("s01t")
         == REPO / "outputs/benchmarks/tech_reports/dexuni/development/s01t"
     )
-    assert not any(name in sys.modules for name in ("dexsim", "isaaclab"))
+
+
+def test_default_paths_are_simulator_free() -> None:
+    probe = """
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import paths
+
+paths.input_dir("s01c")
+paths.output_dir("s01t")
+loaded = {"dexsim", "isaaclab"}.intersection(sys.modules)
+assert not loaded, loaded
+"""
+    subprocess.run([sys.executable, "-I", "-c", probe, str(SUITE)], check=True)
 
 
 def test_platform_workers_follow_configured_interpreters(
