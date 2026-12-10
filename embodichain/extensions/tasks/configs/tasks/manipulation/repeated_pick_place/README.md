@@ -138,6 +138,10 @@ scene/affordance/trajectory/visual overrides, runtime recorder events, and the
 collection target. The task config remains the only file that selects the
 robot and environment.
 
+Each of the three pickups (call indices 0, 2 and 4) can select a grasp branch
+and a spatial trajectory variant. The joint-space operators can perturb the
+approach and lift phases of the selected pickup.
+
 The trajectory override declares both the joint-space amplitude
 (`trajectory.spatial.joint_offset_scale`) and the deduplication tolerance
 (`trajectory.spatial.dedup_tolerance`), both as fractions of each joint's
@@ -145,11 +149,12 @@ declared range. The tolerance has to stay below the amplitude: at or above it
 every proposal counts as a copy of the reference trajectory, and each recipe
 would keep the unmodified nominal motion instead of the requested variant.
 
-Run the complete 64-recipe batch schedule through the formal task entry point:
+Prepare the UR5 gripper's grasp labels once, then run the 64-recipe schedule.
 
 ```bash
-embodichain run-task \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym-config "$task" \
   --device cpu --headless --seed 7 \
   --output-dir /tmp/repeated-pick-place/expansion \
   --dataset-dir /tmp/repeated-pick-place/datasets
@@ -158,8 +163,8 @@ embodichain run-task \
 `--expansion-profile` replaces the profile selected by the task expansion
 file. Collection uses `target_episodes` as the final data count and `num_envs`
 as batch capacity. The default sequential policy collects 64 rows in four
-batches of sixteen. For a small explicit selection, set the matching target
-and use `--max_episodes 4 --expansion-recipe-indices 0 16 32 48`; the legacy
+batches of sixteen. To check one episode with a trajectory variant on all
+three pickups, append `--max_episodes 1 --expansion-recipe-indices 5`. The legacy
 `--expansion-candidate-indices` spelling remains accepted. Explicit recipe
 selection requires the list length to equal `collection.target_episodes`.
 The selected environment backend provides the same LeRobot recorder for
