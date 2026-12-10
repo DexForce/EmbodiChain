@@ -16,9 +16,9 @@
 
 """Choose how high above a container floor a bound object is let go.
 
-The binder lands an object put in a container on the container floor and lists
-the heights above that landing, up to the container top, at which it may be let
-go instead. Before execution the deployment's own pick is planned, as the run
+The binder lands an object put in a container on the container floor, lets it
+go its release clearance above that landing, and lists how much higher it may
+be let go instead, up to where it clears the container top. Before execution the deployment's own pick is planned, as the run
 will plan it, with its look-ahead target raised to these heights; the object is
 let go at the lowest one the pick can be planned to, and the deployment is
 rewritten to match. The pick screens a limited number of grasp labels; when a
@@ -54,12 +54,13 @@ def _lowest_feasible(
 ) -> int | None:
     """Return the index of the lowest height ``feasible`` accepts.
 
-    The floor landing, the first height, is probed first and the container top,
-    the last, next; between them the heights are bisected, as the hand that
-    clears the container walls at one height clears them at every height above.
+    The release over the floor landing, the first height, is probed first and
+    the one over the container top, the last, next; between them the heights
+    are bisected, as the hand that clears the container walls at one height
+    clears them at every height above.
 
     Args:
-        heights: Release heights above the floor landing, lowest first.
+        heights: Raises of the release over the floor landing, lowest first.
         feasible: Whether the object can be let go at a height.
 
     Returns:
@@ -89,7 +90,7 @@ def _probed(
     Args:
         probe: Plans the pick to let the object go at a height, and returns
             whether it was planned and why not.
-        heights: Release heights above the floor landing, lowest first.
+        heights: Raises of the release over the floor landing, lowest first.
 
     Returns:
         The index of the lowest feasible height, or None, and each probed
@@ -156,7 +157,7 @@ def _raise_release(
     Args:
         root: Directory of the deployment.
         placement: The placement as the binder lists it.
-        height: Height above the floor landing to let the object go at.
+        height: How much higher than over its floor landing to let it go.
         call: Semantic call whose options the probed pick lowers.
         labels: Grasp labels screened along each approach direction.
     """
@@ -325,8 +326,8 @@ def _select_release_heights(
     object, it is planned with its look-ahead target, the container target and
     the pose above it, raised to the listed heights (see ``_lowest_feasible``),
     screening the grasp labels its options limit it to, or
-    ``_SCREENED_LABELS`` along each approach direction. A lowest height above
-    the floor landing is written into the deployment, with that limit, and
+    ``_SCREENED_LABELS`` along each approach direction. The lowest one, when it
+    raises the release, is written into the deployment, with that limit, and
     noted beside the binding. A placement keeps its floor
     landing when its pick is not the first call, or does not screen the
     approach of the place, so that a raised release would be judged no better.
@@ -361,6 +362,7 @@ def _select_release_heights(
     if data.get("schema_version") != _RELEASE_HEIGHTS_SCHEMA:
         raise ValueError(f"{listed} is not a list of release heights")
     placements = data["placements"]
+    clearance = data.get("release_clearance", 0.0)
     with _deployment_environment(deployment, device=device, headless=headless) as (
         env,
         cfg,
@@ -424,10 +426,10 @@ def _select_release_heights(
             notes = report.setdefault("binding_approximations", [])
             notes.extend(
                 f"{item['object']!r} is let go "
-                f"{100 * item['release_height']:.0f} cm above its landing on the "
-                f"floor of {item['container']!r}, the lowest height its pick can "
-                "be planned to; it is checked to end inside "
-                f"{item['container']!r}"
+                f"{100 * (item['release_height'] + clearance):.0f} cm above its "
+                f"landing on the floor of {item['container']!r} instead of "
+                f"{100 * clearance:.0f} cm, the lowest its pick can be planned "
+                f"to; it is checked to end inside {item['container']!r}"
                 for item in raised
             )
             notes.append(
@@ -436,18 +438,21 @@ def _select_release_heights(
             )
             write_run_json(lowering, report)
     write_run_json(listed, data)
-    message = _unreachable(placements, labels)
+    message = _unreachable(placements, labels, clearance)
     if message:
         raise ValueError(message)
     return placements
 
 
-def _unreachable(placements: list[dict[str, Any]], labels: int) -> str:
+def _unreachable(
+    placements: list[dict[str, Any]], labels: int, clearance: float
+) -> str:
     """Return why the objects no listed height can be planned to are not let go.
 
     Args:
         placements: The listed placements, with the heights chosen for them.
         labels: Grasp labels screened along each approach direction.
+        clearance: Height above its landing an object is let go at unraised.
 
     Returns:
         The reason for each such object, or an empty string when there is none.
@@ -455,9 +460,10 @@ def _unreachable(placements: list[dict[str, Any]], labels: int) -> str:
     return "; ".join(
         f"No pick of {item['object']!r} among its first {labels} "
         f"grasp labels along each approach direction can be planned to let it "
-        f"go in {item['container']!r} at any height from its floor landing to "
-        f"the container top, {100 * item['heights'][0]:.0f} to "
-        f"{100 * item['heights'][-1]:.0f} cm"
+        f"go in {item['container']!r} at any height from "
+        f"{100 * (item['heights'][0] + clearance):.0f} to "
+        f"{100 * (item['heights'][-1] + clearance):.0f} cm above its floor "
+        "landing, where it clears the container top"
         for item in placements
         if "release_height" in item and item["release_height"] is None
     )
@@ -480,7 +486,9 @@ def _check_release_selection(deployment: Path, returncode: int, log: Path) -> No
     listed = deployment.parent / _RELEASE_HEIGHTS_FILE
     data = json.loads(listed.read_text()) if listed.is_file() else {}
     message = _unreachable(
-        data.get("placements", []), data.get("screened_labels", _SCREENED_LABELS)
+        data.get("placements", []),
+        data.get("screened_labels", _SCREENED_LABELS),
+        data.get("release_clearance", 0.0),
     )
     if message:
         raise ValueError(message)

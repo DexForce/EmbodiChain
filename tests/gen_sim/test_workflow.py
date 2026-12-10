@@ -3750,7 +3750,10 @@ def test_container_placement_lists_heights_to_let_go_at(
     assert (root / _RELEASE_HEIGHTS_FILE).is_file() is listed
     if not listed:
         return
-    (placement,) = json.loads((root / _RELEASE_HEIGHTS_FILE).read_text())["placements"]
+    listed_heights = json.loads((root / _RELEASE_HEIGHTS_FILE).read_text())
+    # The heights raise the release, which is already 2 cm above the landing.
+    assert listed_heights["release_clearance"] == pytest.approx(0.02)
+    (placement,) = listed_heights["placements"]
     assert (placement["object"], placement["container"]) == ("bottle", "bin")
     # The bottle lands 1 mm above the floor with its origin 11.1 cm up, and
     # clears the 35 cm handle with its origin at 45 cm.
@@ -3936,12 +3939,14 @@ def test_release_selection_failure_says_which_object_no_height_reaches(
         json.dumps(
             {
                 "screened_labels": 40,
+                "release_clearance": 0.02,
                 "placements": [{**placement, "release_height": None}],
             }
         )
     )
     with pytest.raises(
-        ValueError, match="'can' among its first 40 .*'basket'.*0 to 15 cm"
+        ValueError,
+        match="'can' among its first 40 .*'basket'.* 2 to 17 cm above its floor",
     ):
         _check_release_selection(deployment, 1, log)
 

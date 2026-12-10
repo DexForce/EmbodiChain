@@ -844,8 +844,9 @@ _REGION_MARGIN_M = 0.03
 # about a millimetre apart; the floor is every upward face this close in height
 # to its largest facet.
 _FLOOR_HEIGHT_TOLERANCE_M = 0.002
-# Heights above its floor landing at which an object put in a container may be
-# let go, from the landing up to the container top, are this far apart.
+# How much higher than its release over a floor landing an object put in a
+# container may be let go, up to where it clears the container top, in steps of
+# this height.
 _RELEASE_HEIGHT_STEP_M = 0.02
 # Beside a deployment, the heights its containers' objects may be let go at.
 _RELEASE_HEIGHTS_FILE = "release_heights.json"
@@ -1139,10 +1140,10 @@ def _raised(pose: list[float], height: float) -> list[float]:
 
 
 def _release_heights(top: float) -> list[float]:
-    """Return heights above a floor landing to let go at, lowest first.
+    """Return how much higher than over its floor landing to let go, lowest first.
 
-    They are ``_RELEASE_HEIGHT_STEP_M`` apart from the landing up to ``top``,
-    the height from which the object is let go over the container top.
+    They are ``_RELEASE_HEIGHT_STEP_M`` apart from none up to ``top``, the raise
+    from which the object is let go over the container top.
     """
     count = math.ceil(top / _RELEASE_HEIGHT_STEP_M - 1.0e-9)
     heights = [round(k * _RELEASE_HEIGHT_STEP_M, 6) for k in range(count)]
@@ -2213,8 +2214,8 @@ def _bind_deployment(
     segment_bindings = []
     occupied: dict[str, list[tuple[float, float, float]]] = {}
     retained_placements = {}
-    # Objects put in a container, with the heights above their floor landing
-    # they may be let go at; the run chooses one before execution.
+    # Objects put in a container, with how much higher than over their floor
+    # landing they may be let go; the run chooses one before execution.
     release_ladders: list[dict[str, Any]] = []
     runtime_services = deepcopy(cfg.binding.get("runtime_services", {}))
     relative_routes: list[dict[str, Any]] = []
@@ -3436,9 +3437,14 @@ def _bind_deployment(
     (root / "integration.yaml").write_text(yaml.safe_dump(integration, sort_keys=False))
     (root / "execution_policy.yaml").write_text(yaml.safe_dump(policy, sort_keys=False))
     if release_ladders:
+        # The heights raise a release that is already this far above the landing.
         write_run_json(
             root / _RELEASE_HEIGHTS_FILE,
-            {"schema_version": _RELEASE_HEIGHTS_SCHEMA, "placements": release_ladders},
+            {
+                "schema_version": _RELEASE_HEIGHTS_SCHEMA,
+                "release_clearance": release_clearance,
+                "placements": release_ladders,
+            },
         )
     deployment.update(
         id=scene_id + "-v1",
