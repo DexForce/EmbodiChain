@@ -2134,10 +2134,17 @@ def test_pick_lookahead_reserves_the_opposite_handover_object_part() -> None:
     assert handover_options.handover_exchange is None
 
 
-def test_screened_pick_carries_the_following_handover_exchange() -> None:
+@pytest.mark.parametrize("toward_arm_roots", [False, True])
+def test_screened_pick_carries_the_following_handover_exchange(
+    toward_arm_roots: bool,
+) -> None:
     registry, _ = _scene_registry()
     templates = _skill_option_templates()
-    templates["hand_over"] = replace(templates["hand_over"], release_at_target=False)
+    templates["hand_over"] = replace(
+        templates["hand_over"],
+        release_at_target=False,
+        exchange_toward_arm_roots=toward_arm_roots,
+    )
     templates["pick"] = replace(templates["pick"], screen_downstream_approach=True)
     compiler, _ = _compiler(
         registry,
@@ -2165,6 +2172,7 @@ def test_screened_pick_carries_the_following_handover_exchange() -> None:
     assert exchange.retreat_distance == templates["hand_over"].retreat_distance
     assert exchange.lift_height == templates["hand_over"].lift_height
     assert bool(torch.isfinite(exchange.minimum_height).all())
+    assert exchange.toward_arm_roots is toward_arm_roots
 
 
 def test_screened_handover_carries_the_receivers_following_placement() -> None:

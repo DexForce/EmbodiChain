@@ -2226,6 +2226,7 @@ class SemanticCallCompiler:
             minimum_height=final[..., 2, 3],
             retreat_distance=options.retreat_distance,
             lift_height=options.lift_height,
+            toward_arm_roots=options.exchange_toward_arm_roots,
         )
 
     def _lower_pick(

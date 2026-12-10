@@ -1114,6 +1114,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "receive_prefer_least_joint_motion_within_pair",
                 "source_hand_hold",
                 "screen_downstream_targets",
+                "exchange_toward_arm_roots",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1909,15 +1910,14 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "receive_prefer_least_joint_motion_within_pair",
                     "source_hand_hold",
                     "screen_downstream_targets",
+                    "exchange_toward_arm_roots",
                 }
             ),
         )
         kwargs = {}
-        if "screen_downstream_targets" in config:
-            kwargs["screen_downstream_targets"] = _boolean(
-                config["screen_downstream_targets"],
-                path=f"{path}.screen_downstream_targets",
-            )
+        for name in ("screen_downstream_targets", "exchange_toward_arm_roots"):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         for field_name in (
             "grasp_retract_distance",
             "pre_grasp_distance",

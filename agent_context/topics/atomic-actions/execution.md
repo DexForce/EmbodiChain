@@ -324,7 +324,10 @@ leaves that gap to the open pads; CoordinatedPickment's
 `screen_downstream_targets` takes a receiving grasp that reaches the receiver's
 next placements, and a pickup followed by a hand-over by the same arm keeps only
 grasps that reach the exchange and every pose of the source retreat, through its
-final rise. Hand phases take as many control steps as the slowest finger joint
+final rise. Opt-in `exchange_toward_arm_roots` moves an existing-hold exchange
+that either arm cannot take part in 1/4, 1/2 or 3/4 of the way toward the
+arm-root midpoint; that pickup screen then accepts a hold reaching any of these
+exchanges. Hand phases take as many control steps as the slowest finger joint
 needs, at most a quarter of the sample budget. OpenDoor reads a hinge up to
 0.02 rad past a limit as that limit.
 

@@ -109,8 +109,8 @@ before moving toward pre-grasp. PickUp's `prefer_least_joint_motion` and
 HandOver's `receive_prefer_least_joint_motion` opt into joint-travel grasp ranking;
 left off they are omitted from the integration identity, as are the other opt-in
 fields while inactive (`least_motion_tolerance`, waypoint spacing, release
-clearances, `partition_order`, hand-over screens and the motion policy's
-touched-obstacle options). Slide's `push_approach_offset` adds a waypoint
+clearances, `partition_order`, hand-over screens, the hand-over exchange search
+and the motion policy's touched-obstacle options). Slide's `push_approach_offset` adds a waypoint
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 
