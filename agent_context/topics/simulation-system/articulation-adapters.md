@@ -61,6 +61,9 @@ Newton joint descriptor before configured overlays. Passive damping is
 independent of the velocity target gain `joint_drive_props.damping`;
 none/effort modes clear PD gains without removing source dissipation. Explicit
 descriptor values, including zero, retain ownership over source defaults.
+When loading a `RobotCfg` file, keep an authored DexUni effort limit if
+`joint_drive_props.max_effort` is omitted or has the legacy scalar default
+`1e10`. An explicit all-joint override of that value serializes as `{".*": 1e10}`.
 On Default, a partial overlay `joint_drive_props` completes omitted drive fields
 from the native instance. A passive URDF joint can therefore keep a zero
 `max_effort`, and its `<dynamics friction>`, authored in N or N·m, becomes the

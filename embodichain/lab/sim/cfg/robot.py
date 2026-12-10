@@ -79,7 +79,12 @@ class RobotCfg(ArticulationCfg):
         friction=0.0,
         armature=0.0,
     )
-    """Joint drive, limit, friction, and armature properties."""
+    """Joint drive, limit, friction, and armature properties.
+
+    In robot configuration files, a scalar ``max_effort`` of ``1e10`` is the
+    legacy default and preserves a source-authored DexUni effort limit. To
+    explicitly override all joints with that value, use ``{".*": 1e10}``.
+    """
 
     asset_physics_mode: AssetPhysicsMode = "overlay"
     """Apply configured robot physics on top of source-authored values."""
@@ -207,6 +212,8 @@ class RobotCfg(ArticulationCfg):
                 elif isinstance(attr, JointDrivePropertiesCfg) and isinstance(
                     value, dict
                 ):
+                    if value.get("max_effort") == _RobotDriveDefault.MAX_EFFORT:
+                        value = dict(value, max_effort=_RobotDriveDefault.MAX_EFFORT)
                     setattr(
                         cfg,
                         key,
@@ -318,6 +325,14 @@ class RobotCfg(ArticulationCfg):
                     _visited.remove(tracked_id)
 
         data = serialize(self)
+        drive = data.get("joint_drive_props")
+        if (
+            isinstance(drive, dict)
+            and drive.get("max_effort") == _RobotDriveDefault.MAX_EFFORT
+        ):
+            # The implicit default was omitted by JointDrivePropertiesCfg.to_dict().
+            # Encode an explicit scalar using the existing all-joints rule.
+            drive["max_effort"] = {".*": drive["max_effort"]}
         for binding in self.gripper_bindings.values():
             part = binding["declaration"]["motion_part"]
             solver = (data.get("solver_cfg") or {}).get(part)

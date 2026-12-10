@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import warnings
 from dataclasses import fields, is_dataclass
 from types import SimpleNamespace
@@ -2154,6 +2155,33 @@ def test_robot_default_effort_preserves_imported_drive_after_serialization(tmp_p
         configure_articulation_desc(descriptor, robot, newton_solver_type="dexuni")
         assert joint.effort_limit == 1e10
         assert joint.newton.effort_limit == 8.0
+
+
+def test_robot_file_distinguishes_legacy_default_and_explicit_native_effort(tmp_path):
+    asset = tmp_path / "robot.usda"
+    asset.touch()
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(
+        json.dumps(
+            {
+                "uid": "robot",
+                "fpath": str(asset),
+                "joint_drive_props": {"max_effort": 10000000000.0},
+            }
+        )
+    )
+    explicit = tmp_path / "explicit.json"
+    cfg = RobotCfg(uid="robot", fpath=str(asset))
+    cfg.joint_drive_props.max_effort = 1e10
+    cfg.save_to_file(explicit)
+    for path, expected in ((legacy, 8.0), (explicit, 1e10)):
+        restored = RobotCfg.from_dict(json.loads(path.read_text()))
+        descriptor = _resolved_articulation_desc()
+        joint = descriptor.get_joint_desc("arm_joint")
+        joint.newton = NewtonJointDesc(effort_limit=8.0)
+        configure_articulation_desc(descriptor, restored, newton_solver_type="dexuni")
+        assert joint.effort_limit == 1e10
+        assert joint.newton.effort_limit == expected
 
 
 def test_joint_drive_properties_compile_joint_dynamics() -> None:
