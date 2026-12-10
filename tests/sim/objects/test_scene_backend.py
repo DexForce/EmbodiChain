@@ -1560,3 +1560,81 @@ def test_numeric_boundary_owns_samples_and_invalidates_writes_and_revisions() ->
     assert escaped.run(read)[0, 0] == 10 and batch.reads == 9
     batch.value.fill_(11)
     assert escaped.run(read)[0, 0] == 11 and batch.reads == 10
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_scene_root_pose_reads_preserve_stream_order_and_public_layout():
+    view = SceneArticulationView.__new__(SceneArticulationView)
+    view.device = torch.device("cuda:0")
+    view._root_pose_scratch = None
+    view._root_pose_stream = None
+    view.scene = SimpleNamespace(backend="newton")
+    native = torch.arange(14, device=view.device, dtype=torch.float32).reshape(2, 7)
+    buffers = []
+
+    def fetch(output):
+        buffers.append(output)
+        output.copy_(native)
+        return len(native)
+
+    view.batch = SimpleNamespace(fetch_root_pose=fetch)
+    a, b = torch.cuda.Stream(), torch.cuda.Stream()
+    first, second = torch.empty_like(native), torch.empty_like(native)
+    a.wait_stream(torch.cuda.current_stream())
+    with torch.inference_mode(), torch.cuda.stream(a):
+        view.fetch_root_pose(first)
+        view.fetch_root_pose(second)
+        torch.testing.assert_close(
+            first, torch.cat((native[:, 4:], native[:, :4]), dim=1)
+        )
+    b.wait_stream(a)
+    with torch.inference_mode(), torch.cuda.stream(b):
+        native.add_(17.0)
+        view.fetch_root_pose(second)
+        torch.testing.assert_close(
+            second, torch.cat((native[:, 4:], native[:, :4]), dim=1)
+        )
+    b.synchronize()
+    assert buffers[0] is buffers[1] and buffers[1] is not buffers[2]
+
+
+def test_scene_articulation_full_permutation_apply_skips_fetch_and_preserves_inference_safety():
+    batch = _ArticulationBatch()
+    fetches = 0
+
+    def counted_fetch(out):
+        nonlocal fetches
+        fetches += 1
+        out.copy_(batch.target_position)
+        return len(batch)
+
+    batch.fetch_joint_target_position = counted_fetch
+    view = SceneArticulationView(
+        SimpleNamespace(backend="newton"), batch, torch.device("cpu")
+    )
+    values = torch.tensor([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]])
+
+    # Inside inference_mode with full host permutation (2, 0, 1): skips fetch, writes exact inverse map.
+    with torch.inference_mode():
+        view.apply_state(None, (2, 0, 1), target_qpos=values)
+    assert fetches == 0
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[20.0, 30.0, 10.0], [50.0, 60.0, 40.0]])
+    )
+
+    # Exiting inference_mode must still allow in-place reuse of the cached scratch buffer.
+    values2 = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    view.apply_state(None, (2, 0, 1), target_qpos=values2)
+    assert fetches == 0
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[2.0, 3.0, 1.0], [5.0, 6.0, 4.0]])
+    )
+
+    # Partial selection still fetches existing DOFs and updates only selected columns.
+    view.apply_state(
+        None, torch.tensor([1]), target_qpos=torch.tensor([[99.0], [88.0]])
+    )
+    assert fetches == 1
+    torch.testing.assert_close(
+        batch.target_position, torch.tensor([[2.0, 99.0, 1.0], [5.0, 88.0, 4.0]])
+    )

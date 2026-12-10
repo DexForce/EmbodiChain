@@ -107,6 +107,12 @@ with dynamic joints, automatic contact mode, ``use_mujoco_cpu: false``, and
 ``max_triangle_pairs: 2500000``. The ``UnitreeG1Rough`` and ``G1RoughTerrains``
 packages supply the 37-joint model and terrain inputs.
 
+The G1 Rough training preset enables ``omit_unused_terrain_visual``. When
+DexUni runs without rendering and the scene has no render consumers, training
+skips the native terrain render mesh. Terrain collisions and the policy height
+scan use the Newton heightfield. Cameras, native rendering, trajectory recording,
+and resource export retain the terrain visual.
+
 The G1 Rough checkpoint stores terrain levels and types per rank. Resume
 requires the same terrain map and environment count per rank. The first reset
 uses the restored assignments before advancing the curriculum. Physical state

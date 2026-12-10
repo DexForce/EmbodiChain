@@ -33,6 +33,7 @@ from embodichain.utils.utility import key_in_nested_dict
 
 from ..motion.workspace.cfg import RobotWorkspaceCfg
 from .articulation import (
+    _RobotDriveDefault,
     ArticulationCfg,
     JointDrivePropertiesCfg,
     _mimic_compliance_from_dict,
@@ -73,7 +74,7 @@ class RobotCfg(ArticulationCfg):
         drive_type="force",
         stiffness=1e4,
         damping=1e3,
-        max_effort=1e10,
+        max_effort=_RobotDriveDefault.MAX_EFFORT,
         max_velocity=None,
         friction=0.0,
         armature=0.0,
