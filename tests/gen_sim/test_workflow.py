@@ -3777,8 +3777,11 @@ def test_container_placement_lists_heights_to_let_go_at(
     # Let go 2 cm above its landing.
     landed = target()
     assert landed[11] == pytest.approx(0.131)
-    _raise_release(root, placement, 0.08)
+    _raise_release(root, placement, 0.08, call="pick", labels=100)
     assert target() == pytest.approx([*landed[:11], landed[11] + 0.08, *landed[12:]])
+    # The pick screens the grasp labels the height was chosen with.
+    options = yaml.safe_load((root / "integration.yaml").read_text())["profile"]
+    assert options["action_options"]["pick"]["max_screened_labels"] == 100
     (check,) = json.loads((root / "program.json").read_text())["program"]["items"][1][
         "validators"
     ]
@@ -3835,9 +3838,9 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     """A probe raises the place target and the pose above it, nothing else.
 
     They are raised along the vertical of the bin, as the deployment target is
-    raised in the bin frame, and the pick screens a bounded number of grasp
-    labels. A pick that does not screen the approach of the place is not
-    probed: it would plan at any height.
+    raised in the bin frame, and the pick screens the grasp labels it is given.
+    A pick that does not screen the approach of the place is not probed: it
+    would plan at any height.
     """
     from dataclasses import dataclass, replace
 
@@ -3882,7 +3885,11 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     )
     placement = {"affordance": target, "container": "bin"}
     probe, _ = _run_release._release_probe(
-        SimpleNamespace(engine=Engine()), Invocation(options), None, placement
+        SimpleNamespace(engine=Engine()),
+        Invocation(options),
+        None,
+        placement,
+        labels=40,
     )
 
     assert probe(0.1) == (False, ["no grasp"])
@@ -3890,7 +3897,7 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     # Planned around the container, without the fallback that leaves it out.
     assert request.motion_policy.dynamic_obstacle_fallback is False
     screened = request.skill_options
-    assert screened.max_screened_labels == _run_release._SCREENED_LABELS
+    assert screened.max_screened_labels == 40
     above, place, later = screened.downstream_object_target_poses
     assert above.world_displacement.ravel().tolist() == pytest.approx([0, -0.1, 0.05])
     assert place.world_displacement.ravel().tolist() == pytest.approx([0, -0.1, 0])
@@ -3900,6 +3907,7 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
         Invocation(replace(options, screen_downstream_approach=False)),
         None,
         placement,
+        labels=40,
     )
     assert probe is None and "does not screen" in reason
 
@@ -3925,9 +3933,16 @@ def test_release_selection_failure_says_which_object_no_height_reaches(
     with pytest.raises(RuntimeError, match="release_selection.log"):
         _check_release_selection(deployment, 1, log)
     listed.write_text(
-        json.dumps({"placements": [{**placement, "release_height": None}]})
+        json.dumps(
+            {
+                "screened_labels": 40,
+                "placements": [{**placement, "release_height": None}],
+            }
+        )
     )
-    with pytest.raises(ValueError, match="'can'.*'basket'.*0 to 15 cm"):
+    with pytest.raises(
+        ValueError, match="'can' among its first 40 .*'basket'.*0 to 15 cm"
+    ):
         _check_release_selection(deployment, 1, log)
 
 

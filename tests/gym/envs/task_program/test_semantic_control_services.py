@@ -121,6 +121,7 @@ def test_pick_options_decode_the_grasp_selection_extensions():
             release_clearance=0.005,
             least_motion_tolerance=1.5707963,
             least_motion_through_transport=True,
+            max_screened_labels=100,
         ),
         path="options",
     )
@@ -128,6 +129,11 @@ def test_pick_options_decode_the_grasp_selection_extensions():
     assert pick.release_clearance == 0.005
     assert pick.least_motion_tolerance == 1.5707963
     assert pick.least_motion_through_transport is True
+    assert pick.max_screened_labels == 100
+    with pytest.raises(ValueError, match="max_screened_labels"):
+        _decode_skill_options(
+            dict(kind="pick_up", max_screened_labels=0), path="options"
+        )
     hold = _decode_skill_options(
         dict(
             kind="coordinated_pickment",

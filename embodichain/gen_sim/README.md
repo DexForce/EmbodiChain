@@ -330,12 +330,16 @@ preparation, a `release_selection` stage (its output in `release_selection.log`)
 builds the environment as execution does, in a process of its own, and plans the
 program's first pick with its place target raised to these heights:
 the floor first, then the top, then halving the range between them. Each probe
-screens at most the first 100 ranked grasp labels along each approach direction,
-and plans without the policy's `dynamic_obstacle_fallback`, so a height counts
-only when the hand keeps clear of the container.
+screens the pick's own `max_screened_labels`, or else at most the first 100 ranked
+grasp labels along each approach direction, and plans without the policy's
+`dynamic_obstacle_fallback`, so a height counts only when the hand keeps clear of
+the container.
 The object is let go at the lowest height a pick can be planned to. Above the floor
 it is checked to end inside the container, as an object let go over the container
-top is, and `intent_lowering.json` notes the height. If even the top cannot be
+top is, the deployment's picks screen the same grasp labels as the probe, and
+`intent_lowering.json` notes both. Without that limit the executed pick goes on
+screening every label for more candidates: the can of `place_can_basket` has
+18,732, about two hours of screening when only a few reach the raised target. If even the top cannot be
 planned, the run stops before execution and says why. An object the hand can set
 on the floor keeps an unchanged deployment. Only the first call of a program is
 probed, because only its start state is known before execution, and only a pick

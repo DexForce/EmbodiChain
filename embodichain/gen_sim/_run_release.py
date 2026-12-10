@@ -21,7 +21,9 @@ the heights above that landing, up to the container top, at which it may be let
 go instead. Before execution the deployment's own pick is planned, as the run
 will plan it, with its look-ahead target raised to these heights; the object is
 let go at the lowest one the pick can be planned to, and the deployment is
-rewritten to match. The run selects the heights in a process of their own
+rewritten to match. The pick screens a limited number of grasp labels; when a
+release is raised, the deployment's picks screen the same ones, so execution
+plans the grasp the height was chosen with. The run selects the heights in a process of their own
 (``python -m embodichain.gen_sim._run_release``), as it prepares grasps: the
 environment ID the deployment registers stays registered with the integration
 it had, so execution builds the rewritten deployment in a fresh process.
@@ -40,9 +42,10 @@ from typing import Any
 
 __all__: list[str] = []
 
-# A probe screens at most this many ranked grasp labels along each approach
-# direction, four screening batches, so a height no grasp reaches fails within
-# minutes instead of after every label is screened.
+# Unless the deployment's pick limits them itself, a probe screens at most this
+# many ranked grasp labels along each approach direction, four screening
+# batches, so a height no grasp reaches fails within minutes instead of after
+# every label is screened.
 _SCREENED_LABELS = 100
 
 
@@ -139,17 +142,23 @@ def _replace_validators(node: Any, replacements: list[list[dict[str, Any]]]) -> 
     return count
 
 
-def _raise_release(root: Path, placement: dict[str, Any], height: float) -> None:
+def _raise_release(
+    root: Path, placement: dict[str, Any], height: float, *, call: str, labels: int
+) -> None:
     """Rewrite a deployment so that an object is let go ``height`` higher.
 
     Its container target is raised along the container's vertical, as the
     binder raises it by the release clearance, and the checks of its landing
-    become the checks that it ends inside the container.
+    become the checks that it ends inside the container. The picks screen the
+    grasp labels the height was chosen with: screening every label instead can
+    take hours when only a few grasps reach the raised target.
 
     Args:
         root: Directory of the deployment.
         placement: The placement as the binder lists it.
         height: Height above the floor landing to let the object go at.
+        call: Semantic call whose options the probed pick lowers.
+        labels: Grasp labels screened along each approach direction.
     """
     import yaml
 
@@ -169,6 +178,10 @@ def _raise_release(root: Path, placement: dict[str, Any], height: float) -> None
             f"{placement['affordance']!r}"
         )
     targets[0]["object_target_pose"][11] += height
+    options = integration["profile"]["action_options"].get(call)
+    if options is None:
+        raise ValueError(f"Deployment profile has no action options of {call!r}")
+    options["max_screened_labels"] = labels
     path.write_text(yaml.safe_dump(integration, sort_keys=False))
     program = json.loads((root / "program.json").read_text())
     if not _replace_validators(program, placement["validators"]):
@@ -179,8 +192,8 @@ def _raise_release(root: Path, placement: dict[str, Any], height: float) -> None
     write_run_json(root / "program.json", program)
 
 
-def _first_pick(assembly: Any, program: Any, context: Any) -> Any | None:
-    """Return the invocation of the program's first call, as the run lowers it.
+def _first_pick(assembly: Any, program: Any, context: Any) -> tuple[Any, str] | None:
+    """Return the program's first call, as the run lowers it, and its call ID.
 
     Only the first call starts from the state the environment is reset to, so
     only its plan can be known before execution. None when the program does
@@ -206,12 +219,17 @@ def _first_pick(assembly: Any, program: Any, context: Any) -> Any | None:
             path=analysis.source_path,
             invocation_id=f"{workflow.workflow_id}:0",
         )
-        return invocation
+        return invocation, workflow.calls[0].call.semantic_id
     return None
 
 
 def _release_probe(
-    assembly: Any, invocation: Any, context: Any, placement: dict[str, Any]
+    assembly: Any,
+    invocation: Any,
+    context: Any,
+    placement: dict[str, Any],
+    *,
+    labels: int,
 ) -> tuple[Callable[[float], tuple[bool, list[str]]] | None, str]:
     """Return a probe planning a pick with its container target raised.
 
@@ -226,6 +244,7 @@ def _release_probe(
         invocation: The program's first call, as the run lowers it.
         context: Observation of the environment after reset.
         placement: The placement as the binder lists it.
+        labels: Grasp labels to screen along each approach direction.
 
     Returns:
         The probe, which plans the pick to let the object go at a height and
@@ -273,7 +292,7 @@ def _release_probe(
                 skill_options=replace(
                     options,
                     downstream_object_target_poses=targets,
-                    max_screened_labels=_SCREENED_LABELS,
+                    max_screened_labels=labels,
                 ),
             )
         )
@@ -305,9 +324,10 @@ def _select_release_heights(
     first call is lowered as the run lowers it. When that call picks a listed
     object, it is planned with its look-ahead target, the container target and
     the pose above it, raised to the listed heights (see ``_lowest_feasible``),
-    screening at most ``_SCREENED_LABELS`` grasp labels along each approach
-    direction. A lowest height above the floor landing is written into the
-    deployment and noted beside the binding. A placement keeps its floor
+    screening the grasp labels its options limit it to, or
+    ``_SCREENED_LABELS`` along each approach direction. A lowest height above
+    the floor landing is written into the deployment, with that limit, and
+    noted beside the binding. A placement keeps its floor
     landing when its pick is not the first call, or does not screen the
     approach of the place, so that a raised release would be judged no better.
 
@@ -350,12 +370,21 @@ def _select_release_heights(
         program = adapter.compile(cfg.task_program)
         assembly = adapter.assemble_runtime(program.integration)
         context = assembly.observation_provider.observe(assembly.runtime.task_state)
-        invocation = _first_pick(assembly, program, context)
+        first = _first_pick(assembly, program, context)
+        invocation, call = first if first is not None else (None, "")
+        labels = (
+            getattr(invocation.skill_options, "max_screened_labels", None)
+            if invocation is not None
+            else None
+        ) or _SCREENED_LABELS
+        data["screened_labels"] = labels
         for placement in placements:
             probe, reason = (
                 (None, "its pick is not the program's first call")
                 if invocation is None
-                else _release_probe(assembly, invocation, context, placement)
+                else _release_probe(
+                    assembly, invocation, context, placement, labels=labels
+                )
             )
             if probe is None:
                 placement.update(
@@ -370,7 +399,9 @@ def _select_release_heights(
             )
     raised = [item for item in placements if item.get("release_height")]
     for placement in raised:
-        _raise_release(root, placement, placement["release_height"])
+        _raise_release(
+            root, placement, placement["release_height"], call=call, labels=labels
+        )
     if raised:
         # The integration changed: validate it again and record its fingerprint.
         task = yaml.safe_load(deployment.read_text())
@@ -390,7 +421,8 @@ def _select_release_heights(
         lowering = output / "intent_lowering.json"
         if lowering.is_file():
             report = json.loads(lowering.read_text())
-            report.setdefault("binding_approximations", []).extend(
+            notes = report.setdefault("binding_approximations", [])
+            notes.extend(
                 f"{item['object']!r} is let go "
                 f"{100 * item['release_height']:.0f} cm above its landing on the "
                 f"floor of {item['container']!r}, the lowest height its pick can "
@@ -398,25 +430,30 @@ def _select_release_heights(
                 f"{item['container']!r}"
                 for item in raised
             )
+            notes.append(
+                f"Picks screen the first {labels} grasp labels along each "
+                "approach direction, those the release height was chosen with"
+            )
             write_run_json(lowering, report)
     write_run_json(listed, data)
-    message = _unreachable(placements)
+    message = _unreachable(placements, labels)
     if message:
         raise ValueError(message)
     return placements
 
 
-def _unreachable(placements: list[dict[str, Any]]) -> str:
+def _unreachable(placements: list[dict[str, Any]], labels: int) -> str:
     """Return why the objects no listed height can be planned to are not let go.
 
     Args:
         placements: The listed placements, with the heights chosen for them.
+        labels: Grasp labels screened along each approach direction.
 
     Returns:
         The reason for each such object, or an empty string when there is none.
     """
     return "; ".join(
-        f"No pick of {item['object']!r} among its first {_SCREENED_LABELS} "
+        f"No pick of {item['object']!r} among its first {labels} "
         f"grasp labels along each approach direction can be planned to let it "
         f"go in {item['container']!r} at any height from its floor landing to "
         f"the container top, {100 * item['heights'][0]:.0f} to "
@@ -441,10 +478,9 @@ def _check_release_selection(deployment: Path, returncode: int, log: Path) -> No
     from ._run_binding import _RELEASE_HEIGHTS_FILE
 
     listed = deployment.parent / _RELEASE_HEIGHTS_FILE
-    message = (
-        _unreachable(json.loads(listed.read_text())["placements"])
-        if listed.is_file()
-        else ""
+    data = json.loads(listed.read_text()) if listed.is_file() else {}
+    message = _unreachable(
+        data.get("placements", []), data.get("screened_labels", _SCREENED_LABELS)
     )
     if message:
         raise ValueError(message)
