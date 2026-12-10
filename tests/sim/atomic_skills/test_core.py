@@ -2049,10 +2049,11 @@ def test_plan_screens_without_dynamic_obstacles_only_where_none_plans() -> None:
     # The first environment has a candidate clear of the cup; the second none.
     candidates = torch.tensor([[0.3, 0.1], [0.3, 0.4]])[..., None]
     chosen = []
+    blocked = candidates[[1, 1]]
 
     def plan_first_free(request, context):
         free = skill._screening_world.validate_joint_trajectory(
-            candidates, control_part="arm"
+            screened[0], control_part="arm"
         )
         chosen.append(torch.where(free.any(-1), free.int().argmax(-1), -1).tolist())
         return SkillPlan(
@@ -2076,13 +2077,15 @@ def test_plan_screens_without_dynamic_obstacles_only_where_none_plans() -> None:
             ),
         )
 
-    def plan_with(fallback: bool):
+    def plan_with(fallback: bool, joints: torch.Tensor = candidates):
+        screened[:] = [joints]
         chosen.clear()
         world = _ScreeningWorld(generator, obstacles, ("can",), fallback=fallback)
         skill._screening_checker = lambda request, context: world
         request = SimpleNamespace(motion_policy=MotionPolicy())
         return AtomicSkill.plan(skill, request, context)
 
+    screened = [candidates]
     skill = SimpleNamespace(
         require_goal=lambda request: None,
         _prepare_request=lambda request, context: request,
@@ -2096,8 +2099,13 @@ def test_plan_screens_without_dynamic_obstacles_only_where_none_plans() -> None:
 
     plan = plan_with(True)
     # The second pass screens only the second environment without the cup; the
-    # first keeps its candidate clear of it.
+    # first keeps its candidate clear of it, and still notices the cup moving.
     assert chosen == [[1, -1], [1, 0]] and plan.plan_success.all()
+    assert plan.collision_ignored_entities == ("can",)
+
+    # When every environment is screened without the cup, the plan ignores it.
+    plan = plan_with(True, blocked)
+    assert chosen == [[-1, -1], [0, 0]] and plan.plan_success.all()
     assert plan.collision_ignored_entities == ("can", "cup")
     assert plan.planned_collision_world_revision == (0, 0)
 

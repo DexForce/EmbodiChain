@@ -757,7 +757,13 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
                             "kept clear of the dynamic obstacles could be planned; "
                             "planned with candidates screened without them."
                         )
-                        left_out.update(screening.obstacles_left_in)
+                        if not bool(planned.any()):
+                            # Ignored entities hold for the whole plan, so
+                            # they are noted only when every environment was
+                            # screened without the obstacles. Otherwise the
+                            # others still notice them moving, and the ones
+                            # that fell back replan when they do.
+                            left_out.update(screening.obstacles_left_in)
                         plan = retried
                     else:
                         # A discarded pass leaves no obstacles noted.
