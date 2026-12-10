@@ -6087,6 +6087,66 @@ def test_slide_plans_expected_segments(
         )
 
 
+def test_slide_push_screens_rail_return_after_release_before_selecting_grasp() -> None:
+    motion = _motion_generator()
+    action = _bind_action(motion, Slide())
+    rail = torch.tensor([0.0, 0.0, 1.0])
+    grasps = torch.eye(4).repeat(2, 1, 1)
+    grasps[:, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([0.0, math.radians(15.0), 0.0])
+    )
+    grasps[1, 0, 3] = 0.05
+    _GRASP_GENERATORS[id(action)].validated_labels = Mock(
+        return_value=(grasps, torch.arange(2).expand(NUM_ENVS, -1), "handle")
+    )
+    options = SlideOptions(
+        direction="push", hand_interp_steps=3, release_retreat_distance=0.04
+    )
+    release_z = (
+        options.translation_distance
+        - options.release_retreat_distance * grasps[0, 2, 2]
+    )
+
+    def ik(pose, joint_seed, **kwargs):
+        xyz = pose[:, :3, 3]
+        joints = joint_seed.clone()
+        # The retreat puts the arm on the IK branch needed for the return.
+        # Only the second handle grasp can reach its rail-axis return on that branch.
+        joints[torch.isclose(xyz[:, 2], release_z), 0] = 1.0
+        at_return = torch.isclose(xyz[:, 2], xyz.new_tensor(-options.approach_distance))
+        second_grasp = torch.isclose(xyz[:, 0], grasps[1, 0, 3])
+        valid = ~at_return | (second_grasp & (joint_seed[:, 0] == 1.0))
+        return valid, joints
+
+    motion.robot.compute_ik.side_effect = ik
+    affordance = SlideAffordance(
+        mesh_vertices=torch.zeros(3, 3),
+        mesh_triangles=torch.tensor([[0, 1, 2]]),
+        translation_axis=rail,
+    )
+    goal = SlideGoal(
+        ObjectSemantics(affordance=affordance, geometry={}, entity_id="handle"),
+        torch.eye(4),
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="slide",
+            goal=goal,
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=24),
+            skill_options=options,
+        ),
+        _context(),
+    )
+
+    assert plan.plan_success.all()
+    assert (
+        plan.diagnostics.metadata["affordance_sample"]["grasp"]["candidate_ids"]
+        == [1] * NUM_ENVS
+    )
+
+
 def test_slide_expands_hand_opening_to_match_longer_release_trajectory() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, Slide())

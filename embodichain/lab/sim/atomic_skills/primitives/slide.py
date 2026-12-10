@@ -366,6 +366,12 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                         -options.release_retreat_distance * poses[..., :3, 2],
                     )
                 )
+            if direction == "push":
+                route.append(
+                    self._push_return_pose(
+                        poses, approach, translation_axis_world[:, None], options
+                    )
+                )
             return reachable_path(
                 self.robot, control_part, start_arm_qpos, context.env_ids, route
             )
@@ -576,12 +582,8 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
 
         return_arm: torch.Tensor | None = None
         if direction == "push":
-            return_target = (
-                approach_xpos
-                if options.approach_along_grasp_axis
-                else translate_pose_world(
-                    grasp_xpos, -translation_axis_world * options.approach_distance
-                )
+            return_target = self._push_return_pose(
+                grasp_xpos, approach_xpos, translation_axis_world, options
             )
             return_axis = return_target[:, :3, 3] - released_xpos[:, :3, 3]
             return_axis = torch.where(
@@ -680,6 +682,18 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             full[:, offset:, hand_joint_ids] = hand_open_qpos.unsqueeze(1)
 
         return success, full, segment_lengths
+
+    @staticmethod
+    def _push_return_pose(
+        grasp: torch.Tensor,
+        pre_grasp: torch.Tensor,
+        rail_axis: torch.Tensor,
+        options: SlideOptions,
+    ) -> torch.Tensor:
+        """Resolve the post-release endpoint for candidate or selected grasps."""
+        if options.approach_along_grasp_axis:
+            return pre_grasp
+        return offset_pose(grasp, -options.approach_distance * rail_axis)
 
     @staticmethod
     def _joint_displacement(
