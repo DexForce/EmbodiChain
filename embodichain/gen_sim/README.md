@@ -326,8 +326,9 @@ object that an authoring-only plan puts in a container be let go above the
 container floor when the hand cannot follow it down. The binder lands the object on
 the floor as before and lists heights 2 cm apart, from that landing up to the
 container top, in `release_heights.json` beside the deployment. After grasp
-preparation, a `release_selection` stage builds the environment as execution does
-and plans the program's first pick with its place target raised to these heights:
+preparation, a `release_selection` stage (its output in `release_selection.log`)
+builds the environment as execution does, in a process of its own, and plans the
+program's first pick with its place target raised to these heights:
 the floor first, then the top, then halving the range between them. Each probe
 screens at most the first 100 ranked grasp labels along each approach direction,
 and plans without the policy's `dynamic_obstacle_fallback`, so a height counts

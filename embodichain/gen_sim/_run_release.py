@@ -21,15 +21,20 @@ the heights above that landing, up to the container top, at which it may be let
 go instead. Before execution the deployment's own pick is planned, as the run
 will plan it, with its look-ahead target raised to these heights; the object is
 let go at the lowest one the pick can be planned to, and the deployment is
-rewritten to match.
+rewritten to match. The run selects the heights in a process of their own
+(``python -m embodichain.gen_sim._run_release``), as it prepares grasps: the
+environment ID the deployment registers stays registered with the integration
+it had, so execution builds the rewritten deployment in a fresh process.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import argparse
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 import json
 from pathlib import Path
+import sys
 import time
 from typing import Any
 
@@ -336,7 +341,6 @@ def _select_release_heights(
     if data.get("schema_version") != _RELEASE_HEIGHTS_SCHEMA:
         raise ValueError(f"{listed} is not a list of release heights")
     placements = data["placements"]
-    unreachable = []
     with _deployment_environment(deployment, device=device, headless=headless) as (
         env,
         cfg,
@@ -364,8 +368,6 @@ def _select_release_heights(
             placement["release_height"] = (
                 None if index is None else placement["heights"][index]
             )
-            if index is None:
-                unreachable.append(placement)
     raised = [item for item in placements if item.get("release_height")]
     for placement in raised:
         _raise_release(root, placement, placement["release_height"])
@@ -398,15 +400,75 @@ def _select_release_heights(
             )
             write_run_json(lowering, report)
     write_run_json(listed, data)
-    if unreachable:
-        raise ValueError(
-            "; ".join(
-                f"No pick of {item['object']!r} among its first {_SCREENED_LABELS} "
-                f"grasp labels along each approach direction can be planned to "
-                f"let it go in {item['container']!r} at any height from its floor "
-                f"landing to the container top, {100 * item['heights'][0]:.0f} to "
-                f"{100 * item['heights'][-1]:.0f} cm"
-                for item in unreachable
-            )
-        )
+    message = _unreachable(placements)
+    if message:
+        raise ValueError(message)
     return placements
+
+
+def _unreachable(placements: list[dict[str, Any]]) -> str:
+    """Return why the objects no listed height can be planned to are not let go.
+
+    Args:
+        placements: The listed placements, with the heights chosen for them.
+
+    Returns:
+        The reason for each such object, or an empty string when there is none.
+    """
+    return "; ".join(
+        f"No pick of {item['object']!r} among its first {_SCREENED_LABELS} "
+        f"grasp labels along each approach direction can be planned to let it "
+        f"go in {item['container']!r} at any height from its floor landing to "
+        f"the container top, {100 * item['heights'][0]:.0f} to "
+        f"{100 * item['heights'][-1]:.0f} cm"
+        for item in placements
+        if "release_height" in item and item["release_height"] is None
+    )
+
+
+def _check_release_selection(deployment: Path, returncode: int, log: Path) -> None:
+    """Raise why a release selection run in its own process failed.
+
+    Args:
+        deployment: The deployment's Gym configuration.
+        returncode: Exit status of the selecting process.
+        log: Where the selecting process wrote its output.
+
+    Raises:
+        ValueError: If no listed height can be planned to for an object.
+        RuntimeError: If the selecting process failed otherwise.
+    """
+    from ._run_binding import _RELEASE_HEIGHTS_FILE
+
+    listed = deployment.parent / _RELEASE_HEIGHTS_FILE
+    message = (
+        _unreachable(json.loads(listed.read_text())["placements"])
+        if listed.is_file()
+        else ""
+    )
+    if message:
+        raise ValueError(message)
+    if returncode:
+        raise RuntimeError(f"Release selection exited with {returncode}; see {log}")
+
+
+def _main(argv: Sequence[str] | None = None) -> int:
+    """Select release heights for a deployment, as a run does before execution."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("deployment", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--device")
+    parser.add_argument("--headless", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        _select_release_heights(
+            args.deployment, args.output, device=args.device, headless=args.headless
+        )
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

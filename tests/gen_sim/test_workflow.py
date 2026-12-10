@@ -3904,6 +3904,33 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     assert probe is None and "does not screen" in reason
 
 
+def test_release_selection_failure_says_which_object_no_height_reaches(
+    tmp_path: Path,
+) -> None:
+    """A release selection run in its own process fails with its reason.
+
+    An object no listed height can be planned to is named with its container;
+    any other failure points to the selection log.
+    """
+    from embodichain.gen_sim._run_release import _check_release_selection
+
+    deployment = tmp_path / "task.yaml"
+    log = tmp_path / "release_selection.log"
+    listed = tmp_path / "release_heights.json"
+    placement = {"object": "can", "container": "basket", "heights": [0.0, 0.151]}
+    listed.write_text(
+        json.dumps({"placements": [{**placement, "release_height": 0.06}]})
+    )
+    _check_release_selection(deployment, 0, log)
+    with pytest.raises(RuntimeError, match="release_selection.log"):
+        _check_release_selection(deployment, 1, log)
+    listed.write_text(
+        json.dumps({"placements": [{**placement, "release_height": None}]})
+    )
+    with pytest.raises(ValueError, match="'can'.*'basket'.*0 to 15 cm"):
+        _check_release_selection(deployment, 1, log)
+
+
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
