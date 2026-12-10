@@ -1465,6 +1465,8 @@ def test_env_spec_derives_registration_and_injects_runtime_factory() -> None:
                 "handover_exchange",
                 "least_motion_tolerance",
                 "least_motion_through_transport",
+                "approach_tilts",
+                "screen_downstream_approach",
             },
         ),
         (
@@ -1475,7 +1477,11 @@ def test_env_spec_derives_registration_and_injects_runtime_factory() -> None:
         (
             "embodichain.lab.sim.atomic_skills.primitives.hand_over",
             "HandOverOptions",
-            {"screen_downstream_targets", "downstream_object_target_poses"},
+            {
+                "screen_downstream_targets",
+                "downstream_object_target_poses",
+                "source_hand_hold",
+            },
         ),
         (
             "embodichain.lab.sim.atomic_skills.primitives.coordinated_pickment",
