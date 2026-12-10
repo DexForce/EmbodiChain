@@ -11,10 +11,8 @@ outputs can live outside the source checkout.
 
 ## Install the runtime
 
-Use a source checkout that includes the runtime prerequisites from #836 and the
-motion-tracking changes from #924. FastRT replay also requires #833. From the
-repository root, install EmbodiChain and its bundled tasks and models in a
-Python 3.11 environment on Linux.
+From the repository root, install EmbodiChain and its bundled tasks and models
+in a Python 3.11 environment on Linux.
 
 ```bash
 uv venv --python 3.11 .venv-g1
@@ -34,11 +32,9 @@ simulator build with run results.
 
 The Python 3.11 dependency profile uses PyTorch 2.7, TorchVision 0.22 and
 TorchCodec 0.5. The first install command selects CUDA 12.8 wheels for Torch and
-TorchVision; installing the project selects TorchCodec's CPU decoder from PyPI.
-Earlier candidate installation checks used PyTorch 2.10, TorchVision 0.25 and
-TorchCodec 0.10. The complete training recipe was run on a single NVIDIA RTX PRO
-5000 with 72 GiB of memory.
-The functional recipe uses smaller networks, batches and replay storage.
+TorchVision. The complete training recipe was run on a single NVIDIA RTX PRO
+5000 with 72 GiB of memory. The functional recipe uses smaller networks, batches
+and replay storage.
 
 TorchCodec requires FFmpeg shared libraries, and the simulator requires EGL/OpenGL
 runtime libraries. On Ubuntu, install them with
@@ -115,11 +111,6 @@ CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate
   --output outputs/pretrained-full40/evaluation.json \
   --trajectories outputs/pretrained-full40/trajectory.npz
 ```
-
-The historical seed-0 evaluation completed 40/40 full clips with a macro
-normalized return of 0.94054. These results predate the reference-heading
-correction; evaluation with the corrected heading remains pending. The model
-bundle's `evaluation.json` records the original per-clip results and environment.
 
 Ordinary evaluation uses `--mode quality`. Each clip starts at its first frame
 with nominal physical parameters and deterministic FP32 policy actions, and runs
@@ -202,6 +193,9 @@ configures the following supported components:
 | Model and fitting objective | `KinematicWorldModel` and `RobotWorldModelObjective` |
 | Replay | `TransitionReplay` with frame, previous action, policy action and usability fields |
 
+The bundled training recipes use MuJoCo Warp through `env.newton.yaml` for
+both physical collection and evaluation.
+
 The entry validates the named selections before constructing the physical
 environment. Policy dimensions derive from the G1 task and world-model features;
 explicit dimensions must match. It constructs the WM optimizer and manages the
@@ -232,17 +226,16 @@ clip layout, timing and joint order, before restoring learning state. A changed
 motion archive or an older checkpoint without this identity is rejected; start
 a new run for those inputs.
 
-### Replay and ODS ownership
+### Transition replay and training schedule
 
-| Component | Responsibility |
-| --- | --- |
-| ODS `OnlineDataEngine` and data sources | Production, shared storage, sample selection, validity and producer lifecycle |
-| ODS `ODSFlowController` | Refill, bounded waits, delivery limits and data-supply pacing |
-| `OnlineModelBasedSchedule` | Collection/model/policy ordering and ratios, model-only warmup, update credit and progress |
-| `TransitionReplay` | Device-resident measured transitions, episode-local windows/history and imagination starts |
+The synchronous G1 loop collects a vector step from the simulator and writes
+the measured transitions to device-resident `TransitionReplay`.
+`OnlineModelBasedSchedule` runs collection, model-only warmup, and model and
+policy updates at the configured ratios. Replay supplies training windows for
+RWM and starting states and histories for APG rollouts.
 
-The synchronous G1 path uses device-resident replay. Append copies detached states,
-controls and successors before physical reset; sampled tensors own their storage.
+Each append copies detached states, controls and pre-reset successors. Sampled
+tensors own their storage.
 `terminated` and `truncated` close an episode after its final stored transition.
 Windows repeat the final transition beyond that boundary with `valid=False`.
 Oldest-first history repeats the earliest state within the episode;
@@ -259,12 +252,6 @@ frame and previous action retain reference progress and observation history.
 The supplied G1 configurations use a 0.02 s control period (50 Hz), checked against
 the task and motion library. Imagined clip suffixes expose `valid` and `next_valid`
 separately from differentiable continuation probabilities.
-
-A future ODS-fed model learner can adapt `BatchSource` / `SequenceBatchSource` to
-`SupervisedBatch` with these sequence and control semantics. The schedule remains
-the owner of collection triggers and update accounting; ODS supply pacing must use
-that trigger rather than schedule an additional collection. Learners and trainer
-callbacks own optimizer steps and complete backward passes before returning.
 
 Configuration paths below resolve through the installed task package:
 
