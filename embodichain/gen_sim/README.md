@@ -401,8 +401,8 @@ the objects set down there later still fit. An object that does not fit at its h
 about the vertical, first to square it with the support or container, unless the plan aligns or
 points it; the turn is reported. An object put inside a container that cannot hold it on a measured floor,
 such as a bin whose liner covers its floor, is let go over the top and falls in. Its check is then that it
-ends inside the container, in the region its plan states: over it, and lower than it would rest on the
-container top, so an object left on a rim or a handle fails. Pointing a part needs its starting direction, from the instruction or,
+ends inside the container, in a box within the region its plan states, and lower than it could rest on the
+container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 

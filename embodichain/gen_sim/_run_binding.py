@@ -1449,7 +1449,9 @@ def _placement(
             + ("" if clear else ", where it overlaps earlier landings least")
         )
         if inside_check is not None:
-            inside_check.update(_inside_check(ref, vertices, landing_region))
+            inside_check.update(
+                _inside_check(ref, vertices, landing[:2], landing_region)
+            )
     if region is not None:
         from shapely.geometry import Point
 
@@ -1470,31 +1472,41 @@ def _placement(
 
 
 def _inside_check(
-    mesh: Any, vertices: Any, within: Any = None
+    mesh: Any, vertices: Any, at: Any, within: Any = None
 ) -> dict[str, list[float]]:
     """Return the check that an object let go over a container ends inside it.
 
     Let go over the top, the object falls in and may roll or tip over, so
-    where it rests is not known. The check takes its origin in the container
-    frame. Its centre stays over the container by at least half its own extent
-    along each horizontal axis, as for a placement in a drawer, and within the
-    extent of the plan's region when there is one. It ends lower than it would
-    resting on the container top, by more than the height tolerance of a
-    measured floor: an object left on the rim or a handle is not inside, while
-    a bowl sunk into another one is.
+    where it rests and how it is turned are not known; the check sees only its
+    origin, in the container frame. Its centre stays over the container by at
+    least half its own extent along each horizontal axis, as for a placement in
+    a drawer. With a plan's region, the origin also stays in an axis-aligned
+    box inside both, grown from the point it was let go over, so a hole or a
+    curved edge of the region is never covered; a region that leaves no room
+    over the container is left out, as for the point it is let go over. The
+    origin ends lower than it could rest on the container top in any
+    orientation, by more than the height tolerance of a measured floor: an
+    object left on a rim or a handle, standing or tipped over, is not inside,
+    while a bowl sunk into another one is. Standing in a container less deep
+    than its standing origin height above its lowest resting one, an object
+    cannot be told, by its origin alone, from one lying across the rim, and
+    fails.
 
     Args:
         mesh: Container mesh in its local Z-up frame.
         vertices: Object vertices in the same frame, without translation.
+        at: Planar point the object origin is let go over, in the same frame.
         within: Planar region the object origin must land in, in the same
-            frame; the check keeps at least the point placement tolerance
-            around the middle of its overlap with the container.
+            frame.
 
     Returns:
         The ``position_offset`` and ``position_tolerance`` of an
         ``object_relative_position`` check in the container frame.
     """
     import numpy as np
+    from scipy.spatial import ConvexHull, QhullError
+    from shapely.geometry import box
+
     from ._articulated_parts import _POINT_PLACEMENT_TOLERANCE_M
 
     low, high = mesh.bounds
@@ -1505,17 +1517,67 @@ def _inside_check(
         0.5 * (high - low)[:2] - 0.5 * (highest - lowest)[:2],
     )
     if within is not None:
-        start = np.maximum(centre - room, within.bounds[:2])
-        end = np.minimum(centre + room, within.bounds[2:])
-        centre = 0.5 * (start + end)
-        room = np.maximum(_POINT_PLACEMENT_TOLERANCE_M, 0.5 * (end - start))
-    top = high[2] - lowest[2] - _FLOOR_HEIGHT_TOLERANCE_M
+        allowed = within.intersection(box(*(centre - room), *(centre + room)))
+        if allowed.area > 1.0e-10:
+            start, end = _inscribed_box(allowed, at)
+            centre, room = 0.5 * (start + end), 0.5 * (end - start)
+    try:
+        # Resting on a face of its hull, the origin is minus that face's qhull
+        # offset above the support (outward unit normals): the lowest is the
+        # largest offset.
+        resting = -float(ConvexHull(vertices).equations[:, -1].max())
+    except QhullError:  # A flat mesh has no hull: keep how it is let go.
+        resting = -float(lowest[2])
+    top = high[2] + resting - _FLOOR_HEIGHT_TOLERANCE_M
     # Tipped over, the origin can sit as low as its reach above the bottom.
     bottom = low[2] - float(np.linalg.norm(vertices, axis=1).max())
     return {
         "position_offset": [*map(float, centre), float(0.5 * (top + bottom))],
         "position_tolerance": [*map(float, room), float(0.5 * (top - bottom))],
     }
+
+
+def _inscribed_box(region: Any, at: Any) -> tuple[Any, Any]:
+    """Return the corners of an axis-aligned box inside a planar region.
+
+    The box grows from the point of the region nearest ``at``, one side at a
+    time, while it stays inside the region, in steps of a 64th of the region's
+    extent halved down to 0.1 mm. It can be smaller than the largest box in
+    the region, never larger than the region.
+
+    Args:
+        region: Planar region with an area.
+        at: Planar point to grow the box from.
+
+    Returns:
+        The lower and upper corners of the box.
+    """
+    import numpy as np
+    from shapely.geometry import Point, box
+    from shapely.ops import nearest_points
+    from shapely.prepared import prep
+
+    inner = region.buffer(-1.0e-4)
+    if inner.is_empty:
+        inner = region
+    seed = Point(*np.asarray(at, dtype=float)[:2])
+    if not inner.contains(seed):
+        seed = nearest_points(inner, seed)[0]
+    corners = [np.array(seed.coords[0]) - 5.0e-5, np.array(seed.coords[0]) + 5.0e-5]
+    inside = prep(region)
+    step = float(np.subtract(region.bounds[2:], region.bounds[:2]).max()) / 64.0
+    while step >= 1.0e-4:
+        grown = True
+        while grown:
+            grown = False
+            for axis in (0, 1):
+                for side, sign in ((0, -1.0), (1, 1.0)):
+                    trial = [corner.copy() for corner in corners]
+                    trial[side][axis] += sign * step
+                    if inside.contains(box(*trial[0], *trial[1])):
+                        corners, grown = trial, True
+        step *= 0.5
+    return corners[0], corners[1]
 
 
 def _top_band(entry: dict[str, Any], export: Path) -> tuple[Any, float]:
