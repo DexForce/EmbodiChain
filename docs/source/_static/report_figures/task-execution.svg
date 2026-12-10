@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1688" height="723" viewBox="0 0 1688 723" fill="none" role="img" aria-labelledby="figure-title figure-description">
+<!-- EmbodiChain technical report, Figure 9. -->
+<title id="figure-title">Task execution and experience production</title>
+<desc id="figure-description">Expert commands and learned policy actions share the Gym host. Task evaluation guides episode acceptance and rewards.</desc>
+<style>
+@media (prefers-color-scheme: dark) {
+  [fill="#077467"] { fill: #82dfcc; }
+  [fill="#172033"] { fill: #edf3fc; }
+  [fill="#225AAB"] { fill: #98caff; }
+  [fill="#46556D"] { fill: #bdcadc; }
+  [fill="#4C617C"] { fill: #b5c8df; }
+  [fill="#994820"] { fill: #ffb68d; }
+  [fill="#D7E7FD"] { fill: #2b4665; }
+  [fill="#D8EEE8"] { fill: #294a43; }
+  [fill="#E4EBF4"] { fill: #2b3b50; }
+  [fill="#EAF2FE"] { fill: #1b2b40; }
+  [fill="#EBF6F3"] { fill: #1b342e; }
+  [fill="#F0F4F9"] { fill: #202b39; }
+  [fill="#F7F9FC"] { fill: #222e3d; }
+  [stroke="#9BC8BC"] { stroke: #547f78; }
+  [stroke="#9EB9DB"] { stroke: #587ca0; }
+  [stroke="#BCCBDD"] { stroke: #576d85; }
+  [stroke="#CAD5E5"] { stroke: #55677b; }
+  [stroke="#DDB18F"] { stroke: #a0785b; }
+  rect[fill="white"] { fill: #202c3a; }
+}
+</style>
+<g clip-path="url(#clip0_50_510)">
+<g clip-path="url(#clip1_50_510)">
+<rect x="18" y="18" width="309.486" height="286" rx="16" fill="#F0F4F9"/>
+<rect x="18" y="18" width="309.486" height="46" fill="#E4EBF4"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="28" font-weight="bold" letter-spacing="0em"><tspan x="70.8055" y="48.336">Shared Services</tspan></text>
+</g>
+<rect x="18.625" y="18.625" width="308.236" height="284.75" rx="15.375" stroke="#BCCBDD" stroke-width="1.25"/>
+<g clip-path="url(#clip2_50_510)">
+<rect x="433.113" y="18" width="656.997" height="286" rx="16" fill="#EAF2FE"/>
+<rect x="433.113" y="18" width="656.997" height="46" fill="#D7E7FD"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="28" font-weight="bold" letter-spacing="0em"><tspan x="661.588" y="48.336">Task Execution</tspan></text>
+</g>
+<rect x="433.738" y="18.625" width="655.747" height="284.75" rx="15.375" stroke="#9EB9DB" stroke-width="1.25"/>
+<g clip-path="url(#clip3_50_510)">
+<rect x="1229.54" y="18" width="440.463" height="286" rx="16" fill="#EBF6F3"/>
+<rect x="1229.54" y="18" width="440.463" height="46" fill="#D8EEE8"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="28" font-weight="bold" letter-spacing="0em"><tspan x="1321.94" y="48.336">Evaluation &amp; Policy</tspan></text>
+</g>
+<rect x="1230.16" y="18.625" width="439.213" height="284.75" rx="15.375" stroke="#9BC8BC" stroke-width="1.25"/>
+<rect x="18.625" y="337.625" width="1650.75" height="168.75" rx="15.375" fill="#EAF2FE"/>
+<rect x="18.625" y="337.625" width="1650.75" height="168.75" rx="15.375" stroke="#9EB9DB" stroke-width="1.25"/>
+<rect x="18" y="337" width="1652" height="46" fill="#D7E7FD"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="28" font-weight="bold" letter-spacing="0em"><tspan x="700.746" y="367.336">Execution host (Gym)</tspan></text>
+<rect x="18.5" y="663.5" width="1651" height="41" rx="9.5" fill="#F7F9FC" stroke="#CAD5E5"/>
+<text fill="#4C617C" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1127.44" y="85.2022">Criteria</tspan></text>
+<text fill="#225AAB" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="767.949" y="189.502">Skill invocation</tspan></text>
+<text fill="#077467" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1164.05" y="324.002">Observations</tspan></text>
+<text fill="#225AAB" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="767.949" y="324.002">Expert commands</tspan></text>
+<text fill="#225AAB" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1455" y="324.002">Actions</tspan></text>
+<text fill="#994820" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1434.27" y="410.002">Task results / progress</tspan></text>
+<text fill="#994820" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="279.848" y="545.902">Accepted episodes</tspan></text>
+<text fill="#225AAB" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="910.862" y="544.902">Step</tspan></text>
+<text fill="#077467" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1024.09" y="544.202">State</tspan></text>
+<text fill="#994820" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="21" letter-spacing="0em"><tspan x="1413.75" y="544.802">Policy rollouts</tspan></text>
+<path d="M307.417 113V114.15H311.407V113V111.85H307.417V113ZM317.391 113V114.15H325.371V113V111.85H317.391V113ZM331.355 113V114.15H339.335V113V111.85H331.355V113ZM345.319 113V114.15H353.299V113V111.85H345.319V113ZM359.283 113V114.15H367.262V113V111.85H359.283V113ZM373.247 113V114.15H381.226V113V111.85H373.247V113ZM387.211 113V114.15H395.19V113V111.85H387.211V113ZM401.175 113V114.15H409.154V113V111.85H401.175V113ZM415.139 113V114.15H423.118V113V111.85H415.139V113ZM429.103 113V114.15H437.082V113V111.85H429.103V113ZM443.067 113V114.15H447.057V113V111.85H443.067V113ZM457.407 113L445.907 106.36V119.64L457.407 113Z" fill="#4C617C"/>
+<path d="M307.417 237V238.15H311.407V237V235.85H307.417V237ZM317.391 237V238.15H325.371V237V235.85H317.391V237ZM331.355 237V238.15H339.335V237V235.85H331.355V237ZM345.319 237V238.15H353.299V237V235.85H345.319V237ZM359.283 237V238.15H367.262V237V235.85H359.283V237ZM373.247 237V238.15H381.226V237V235.85H373.247V237ZM387.211 237V238.15H395.19V237V235.85H387.211V237ZM401.175 237V238.15H409.154V237V235.85H401.175V237ZM415.139 237V238.15H423.118V237V235.85H415.139V237ZM429.103 237V238.15H437.082V237V235.85H429.103V237ZM443.067 237V238.15H447.057V237V235.85H443.067V237ZM457.407 237L445.907 230.36V243.64L457.407 237Z" fill="#4C617C"/>
+<path d="M1065.82 98V99.15H1069.95V98V96.85H1065.82V98ZM1076.14 98V99.15H1084.4V98V96.85H1076.14V98ZM1090.59 98V99.15H1098.85V98V96.85H1090.59V98ZM1105.05 98V99.15H1113.31V98V96.85H1105.05V98ZM1119.5 98V99.15H1127.76V98V96.85H1119.5V98ZM1133.95 98V99.15H1142.21V98V96.85H1133.95V98ZM1148.41 98V99.15H1156.67V98V96.85H1148.41V98ZM1162.86 98V99.15H1171.12V98V96.85H1162.86V98ZM1177.31 98V99.15H1185.57V98V96.85H1177.31V98ZM1191.77 98V99.15H1200.03V98V96.85H1191.77V98ZM1206.22 98V99.15H1214.48V98V96.85H1206.22V98ZM1220.67 98V99.15H1228.93V98V96.85H1220.67V98ZM1235.13 98V99.15H1239.26V98V96.85H1235.13V98ZM1249.61 98L1238.11 91.3605V104.64L1249.61 98Z" fill="#4C617C"/>
+<path d="M761.611 172H760.461V185.65H761.611H762.761V172H761.611ZM761.611 196L768.251 184.5H754.972L761.611 196Z" fill="#225AAB"/>
+<path d="M1157.71 337H1158.86V249H1157.71H1156.56V337H1157.71ZM1157.71 249H1158.86V129H1157.71H1156.56V249H1157.71ZM1157.71 129H1158.86C1158.86 125.603 1156.11 122.85 1152.71 122.85V124V125.15C1154.84 125.15 1156.56 126.874 1156.56 129H1157.71ZM1152.71 124V122.85H1076.17V124V125.15H1152.71V124ZM1157.71 129H1158.86C1158.86 126.874 1160.58 125.15 1162.71 125.15V124V122.85C1159.31 122.85 1156.56 125.603 1156.56 129H1157.71ZM1162.71 124V125.15H1239.26V124V122.85H1162.71V124ZM1157.71 249H1158.86C1158.86 245.603 1156.11 242.85 1152.71 242.85V244V245.15C1154.84 245.15 1156.56 246.874 1156.56 249H1157.71ZM1152.71 244V242.85H1076.17V244V245.15H1152.71V244ZM1157.71 249H1158.86C1158.86 246.874 1160.58 245.15 1162.71 245.15V244V242.85C1159.31 242.85 1156.56 245.603 1156.56 249H1157.71ZM1162.71 244V245.15H1239.26V244V242.85H1162.71V244ZM1065.82 124L1077.32 130.64V117.36L1065.82 124ZM1249.61 124L1238.11 117.36V130.64L1249.61 124ZM1065.82 244L1077.32 250.64V237.36L1065.82 244ZM1249.61 244L1238.11 237.36V250.64L1249.61 244Z" fill="#077467"/>
+<path d="M761.611 292H760.461V326.65H761.611H762.761V292H761.611ZM761.611 337L768.251 325.5H754.972L761.611 337Z" fill="#225AAB"/>
+<path d="M1445 292H1443.85V326.65H1445H1446.15V292H1445ZM1445 337L1451.64 325.5H1438.36L1445 337Z" fill="#225AAB"/>
+<path d="M502.826 459V460.15H630.847V459V457.85H502.826V459ZM641.197 459L629.697 452.36V465.64L641.197 459Z" fill="#994820"/>
+<path d="M1640.42 134V135.15H1652.32V134V132.85H1640.42V134ZM1657.32 139H1656.17V382H1657.32H1658.47V139H1657.32ZM1652.32 387V385.85H874.35V387V388.15H1652.32V387ZM869.35 392H868.2V412.65H869.35H870.5V392H869.35ZM874.35 387V385.85C870.954 385.85 868.2 388.603 868.2 392H869.35H870.5C870.5 389.874 872.224 388.15 874.35 388.15V387ZM1657.32 382H1656.17C1656.17 384.126 1654.45 385.85 1652.32 385.85V387V388.15C1655.72 388.15 1658.47 385.397 1658.47 382H1657.32ZM1652.32 134V135.15C1654.45 135.15 1656.17 136.874 1656.17 139H1657.32H1658.47C1658.47 135.603 1655.72 132.85 1652.32 132.85V134ZM869.35 423L875.99 411.5H862.711L869.35 423Z" fill="#994820"/>
+<path d="M1408.05 387H1406.9V412.65H1408.05H1409.2V387H1408.05ZM1408.05 423L1414.69 411.5H1401.41L1408.05 423Z" fill="#994820"/>
+<path d="M827.1 495H825.95V520H827.1H828.25V495H827.1ZM822.1 525V523.85H276.504V525V526.15H822.1V525ZM271.504 530H270.354V550.65H271.504H272.654V530H271.504ZM276.504 525V523.85C273.107 523.85 270.354 526.603 270.354 530H271.504H272.654C272.654 527.874 274.378 526.15 276.504 526.15V525ZM827.1 520H825.95C825.95 522.126 824.226 523.85 822.1 523.85V525V526.15C825.496 526.15 828.25 523.397 828.25 520H827.1ZM271.504 561L278.143 549.5H264.864L271.504 561Z" fill="#994820"/>
+<path d="M899.982 507H898.832V550.65H899.982H901.132V507H899.982ZM899.982 561L906.622 549.5H893.343L899.982 561Z" fill="#225AAB"/>
+<path d="M1017.23 561H1018.38V517.35H1017.23H1016.08V561H1017.23ZM1017.23 507L1010.59 518.5H1023.87L1017.23 507Z" fill="#077467"/>
+<path d="M1408.05 495H1406.9V550.65H1408.05H1409.2V495H1408.05ZM1408.05 561L1414.69 549.5H1401.41L1408.05 561Z" fill="#994820"/>
+<path d="M37.0128 684V685.15H71.026V684V682.85H37.0128V684ZM81.376 684L69.876 677.36V690.64L81.376 684Z" fill="#225AAB"/>
+<path d="M450.013 684V685.15H454.872V684V682.85H450.013V684ZM462.16 684V685.15H471.878V684V682.85H462.16V684ZM479.167 684V685.15H484.026V684V682.85H479.167V684ZM494.376 684L482.876 677.36V690.64L494.376 684Z" fill="#4C617C"/>
+<path d="M863.013 684V685.15H897.026V684V682.85H863.013V684ZM907.376 684L895.876 677.36V690.64L907.376 684Z" fill="#077467"/>
+<path d="M1276.01 684V685.15H1310.03V684V682.85H1276.01V684ZM1320.38 684L1308.88 677.36V690.64L1320.38 684Z" fill="#994820"/>
+<rect x="38.5691" y="76.5" width="268.348" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="91.0594" y="104.764">Scene and robot</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="74.032" y="132.478">Registry and affordances
+</tspan><tspan x="116.699" y="155.478">Robot profiles</tspan></text>
+<rect x="38.5691" y="196.5" width="268.348" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="91.3602" y="224.764">Motion services</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="71.4158" y="252.478">Kinematics and planning
+</tspan><tspan x="89.785" y="275.478">Timing and collision</tspan></text>
+<rect x="457.907" y="76.5" width="607.409" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="644.683" y="116.264">Task Program runtime</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="608.118" y="143.978">Ground calls and coordinate segments</tspan></text>
+<rect x="457.907" y="196.5" width="607.409" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="693.044" y="236.264">Atomic Skills</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="555.506" y="263.978">Plan, track, and check effects · Bounded replanning</tspan></text>
+<rect x="1250.11" y="76.5" width="389.818" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="1363.98" y="104.764">Task evaluation</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="1344.66" y="132.478">Segment and task checks
+</tspan><tspan x="1362.43" y="155.478">Policy stage progress</tspan></text>
+<rect x="1250.11" y="196.5" width="389.818" height="95" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="1368.63" y="236.264">Learned policy</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="1344.32" y="263.978">Alternative action source</tspan></text>
+<rect x="43.8504" y="423.5" width="458.476" height="71" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="167.632" y="451.264">Trajectory recording</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="84.3778" y="478.978">Observations, actions, timing, stages, outcomes</tspan></text>
+<rect x="641.697" y="423.5" width="455.307" height="71" rx="9.5" fill="white" stroke="#DDB18F"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="769.351" y="451.264">Episode acceptance</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="738.874" y="478.978">Configured task and data checks</tspan></text>
+<rect x="1197.29" y="423.5" width="422.563" height="71" rx="9.5" fill="white" stroke="#DDB18F"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="1296.34" y="451.264">Reward / termination</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="1303.79" y="478.978">Task-configured functions</tspan></text>
+<rect x="20.6125" y="561.5" width="503.895" height="81" rx="9.5" fill="white" stroke="#DDB18F"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="157.748" y="594.264">Demonstrations for IL</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="75.2032" y="621.978">Accepted expert episodes · Offline datasets / ODS</tspan></text>
+<rect x="598.39" y="561.5" width="491.22" height="81" rx="9.5" fill="white" stroke="#CAD5E5"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="740.639" y="594.264">SimulationManager</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="756.106" y="621.978">Step and publish state</tspan></text>
+<rect x="1163.49" y="561.5" width="503.895" height="81" rx="9.5" fill="white" stroke="#DDB18F"/>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="22" font-weight="bold" letter-spacing="0em"><tspan x="1337.08" y="594.264">Rollouts for RL</tspan></text>
+<text fill="#46556D" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="1224.78" y="621.978">Observations / actions · Rewards / terminations</tspan></text>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="92.9949" y="688.978">Commands and execution</tspan></text>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="505.995" y="688.978">Services and definitions</tspan></text>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="918.995" y="688.978">Measured feedback</tspan></text>
+<text fill="#172033" style="white-space: pre" xml:space="preserve" font-family="STIX Two Text, Times New Roman, Liberation Serif, serif" font-size="19" letter-spacing="0em"><tspan x="1331.99" y="688.978">Evaluation and experience data</tspan></text>
+</g>
+<defs>
+<clipPath id="clip0_50_510">
+<rect width="1688" height="723" fill="white"/>
+</clipPath>
+<clipPath id="clip1_50_510">
+<rect x="18" y="18" width="309.486" height="286" rx="16" fill="white"/>
+</clipPath>
+<clipPath id="clip2_50_510">
+<rect x="433.113" y="18" width="656.997" height="286" rx="16" fill="white"/>
+</clipPath>
+<clipPath id="clip3_50_510">
+<rect x="1229.54" y="18" width="440.463" height="286" rx="16" fill="white"/>
+</clipPath>
+</defs>
+</svg>

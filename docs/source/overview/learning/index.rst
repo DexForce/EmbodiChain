@@ -11,6 +11,17 @@ simulation-independent kinematics from ``compute.kinematics`` as reusable networ
 layers. For FK/IK usage, pose losses and gradient contracts, see
 :doc:`differentiable_kinematics`.
 
+.. figure:: /_static/report_figures/policy-dynamics-learning.svg
+   :alt: Demonstrations and rollouts feed policy learning. Recorded transitions feed dynamics model learning for prediction, planning, and model-based reinforcement learning.
+   :class: dark-light
+   :target: ../../_static/report_figures/policy-dynamics-learning.svg
+   :width: 100%
+
+   Demonstrations and rollouts train policies. Recorded transitions train
+   dynamics models for prediction, planning, and model-based policy updates.
+   The DAgger path illustrates the workflow in Figure 17 of the technical
+   report.
+
 .. toctree::
    :maxdepth: 1
 
