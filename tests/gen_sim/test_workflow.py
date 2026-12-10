@@ -196,7 +196,7 @@ _SCENE_OBJECTS = (
 def _write_scene(
     root: Path, objects: tuple = _SCENE_OBJECTS, articulations: tuple = ()
 ) -> None:
-    """Write a scene export of boxes: (uid, Y-up extents, position, body type).
+    """Write a scene export: (uid, Y-up box extents or mesh, position, body type).
 
     ``articulations`` adds articulated assets: (uid, USD writer, position).
     """
@@ -204,7 +204,12 @@ def _write_scene(
     export.mkdir(parents=True)
     entries = []
     for uid, extents, position, body_type in objects:
-        trimesh.creation.box(extents).export(export / (uid + ".glb"))
+        mesh = (
+            extents
+            if isinstance(extents, trimesh.Trimesh)
+            else trimesh.creation.box(extents)
+        )
+        mesh.export(export / (uid + ".glb"))
         entries.append(
             dict(
                 uid=uid,
@@ -3452,6 +3457,152 @@ def test_lowered_placement_does_not_turn_away_a_held_pointing(
     np.testing.assert_allclose(rotation, pointed, atol=1e-6)
     (note,) = report["binding_approximations"]
     assert "'tray' cannot hold the object" in note
+
+
+def _lined_bin() -> trimesh.Trimesh:
+    """Return a 30 cm open bin, 25 cm tall, Y-up, whose liner hides its floor.
+
+    The liner sags from 10 cm at the walls to 4 cm at the centre: too steep to
+    be measured as floor, and higher than an object let go on the floor.
+    """
+    from trimesh.transformations import translation_matrix
+
+    parts = [
+        trimesh.creation.box(
+            [0.30, 0.01, 0.30], transform=translation_matrix([0, 0.005, 0])
+        )
+    ]
+    for side in (-0.145, 0.145):
+        parts.append(
+            trimesh.creation.box(
+                [0.01, 0.25, 0.30], transform=translation_matrix([side, 0.125, 0])
+            )
+        )
+        parts.append(
+            trimesh.creation.box(
+                [0.30, 0.25, 0.01], transform=translation_matrix([0, 0.125, side])
+            )
+        )
+    rim = [[x, 0.10, z] for x, z in ((-0.14, -0.14), (0.14, -0.14), (0.14, 0.14))]
+    liner = trimesh.Trimesh(
+        vertices=[*rim, [-0.14, 0.10, 0.14], [0.0, 0.04, 0.0]],
+        faces=[[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]],
+    )
+    return trimesh.util.concatenate([*parts, liner])
+
+
+def test_lowered_object_let_go_over_a_bin_is_checked_inside_it(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bottle let go over a lined bin passes once it lies anywhere inside.
+
+    The liner leaves no measured floor, so the bottle is set down over the bin
+    top and falls in. Its check is that it ends inside the bin, not that it
+    stays where it was let go; resting on the bin top or beside the bin fails.
+    """
+    program, integration, report = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bottle": ("object", None),
+            "bin": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bottle"], {}),
+            (
+                "place",
+                ["bottle"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bottle", references=["bin"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"bottle": "bottle", "bin": "bin", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bin", _lined_bin(), [0.45, 0.10, 0.32], "static"),
+            ("bottle", [0.06, 0.20, 0.06], [0.40, -0.20, 0.42], "dynamic"),
+        ),
+    )
+
+    (note,) = report["binding_approximations"]
+    assert "'bin' cannot hold the object" in note and "over its top" in note
+    (check,) = program["program"]["items"][1]["validators"]
+    assert check["kind"] == "object_relative_position"
+    assert (check["reference"], check["reference_frame"]) == ("bin", "parent")
+
+    def inside(position: list[float]) -> bool:
+        error = np.abs(np.subtract(position, check["position_offset"]))
+        return bool(np.all(error < np.asarray(check["position_tolerance"])))
+
+    # Bottle origins in the bin frame. Let go 2 cm over the rim, the upright
+    # bottle would rest on it with its origin 35 cm up.
+    (destination,) = [
+        affordance
+        for item in integration["scene_binding"]["rigid_objects"]
+        for affordance in item["affordances"]
+        if affordance["entity_id"].startswith("gensim_destination_")
+    ]
+    release = np.asarray(destination["object_target_pose"]).reshape(4, 4)[:3, 3]
+    assert release[2] == pytest.approx(0.37)
+    assert not inside([*release[:2], 0.35])
+    # Lying on the liner off centre, or standing on the floor in a corner.
+    assert inside([0.06, -0.04, 0.08])
+    assert inside([0.10, 0.10, 0.11])
+    # Fallen over beside the bin, on the table.
+    assert not inside([0.20, 0.0, 0.03])
+
+
+def test_inside_check_keeps_the_placement_region(tmp_path: Path) -> None:
+    """A bottle let go over the left half of a lined bin is checked there."""
+    from shapely.geometry import box
+
+    from embodichain.gen_sim._run_binding import _FLOOR_HEIGHT_TOLERANCE_M, _placement
+
+    _write_scene(
+        tmp_path,
+        (
+            *_SCENE_OBJECTS[:1],
+            ("bin", _lined_bin(), [0.45, 0.10, 0.32], "static"),
+            ("bottle", [0.06, 0.20, 0.06], [0.40, -0.20, 0.42], "dynamic"),
+        ),
+    )
+    export = tmp_path / "scene_export"
+    scene = json.loads((export / "scene_config.json").read_text())
+    entries = {
+        entry["uid"]: entry for entry in (*scene["background"], *scene["rigid_object"])
+    }
+    checks = []
+    for region in (None, box(0.30, -0.05, 0.45, 0.25)):
+        check: dict[str, list[float]] = {}
+        _placement(
+            entries["bottle"],
+            entries["bin"],
+            export,
+            [],
+            region=region,
+            closest_landing=[],
+            # As a lowered placement measures the floor, below a 2 cm release.
+            floor_tolerance=_FLOOR_HEIGHT_TOLERANCE_M,
+            clear_above=0.02,
+            inside_check=check,
+        )
+        checks.append(check)
+
+    def inside(check: dict[str, list[float]], position: list[float]) -> bool:
+        error = np.abs(np.subtract(position, check["position_offset"]))
+        return bool(np.all(error < np.asarray(check["position_tolerance"])))
+
+    # Origins in the bin frame, the bottle lying on the liner.
+    whole, left = checks
+    assert inside(whole, [0.06, 0.0, 0.08]) and inside(whole, [-0.06, 0.0, 0.08])
+    assert not inside(left, [0.06, 0.0, 0.08])
+    assert inside(left, [-0.06, 0.0, 0.08])
 
 
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
