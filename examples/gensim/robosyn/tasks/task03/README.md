@@ -52,18 +52,38 @@ longer episode horizon accommodates the small stock transport steps and
 the bilateral return. The optional digest-pinned bottle collision cache
 used in validation is retained locally, not in the PR.
 
+## Tianji calibration
+
+Tianji keeps the archived hand geometry and installation pose. Cup grasp
+geometry balances contact onset across the two pads. The right grasp
+comes from a dry Newton screen of the archived bottle and was exercised
+with the original collision mesh and particles in the full scene. Both
+stock grasps share object-centred virtual TCPs; the physical contact poses
+stay distinct and the close commands remain native to each hand.
+
+The left hand holds the cup where it lifted it, without a lateral carry
+before the pour. The bottle tilts along the archived cup-relative course
+with a world-aligned heading, small stock pose steps, and extra clearance
+for the Tianji wrist near the highest tilt and the start of the return.
+The course follows the live cup position without rotating with small cup
+yaw changes. After the bottle is returned, the left hand lowers the cup
+through short vertical steps, releases just above the original table region
+and waits for it to settle. The separate episode horizon covers both arm
+returns. Neither recorded motion nor grasp labels are loaded by the deployment.
+
 ## Measured stock-CLI results
 
 | Embodiment | Segments | Simulation seconds | Cup volume after both returns (mL) | Peak bottle tilt (deg) |
 | --- | ---: | ---: | ---: | ---: |
 | Franka native / live recording | 9/9 | 67.92 / 68.12 | 60.88 / 60.46 | 102.19 / 103.13 |
+| Tianji native / live recording | 9/9 | 96.28 / 95.40 | 60.56 / 60.33 | 102.58 / 102.52 |
 
-Both runs passed all six final YAML conditions. Independently counted
+All four runs passed all six final YAML conditions. Independently counted
 particles confirm that the cup was initially empty and that the retained
-water came from the initially filled bottle. A 1704-frame live recording
-(68.16 s at 25 Hz) was decoded and visually checked through the stream,
-release and return. The camera used eye `[1.19, 0.41, 1.59]`, target
-`[0.62, 0.015, 1.03]`, up `[0, 0, 1]` and intrinsics `[885, 885, 480, 360]`.
-The result is not spill-free: a portion of the recorded water stayed
-outside both vessels. Particle and rigid states were measured on the stock
-control grid, not against the original full native-substep qualification.
+water came from the initially filled bottle. The 1704-frame Franka and
+2386-frame Tianji live recordings (68.16 s and 95.44 s at 25 Hz) were
+decoded and visually checked through the stream, release and return. The
+camera used eye `[1.19, 0.41, 1.59]`, target `[0.62, 0.015, 1.03]`, up
+`[0, 0, 1]` and intrinsics `[885, 885, 480, 360]`. Neither result is
+spill-free. Particle and rigid states were measured on the stock control
+grid, not against the original full native-substep qualification.
