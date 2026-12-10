@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import hashlib
 import json
+import math
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -35,6 +36,7 @@ from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
 from embodichain.toolkits.graspkit.pose_generator import GraspPoseGenerator
 
 from ._grasp_selection import (
+    external_label_direction,
     grasp_commands,
     pickup_adjustment,
     reachable_path,
@@ -127,7 +129,13 @@ def _pick_refinement_anchor(
             commands = grasp_commands(
                 endpoint, num_envs=1, device=device, dtype=direction.dtype
             )
-            labels = validated_label_provider(generator, commands)
+            labels = validated_label_provider(
+                generator,
+                commands,
+                tcp_tolerance_deg=math.degrees(
+                    request.skill_options.approach_alignment_max_angle
+                ),
+            )
             world_object = torch.as_tensor(
                 object_pose, dtype=direction.dtype, device=device
             )[None]
@@ -186,6 +194,14 @@ def _pick_refinement_anchor(
         candidates[:, :3, :3] @ source_anchor[:3, :3].T
     ).magnitude()
     valid = (translation <= cfg.max_translation_m) & (angular <= cfg.max_rotation_rad)
+    if origin == "affordance_mesh":
+        approach = direction.detach().cpu().numpy().reshape(3)
+        approach = approach / np.linalg.norm(approach)
+        tcp_z = candidates[:, :3, 2]
+        alignment = (tcp_z @ approach) / np.linalg.norm(tcp_z, axis=1)
+        valid &= alignment >= math.cos(
+            request.skill_options.approach_alignment_max_angle
+        )
     order = (
         np.arange(len(candidates))
         if labels is not None
@@ -194,6 +210,11 @@ def _pick_refinement_anchor(
             kind="stable",
         )
     )
+    if origin == "affordance_mesh" and (
+        labels is None or external_label_direction(labels, direction) is not None
+    ):
+        # Keep the source correction or provider rank as the equal-angle tie break.
+        order = order[np.argsort(-alignment[order], kind="stable")]
     indices = order[valid[order]][: cfg.max_candidates]
     arm = request.binding.endpoint("primary", "motion").require_target(
         JointPositionTarget

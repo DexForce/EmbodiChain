@@ -26,12 +26,17 @@ from typing import ClassVar, Literal
 import torch
 
 from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
+from embodichain.lab.sim.affordance.grasp.config import (
+    DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+)
 
 from embodichain.utils import logger
 from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     alternate_grasp_sample,
+    approach_ranked_costs,
+    external_label_direction,
     grasp_commands,
     plan_grasp_motion,
     validated_alternate_rows,
@@ -124,12 +129,12 @@ class HandOverOptions(SkillOptions):
     pickup_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum deviation of the source TCP +Z from its requested approach in degrees."""
+    """Maximum source TCP +Z deviation from the requested approach in degrees (default 30)."""
 
     receive_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum deviation of the receiving TCP +Z from its requested approach in degrees."""
+    """Maximum receiving TCP +Z deviation from the requested approach in degrees (default 30)."""
 
     lift_height: float = 0.10
     """World-Z distance used to lift the object after the first grasp."""
@@ -2295,6 +2300,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             )
 
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
+        if tcp_tolerance_deg is None:
+            tcp_tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
         labels = validated_label_provider(generator, hand_commands, group_variants=True)
         if labels is not None:
             pool = labels(
@@ -2372,6 +2379,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                approach_direction=external_label_direction(labels, approach_direction),
+                tcp_tolerance_deg=tcp_tolerance_deg,
                 reference_pose=lambda: start_eef,
                 tie_break_cost=travel,
                 side_motion_cost=travel if least_motion_within_pair else None,
@@ -2391,17 +2400,16 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 center_axis,
                 candidates,
             )
-        if tcp_tolerance_deg is not None:
-            cosine = (candidates.poses[..., :3, 2] * approach_direction[:, None]).sum(
-                -1
-            )
-            candidates = replace(
-                candidates,
-                valid=candidates.valid
-                & (cosine >= math.cos(math.radians(tcp_tolerance_deg))),
-            )
+        costs = approach_ranked_costs(
+            candidates.poses,
+            approach_direction,
+            candidates.costs,
+            min_cosine=math.cos(math.radians(tcp_tolerance_deg)),
+        )
         return affordance.sample_candidates(
-            candidates,
+            replace(
+                candidates, costs=costs, valid=candidates.valid & torch.isfinite(costs)
+            ),
             sampling=context.affordance_sampling,
             env_ids=context.env_ids,
             key=sample_key,

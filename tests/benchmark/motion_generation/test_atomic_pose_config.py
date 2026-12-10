@@ -1298,6 +1298,9 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
         ]
     )
     candidate = target_pose[0].clone()
+    tilt = torch.tensor(0.1)
+    c, s = tilt.cos(), tilt.sin()
+    candidate[:3, :3] = torch.tensor([[c, 0, s], [0, 1, 0], [-s, 0, c]])
     candidate[:3, 3] += torch.tensor([0.01, 0.0, 0.0])
     generator = Mock()
     generator.validated_labels.ranked_world_poses.return_value = [
@@ -1337,7 +1340,7 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
         target_pose=target_pose,
         approach_direction=torch.tensor([0.0, 0.0, 1.0]).repeat(batch_size, 1),
         start_qpos=torch.zeros(batch_size, 7),
-        direction="pull",
+        direction="push",
         approach_distance=0.10,
         translation_distance=0.18,
         seed=11,
@@ -1347,6 +1350,7 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
     )
 
     expected = target_pose.clone()
+    expected[:, :3, :3] = candidate[:3, :3]
     expected[:, 0, 3] += 0.01
     torch.testing.assert_close(grasp, expected)
     selected_model = factory.call_args.kwargs["gripper_data"]
@@ -1358,7 +1362,15 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
     sampled = generator.validated_labels.ranked_world_poses.call_args.kwargs
     assert sampled["obj_poses"].shape == (1, 4, 4)
     assert sampled["approach_direction"].shape == (1, 3)
-    assert robot.compute_ik.call_count == 3
+    assert sampled["tcp_tolerance_deg"] == 10.0
+    assert robot.compute_ik.call_count == 4
+    poses = [call.kwargs["pose"] for call in robot.compute_ik.call_args_list]
+    torch.testing.assert_close(
+        poses[1][:, :3, 3] - poses[0][:, :3, 3], 0.1 * grasp[:, :3, 2]
+    )
+    torch.testing.assert_close(
+        poses[-1][:, :3, 3], grasp[:, :3, 3] - torch.tensor([0.0, 0.0, 0.1])
+    )
     assert all(
         call.kwargs["pose"].shape == (batch_size, 4, 4)
         for call in robot.compute_ik.call_args_list

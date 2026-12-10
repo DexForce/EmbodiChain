@@ -676,9 +676,11 @@ artifacts, and replay identical selected cases for every method:
   Each direction uses one original batched pool; each row freezes its first
   complete IK chain and the actual PickUp prefix receives that direction. The
   relative approach bound is unchanged.
-- **Pour/AxisAlign:** `grasp_filter_before_ranking` applies the hard TCP-z
-  approach bound before NMS, collision, cost ranking and truncation. Omission
-  keeps legacy pool construction. Public
+- For **Pour and AxisAlign**, `grasp_filter_before_ranking` sets the sampler's
+  approach-alignment bound and applies the configured angle to the final TCP
+  +Z before live label ranking and truncation.
+  When omitted, live ranking uses the wider of 30° and the configured bound,
+  then IK screening applies the configured bound to the retained poses. Public
   `AntipodalGraspPoseGeneratorCfg.approach_alignment_angle` uses radians and is
   distinct from ray/approach-variant proposal cones. Filtering can change retained
   grasps even when the final bound is unchanged.

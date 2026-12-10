@@ -628,18 +628,22 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
         cache._lookup(*mesh, None, None)
 
 
-def test_live_cost_precedes_tcp_alignment_and_uses_the_current_support() -> None:
+def test_live_tcp_alignment_precedes_geometric_cost_in_each_placement() -> None:
     from embodichain.lab.sim.affordance.grasp.cache import _rank_labels
     from embodichain.toolkits.graspkit.pg_grasp import (
         AntipodalGraspPoseGeneratorCfg,
         ParallelJawGraspCollisionCfg,
     )
 
-    # Candidate 0 points exactly along the first approach, but is off center.
-    # 1 and 2 have equal cost and opposite TCP axes. Rotating the object swaps them.
-    tcp = torch.eye(4).repeat(3, 1, 1)
+    # Candidate 0 is exactly aligned but off center. Candidate 2 is centered
+    # at 30 degrees, and 3 lies just outside the default cone. The other
+    # two have identical axes and centers, so they retain their file order.
+    tcp = torch.eye(4).repeat(6, 1, 1)
     tcp[0, 0, 3] = 0.02
     tcp[1, 1, 1] = tcp[1, 2, 2] = -1
+    for i, degrees in ((2, 30), (3, 31)):
+        c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        tcp[i, 1:3, 1:3] = torch.tensor([[c, -s], [s, c]])
     obj = torch.eye(4).repeat(2, 1, 1)
     obj[1, 1, 1] = obj[1, 2, 2] = -1
     geom = SimpleNamespace(
@@ -657,15 +661,17 @@ def test_live_cost_precedes_tcp_alignment_and_uses_the_current_support() -> None
     order = _rank_labels(
         *args, ParallelJawGraspCollisionCfg(filter_ground_collision=False), "center"
     )
-    assert order.tolist() == [[2, 1, 0], [1, 2, 0]]
+    assert order.tolist() == [[4, 5, 0, 2], [1, -1, -1, -1]]
     within_cone = _rank_labels(
         *args,
         ParallelJawGraspCollisionCfg(filter_ground_collision=False),
         tcp_tolerance_deg=15,
     )
-    assert within_cone.tolist() == [[2, 0], [1, -1]]
-    on_table = _rank_labels(*args, ParallelJawGraspCollisionCfg(), "center")
-    assert on_table.tolist() == [[2, 0], [1, -1]]
+    assert within_cone.tolist() == [[4, 5, 0], [1, -1, -1]]
+    on_table = _rank_labels(
+        *args, ParallelJawGraspCollisionCfg(), "center", tcp_tolerance_deg=180
+    )
+    assert on_table.tolist() == [[4, 5, 0, 2, 3], [1, -1, -1, -1, -1]]
 
 
 def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None:
@@ -675,15 +681,15 @@ def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None
         ParallelJawGraspCollisionCfg,
     )
 
-    tcp = torch.eye(4).repeat(2, 1, 1)
-    # Rx(90) leaves TCP X horizontal. Ry(90) leaves TCP Y horizontal.
+    tcp = torch.eye(4).repeat(3, 1, 1)
+    # Calibrated contact X is TCP Y, and contact Z is TCP X.
     tcp[0, :3, :3] = torch.tensor([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
     tcp[1, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
-    grasp_from_tcp = [[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    grasp_from_tcp = [[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0], [0, 0, 0, 1]]
     geom = SimpleNamespace(
         provenance={"grasp_from_tcp": grasp_from_tcp}, points=torch.zeros(1, 3)
     )
-    order = _rank_labels(
+    args = (
         tcp,
         torch.zeros(1, 3),
         torch.eye(4)[None],
@@ -695,13 +701,15 @@ def test_validated_pickup_scores_the_contact_axis_in_a_calibrated_hand() -> None
         ParallelJawGraspCollisionCfg(filter_ground_collision=False),
         "center",
     )
-    assert order.tolist() == [[1]]  # Candidate 0 closes parallel to the live approach.
+    assert _rank_labels(*args).tolist() == [[2]]
+    # With a wider TCP cone, the closing-axis check still rejects candidate 0.
+    assert _rank_labels(*args, tcp_tolerance_deg=100).tolist() == [[2, 1]]
 
 
 @pytest.mark.parametrize(
     ("contact_angle", "tcp_tolerance_deg", "selected"),
     [
-        (None, None, [1]),
+        (None, None, [0, 2]),
         (None, 25.0, [0, 2]),
         (None, 0.0, [0]),
         (math.radians(30), 25.0, []),
@@ -791,13 +799,13 @@ def test_axis_align_video_uses_only_runtime_angular_constraints() -> None:
     query = _video_queries(skill, None)["eef"]
     tcp = torch.eye(4).repeat(2, 1, 1)
     c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
-    # Both TCPs tilt away from +Z. Only the first keeps its closing axis perpendicular.
+    # The first label passes the closing-axis check but tilts beyond the requested 5°.
     tcp[0, :3, :3] = tcp.new_tensor([[1, 0, 0], [0, c, -s], [0, s, c]])
     tcp[1, :3, :3] = tcp.new_tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
     video_filter = _VideoFilter(torch.eye(4), math.radians(10), None, [query])
-    assert video_filter.select(tcp, torch.eye(4), 64).tolist() == [0]
-    video_filter.alignment_angle = math.radians(15)
     assert video_filter.select(tcp, torch.eye(4), 64).tolist() == []
+    tcp[0] = torch.eye(4)
+    assert video_filter.select(tcp, torch.eye(4), 64).tolist() == [0]
 
 
 def test_coordinated_video_accepts_lateral_fallback_for_both_hands() -> None:
@@ -846,7 +854,7 @@ def test_validated_grasps_partition_contact_centers_per_arm_in_the_live_frame() 
         tcp,
         torch.tensor([[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]),
         objects,
-        torch.tensor([0.0, 0.0, -1.0]),
+        torch.tensor([0.0, 0.0, 1.0]),
         SimpleNamespace(
             provenance={"grasp_from_tcp": torch.eye(4).tolist()},
             points=torch.zeros(1, 3),

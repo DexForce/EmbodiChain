@@ -32,6 +32,9 @@ from typing import Literal, TYPE_CHECKING
 import torch
 
 from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+from embodichain.lab.sim.affordance.grasp.config import (
+    DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+)
 from embodichain.lab.sim.atomic_skills import (
     SkillInvocation,
     Affordance,
@@ -46,6 +49,7 @@ from embodichain.lab.sim.atomic_skills import (
     prepare_grasp_request,
     sample_initial_articulation_geometry,
 )
+from embodichain.lab.sim.atomic_skills._grasp_selection import pre_grasp_pose
 from embodichain.lab.sim.atomic_skills.plans import CompiledTrajectory
 from embodichain.lab.sim.motion.planners.utils import PlanResult
 from embodichain.toolkits.graspkit import GraspPoseGenerator
@@ -88,6 +92,7 @@ from ._atomic_reference import _qualified_reference_ik
 from ._case_qualification import _CaseQualificationError, _generate_qualified_case
 
 from .atomic_case_utils import (
+    _slide_poses,
     atomic_case_id,
     canonical_case_qpos,
     case_name,
@@ -1589,8 +1594,7 @@ class AtomicSkillScenario(ScenarioProvider):
         """
 
         def pick_up_poses(grasp: torch.Tensor) -> tuple[torch.Tensor, ...]:
-            pre_grasp = grasp.clone()
-            pre_grasp[:, :3, 3] -= approach_direction * pre_grasp_distance
+            pre_grasp = pre_grasp_pose(grasp, pre_grasp_distance)
             lift = grasp.clone()
             lift[:, 2, 3] += lift_height
             return pre_grasp, grasp, lift
@@ -1650,8 +1654,10 @@ class AtomicSkillScenario(ScenarioProvider):
                 poses and costs; returns candidate indices, best first.
             row_rank: Optional row-aware ordering, receiving the input row index,
                 its finite candidates and costs. Mutually exclusive with rank.
-            filter_alignment_before_ranking: Apply the hard TCP-Z angle before
-                grasp NMS and truncation. False preserves the legacy pool.
+            filter_alignment_before_ranking: Apply the configured angle during
+                sampling and live label ranking. Otherwise, the live pool uses
+                the wider of 30 degrees and the configured angle, and IK
+                screening applies the configured angle after truncation.
             env_ids: Robot environments matching the input rows, or all
                 environments when omitted. A single-row screen in a batched
                 robot must identify that environment explicitly.
@@ -1687,9 +1693,8 @@ class AtomicSkillScenario(ScenarioProvider):
             seed=seed,
             n_sample=n_sample,
             max_candidates=max_candidates,
-            alignment_max_angle_deg=(
-                alignment_max_angle_deg if filter_alignment_before_ranking else None
-            ),
+            alignment_max_angle_deg=alignment_max_angle_deg,
+            filter_alignment_before_ranking=filter_alignment_before_ranking,
             rank=rank,
             row_rank=row_rank,
         )
@@ -1727,7 +1732,8 @@ class AtomicSkillScenario(ScenarioProvider):
         seed: int,
         n_sample: int,
         max_candidates: int,
-        alignment_max_angle_deg: float | None = None,
+        alignment_max_angle_deg: float = DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+        filter_alignment_before_ranking: bool = False,
         allow_empty: bool = False,
         rank: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
         row_rank: (
@@ -1762,7 +1768,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 **self._closing_grasp_options(),
                 **(
                     {"approach_alignment_angle": math.radians(alignment_max_angle_deg)}
-                    if alignment_max_angle_deg is not None
+                    if filter_alignment_before_ranking
                     else {}
                 ),
             )
@@ -1778,6 +1784,13 @@ class AtomicSkillScenario(ScenarioProvider):
                 attrs=affordance.validation_attrs,
                 obj_poses=object_pose,
                 approach_direction=approach_direction,
+                tcp_tolerance_deg=(
+                    alignment_max_angle_deg
+                    if filter_alignment_before_ranking
+                    else max(
+                        DEFAULT_TCP_APPROACH_TOLERANCE_DEG, alignment_max_angle_deg
+                    )
+                ),
             )
         batch_size = object_pose.shape[0]
         if len(candidate_pools) != batch_size:
@@ -1965,19 +1978,15 @@ class AtomicSkillScenario(ScenarioProvider):
         alignment_max_angle_deg: float,
     ) -> torch.Tensor:
         """Freeze a mounted-hand grasp that can complete a Slide path."""
-        translation_sign = -1.0 if direction == "pull" else 1.0
 
         def slide_poses(grasp: torch.Tensor) -> list[torch.Tensor]:
-            translated = grasp.clone()
-            translated[:, :3, 3] += (
-                approach_direction * translation_sign * translation_distance
+            return _slide_poses(
+                grasp,
+                approach_direction,
+                direction=direction,
+                approach_distance=approach_distance,
+                translation_distance=translation_distance,
             )
-            approach = grasp.clone()
-            approach[:, :3, 3] -= approach_direction * approach_distance
-            poses = [approach, grasp, translated]
-            if direction == "push":
-                poses.append(approach)
-            return poses
 
         return self.screen_articulation_grasp(
             mesh_vertices=mesh_vertices,
@@ -2077,6 +2086,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 mesh_triangles=mesh_triangles,
                 obj_poses=target_pose[:1],
                 approach_direction=approach_direction[:1],
+                tcp_tolerance_deg=alignment_max_angle_deg,
                 on_support=False,
             )[0]
         finite_indices = torch.nonzero(torch.isfinite(costs), as_tuple=False).flatten()

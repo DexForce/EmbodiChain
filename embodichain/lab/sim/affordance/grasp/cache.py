@@ -54,6 +54,7 @@ from embodichain.toolkits.graspkit.pg_grasp._ranking import (
 from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
     FixedGripperCollisionGeometry,
 )
+from .config import _tcp_approach_min_cosine
 
 if TYPE_CHECKING:
     from embodichain.toolkits.graspkit.pg_grasp import GraspPoseGenerator
@@ -308,6 +309,7 @@ def validated_label_provider(
     hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
     *,
     group_variants: bool = False,
+    tcp_tolerance_deg: float | None = None,
 ) -> Callable | None:
     """Require a physical label source whenever an atomic skill uses Antipodal."""
     from embodichain.toolkits.graspkit.pg_grasp import AntipodalGraspPoseGenerator
@@ -318,8 +320,11 @@ def validated_label_provider(
             "Antipodal atomic skills require a GraspValidator label cache."
         )
     options = {}
-    if isinstance(provider, ValidatedGraspCache) and group_variants:
-        options["group_variants"] = True
+    if isinstance(provider, ValidatedGraspCache):
+        if group_variants:
+            options["group_variants"] = True
+        if tcp_tolerance_deg is not None:
+            options["tcp_tolerance_deg"] = tcp_tolerance_deg
     if hand_commands is not None and (
         isinstance(generator, AntipodalGraspPoseGenerator)
         or isinstance(provider, ValidatedGraspCache)
@@ -435,14 +440,16 @@ def _rank_labels(
     middle_gap: float | None = None,
     middle_only: bool = False,
     on_support: bool = True,
-    qualify: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
-    """Rank each live row by geometric cost, TCP +Z agreement, then cache index."""
+    """Rank eligible labels by final TCP +Z alignment, then by contact-frame cost."""
     contact = tcp @ torch.linalg.inv(
         tcp.new_tensor(geometry.provenance["grasp_from_tcp"])
     )
+    tcp_z = torch.nn.functional.normalize(tcp[:, :3, 2], dim=-1)
+    min_cosine = _tcp_approach_min_cosine(tcp_tolerance_deg)
     points = geometry.points.to(tcp)
     weights = _normalized_ranking_weights(
         algorithm.angle_weight, algorithm.center_weight
@@ -459,7 +466,12 @@ def _rank_labels(
         directions.to(tcp).expand(batch, 3), dim=-1
     )
     for row, (pose, approach) in enumerate(zip(object_poses, directions, strict=True)):
-        world = pose @ contact
+        alignment = tcp_z @ (pose[:3, :3].T @ approach)
+        label_ids = torch.where(alignment >= min_cosine)[0]
+        if not len(label_ids):
+            orders.append(label_ids)
+            continue
+        world = pose @ contact[label_ids]
         mesh = vertices @ pose[:3, :3].T + pose[:3, 3]
         lo, hi = mesh.amin(0), mesh.amax(0)
         center = (lo + hi) / 2 if algorithm.center_mode == "bounds" else mesh.mean(0)
@@ -500,20 +512,16 @@ def _rank_labels(
         if alignment_angle is not None:
             valid &= (world[:, :3, 2] @ approach) >= math.cos(alignment_angle)
         if qualify is not None:
-            valid &= qualify(world)
+            valid &= qualify(world, label_ids)
         ids = torch.where(valid)[0]
         if len(ids):
             costs = _grasp_costs(world[ids], centers[ids], approach, center, weights)
-            z = torch.nn.functional.normalize(tcp[ids, :3, 2], dim=-1)
-            align = z @ (pose[:3, :3].T @ approach)
-            tie = align.argsort(descending=True, stable=True)
-            ranked = tie[costs[tie].argsort(stable=True)]
-            if tcp_tolerance_deg is not None:
-                ranked = ranked[
-                    align[ranked] >= math.cos(math.radians(tcp_tolerance_deg))
-                ]
-            ids = ids[ranked]
-        orders.append(ids)
+            by_cost = costs.argsort(stable=True)
+            by_alignment = alignment[label_ids[ids[by_cost]]].argsort(
+                descending=True, stable=True
+            )
+            ids = ids[by_cost[by_alignment]]
+        orders.append(label_ids[ids])
     return torch.nn.utils.rnn.pad_sequence(orders, batch_first=True, padding_value=-1)
 
 
@@ -769,6 +777,7 @@ class ValidatedGraspCache:
         approach_direction: torch.Tensor,
         attrs: dict | None = None,
         on_support: bool = True,
+        tcp_tolerance_deg: float | None = None,
     ) -> list[tuple[torch.Tensor, torch.Tensor]]:
         """Return validated world-frame candidates and their row-local rank costs."""
         local, order, _ = self(
@@ -778,6 +787,7 @@ class ValidatedGraspCache:
             obj_poses,
             approach_direction,
             on_support=on_support,
+            tcp_tolerance_deg=tcp_tolerance_deg,
         )
         return _world_pose_rows(local, order, obj_poses)
 
@@ -1086,9 +1096,11 @@ class ValidatedGraspCache:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
         The host must prepare labels for the effective hand, mesh and sampling
-        configuration before planning. Each call ranks the stored TCPs
-        for the current object placements and approach directions. A padding
-        index of -1 marks the end of a scene's eligible candidates.
+        configuration before planning. For each live placement only TCPs within
+        ``tcp_tolerance_deg`` (default 30 degrees) of the requested approach enter
+        contact-frame filtering. Eligible labels are ordered by increasing TCP
+        angle, then contact-frame cost and file order. A padding index of -1
+        marks the end of a scene's eligible candidates.
         """
         labels, key, algorithm = self._lookup(
             vertices, triangles, attrs, pose_adjustment
@@ -1098,8 +1110,8 @@ class ValidatedGraspCache:
         if self.qualify is not None:
             widths = labels["open_length"].to(poses)
 
-            def check(world: torch.Tensor) -> torch.Tensor:
-                return self.qualify(world, widths)
+            def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
+                return self.qualify(world, widths[label_ids])
 
         order = _rank_labels(
             poses,
