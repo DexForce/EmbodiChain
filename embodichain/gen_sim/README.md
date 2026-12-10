@@ -320,6 +320,23 @@ objects it holds or refers to. It requires the execution policy's
 objects it handles. Because the scene then has dynamic collision entities, a
 `safe` execution policy also needs `motion_gen` for every `skill_motion` entry;
 a policy that plans contact skills with `ik_interp` uses another preset ID.
+`binding.lowest_reachable_release: true` (off by default, needs `collision_world`)
+lets an object that an authoring-only plan puts in a container be let go above the
+container floor when the hand cannot follow it down. The binder lands the object on
+the floor as before and lists heights 2 cm apart, from that landing up to the
+container top, in `release_heights.json` beside the deployment. After grasp
+preparation, a `release_selection` stage builds the environment as execution does
+and plans the program's first pick with its place target raised to these heights:
+the floor first, then the top, then halving the range between them. Each probe
+screens at most the first 100 ranked grasp labels along each approach direction.
+The object is let go at the lowest height a pick can be planned to. Above the floor
+it is checked to end inside the container, as an object let go over the container
+top is, and `intent_lowering.json` notes the height. If even the top cannot be
+planned, the run stops before execution and says why. An object the hand can set
+on the floor keeps an unchanged deployment. Only the first call of a program is
+probed, because only its start state is known before execution, and only a pick
+that screens the place approach (`screen_downstream_approach`) is probed, because
+any other would plan at every height.
 `binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one

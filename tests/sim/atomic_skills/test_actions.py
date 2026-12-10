@@ -4827,6 +4827,40 @@ def test_validated_pick_checks_the_next_50_without_replacing_a_feasible_row() ->
     assert empty.metadata["candidate_ids"] == [-1, -1]
 
 
+def test_validated_pick_screens_no_label_past_its_limit() -> None:
+    """A row whose only feasible label ranks past the limit fails unscreened."""
+    action = _bind_action(_motion_generator(), PickUp())
+    local = torch.eye(4).repeat(101, 1, 1)
+    local[:, 0, 3] = torch.arange(len(local))
+    objects = torch.eye(4).repeat(2, 1, 1)
+    objects[1, 0, 0] = objects[1, 2, 2] = -1
+    counts = []
+
+    def feasible(poses, *args):
+        counts.append(poses.shape[1])
+        return (poses[..., 0, 3] == 50) | (poses[..., 0, 3] <= -99)
+
+    action._grasp_path_feasibility = feasible
+    sample = action._select_validated_grasp(
+        local,
+        torch.stack((torch.arange(101), torch.arange(100, -1, -1))),
+        "cache",
+        objects,
+        torch.zeros(2, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(max_screened_labels=50),
+        torch.tensor([0.0, 0.0, 1.0]),
+        SimpleNamespace(env_ids=torch.arange(2), affordance_sampling=None),
+        "pick",
+    )
+    assert counts == [50]
+    assert sample.success.tolist() == [False, True]
+    assert sample.metadata["candidate_ids"] == [-1, 100]
+    for limit in (0, True):
+        with pytest.raises(ValueError, match="max_screened_labels"):
+            PickUpOptions(max_screened_labels=limit)
+
+
 def test_validated_labels_preserve_affordance_branches_and_preferred_pose():
     from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
     from embodichain.lab.sim.atomic_skills.affordance_sampling import (

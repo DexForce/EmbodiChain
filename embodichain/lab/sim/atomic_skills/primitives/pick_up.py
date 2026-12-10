@@ -412,6 +412,16 @@ class PickUpOptions(SkillOptions):
     from the lift pose and from the pose that follows it.
     """
 
+    max_screened_labels: int | None = field(default=None, kw_only=True)
+    """Most physically validated grasp labels screened along each approach direction.
+
+    Only the first this many of the cache's ranked labels (a tested grasp and
+    its half-turn twin count once) are screened, so a pickup that none of them
+    can perform fails after a bounded search, as when no label can. ``None``
+    screens them all. Sampled geometric candidates are screened in one batch
+    and are not limited.
+    """
+
     def __post_init__(self) -> None:
         for name in (
             "prefer_least_joint_motion",
@@ -510,6 +520,10 @@ class PickUpOptions(SkillOptions):
             raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
+        if self.max_screened_labels is not None and (
+            type(self.max_screened_labels) is not int or self.max_screened_labels < 1
+        ):
+            raise ValueError("max_screened_labels must be a positive integer or None.")
         if self.handover_exchange is not None and (
             type(self.handover_exchange) is not HandoverExchangeScreen
         ):
@@ -2146,6 +2160,9 @@ class PickUp(
         ) = None,
     ) -> AffordanceSample:
         """Select a reachable tested TCP using the configured grasp preference."""
+        if options.max_screened_labels is not None:
+            # The cache ranks the labels; only the first ones are screened.
+            order = order[:, : options.max_screened_labels]
 
         def travel(poses: torch.Tensor) -> torch.Tensor:
             return self._joint_motion_cost(

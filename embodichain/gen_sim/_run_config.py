@@ -90,6 +90,7 @@ class _RunCfg:
             "accept_settled_hold",
             "collision_world",
             "handover_pose",
+            "lowest_reachable_release",
             "park_idle_arms",
             "profile",
             "reference_obstacles",
@@ -102,9 +103,10 @@ class _RunCfg:
         }:
             raise ValueError(
                 "binding supports accept_settled_hold, collision_world, "
-                "handover_pose, park_idle_arms, profile, reference_obstacles, "
-                "release_clearance, resource_anchors, runtime_services, "
-                "scene_binding, segments and used_object_obstacles"
+                "handover_pose, lowest_reachable_release, park_idle_arms, "
+                "profile, reference_obstacles, release_clearance, "
+                "resource_anchors, runtime_services, scene_binding, segments "
+                "and used_object_obstacles"
             )
         if type(self.binding.get("accept_settled_hold", False)) is not bool:
             raise ValueError("accept_settled_hold must be a boolean")
@@ -114,13 +116,18 @@ class _RunCfg:
             raise ValueError("handover_pose must be exactly 'arm_root_midpoint'")
         for name in (
             "collision_world",
+            "lowest_reachable_release",
             "park_idle_arms",
             "reference_obstacles",
             "used_object_obstacles",
         ):
             if type(self.binding.get(name, False)) is not bool:
                 raise TypeError(f"{name} must be a boolean")
-        for name in ("reference_obstacles", "used_object_obstacles"):
+        for name in (
+            "lowest_reachable_release",
+            "reference_obstacles",
+            "used_object_obstacles",
+        ):
             if self.binding.get(name, False) and not self.binding.get(
                 "collision_world", False
             ):

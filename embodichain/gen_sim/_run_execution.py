@@ -18,7 +18,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -116,16 +117,20 @@ class _EpisodeRecording:
         return manifest
 
 
-def _execute_deployment(
-    path: Path,
-    *,
-    device: str | None,
-    headless: bool,
-    reset_observer: Callable[[Any], None] | None = None,
-    step_observer: Callable[[Any, Any, Any], None] | None = None,
-    recording: Path | None = None,
-) -> dict[str, Any]:
-    from embodichain.lab.gym.envs.demo import execute_demo_episode
+@contextmanager
+def _deployment_environment(
+    path: Path, *, device: str | None, headless: bool
+) -> Iterator[tuple[Any, Any, Any]]:
+    """Build and reset a deployment's environment, and close it on exit.
+
+    Args:
+        path: The deployment's Gym configuration.
+        device: Simulation device, or None for the deployment's own.
+        headless: Run without a viewer.
+
+    Yields:
+        The environment, its configuration and what its reset returned.
+    """
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import (
         discover_task_packages,
@@ -143,10 +148,34 @@ def _execute_deployment(
         cfg.sim_cfg.device = device
     cfg.sim_cfg.headless = headless
     env = None
-    recorder = None
     try:
         env = get_env_spec(data["id"]).make(cfg=cfg)
-        reset_result = env.reset(options={"save_data": False})
+        yield env, cfg, env.reset(options={"save_data": False})
+    finally:
+        try:
+            if env is not None:
+                env.close(exit_process=False)
+        finally:
+            SimulationManager.flush_cleanup_queue()
+
+
+def _execute_deployment(
+    path: Path,
+    *,
+    device: str | None,
+    headless: bool,
+    reset_observer: Callable[[Any], None] | None = None,
+    step_observer: Callable[[Any, Any, Any], None] | None = None,
+    recording: Path | None = None,
+) -> dict[str, Any]:
+    from embodichain.lab.gym.envs.demo import execute_demo_episode
+
+    recorder = None
+    with _deployment_environment(path, device=device, headless=headless) as (
+        env,
+        _,
+        reset_result,
+    ):
         if recording is not None:
             recorder = _EpisodeRecording(env, recording)
             recorder.observe(reset_result[0])
@@ -179,9 +208,3 @@ def _execute_deployment(
         )
         env.reset(options={"save_data": result.completed and result.all_success})
         return report
-    finally:
-        try:
-            if env is not None:
-                env.close(exit_process=False)
-        finally:
-            SimulationManager.flush_cleanup_queue()

@@ -1467,6 +1467,7 @@ def test_env_spec_derives_registration_and_injects_runtime_factory() -> None:
                 "least_motion_through_transport",
                 "approach_tilts",
                 "screen_downstream_approach",
+                "max_screened_labels",
             },
         ),
         (

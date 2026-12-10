@@ -311,7 +311,8 @@ through the lift and each downstream target; both are off by default.
 
 The reachability screen also rejects candidates whose arm configurations collide
 with a static planning world, and `screen_downstream_approach` checks the
-downstream configurations the same way. When the planner then rejects the
+downstream configurations the same way; opt-in `max_screened_labels` screens only
+the first ranked labels along each approach direction. When the planner then rejects the
 selected grasp, selection moves to the label's other side and then to the next
 ranked label; OpenDoor plans each selected label before committing to it.
 `approach_along_grasp_axis` also applies to sampled labels, inside

@@ -374,6 +374,15 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                         check=True,
                     )
                 update("succeeded")
+            if cfg.binding.get("lowest_reachable_release", False):
+                from ._run_release import _select_release_heights
+
+                stage = "release_selection"
+                update("running")
+                _select_release_heights(
+                    deployment, output, device=cfg.device, headless=cfg.headless
+                )
+                update("succeeded")
             stage = "execution"
             manifest["execution_ready"] = True
             manifest["runtime_evidence_status"] = "running"

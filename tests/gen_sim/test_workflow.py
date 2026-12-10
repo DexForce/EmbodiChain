@@ -3460,12 +3460,13 @@ def test_lowered_placement_does_not_turn_away_a_held_pointing(
     assert "'tray' cannot hold the object" in note
 
 
-def _lined_bin(handle: bool = False) -> trimesh.Trimesh:
+def _lined_bin(handle: bool = False, liner: bool = True) -> trimesh.Trimesh:
     """Return a 30 cm open bin, 25 cm tall, Y-up, whose liner hides its floor.
 
     The liner sags from 10 cm at the walls to 4 cm at the centre: too steep to
     be measured as floor, and higher than an object let go on the floor. With
-    ``handle``, a bar 35 cm up spans the bin over its middle.
+    ``handle``, a bar 35 cm up spans the bin over its middle. Without
+    ``liner``, the 1 cm thick floor is open.
     """
     from trimesh.transformations import translation_matrix
 
@@ -3497,6 +3498,8 @@ def _lined_bin(handle: bool = False) -> trimesh.Trimesh:
                     [0.01, 0.10, 0.02], transform=translation_matrix([side, 0.30, 0])
                 )
             )
+    if not liner:
+        return trimesh.util.concatenate(parts)
     rim = [[x, 0.10, z] for x, z in ((-0.14, -0.14), (0.14, -0.14), (0.14, 0.14))]
     liner = trimesh.Trimesh(
         vertices=[*rim, [-0.14, 0.10, 0.14], [0.0, 0.04, 0.0]],
@@ -3676,6 +3679,212 @@ def test_inside_check_fails_an_object_tipped_over_on_a_handle(
     # Standing on the floor in a corner, or lying on the liner.
     assert _inside(check, [0.10, 0.10, 0.11])
     assert _inside(check, [0.06, -0.04, 0.08])
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_container_placement_lists_heights_to_let_go_at(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, listed: bool
+) -> None:
+    """A bottle put in an open bin lands on its floor and may be let go higher.
+
+    On request the binder lists heights 2 cm apart from the floor landing up to
+    the handle top, from which the bottle is let go over the bin. Raising the
+    release moves the bin target up and checks that the bottle ends inside the
+    bin, wherever it rolls, instead of at its landing.
+    """
+    from embodichain.gen_sim._run_binding import (
+        _RELEASE_HEIGHTS_FILE,
+        _checked_deployment,
+    )
+    from embodichain.gen_sim._run_release import _raise_release
+
+    run_cfg.binding = {
+        **run_cfg.binding,
+        "collision_world": True,
+        "lowest_reachable_release": listed,
+    }
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bottle": ("object", None),
+            "bin": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bottle"], {}),
+            (
+                "place",
+                ["bottle"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bottle", references=["bin"], value="inside"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"bottle": "bottle", "bin": "bin", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bin", _lined_bin(handle=True, liner=False), [0.45, 0.10, 0.32], "static"),
+            ("bottle", [0.06, 0.20, 0.06], [0.40, -0.20, 0.42], "dynamic"),
+        ),
+    )
+    root = run_cfg.output / "deployment"
+    (landing,) = program["program"]["items"][1]["validators"]
+    assert landing["kind"] == "object_near_relative_target"
+    assert (root / _RELEASE_HEIGHTS_FILE).is_file() is listed
+    if not listed:
+        return
+    (placement,) = json.loads((root / _RELEASE_HEIGHTS_FILE).read_text())["placements"]
+    assert (placement["object"], placement["container"]) == ("bottle", "bin")
+    # The bottle lands 1 mm above the floor with its origin 11.1 cm up, and
+    # clears the 35 cm handle with its origin at 45 cm.
+    assert placement["heights"] == pytest.approx(
+        [0.02 * k for k in range(17)] + [0.339]
+    )
+    # The check of its landing, and the one a later carry of the bin repeats.
+    pair, retained = placement["validators"]
+    assert pair[0] == landing
+    assert retained[0]["kind"] == "object_relative_position"
+    assert retained[1] == pair[1]
+
+    def target() -> list[float]:
+        (affordance,) = [
+            item
+            for entity in yaml.safe_load((root / "integration.yaml").read_text())[
+                "scene_binding"
+            ]["rigid_objects"]
+            for item in entity["affordances"]
+            if item["entity_id"] == placement["affordance"]
+        ]
+        return affordance["object_target_pose"]
+
+    # Let go 2 cm above its landing.
+    landed = target()
+    assert landed[11] == pytest.approx(0.131)
+    _raise_release(root, placement, 0.08)
+    assert target() == pytest.approx([*landed[:11], landed[11] + 0.08, *landed[12:]])
+    (check,) = json.loads((root / "program.json").read_text())["program"]["items"][1][
+        "validators"
+    ]
+    assert check == pair[1]
+    assert check["kind"] == "object_relative_position"
+    # Lying on the floor beside the handle, or standing in a corner, it is in;
+    # lying across the handle, it is not.
+    assert _inside(check, [0.06, 0.08, 0.04]) and _inside(check, [0.10, 0.10, 0.11])
+    assert not _inside(check, [0.0, 0.0, 0.38])
+    task = yaml.safe_load((root / "task.yaml").read_text())
+    fingerprint, _ = _checked_deployment(
+        root,
+        task,
+        yaml.safe_load((root / "integration.yaml").read_text())["scene_binding"],
+        yaml.safe_load((root / "embodiment.yaml").read_text())["skill_profile"],
+    )
+    graph = json.loads((root / "semantic_task_graph.json").read_text())
+    assert fingerprint != graph["integration_fingerprint"]
+
+
+@pytest.mark.parametrize(
+    "lowest,probed",
+    [
+        (0, [0]),
+        (1, [0, 7, 3, 1]),
+        (4, [0, 7, 3, 5, 4]),
+        (7, [0, 7, 3, 5, 6]),
+        (None, [0, 7]),
+    ],
+)
+def test_release_height_is_bisected_between_the_floor_and_the_top(
+    lowest: int | None, probed: list[int]
+) -> None:
+    """The floor is probed first, then the top, then the heights between."""
+    from embodichain.gen_sim._run_release import _probed
+
+    heights = [0.02 * k for k in range(8)]
+    index, rows = _probed(
+        lambda height: (
+            lowest is not None and height >= heights[lowest],
+            ["no grasp clears the walls"],
+        ),
+        heights,
+    )
+    assert index == lowest
+    assert [row["height"] for row in rows] == [heights[k] for k in probed]
+    # Why a height failed is kept with it.
+    assert all(("messages" in row) is not row["planned"] for row in rows)
+
+
+def test_release_probe_raises_the_place_target_along_the_container_vertical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A probe raises the place target and the pose above it, nothing else.
+
+    They are raised along the vertical of the bin, as the deployment target is
+    raised in the bin frame, and the pick screens a bounded number of grasp
+    labels. A pick that does not screen the approach of the place is not
+    probed: it would plan at any height.
+    """
+    from dataclasses import dataclass, replace
+
+    import torch
+
+    from embodichain.gen_sim import _run_release
+    from embodichain.lab.sim.atomic_skills import goals
+    from embodichain.lab.sim.atomic_skills.goals import SceneEntityPose
+    from embodichain.lab.sim.atomic_skills.primitives.pick_up import PickUpOptions
+
+    @dataclass(frozen=True)
+    class Invocation:
+        skill_options: PickUpOptions
+
+    # The bin is turned a quarter turn about x, so its vertical is world -y.
+    turned = torch.eye(4).unsqueeze(0)
+    turned[0, :3, :3] = torch.tensor([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])
+    monkeypatch.setattr(goals, "resolve_pose_goal", lambda value, *_, **__: turned)
+    planned = []
+
+    class Engine:
+        def resolve(self, invocation: Invocation) -> Invocation:
+            return invocation
+
+        def plan_request(self, request: Invocation, context: Any) -> Any:
+            planned.append(request.skill_options)
+            return SimpleNamespace(
+                plan_success=torch.tensor([False]),
+                diagnostics=SimpleNamespace(messages=("no grasp",)),
+            )
+
+    target = "gensim_destination_step_02"
+    options = PickUpOptions(
+        downstream_object_target_poses=(
+            SceneEntityPose(target, world_displacement=torch.tensor([0, 0, 0.05])),
+            SceneEntityPose(target),
+            SceneEntityPose("gensim_destination_step_04"),
+        ),
+        screen_downstream_approach=True,
+    )
+    placement = {"affordance": target, "container": "bin"}
+    probe, _ = _run_release._release_probe(
+        SimpleNamespace(engine=Engine()), Invocation(options), None, placement
+    )
+
+    assert probe(0.1) == (False, ["no grasp"])
+    (screened,) = planned
+    assert screened.max_screened_labels == _run_release._SCREENED_LABELS
+    above, place, later = screened.downstream_object_target_poses
+    assert above.world_displacement.ravel().tolist() == pytest.approx([0, -0.1, 0.05])
+    assert place.world_displacement.ravel().tolist() == pytest.approx([0, -0.1, 0])
+    assert later.world_displacement is None
+    probe, reason = _run_release._release_probe(
+        SimpleNamespace(engine=Engine()),
+        Invocation(replace(options, screen_downstream_approach=False)),
+        None,
+        placement,
+    )
+    assert probe is None and "does not screen" in reason
 
 
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
