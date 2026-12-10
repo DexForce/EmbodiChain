@@ -21,6 +21,9 @@ Official AgileX robot configurations live in the
    * - :doc:`PiPER-X <piper_x>`
      - ``AgilexPiperXCfg``
      - Six-axis bare arm and an explicit AGX gripper assembly.
+   * - :doc:`Nero <nero>`
+     - ``AgilexNeroCfg``
+     - Seven-axis bare arm with a tool mounting flange.
 
 .. toctree::
    :maxdepth: 1
@@ -30,3 +33,4 @@ Official AgileX robot configurations live in the
    pika
    cobotmagic_gripper
    piper_x
+   nero

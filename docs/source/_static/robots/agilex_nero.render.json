@@ -1,0 +1,173 @@
+{
+  "reference": "docs/source/_static/robots/agilex_piper_x.render.json",
+  "catalog_id": "AgilexNero",
+  "variant": "bare",
+  "render_cfg": {
+    "renderer": "rt",
+    "gaussian": {
+      "enabled": false,
+      "enable_render_profiler": false,
+      "lod_mode": "disabled",
+      "max_resident_nodes": 0,
+      "resource_attribute_budget_mb": 0,
+      "workspace_memory_budget_mb": 0,
+      "workspace_slot_count": 0,
+      "lod_target_pixel_size": 2.0,
+      "lod_max_nodes_per_camera": 0,
+      "apply_display_srgb": true
+    },
+    "spp": 1,
+    "denoising": {
+      "window": "dlss",
+      "offscreen": "dlss"
+    },
+    "dlss": {
+      "dlss_quality": 2,
+      "upsample_ratio": null,
+      "render_width": 0,
+      "render_height": 0,
+      "target_width": 0,
+      "target_height": 0,
+      "tiled_enabled": true,
+      "tiled_gutter_pixels": 16,
+      "tiled_overscan_pixels": null,
+      "frame_time_delta_ms": 0.0,
+      "exposure_compensation": 1.0
+    },
+    "nrd": {
+      "max_indirect_bounces": 1,
+      "denoising_range": 500000.0,
+      "disocclusion_threshold": 0.01,
+      "disocclusion_threshold_alternate": 0.05,
+      "disocclusion_threshold_mix_enabled": true,
+      "history_confidence_enabled": true,
+      "history_confidence_probe_stride": 5,
+      "history_confidence_sigma_scale": 2.0,
+      "history_confidence_sensitivity": 1.0,
+      "max_accumulated_frame_num": 30,
+      "max_fast_accumulated_frame_num": 6,
+      "history_fix_frame_num": 3,
+      "diffuse_prepass_blur_radius": 30.0,
+      "specular_prepass_blur_radius": 50.0,
+      "anti_firefly_enabled": false,
+      "sh_mode_enabled": false,
+      "validation_enabled": false,
+      "max_stabilized_frame_num": 63,
+      "min_blur_radius": 1.0,
+      "max_blur_radius": 30.0,
+      "antilag_luminance_sigma_scale": 2.0,
+      "antilag_luminance_sensitivity": 3.0,
+      "taa_min_current_weight": 0.0625,
+      "taa_sigma_scale": 2.0,
+      "taa_depth_rejection_enabled": true,
+      "taa_tone_mapping_enabled": false
+    },
+    "tone_mapping_enabled": false,
+    "tone_mapping_type": "modified-reinhard",
+    "tone_mapping_exposure": 1.0,
+    "min_bounces": 4,
+    "max_bounces": 8,
+    "pipeline_residency": null
+  },
+  "camera": {
+    "uid": "preview_camera",
+    "init_pos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "init_rot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "init_local_pose": null,
+    "source_pose_mode": "auto",
+    "sensor_type": "Camera",
+    "mount": null,
+    "sample_phase": null,
+    "sample_period": 0.0,
+    "visualization_role": "sensor",
+    "include_visual_overlays": false,
+    "width": 960,
+    "height": 1200,
+    "near": 0.03,
+    "far": 60.0,
+    "intrinsics": [
+      2350.0,
+      2350.0,
+      480.0,
+      600.0
+    ],
+    "extrinsics": {
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "quat": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "parent": null,
+      "eye": [
+        0.8562533496829503,
+        -1.1693800245244255,
+        0.8359241779070283
+      ],
+      "target": [
+        0.084,
+        -0.011,
+        0.305
+      ],
+      "up": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "enable_color": true,
+    "enable_depth": false,
+    "enable_mask": false,
+    "enable_normal": false,
+    "enable_position": false,
+    "ground_plane_visible": true,
+    "fx": 600,
+    "fy": 600,
+    "cx": 320.0,
+    "cy": 240.0
+  },
+  "scene": "SimulationManager defaults",
+  "physics_stepped": false,
+  "warmup_frames": 48,
+  "joint_positions": {
+    "joint1": 0.0,
+    "joint2": -0.7200000286102295,
+    "joint3": 0.10000000149011612,
+    "joint4": 1.5499999523162842,
+    "joint5": 0.44999998807907104,
+    "joint6": -0.20000000298023224,
+    "joint7": 0.30000001192092896
+  },
+  "asset_revision": "680fa925cd00db7e2628563d2edc5540963045de",
+  "runtime": {
+    "dexsim": "0.6.0",
+    "torch": "2.11.0+cu128",
+    "native_renderer": "Renderer.OFFLINERT",
+    "offscreen_dlss": {
+      "ray_reconstruction": true,
+      "render_size": [
+        557,
+        696
+      ],
+      "output_size": [
+        960,
+        1200
+      ]
+    }
+  },
+  "image_sha256": "bfae34cf3b12e15064c8cd59b6eb76a5a61956f1b5bd2350ce061285a13a8ebd",
+  "embodichain_base_commit": "cbf1e3041787837cd07b03647f49ae6df33e6f31"
+}
