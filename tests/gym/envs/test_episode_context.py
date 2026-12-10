@@ -293,14 +293,22 @@ def test_validated_ids_scope_reuses_rows_and_detects_mutation(
                 assert ctx._rows(scoped) == (95, 12, 4099, 0)
             assert ctx._rows(scoped) == (95, 12, 4099, 0)
 
-            # In-place mutation of a normal tensor must invalidate the scoped hit.
-            if not inference:
-                scoped[0] = -1
-                with pytest.raises(ValueError, match="unique valid rows"):
-                    ctx._ids(scoped)
-                scoped[0] = 12  # duplicate
-                with pytest.raises(ValueError, match="unique valid rows"):
-                    ctx._ids_and_rows(scoped)
+            # A reset hook may reorder its selection before publishing row-local checks.
+            scoped.copy_(scoped.sort().values)
+            with ctx.check("events/validate", scoped) as finish:
+                scoped[0] = 18
+                finish(accepted=[True, False, False, False])
+            assert ctx.filter_recordable([0, 12, 95, 4099]).tolist() == [0]
+            ctx._begin_episode([18])
+            ctx._finish_initialization([18])
+            assert ctx.filter_recordable([18]).tolist() == [18]
+
+            scoped[0] = -1
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids(scoped)
+            scoped[0] = 12  # duplicate
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids_and_rows(scoped)
         assert ctx._scoped_ids == []
 
         # Empty selection and None selection work without errors.

@@ -1335,6 +1335,11 @@ class EmbodiedEnv(BaseEnv):
                 f"got {rollout_buffer.shape[0]} rows for {self.num_envs} envs."
             )
 
+        if not BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+            raise ValueError(
+                "cfg.record_episode_outcomes=False cannot be combined with a rollout buffer."
+            )
+
         self.rollout_buffer = rollout_buffer
         self._rollout_buffer_mode = self._infer_rollout_buffer_mode(rollout_buffer)
         self._rollout_action_semantics = (

@@ -1632,6 +1632,7 @@ def test_fused_contact_history_and_times_matches_pytorch_bit_exact() -> None:
         assert cache["contact"][1] is None and prev_cmd is not None
 
 
+@pytest.mark.no_sim
 def test_push_interval_countdown_matches_naive_and_invalidates_on_external_write():
     def make_env():
         env = object.__new__(RoughVelocityEnv)

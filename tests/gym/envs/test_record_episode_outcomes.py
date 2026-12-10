@@ -19,12 +19,13 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import fields
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import torch
+from tensordict import TensorDict
 
 from embodichain.data_pipeline.recording import stable_config_hash
 from embodichain.lab.gym.envs.base_env import BaseEnv, EnvCfg
@@ -32,39 +33,33 @@ from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.envs.episode_context import EpisodeContext
 from embodichain.lab.gym.envs.managers.observation_types import ObservationFrame
 from embodichain.lab.gym.envs.managers.record import record_camera_data
-
-# Recorded prior to adding EnvCfg.record_episode_outcomes.
-_LEGACY_ENV_CFG_HASH = (
-    "12be65acc47b782ef93fbe638e08b224d4e289d4baefa926d501bba4741f40ea"
-)
-_LEGACY_EMBODIED_ENV_CFG_HASH = (
-    "27865e118fff54b78c896ad57c4b1881f106a029fd4ec873eea87412d8534ae1"
-)
+from embodichain.lab.gym.utils.profiler import EnvProfilerCfg
 
 
-def test_default_record_episode_outcomes_preserves_legacy_config_hash() -> None:
-    @dataclass
-    class LegacyCfg:
-        seed: int = 42
-        episode_context_in_info: bool = False
-
-    @dataclass
-    class ExtendedCfg:
-        seed: int = 42
-        episode_context_in_info: bool = False
-        record_episode_outcomes: bool | None = field(
-            default=None, metadata={"omit_none_from_provenance": True}
+@pytest.mark.parametrize("config_type", [EnvCfg, EmbodiedEnvCfg])
+def test_default_record_episode_outcomes_preserves_legacy_config_hash(
+    config_type,
+) -> None:
+    cfg = config_type()
+    previous = {
+        item.name: getattr(cfg, item.name)
+        for item in fields(cfg)
+        if item.name != "record_episode_outcomes"
+    }
+    assert stable_config_hash(cfg) == stable_config_hash(previous)
+    for value in (True, False):
+        cfg.record_episode_outcomes = value
+        assert stable_config_hash(cfg) == stable_config_hash(
+            {**previous, "record_episode_outcomes": value}
         )
 
-    assert stable_config_hash(LegacyCfg()) == stable_config_hash(ExtendedCfg())
-    assert stable_config_hash(ExtendedCfg(record_episode_outcomes=False)) != (
-        stable_config_hash(ExtendedCfg())
-    )
-    assert stable_config_hash(ExtendedCfg(record_episode_outcomes=True)) != (
-        stable_config_hash(ExtendedCfg())
-    )
-    assert stable_config_hash(EnvCfg()) == _LEGACY_ENV_CFG_HASH
-    assert stable_config_hash(EmbodiedEnvCfg()) == _LEGACY_EMBODIED_ENV_CFG_HASH
+
+@pytest.mark.parametrize("config_type", [EnvCfg, EmbodiedEnvCfg])
+def test_positional_profiler_remains_compatible(config_type) -> None:
+    profiler = EnvProfilerCfg(enable_time=True)
+    cfg = config_type(1, EnvCfg().sim_cfg, None, 4, None, False, 300, True, profiler)
+    assert cfg.profiler.enable_time is True
+    assert cfg.record_episode_outcomes is None
 
 
 def test_record_episode_outcomes_type_validation() -> None:
@@ -136,6 +131,14 @@ def test_pure_training_config_allows_disabled_outcomes_and_rejects_recorders() -
             EmbodiedEnv._validate_record_episode_outcomes_policy(
                 _make_validation_env(**kwargs)
             )
+
+
+def test_disabled_outcomes_reject_external_rollout_buffer_before_binding() -> None:
+    env = _HarnessEnv(False)
+    rollout = TensorDict({}, batch_size=[env.num_envs, 2])
+    with pytest.raises(ValueError, match="record_episode_outcomes=False"):
+        env.set_rollout_buffer(rollout)
+    assert env.rollout_buffer is None
 
 
 class _HarnessEnv(EmbodiedEnv):

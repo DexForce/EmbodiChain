@@ -199,6 +199,40 @@ def test_cuda_heading_commands_match_torch_on_current_stream(yaw_limits) -> None
         )
 
 
+@pytest.mark.no_sim
+def test_reset_write_follows_current_policy_joint_order() -> None:
+    from types import SimpleNamespace
+
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    env = object.__new__(EmbodiChainVelocityEnv)
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    positions = torch.zeros(1, 3)
+
+    def set_state(*, joint_ids, qpos, **kwargs):
+        positions[:, joint_ids] = qpos
+
+    env.robot = SimpleNamespace(joint_names=["a", "b", "c"], set_state=set_state)
+    env.velocity_task_config = SimpleNamespace(joint_names=["b", "a"])
+    rows = torch.tensor([0])
+    pose = torch.zeros(1, 7)
+    values = torch.tensor([[10.0, 20.0]])
+
+    with torch.inference_mode():
+        env._initialize_policy_joint_ids()
+        assert env._policy_joint_ids_for_write() == (1, 0)
+        env.policy_joint_ids.copy_(torch.tensor([2, 1]))
+        env._write_episode_initial_state(rows, pose, values)
+        torch.testing.assert_close(positions, torch.tensor([[0.0, 20.0, 10.0]]))
+
+        positions.zero_()
+        env.policy_joint_ids = torch.tensor([0, 2])
+        env._write_episode_initial_state(rows, pose, values)
+        torch.testing.assert_close(positions, torch.tensor([[10.0, 0.0, 20.0]]))
+
+
 def test_locomotion_state_binds_new_action_term_buffers() -> None:
     """Velocity state reads current, previous, and encoder-bias buffers."""
     from types import SimpleNamespace

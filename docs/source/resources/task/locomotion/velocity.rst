@@ -132,6 +132,13 @@ Evaluation over 64 episodes recorded average length 45.25, average reward
 Batched Simulation Updates
 --------------------------
 
+By default, the environment returns structured episode outcomes. An external
+learner that consumes terminal observation tensors and manages its own rollout
+buffer can set ``env.record_episode_outcomes: false`` to skip generating these
+reports. Terminal observations, masks, and environment IDs remain available.
+Keep the default for the native PPO collector, which attaches a shared rollout
+buffer, and for dataset, trajectory, camera, and Task Program recording.
+
 RL rollouts allocate demonstration action histories when recording starts.
 Demonstration metadata requests still produce an owned episode snapshot.
 For spawn-bound Newton articulations, ``set_mass``, ``set_inertia``, and

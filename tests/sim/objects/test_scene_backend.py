@@ -1638,3 +1638,18 @@ def test_scene_articulation_full_permutation_apply_skips_fetch_and_preserves_inf
     torch.testing.assert_close(
         batch.target_position, torch.tensor([[2.0, 99.0, 1.0], [5.0, 88.0, 4.0]])
     )
+
+
+def test_scene_articulation_accepts_gradient_bearing_joint_commands():
+    batch = _ArticulationBatch()
+    view = SceneArticulationView(
+        SimpleNamespace(backend="newton"), batch, torch.device("cpu")
+    )
+    values = torch.arange(6.0).reshape(2, 3).requires_grad_()
+    expected = torch.tensor([[1.0, 2.0, 0.0], [4.0, 5.0, 3.0]])
+
+    view.apply_qf(values, None, (2, 0, 1))
+    torch.testing.assert_close(batch.force, expected)
+    view.apply_qf(values[:, :1], None, torch.tensor([0]))
+    view.apply_qf(values.detach() + 10.0, None, (2, 0, 1))
+    torch.testing.assert_close(batch.force, expected + 10.0)

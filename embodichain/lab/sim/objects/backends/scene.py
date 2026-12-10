@@ -1023,7 +1023,14 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
                             f"Expected {name} shape {expected}, got {tuple(value.shape)}."
                         )
                 for name, value in tuple(fields.items()):
+                    converted = value.to(self.device, torch.float32)
                     scratch = self._joint_apply_scratch.get(name)
+                    if torch.is_grad_enabled() and (
+                        converted.requires_grad
+                        or (scratch is not None and scratch.requires_grad)
+                    ):
+                        fields[name] = converted.index_select(1, inv_perm)
+                        continue
                     if scratch is None:
                         with torch.inference_mode(False):
                             scratch = torch.empty(
@@ -1032,12 +1039,7 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
                                 device=self.device,
                             )
                         self._joint_apply_scratch[name] = scratch
-                    torch.index_select(
-                        value.to(self.device, torch.float32),
-                        1,
-                        inv_perm,
-                        out=scratch,
-                    )
+                    torch.index_select(converted, 1, inv_perm, out=scratch)
                     fields[name] = scratch
                 columns = None
         if (

@@ -133,6 +133,7 @@ class EnvCfg:
 
     record_episode_outcomes: bool | None = field(
         default=None,
+        kw_only=True,
         metadata={"omit_none_from_provenance": True},
     )
     """Emit structured episode-outcome reports on step and reset boundaries.

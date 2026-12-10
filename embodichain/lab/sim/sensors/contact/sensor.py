@@ -238,6 +238,7 @@ class ContactSensor(BaseSensor):
         if self._sample_ready_stream is not None:
             self._sample_ready_stream.synchronize()
         self._sample_ready_stream = None
+        self._reduce_cmd_cache = None
         self._sample_graph = None
         self._sample_graph_key = None
         self._sample_stream = None
