@@ -33,7 +33,7 @@ from embodichain.utils.math import (
 )
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
-    approach_ranked_costs,
+    tcp_approach_alignment,
     external_label_direction,
     grasp_commands,
     offset_pose,
@@ -441,7 +441,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         object_part: str,
         sample_key: str,
     ) -> AffordanceSample:
-        """Resolve an explicit grasp or rank sampled TCPs by their final approach axes."""
+        """Resolve an explicit grasp or select the lowest-cost eligible grasp."""
         if goal.grasp_xpos is not None:
             grasp_xpos = resolve_pose_target(
                 resolve_pose_goal(goal.grasp_xpos, context, name="grasp_xpos"),
@@ -525,13 +525,14 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         final_poses = self._apply_upright_grasp_pre_rotation(
             candidates.poses, rotation_axis, upright_mask
         )
-        costs = approach_ranked_costs(
-            final_poses,
-            approach_direction,
-            candidates.costs,
-            min_cosine=math.cos(max_angle),
+        valid = (
+            candidates.valid
+            & torch.isfinite(candidates.costs)
+            & (
+                tcp_approach_alignment(final_poses, approach_direction)
+                >= math.cos(max_angle)
+            )
         )
-        valid = candidates.valid & torch.isfinite(costs)
         for env_index in range(len(object_pose)):
             if rotation_angle[env_index] <= 1.0e-6 or not valid[env_index].any():
                 continue
@@ -551,7 +552,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         return affordance.sample_candidates(
             AffordancePoseCandidates(
                 poses=candidates.poses,
-                costs=costs,
+                costs=candidates.costs,
                 valid=valid,
             ),
             sampling=context.affordance_sampling,

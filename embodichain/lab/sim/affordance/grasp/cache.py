@@ -443,7 +443,7 @@ def _rank_labels(
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
-    """Rank eligible labels by final TCP +Z alignment, then by contact-frame cost."""
+    """Filter by final TCP +Z and rank eligible labels by contact-frame cost."""
     contact = tcp @ torch.linalg.inv(
         tcp.new_tensor(geometry.provenance["grasp_from_tcp"])
     )
@@ -518,11 +518,7 @@ def _rank_labels(
         ids = torch.where(valid)[0]
         if len(ids):
             costs = _grasp_costs(world[ids], centers[ids], approach, center, weights)
-            by_cost = costs.argsort(stable=True)
-            by_alignment = alignment[label_ids[ids[by_cost]]].argsort(
-                descending=True, stable=True
-            )
-            ids = ids[by_cost[by_alignment]]
+            ids = ids[costs.argsort(stable=True)]
         orders.append(label_ids[ids])
     return torch.nn.utils.rnn.pad_sequence(orders, batch_first=True, padding_value=-1)
 
@@ -1102,9 +1098,9 @@ class ValidatedGraspCache:
 
         The host must prepare labels for the effective hand, mesh and sampling
         configuration before planning. For each live placement only TCPs within
-        ``tcp_tolerance_deg`` (default 30 degrees) of the requested approach enter
-        contact-frame filtering. Eligible labels are ordered by increasing TCP
-        angle, then contact-frame cost and file order. A padding index of -1
+        ``tcp_tolerance_deg`` (default 20 degrees) of the requested approach enter
+        contact-frame filtering. Eligible labels are ordered by contact-frame cost,
+        with file order breaking ties. A padding index of -1
         marks the end of a scene's eligible candidates.
         """
         labels, key, algorithm = self._lookup(

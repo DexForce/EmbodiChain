@@ -51,16 +51,16 @@ their native URDF names.
 Changing a finger gain, effort limit or pad friction selects a new cache entry.
 PickUp, AxisAlign, HandOver, Slide, OpenDoor and CoordinatedPickment first
 filter the final calibrated TCP +Z against the requested direction in the
-current scene. The default cone has a 30° half-angle. Surviving labels pass
+current scene. The default cone has a 20° half-angle. Surviving labels pass
 through the contact-frame closing-axis filter and the configured region,
-support-clearance and gripper checks. Before waypoint IK, rank eligible grasps
-by the smallest angle between final TCP +Z and the requested direction for
-that row and hand. Equal alignments retain geometric cost order, then label
-order. Geometric generators use their existing candidate cost to break ties.
+support-clearance and gripper checks. Before waypoint IK, eligible labels are
+ranked by contact-frame geometric cost with label order breaking ties. External
+providers retain their order, and geometric generators retain their candidate costs.
 For each selected grasp the pre-grasp position is the grasp position minus the
 pre-grasp distance along that TCP's own +Z. HandOver and coordinated grasps
-retain their per-arm regions. HandOver can configure source and receiving TCP angle limits
-independently in degrees. During vertical pickup, the source
+retain their per-arm regions. HandOver end grasps exclude the central 20%
+of the mesh span along the partition axis. HandOver can configure source and
+receiving TCP angle limits independently in degrees. During vertical pickup, the source
 approach uses the farther arm root when the TCP projects within the pre-grasp
 distance of the object in XY. This preserves a source-side approach after a
 drop beneath the gripper. The live angle limits reuse the same physical labels.
@@ -80,7 +80,7 @@ side marked -1. Legacy pose-only labels supply singletons.
 Branch selection and preferred-pose matching operate on groups that pass
 waypoint IK. By default, paired queries prefer groups with a reachable,
 physically tested side within 90 degrees of twist about TCP Z from the arm's
-starting frame. Approach order is preserved within this set. If every such
+starting frame. Grasp quality order is preserved within this set. If every such
 side is unavailable, the first reachable farther side is used. Within a group
 the default picks the side closest in rotation. PickUp and each HandOver role
 can independently select the side by joint travel while preserving group quality order. PickUp and the

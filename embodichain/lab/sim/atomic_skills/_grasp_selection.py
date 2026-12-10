@@ -320,23 +320,19 @@ _LABEL_CHUNK_SIZE = 50
 def external_label_direction(
     provider: Callable, direction: torch.Tensor
 ) -> torch.Tensor | None:
-    """Supply the live direction for ranking labels from external providers."""
+    """Supply the live direction for filtering labels from external providers."""
     source = provider.func if isinstance(provider, partial) else provider
     return None if isinstance(source, ValidatedGraspCache) else direction
 
 
-def rank_external_grasp_labels(
+def _filter_external_grasp_labels(
     local: torch.Tensor,
     order: torch.Tensor,
     object_pose: torch.Tensor,
     approach_direction: torch.Tensor,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
-    """Rank eligible groups across the full provider pool before bounded IK.
-
-    Each original/half-turn pair shares a TCP +Z axis. Keep both side slots
-    intact and preserve provider order for groups with the same alignment.
-    """
+    """Mask out-of-cone labels in the provider's original groups before bounded IK."""
     if not len(local) or not order.numel():
         return order
     groups = order.unsqueeze(-1) if order.ndim == 2 else order
@@ -349,12 +345,14 @@ def rank_external_grasp_labels(
         "bgsi,bi->bgs", tcp_z[groups.clamp_min(0)], local_direction
     )
     valid = (groups >= 0) & (alignment >= _tcp_approach_min_cosine(tcp_tolerance_deg))
-    best = alignment.masked_fill(~valid, -torch.inf).amax(-1)
-    by_alignment = best.argsort(dim=1, descending=True, stable=True)
-    ranked = groups.masked_fill(~valid, -1).gather(
-        1, by_alignment.unsqueeze(-1).expand_as(groups)
+    # Compact surviving groups before bounded IK, preserving provider and side order.
+    order_by_validity = (
+        valid.any(dim=-1).int().argsort(dim=1, descending=True, stable=True)
     )
-    return ranked.squeeze(-1) if order.ndim == 2 else ranked
+    filtered = groups.masked_fill(~valid, -1).gather(
+        1, order_by_validity.unsqueeze(-1).expand_as(groups)
+    )
+    return filtered.squeeze(-1) if order.ndim == 2 else filtered
 
 
 def _reachable_label_groups(
@@ -405,7 +403,7 @@ def _reachable_label_groups(
         if isinstance(result, tuple):
             result, travel = result
         ok = (block >= 0) & result.reshape_as(block)
-        # Keep the provider's approach order within each tier. A far-only group
+        # Keep the provider's grasp order within each tier. A far-only group
         # stays available if all nearer orientations fail validation or IK.
         end = offset + chunk
         near_ok = (near[:, offset:end] & ok).any(-1)
@@ -453,42 +451,6 @@ def tcp_approach_alignment(
     if direction.ndim == 2:
         direction = direction.reshape(direction.shape[0], *([1] * (tcp_z.ndim - 2)), 3)
     return (tcp_z * direction).sum(dim=-1)
-
-
-def approach_ranked_costs(
-    poses: torch.Tensor,
-    direction: torch.Tensor,
-    costs: torch.Tensor,
-    *,
-    min_cosine: float | None = None,
-) -> torch.Tensor:
-    """Rank along the last candidate axis by TCP alignment, then the original cost."""
-    _, ranks = rank_approach_candidates(
-        tcp_approach_alignment(poses, direction), costs, min_cosine=min_cosine
-    )
-    return ranks
-
-
-def rank_approach_candidates(
-    alignment: torch.Tensor,
-    costs: torch.Tensor,
-    *,
-    min_cosine: float | None,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return ordered candidate IDs and their inverse ranks for sampling."""
-    valid = torch.isfinite(costs) & torch.isfinite(alignment)
-    if min_cosine is not None:
-        valid &= alignment >= min_cosine
-    alignment = alignment.masked_fill(~valid, -torch.inf)
-    by_cost = costs.argsort(dim=-1, stable=True)
-    by_angle = alignment.gather(-1, by_cost).argsort(
-        dim=-1, descending=True, stable=True
-    )
-    order = by_cost.gather(-1, by_angle)
-    ranks = torch.empty_like(costs)
-    positions = torch.arange(costs.shape[-1], device=costs.device, dtype=costs.dtype)
-    ranks.scatter_(-1, order, positions.expand_as(costs))
-    return order, ranks.masked_fill(~valid, torch.inf)
 
 
 def motion_ranked_costs(
@@ -757,7 +719,7 @@ def select_ranked_grasp(
     ranked group gives the original and half-turn label IDs, with -1 for a
     missing side. Each group counts as one affordance branch. ``reference_pose``
     supplies the current world TCP. By default, groups with a reachable side
-    within 90 degrees of local-Z twist come first in approach order. A group
+    within 90 degrees of local-Z twist come first in provider order. A group
     with only a farther reachable side remains a fallback. Within an angular
     tie, optional ``tie_break_cost`` compares joint travel. An explicit
     ``side_motion_cost`` chooses between reachable
@@ -765,8 +727,7 @@ def select_ranked_grasp(
     remaining tie preserves the original side.
 
     For external label providers, ``approach_direction`` first filters the whole
-    pool by final TCP +Z in the live object pose and orders eligible groups
-    from smallest angle to largest, keeping provider order for equal angles.
+    pool by final TCP +Z in the live object pose, preserving provider order.
 
     ``motion_cost`` overrides the angular preference and ranks the first
     ``motion_candidates`` reachable groups against one another by joint travel.
@@ -788,7 +749,7 @@ def select_ranked_grasp(
     elif not paired or order.size(-1) != 2:
         raise ValueError("Grasp label order must have shape (B,N) or (B,N,2).")
     if approach_direction is not None:
-        order = rank_external_grasp_labels(
+        order = _filter_external_grasp_labels(
             local, order, object_pose, approach_direction, tcp_tolerance_deg
         )
     if paired and not (order >= 0).all(-1).any():
@@ -1013,7 +974,7 @@ def sample_link_grasp(
     *,
     reference_pose: Callable[[], torch.Tensor],
 ) -> AffordanceSample:
-    """Select a handle TCP on the live link, preferring the requested approach."""
+    """Select a handle grasp on the live link using its provider's eligible candidates."""
     labels = validated_label_provider(generator, hand_commands, group_variants=True)
     if labels is not None:
         pool = labels(
@@ -1036,11 +997,7 @@ def sample_link_grasp(
         )
     candidates = affordance.get_grasp_candidates(generator, link_pose, direction)
     return affordance.sample_candidates(
-        AffordancePoseCandidates(
-            poses=candidates.poses,
-            costs=approach_ranked_costs(candidates.poses, direction, candidates.costs),
-            valid=candidates.valid,
-        ),
+        candidates,
         sampling=context.affordance_sampling,
         env_ids=context.env_ids,
         key=key,

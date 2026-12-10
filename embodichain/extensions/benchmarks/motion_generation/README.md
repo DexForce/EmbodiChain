@@ -679,7 +679,7 @@ artifacts, and replay identical selected cases for every method:
 - For **Pour and AxisAlign**, `grasp_filter_before_ranking` sets the sampler's
   approach-alignment bound and applies the configured angle to the final TCP
   +Z before live label ranking and truncation.
-  When omitted, live ranking uses the wider of 30° and the configured bound,
+  When omitted, live ranking uses the wider of 20° and the configured bound,
   then IK screening applies the configured bound to the retained poses. Public
   `AntipodalGraspPoseGeneratorCfg.approach_alignment_angle` uses radians and is
   distinct from ray/approach-variant proposal cones. Filtering can change retained

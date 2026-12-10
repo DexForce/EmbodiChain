@@ -157,8 +157,8 @@ from measured resting poses, including a different pose in each arena. Atomic sk
 drives, contact settings, physics backend and resolved open/grasp commands. Rows
 with different commands use their own labels. Planning first filters the final TCP
 +Z axes against the live approach direction, then checks the calibrated closing
-axes. Batched IK receives the eligible grasps in order of increasing TCP approach
-angle, with geometric cost breaking ties.
+axes. The default final-TCP cone has a 20° half-angle. Eligible labels are ranked
+by contact-frame geometric cost before waypoint IK.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements and
 world-space approaches, then saves validated object-relative TCP poses under

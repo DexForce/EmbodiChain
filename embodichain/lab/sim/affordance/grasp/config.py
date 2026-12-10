@@ -28,7 +28,7 @@ __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
 VALIDATION_REVISION = 6
-DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 30.0
+DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
 
 
 def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:

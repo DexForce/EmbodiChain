@@ -36,7 +36,6 @@ from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
 from embodichain.toolkits.graspkit.pose_generator import GraspPoseGenerator
 
 from ._grasp_selection import (
-    external_label_direction,
     grasp_commands,
     pickup_adjustment,
     reachable_path,
@@ -210,11 +209,6 @@ def _pick_refinement_anchor(
             kind="stable",
         )
     )
-    if origin == "affordance_mesh" and (
-        labels is None or external_label_direction(labels, direction) is not None
-    ):
-        # Keep the source correction or provider rank as the equal-angle tie break.
-        order = order[np.argsort(-alignment[order], kind="stable")]
     indices = order[valid[order]][: cfg.max_candidates]
     arm = request.binding.endpoint("primary", "motion").require_target(
         JointPositionTarget

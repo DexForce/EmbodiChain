@@ -1656,7 +1656,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 its finite candidates and costs. Mutually exclusive with rank.
             filter_alignment_before_ranking: Apply the configured angle during
                 sampling and live label ranking. Otherwise, the live pool uses
-                the wider of 30 degrees and the configured angle, and IK
+                the wider of 20 degrees and the configured angle, and IK
                 screening applies the configured angle after truncation.
             env_ids: Robot environments matching the input rows, or all
                 environments when omitted. A single-row screen in a batched

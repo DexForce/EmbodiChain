@@ -37,7 +37,6 @@ from embodichain.lab.sim.affordance.sampling import (
 )
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     alternate_grasp_sample,
-    approach_ranked_costs,
     external_label_direction,
     validated_alternate_rows,
     grasp_commands,
@@ -728,7 +727,6 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                             self._select_reachable_arm_grasp(
                                 dual_results,
                                 role=role,
-                                approach_direction=candidate_approach,
                                 object_poses=object_poses,
                                 object_target_poses=object_target_poses,
                                 start_qpos=seed,
@@ -972,7 +970,6 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         dual_results: list[dict[str, dict[str, object]] | None],
         *,
         role: str,
-        approach_direction: torch.Tensor,
         object_poses: torch.Tensor,
         object_target_poses: torch.Tensor,
         start_qpos: torch.Tensor,
@@ -981,7 +978,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         env_ids: torch.Tensor,
         log_failure: bool = True,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Select the most approach-aligned candidate with a reachable transport route."""
+        """Select the lowest-cost grasp with a reachable transport route."""
         live_eef_pose = self.robot.compute_fk(
             qpos=start_qpos,
             name=control_part,
@@ -1001,7 +998,6 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         candidates, costs, sampled = self._ranked_arm_grasp_candidates(
             dual_results,
             role=role,
-            approach_direction=approach_direction,
             live_eef_pose=live_eef_pose,
         )
         candidate_count = candidates.shape[1]
@@ -1126,10 +1122,9 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         dual_results: list[dict[str, dict[str, object]] | None],
         *,
         role: str,
-        approach_direction: torch.Tensor,
         live_eef_pose: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Pad candidates by TCP approach alignment, breaking ties by grasp and wrist cost."""
+        """Pad candidates in grasp and wrist cost order."""
         if role not in {"left", "right"}:
             raise ValueError("Coordinated grasp role must be 'left' or 'right'.")
         if live_eef_pose.shape != (len(dual_results), 4, 4):
@@ -1181,9 +1176,6 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     )
                     candidate_costs = (
                         candidate_costs[finite] + wrist_rotation_cost / math.pi
-                    )
-                    candidate_costs = approach_ranked_costs(
-                        poses, approach_direction, candidate_costs
                     )
                     order = candidate_costs.argsort(stable=True)[
                         : self._MAX_REACHABILITY_CANDIDATES

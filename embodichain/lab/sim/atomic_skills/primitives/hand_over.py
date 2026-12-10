@@ -35,7 +35,7 @@ from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     alternate_grasp_sample,
-    approach_ranked_costs,
+    tcp_approach_alignment,
     external_label_direction,
     grasp_commands,
     plan_grasp_motion,
@@ -129,12 +129,12 @@ class HandOverOptions(SkillOptions):
     pickup_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum source TCP +Z deviation from the requested approach in degrees (default 30)."""
+    """Maximum source TCP +Z deviation from the requested approach in degrees (default 20)."""
 
     receive_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum receiving TCP +Z deviation from the requested approach in degrees (default 30)."""
+    """Maximum receiving TCP +Z deviation from the requested approach in degrees (default 20)."""
 
     lift_height: float = 0.10
     """World-Z distance used to lift the object after the first grasp."""
@@ -2250,6 +2250,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         obj_longest_axis: torch.Tensor | None,
         is_positive_part: torch.Tensor,
         center_axis: torch.Tensor | None = None,
+        middle_gap: float = 0.20,
         arm: JointPositionTarget,
         start_eef: torch.Tensor,
         pre_grasp_distance: float,
@@ -2264,6 +2265,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
     ) -> AffordanceSample:
         """Sample one grasp after applying the requested object-region filter.
 
+        End regions exclude the central ``middle_gap`` fraction of the partition-axis span.
         With ``least_motion`` the validated grasps are ranked by the arm's joint travel to the
         pre-grasp and grasp (see ``HandOverOptions.receive_prefer_least_joint_motion``).
         """
@@ -2310,6 +2312,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 axis=center_axis if center_axis is not None else obj_longest_axis,
                 positive=is_positive_part,
                 middle_only=center_axis is not None,
+                middle_gap=middle_gap,
                 tcp_tolerance_deg=tcp_tolerance_deg,
                 on_support=on_support,
                 pose_adjustment=handover_adjustment(retract),
@@ -2390,44 +2393,47 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             obj_longest_axis=obj_longest_axis,
             is_positive_part=is_positive_part,
         )
-        if center_axis is not None:
-            candidates = self._center_grasp_candidates(
+        region_axis = center_axis if center_axis is not None else obj_longest_axis
+        if region_axis is not None:
+            candidates = self._region_grasp_candidates(
                 affordance,
                 object_pose,
-                center_axis,
+                region_axis,
                 candidates,
+                positive=is_positive_part,
+                middle_only=center_axis is not None,
+                middle_gap=middle_gap,
             )
-        costs = approach_ranked_costs(
-            candidates.poses,
-            approach_direction,
-            candidates.costs,
-            min_cosine=math.cos(math.radians(tcp_tolerance_deg)),
-        )
+        aligned = tcp_approach_alignment(
+            candidates.poses, approach_direction
+        ) >= math.cos(math.radians(tcp_tolerance_deg))
         return affordance.sample_candidates(
-            replace(
-                candidates, costs=costs, valid=candidates.valid & torch.isfinite(costs)
-            ),
+            replace(candidates, valid=candidates.valid & aligned),
             sampling=context.affordance_sampling,
             env_ids=context.env_ids,
             key=sample_key,
             reference_poses=object_pose,
         )
 
-    def _center_grasp_candidates(
+    def _region_grasp_candidates(
         self,
         affordance: AntipodalAffordance,
         object_pose: torch.Tensor,
-        center_axis: torch.Tensor,
+        region_axis: torch.Tensor,
         candidates: AffordancePoseCandidates,
+        *,
+        positive: torch.Tensor,
+        middle_only: bool,
+        middle_gap: float,
     ) -> AffordancePoseCandidates:
-        """Keep grasp centers in the middle third of the object's long axis."""
+        """Keep grasp centers in the requested end region or the middle third."""
         vertices = affordance.mesh_vertices
         if vertices is None:
-            raise ValueError("Center HandOver grasp selection requires mesh vertices.")
-        axis = center_axis.to(device=self.device, dtype=torch.float32)
+            raise ValueError("HandOver grasp selection requires mesh vertices.")
+        axis = region_axis.to(device=self.device, dtype=torch.float32)
         axis_norm = torch.linalg.vector_norm(axis, dim=1, keepdim=True)
         if not torch.isfinite(axis).all() or (axis_norm <= 1.0e-8).any():
-            raise ValueError("HandOver center_axis must be finite and non-zero.")
+            raise ValueError("HandOver region axis must be finite and non-zero.")
         axis = axis / axis_norm
         vertices = vertices.to(device=self.device, dtype=torch.float32)
         world_vertices = (
@@ -2435,22 +2441,19 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             + object_pose[:, None, :3, 3]
         )
         projections = torch.sum(world_vertices * axis[:, None], dim=2)
-        span = projections.max(dim=1).values - projections.min(dim=1).values
+        low, high = torch.aminmax(projections, dim=1, keepdim=True)
+        span = high - low
         if not torch.isfinite(span).all() or (span <= 1.0e-8).any():
-            raise ValueError("Center HandOver grasp selection requires finite extent.")
-        lower = projections.min(dim=1).values + span / 3.0
-        upper = projections.max(dim=1).values - span / 3.0
-        candidate_projections = torch.sum(
-            candidates.poses[:, :, :3, 3] * axis[:, None], dim=2
-        )
-        middle = (candidate_projections >= lower[:, None]) & (
-            candidate_projections <= upper[:, None]
-        )
-        return AffordancePoseCandidates(
-            poses=candidates.poses,
-            costs=candidates.costs,
-            valid=candidates.valid & middle,
-        )
+            raise ValueError("HandOver grasp selection requires finite extent.")
+        positions = torch.sum(candidates.poses[:, :, :3, 3] * axis[:, None], dim=2)
+        if middle_only:
+            inside = (positions >= low + span / 3) & (positions <= high - span / 3)
+        else:
+            offset = positions - (low + high) / 2
+            inside = (
+                torch.where(positive[:, None], offset, -offset) > span * middle_gap / 2
+            )
+        return replace(candidates, valid=candidates.valid & inside)
 
     @staticmethod
     def _source_rows(

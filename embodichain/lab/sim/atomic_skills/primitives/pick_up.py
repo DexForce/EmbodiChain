@@ -27,7 +27,6 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     select_ranked_grasp,
     plan_grasp_trajectory,
     pre_grasp_pose,
-    rank_approach_candidates,
     tcp_approach_alignment,
 )
 from embodichain.lab.sim.atomic_skills.continuation import PlanContinuationResult
@@ -236,7 +235,7 @@ class PickUpOptions(SkillOptions):
     approach_alignment_max_angle: float | None = math.radians(
         DEFAULT_TCP_APPROACH_TOLERANCE_DEG
     )
-    """Maximum sampled TCP +Z deviation in radians. Omission or None uses 30 degrees."""
+    """Maximum sampled TCP +Z deviation in radians. Omission or None uses 20 degrees."""
 
     downstream_object_target_poses: tuple[PoseGoalValue, ...] = ()
     """Future object poses that must be reachable with the selected grasp."""
@@ -1409,16 +1408,17 @@ class PickUp(
             obj_longest_axis=obj_longest_axis,
             is_positive_part=is_positive_part,
         )
-        poses, ik_success, costs, travel = self._select_feasible_grasp_variants(
+        poses, ik_success, travel = self._select_feasible_grasp_variants(
             candidates.poses,
             start_qpos,
             object_pose,
             manipulator,
             options,
             approach_direction,
-            candidate_costs=candidates.costs.masked_fill(~candidates.valid, torch.inf),
+            candidate_valid=candidates.valid,
         )
-        valid = candidates.valid & ik_success & torch.isfinite(costs)
+        costs = candidates.costs
+        valid = candidates.valid & ik_success
         if options.prefer_least_joint_motion and valid.any():
             # The screening's own IK solutions give the joint travel.
             costs = self._least_motion_costs(
@@ -1446,10 +1446,10 @@ class PickUp(
     ) -> torch.Tensor:
         """Order reachable candidates: the first ``limit`` by joint travel, then the rest.
 
-        The first ``limit`` reachable candidates in approach rank order are ranked by
-        their joint ``travel`` (approach rank breaks ties; a non-finite travel goes
+        The first ``limit`` reachable candidates in grasp cost order are ranked by
+        their joint ``travel`` (grasp cost breaks ties; a non-finite travel goes
         last among them). Every other reachable candidate stays available after them,
-        in approach rank order, as on the validated-label path, so other sampling
+        in grasp cost order, as on the validated-label path, so other sampling
         branches can still take it. Reachable candidates get their final position in
         this order as cost, so the order does not depend on the travel's scale.
         Unreachable candidates keep their cost.
@@ -1501,11 +1501,11 @@ class PickUp(
         options: PickUpOptions,
         approach_direction: torch.Tensor,
         *,
-        candidate_costs: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        candidate_valid: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Choose a TCP-roll variant with a feasible pickup and transport path.
 
-        Return the selected TCPs, feasibility, approach ranks and optional weighted
+        Return the selected TCPs, feasibility and optional weighted
         joint travel. Each result retains the input candidate IDs.
         """
         num_envs, n_pose = grasp_xpos.shape[:2]
@@ -1524,44 +1524,27 @@ class PickUp(
         )
         grasp_variants = torch.matmul(grasp_variants, grasp_frame_to_eef)
 
-        # Rank final, calibrated TCPs across both candidates and roll variants
-        # before submitting them to batch IK. Keep the input IDs for sampling.
-        if candidate_costs is None:
-            candidate_costs = grasp_variants.new_zeros((num_envs, n_pose))
-        flat = grasp_variants.flatten(1, 2)
-        alignment = tcp_approach_alignment(grasp_variants, approach_direction)
-        order, ranks = rank_approach_candidates(
-            alignment.flatten(1),
-            candidate_costs.repeat_interleave(2, dim=1),
-            min_cosine=math.cos(options.approach_alignment_max_angle),
-        )
-        rows = torch.arange(num_envs, device=self.device)[:, None]
-        ordered = flat[rows, order].reshape_as(grasp_variants)
+        eligible = tcp_approach_alignment(
+            grasp_variants, approach_direction
+        ) >= math.cos(options.approach_alignment_max_angle)
+        if candidate_valid is not None:
+            eligible &= candidate_valid[:, :, None]
         by_travel = (
             options.prefer_least_joint_motion and options.grasp_variant == "closest"
         )
         measure = options.prefer_least_joint_motion
         pickup_success = self._grasp_path_feasibility(
-            ordered,
+            grasp_variants,
             object_poses,
             start_qpos,
             manipulator,
             options,
-            torch.isfinite(ranks.gather(1, order)).reshape(num_envs, n_pose, 2),
+            eligible,
             return_travel=measure,
         )
         variant_travel = None
         if measure:
             pickup_success, variant_travel = pickup_success
-            variant_travel = (
-                torch.empty_like(variant_travel.flatten(1))
-                .scatter_(1, order, variant_travel.flatten(1))
-                .reshape(num_envs, n_pose, 2)
-            )
-        pickup_success = torch.empty_like(order, dtype=torch.bool).scatter_(
-            1, order, pickup_success.flatten(1)
-        )
-        pickup_success = pickup_success.reshape(num_envs, n_pose, 2)
 
         start_xpos = self.robot.compute_fk(
             qpos=start_qpos,
@@ -1574,7 +1557,6 @@ class PickUp(
             ),
         )
         start_quat = quat_from_matrix(start_xpos[:, :3, :3])
-        # Wrist distance breaks ties between equally aligned symmetric roll variants.
         selection_eef_variants = torch.matmul(
             selection_variants,
             grasp_frame_to_eef,
@@ -1594,12 +1576,7 @@ class PickUp(
             if by_travel:
                 preference = variant_travel.nan_to_num(nan=torch.inf)
             else:
-                best_cosine = alignment.masked_fill(~pickup_success, -torch.inf).amax(
-                    dim=2, keepdim=True
-                )
-                preference = rotation_error.masked_fill(
-                    alignment != best_cosine, torch.inf
-                )
+                preference = rotation_error
             best_variant_idx = preference.masked_fill(
                 ~pickup_success, torch.inf
             ).argmin(dim=2)
@@ -1618,9 +1595,6 @@ class PickUp(
         pose_idx = torch.arange(n_pose, device=self.device)[None, :]
         selected_grasp_xpos = grasp_variants[env_idx, pose_idx, best_variant_idx]
         ik_success = pickup_success[env_idx, pose_idx, best_variant_idx]
-        selected_rank = ranks.reshape(num_envs, n_pose, 2)[
-            env_idx, pose_idx, best_variant_idx
-        ]
         selected_travel = None
         if variant_travel is not None:
             selected_travel = torch.where(
@@ -1628,7 +1602,7 @@ class PickUp(
                 variant_travel[env_idx, pose_idx, best_variant_idx],
                 torch.inf,
             )
-        return selected_grasp_xpos, ik_success, selected_rank, selected_travel
+        return selected_grasp_xpos, ik_success, selected_travel
 
     def _fall_back_to_authored_grasp(
         self,
