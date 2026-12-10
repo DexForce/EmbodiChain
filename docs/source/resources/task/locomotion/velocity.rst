@@ -97,6 +97,10 @@ command ranges, rewards, and episode limits are owned by each task. Contact
 observations account for contacts after each physics substep. Actor and
 privileged critic observations are separate.
 
+G1 Rough draws observation noise from a dedicated generator. With the same
+seed and simulation state, collecting full or policy-only observations yields
+the same resampled commands and velocity pushes.
+
 G1 Rough Terrain with DexUni
 ----------------------------
 

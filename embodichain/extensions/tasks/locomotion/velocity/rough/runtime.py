@@ -901,6 +901,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
             state = replace(self.get_velocity_locomotion_state(), command=self.command)
             noise = {}
             if enable_corruption:
+                noise_generator = self.get_generator("locomotion.observation_noise")
                 for name, term in observation_terms(
                     self.velocity_task_config,
                     state,
@@ -911,7 +912,7 @@ class RoughVelocityEnv(EmbodiChainVelocityEnv):
                         noise[name] = torch.empty_like(term).uniform_(
                             spec["n_min"],
                             spec["n_max"],
-                            generator=self._locomotion_generator,
+                            generator=noise_generator,
                         )
             self._observation_cache = build_observation(
                 self.velocity_task_config,

@@ -88,21 +88,32 @@ def test_terminal_observation_owns_finished_rows(deferred: bool) -> None:
         torch.testing.assert_close(result[field], expected)
 
 
+def _rough_observation_env(num_envs: int) -> RoughVelocityEnv:
+    env = object.__new__(RoughVelocityEnv)
+    env._num_envs = num_envs
+    env.cfg = SimpleNamespace(seed=42, randomization=True, sim_steps_per_control=4)
+    env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    cfg = env.velocity_task_config = load_config("g1_rough")
+    env.command = torch.zeros(num_envs, 3)
+    env._reference_constants = None
+    env._locomotion_generator = torch.Generator().manual_seed(42)
+    state = RoughVelocityState(
+        **{field.name: torch.zeros(num_envs, 3) for field in fields(RoughVelocityState)}
+    )
+    state.joint_pos = state.joint_vel = state.action = torch.zeros(
+        num_envs, cfg.action_dim
+    )
+    state.height_scan = torch.zeros(num_envs, 187)
+    env.get_velocity_locomotion_state = lambda: state
+    return env
+
+
 @pytest.mark.no_sim
 @pytest.mark.parametrize("deferred", [False, True])
 @pytest.mark.parametrize("corruption", [False, True])
 def test_terminal_observation_uses_configured_noise(deferred, corruption):
-    env = object.__new__(RoughVelocityEnv)
-    cfg = env.velocity_task_config = load_config("g1_rough")
-    env.command = torch.zeros(4, 3)
-    env._reference_constants = None
-    env._locomotion_generator = torch.Generator().manual_seed(42)
-    state = RoughVelocityState(
-        **{field.name: torch.zeros(4, 3) for field in fields(RoughVelocityState)}
-    )
-    state.joint_pos = state.joint_vel = state.action = torch.zeros(4, cfg.action_dim)
-    state.height_scan = torch.zeros(4, 187)
-    env.get_velocity_locomotion_state = lambda: state
+    env = _rough_observation_env(4)
 
     def observe():
         env._observation_cache = None
@@ -112,18 +123,70 @@ def test_terminal_observation_uses_configured_noise(deferred, corruption):
         return {"policy": policy, "critic": critic}
 
     env.get_obs = observe
-    initial_rng = env._locomotion_generator.get_state()
+    noise_generator = env.get_generator("locomotion.observation_noise")
+    initial_rng = noise_generator.get_state()
     rows = torch.tensor([2, 0])
     expected = observe()["policy"][rows]
-    expected_rng = env._locomotion_generator.get_state()
+    expected_rng = noise_generator.get_state()
     assert torch.equal(initial_rng, expected_rng) != corruption
-    env._locomotion_generator.set_state(initial_rng)
+    noise_generator.set_state(initial_rng)
     env._reference_events_deferred = True
     env._reference_defer_observations = deferred
     result = env._terminal_observation({} if deferred else observe(), rows)
-    assert torch.equal(env._locomotion_generator.get_state(), expected_rng)
+    assert torch.equal(noise_generator.get_state(), expected_rng)
     for value in result.values():
         torch.testing.assert_close(value, expected, atol=0, rtol=0)
+
+
+@pytest.mark.no_sim
+def test_observation_mode_preserves_due_commands_and_pushes(monkeypatch):
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    def observe(env, **kwargs):
+        env._observation_cache = None
+        policy, _ = env.build_velocity_locomotion_observations(enable_corruption=True)
+        return {"policy": policy}
+
+    def parent_step(env, action, **kwargs):
+        return env.get_obs(), None, None, None, {}
+
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "step", parent_step)
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "get_obs", observe)
+    monkeypatch.setattr(RoughVelocityEnv, "_extend_obs", lambda env, obs: observe(env))
+
+    def run(policy_only):
+        env = _rough_observation_env(2)
+        env._reference_task_managers_only = True
+        env._state_cache = None
+        env._global_control_step = 0
+        env._command_steps_remaining = torch.ones(2, dtype=torch.long)
+        env._command_steps_until_check = 1
+        env._heading_target = torch.zeros(2)
+        env._gait_frequency = torch.zeros(2)
+        env._standing_env = torch.zeros(2, dtype=torch.bool)
+        env._heading_env = torch.zeros_like(env._standing_env)
+        env._forward_env = torch.zeros_like(env._standing_env)
+        env._push_remaining = torch.zeros(2)
+        pose = torch.zeros(2, 7)
+        pose[:, 6] = 1
+        env.robot = SimpleNamespace(
+            body_data=SimpleNamespace(root_pose=pose, root_vel=torch.zeros(2, 6)),
+            set_state=Mock(),
+        )
+        env.step(torch.zeros(2, 37), policy_observations_only=policy_only)
+        env.robot.set_state.assert_called_once()
+        assert (env._command_steps_remaining > 1).all()
+        return (
+            env.command,
+            env.robot.set_state.call_args.kwargs["root_velocity"],
+            env._command_steps_remaining,
+            env._push_remaining,
+        )
+
+    for full, policy_only in zip(run(False), run(True), strict=True):
+        torch.testing.assert_close(full, policy_only, rtol=0, atol=0)
 
 
 @pytest.mark.no_sim
@@ -1248,6 +1311,7 @@ def test_curriculum_checkpoint_restores_assignments_and_rejects_other_maps() -> 
 
 
 @pytest.mark.no_sim
+@pytest.mark.gpu
 def test_velocity_push_updates_only_selected_frame_vectors():
     if not torch.cuda.is_available():
         pytest.skip("CUDA is unavailable")
@@ -1537,6 +1601,7 @@ def test_contact_sampling_schedule_and_override(
 
 
 @pytest.mark.no_sim
+@pytest.mark.gpu
 def test_fused_contact_history_and_times_matches_pytorch_bit_exact() -> None:
     """CUDA fused contact history shift & timer update matches PyTorch bit-for-bit."""
     if not torch.cuda.is_available():
