@@ -68,8 +68,12 @@ def test_label_file_formats_and_completed_resume(
     compact = tmp_path / "compact.pt"
     main([*args, str(compact)])
     saved = torch.load(compact, weights_only=True)
-    assert saved.keys() == {"grasp_pose"}
-    torch.testing.assert_close(saved["grasp_pose"], local_tcp)
+    paired_tcp = torch.cat(
+        (local_tcp, local_tcp @ torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0])))
+    )
+    assert saved.keys() == {"grasp_pose", "variant_pairs"}
+    assert saved["variant_pairs"].tolist() == [[0, 1]]
+    torch.testing.assert_close(saved["grasp_pose"], paired_tcp)
     main([*args, str(compact), "--resume"])
     with pytest.raises(FileExistsError):
         main([*args, str(compact), "--resume", "--save-evidence"])
@@ -88,10 +92,10 @@ def test_label_file_formats_and_completed_resume(
     )
     for path in (evidence, api_output):
         full = torch.load(path, weights_only=True)
-        torch.testing.assert_close(full["grasp_pose"], local_tcp)
-        torch.testing.assert_close(full["open_length"], torch.tensor([0.03]))
+        torch.testing.assert_close(full["grasp_pose"], paired_tcp)
+        torch.testing.assert_close(full["open_length"], torch.tensor([0.03, 0.03]))
         torch.testing.assert_close(full["object_pose"], placement)
-        assert full["trials"]["success"].tolist() == [True]
+        assert full["trials"]["success"].tolist() == [True, True]
 
     # Both orientations must pass through the validator in final calibrated TCP
     # coordinates. Here only the half-turn survives, so it is a singleton on side 1.
@@ -125,7 +129,7 @@ def test_label_file_formats_and_completed_resume(
             checkpoints=tmp_path / f"paired-{full}",
             num_envs=1,
             save_evidence=full,
-            tcp_symmetry="z_roll_180",
+            tcp_symmetry="none" if full else "z_roll_180",
             candidate_transform=lambda poses: poses @ calibration,
         )
         validator.validate.reset_mock()
@@ -140,10 +144,8 @@ def test_label_file_formats_and_completed_resume(
         if full:
             assert saved["trials"]["success"].tolist() == [False, True]
         labels.label_grasps(**kwargs, resume=True)
-        with pytest.raises(
-            ValueError, match="Inputs or sampling configuration changed"
-        ):
-            labels.label_grasps(**(kwargs | {"tcp_symmetry": "none", "resume": True}))
+        labels.label_grasps(**(kwargs | {"tcp_symmetry": "none", "resume": True}))
+        assert validator.validate.call_count == 2
 
 
 def test_object_frame_nms_keeps_width_and_verification_placement(
@@ -184,6 +186,11 @@ def test_object_frame_nms_keeps_width_and_verification_placement(
     higher["success"][0] = True
     higher["failure_stage"][:] = torch.tensor([0, 1])
     higher["hold"][0] = torch.tensor([2.0, 1.0, 1.0])
+    lower, higher = labels._paired_trials(lower), labels._paired_trials(higher)
+    for group in (lower, higher):
+        group["success"][1::2] = False
+        group["failure_stage"][1::2] = 1
+        group["hold"][1::2] = torch.nan
     result = labels._labels(
         [(0, 0, lower, None), (1, 1, higher, None)],
         placements,
@@ -201,13 +208,13 @@ def test_object_frame_nms_keeps_width_and_verification_placement(
     torch.testing.assert_close(replay_placement, placements[1:])
     torch.testing.assert_close(result["approach_direction_world"], directions[1:])
     assert result["physics"] == "default"
-    assert result["representative_trial_index"].tolist() == [1]
+    assert result["representative_trial_index"].tolist() == [2]
     trials = result["trials"]
-    assert trials["label_index"].tolist() == [0, 0, -1]
-    assert trials["object_pose_index"].tolist() == [0, 1, 1]
-    assert trials["candidate_index"].tolist() == [0, 0, 1]
-    assert trials["hold"][:2, 0].tolist() == [6.0, 2.0]
-    assert trials["hold"][2].isnan().all()
+    assert trials["label_index"].tolist() == [0, -1, 0, -1, -1, -1]
+    assert trials["object_pose_index"].tolist() == [0, 0, 1, 1, 1, 1]
+    assert trials["candidate_index"].tolist() == [0, 0, 0, 0, 1, 1]
+    assert trials["hold"][:4:2, 0].tolist() == [6.0, 2.0]
+    assert trials["hold"][4].isnan().all()
     lower["success"][:] = False
     empty = labels._labels(
         [(0, 0, lower, None)],
@@ -247,7 +254,7 @@ def test_paired_nms_prefers_complete_sources_and_maps_successful_sides() -> None
         costs=torch.tensor([0.0, 3.0, 2.0, 4.0, 0.5, 0.6, 0.7]).repeat_interleave(2),
     )
     kept, labels_by_trial, pairs = labels._label_representatives(
-        trials, labels.GraspSamplingCfg(), paired=True
+        trials, labels.GraspSamplingCfg()
     )
     assert kept.tolist() == [8, 10, 4, 5, 6, 7]
     assert pairs.tolist() == [[0, -1], [1, -1], [2, 3], [4, 5]]
@@ -583,11 +590,13 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
         tmp_path / f"{paired_key}.pt",
     )
     second = cache.with_commands(torch.stack([part[1] for part in commands]))
-    legacy_key = second._label_job(*mesh, None, {"mirrored": False})[0]
-    mirror_key = second._label_job(*mesh, None, {"mirrored": True})[0]
+    second_key, urdf, signature, _ = second._label_job(*mesh, None, None)
+    legacy_signature = {
+        k: v for k, v in signature.items() if k not in {"tcp_symmetry", "group_nms"}
+    }
+    legacy_key = _cache_key(urdf, *mesh, legacy_signature)
     second.tcp_symmetry = "none"
-    assert second._label_job(*mesh, None, None)[0] == legacy_key
-    assert second._label_job(*mesh, None, {"mirrored": True})[0] == mirror_key
+    assert second._label_job(*mesh, None, None)[0] == second_key
     torch.save(
         dict(grasp_pose=poses[2:], open_length=torch.ones(1)),
         tmp_path / f"{legacy_key}.pt",
@@ -605,11 +614,27 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
     assert order.tolist() == [[[-1, 1], [2, -1]], [[3, -1], [-1, -1]]]
     assert key == f"{paired_key}+{legacy_key}"
 
+    # Use the identical file but never offer its mirrored-only eligible grasp.
+    cache.tcp_symmetry = "none"
+    with _external_grasp_label_files([tmp_path]):
+        for grouped in (False, True):
+            _, original, key = cache(
+                *mesh,
+                None,
+                tcp[None],
+                torch.tensor([0.0, 0.0, 1.0]),
+                group_variants=grouped,
+            )
+            assert key == paired_key
+            assert original.tolist() == [[2]]
+
     # Direct callers on the base revision included explicit False (and all
     # remaining TCP calibration fields) verbatim in their filename.
     adjustment = {"retract": 0.015, "mirrored": False}
     canonical, urdf, signature, _ = second._label_job(*mesh, None, adjustment)
-    old_key = _cache_key(urdf, *mesh, signature | {"pose_adjustment": adjustment})
+    old_key = _cache_key(
+        urdf, *mesh, legacy_signature | {"pose_adjustment": adjustment}
+    )
     assert old_key != canonical
     torch.save(
         dict(grasp_pose=poses[2:], open_length=torch.ones(1)),

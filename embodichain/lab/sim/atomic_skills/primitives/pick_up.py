@@ -287,7 +287,8 @@ class PickUpOptions(SkillOptions):
     joint travel of their pre-grasp and grasp IK solutions (sum of ``|dq| * w`` from the
     current arm configuration, or from the clearance waypoint after ``initial_lift_height``,
     to the pre-grasp and on to the grasp), ahead of the remaining reachable grasps, which
-    keep the cache/cost order. ``False`` keeps the cache/cost order for all.
+    keep the cache/cost order. By default, paired labels with a reachable side
+    within 90 degrees of local-Z twist precede grasps requiring a larger twist.
     With ``grasp_variant="closest"`` the half-turn roll variant of each grasp is also chosen
     by this joint travel instead of the TCP rotation error. A ``fixed_object_to_eef`` grasp is
     replaced by its half-turn twin about the approach axis when that needs less joint travel and

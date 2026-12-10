@@ -176,9 +176,8 @@ class HandOverOptions(SkillOptions):
 
     The receiving arm's joint travel (sum of ``|dq|``) from its current posture to the
     pre-grasp and on to the grasp ranks the candidates, as
-    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. ``False`` keeps the first
-    reachable grasp in the cache/cost order, which may need the receiving wrist to turn far
-    for an equivalent grasp.
+    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. By default a paired
+    cache prefers the first reachable grasp within 90 degrees of local-Z twist.
     """
 
     receive_prefer_least_joint_motion_within_pair: bool = field(
@@ -842,17 +841,15 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             least_motion=options.receive_prefer_least_joint_motion,
             least_motion_within_pair=options.receive_prefer_least_joint_motion_within_pair,
         )
-        if (
-            "validated_cache" not in destination_sample.metadata
-            and options.grasp_retract_distance
-        ):
-            grasp = destination_sample.poses
-            destination_sample = replace(
-                destination_sample,
-                poses=translate_pose_world(
-                    grasp, -grasp[:, :3, 2] * options.grasp_retract_distance
-                ),
+        if "validated_cache" not in destination_sample.metadata:
+            grasp = find_symmetric_nearest_xpos(
+                destination_sample.poses, destination_eef
             )
+            if options.grasp_retract_distance:
+                grasp = translate_pose_world(
+                    grasp, -grasp[:, :3, 2] * options.grasp_retract_distance
+                )
+            destination_sample = replace(destination_sample, poses=grasp)
         self._report_waypoint_failure(
             context,
             "receive_approach_direction",

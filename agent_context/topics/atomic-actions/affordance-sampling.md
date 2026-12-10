@@ -68,17 +68,22 @@ Handle validation tests the isolated link mesh; Slide and
 OpenDoor check motion against the live joint. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
-validation and included in the cache key. A generator declaring
-`tcp_symmetry: z_roll_180` validates both orientations around the final
-calibrated TCP's local Z axis. Pose NMS treats reversed pairs as the same
-grasp and prefers a complete pair over a nearby compatible singleton. The
-retained label IDs identify exact tested TCPs, with a missing side marked -1.
-Legacy pose-only labels supply singletons.
+validation and included in the cache key. New task labels always test both
+orientations about the final calibrated TCP's local Z axis. The runtime
+`tcp_symmetry` setting uses the same file in either mode. Its default,
+`z_roll_180`, allows both tested sides. With `none`, only surviving original
+sides are eligible. Pose NMS treats reversed
+pairs as the same grasp and prefers a complete pair over a nearby compatible
+singleton. The retained label IDs identify exact tested TCPs, with a missing
+side marked -1. Legacy pose-only labels supply singletons.
 
 Branch selection and preferred-pose matching operate on groups that pass
-waypoint IK. The default picks a reachable side by rotation from the arm's
-starting TCP. PickUp and each HandOver role can independently select the
-side by joint travel while preserving group quality order. PickUp and the
+waypoint IK. By default, paired queries prefer groups with a reachable,
+physically tested side within 90 degrees of twist about TCP Z from the arm's
+starting frame. Approach order is preserved within this set. If every such
+side is unavailable, the first reachable farther side is used. Within a group
+the default picks the side closest in rotation. PickUp and each HandOver role
+can independently select the side by joint travel while preserving group quality order. PickUp and the
 receiving hand can also rerank a bounded shortlist by travel. A full
 trajectory failure can retry the other validated side for that row. An
 existing hold keeps its attachment, and successful rows keep their

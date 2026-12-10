@@ -362,8 +362,11 @@ def _robot() -> Mock:
         qpos: torch.Tensor | None = None,
         name: str | None = None,
         to_matrix: bool = True,
+        env_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         count = NUM_ENVS if qpos is None else qpos.shape[0]
+        if env_ids is not None:
+            assert count == len(env_ids)
         return torch.eye(4).repeat(count, 1, 1)
 
     def compute_batch_fk(
@@ -4449,7 +4452,11 @@ def test_pickup_override_cannot_borrow_closed_hand_labels(
         retained = gripper["close_qpos"] != gripper["open_qpos"]
         jobs[retained] = gripper
         torch.save(
-            {"grasp_pose": torch.eye(4).repeat(int(retained), 1, 1)}, work / "labels.pt"
+            {
+                "grasp_pose": torch.eye(4).repeat(int(retained), 1, 1),
+                "variant_pairs": torch.tensor([[0, -1]])[: int(retained)],
+            },
+            work / "labels.pt",
         )
 
     monkeypatch.setattr(cache_module, "_LABEL_CACHE_DIR", tmp_path / "validated")
@@ -4634,9 +4641,10 @@ def test_validated_grasp_pairs_use_reachable_sides_and_retry_the_same_group() ->
         check_selection=clear,
         reference_pose=lambda: ref,
     )
-    assert selected.metadata["candidate_ids"] == [1, 0, 1, 1, -1, 2]
-    assert selected.metadata["candidate_ranks"] == [0, 0, 0, 0, -1, 1]
-    assert selected.metadata["candidate_sides"] == [1, 0, 1, 1, -1, 0]
+    # Row 2 has only the far side at rank zero and a reachable near side at rank one.
+    assert selected.metadata["candidate_ids"] == [1, 0, 2, 1, -1, 2]
+    assert selected.metadata["candidate_ranks"] == [0, 0, 1, 0, -1, 1]
+    assert selected.metadata["candidate_sides"] == [1, 0, 0, 1, -1, 0]
     assert selected.metadata["valid_candidate_counts"] == [2, 2, 2, 2, 0, 1]
     assert selected.success.tolist() == [True, True, True, True, False, True]
     # While row 5 changes groups, row 3 must keep the surviving mirrored side.
@@ -4798,6 +4806,37 @@ def test_validated_singleton_groups_screen_only_the_present_side() -> None:
     assert sum(screened) == 100
     assert sample.metadata["candidate_sides"] == [0, 1]
     assert sample.metadata["candidate_ids"] == [99, 99]
+
+
+def test_near_roll_search_keeps_far_fallback_across_ik_blocks() -> None:
+    from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
+
+    count = 52
+    labels = torch.eye(4).repeat(count, 1, 1)
+    labels[:50, :3, :2] *= -1
+    labels[:, 0, 3] = torch.arange(count)
+    # Each group has just one physically certified side. In the second row
+    # neither near side passes IK; in the first row only the final one does.
+    order = torch.full((2, count, 2), -1)
+    order[:, :, 1] = torch.arange(count)
+    objects = torch.eye(4).repeat(2, 1, 1)
+    objects[0, :3, :2] *= -1
+
+    def reachable(world: torch.Tensor) -> torch.Tensor:
+        x = world[..., 0, 3].abs()
+        return torch.stack((x[0] != 50, x[1] < 50))
+
+    result = select_ranked_grasp(
+        (labels, order, "paired"),
+        objects,
+        torch.arange(2),
+        "grasp",
+        reachable,
+        reference_pose=lambda: objects,
+    )
+    assert result.metadata["candidate_ids"] == [51, 0]
+    assert result.metadata["candidate_ranks"] == [51, 0]
+    assert result.metadata["candidate_sides"] == [1, 1]
 
 
 def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:
@@ -8728,10 +8767,11 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         device="cpu",
         held_objects={"left_arm": held},
     )
+    jaw_swap = torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0]))
     action._resolve_grasp = Mock(
         side_effect=lambda _affordance, sampled_pose, *_args, **kwargs: AffordanceSample(
             success=torch.ones(NUM_ENVS, dtype=torch.bool),
-            poses=sampled_pose.clone(),
+            poses=sampled_pose @ jaw_swap,
             metadata={"key": kwargs["sample_key"]},
         )
     )
@@ -8816,6 +8856,10 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         else:
             assert "packed_motion_groups" not in plan.diagnostics.metadata
     grasp_call = action._resolve_grasp.call_args
+    received = plan.effect_candidates.held_object_updates["right_arm"]
+    torch.testing.assert_close(
+        received.object_to_eef[:, :3, :3], torch.eye(3).expand(NUM_ENVS, -1, -1)
+    )
     expected = torch.tensor([-math.sin(math.pi / 3), 0.0, -0.5]).expand(NUM_ENVS, -1)
     torch.testing.assert_close(grasp_call.args[2], expected)
     preview = action._preview_grasp_approaches(request, context, from_held=True)
@@ -12343,3 +12387,259 @@ def test_handover_retries_certified_sides_after_interior_path_failure(
     assert _joint_trajectory(plan).positions[
         0, plan.segment(approach).stop - 1, 0
     ] == pytest.approx(initial_approach["left_arm"])
+
+
+def _install_pregrasp_wrist(robot: Mock, nominal: torch.Tensor) -> None:
+    """Cartesian test arm with a bounded Euler wrist and exact inverse kinematics."""
+    from embodichain.utils.math import (
+        euler_xyz_from_quat,
+        matrix_from_quat,
+        quat_from_euler_xyz,
+        quat_from_matrix,
+    )
+
+    # In the wrist frame the original grasp has yaw -90°, its symmetric side
+    # +90°, and the initial yaw ±140°. Opposite initial wrist orientations
+    # distinguish the two arms. The two feasible paths travel 230° and 50°.
+    frame = nominal @ axis_angle_to_rotation_matrix(
+        torch.tensor([0.0, 0.0, math.pi / 2])
+    )
+
+    def home_yaw(name: str) -> float:
+        return math.radians(-140 if name == "left_arm" else 140)
+
+    def fk(qpos: torch.Tensor, name: str, **_: object) -> torch.Tensor:
+        roll, pitch, yaw = qpos[..., 3:].unbind(-1)
+        pose = torch.eye(4).expand(*qpos.shape[:-1], 4, 4).clone()
+        pose[..., :3, 3] = qpos[..., :3]
+        pose[..., :3, :3] = frame @ matrix_from_quat(
+            quat_from_euler_xyz(roll, pitch, yaw + home_yaw(name))
+        )
+        return pose
+
+    def ik(
+        pose: torch.Tensor, name: str, **_: object
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        roll, pitch, yaw = euler_xyz_from_quat(
+            quat_from_matrix(frame.T @ pose[:, :3, :3])
+        )
+        joints = torch.cat(
+            (pose[:, :3, 3], torch.stack((roll, pitch, yaw - home_yaw(name)), dim=-1)),
+            dim=-1,
+        )
+        return torch.ones(len(pose), dtype=torch.bool), joints
+
+    robot.compute_fk.side_effect = fk
+    robot.compute_batch_fk.side_effect = fk
+    robot.compute_ik.side_effect = ik
+
+
+def _pregrasp_labels(action: AtomicSkill, nominal: torch.Tensor) -> None:
+    poses = torch.eye(4).repeat(3, 1, 1)
+    poses[:, :3, :3] = nominal
+    poses[1:, 0, 3] = 0.015
+    poses[2, :3, :2] *= -1
+    # Only the original side was certified for rank zero. An arm starting at
+    # +140° needs the second grasp's mirrored side to avoid the 230° sweep.
+    order = torch.tensor([[[0, -1], [1, 2]]]).expand(NUM_ENVS, -1, -1)
+    _GRASP_GENERATORS[id(action)].validated_labels = Mock(
+        return_value=(poses, order, "paired")
+    )
+
+
+def _assert_pregrasp_rotation(
+    robot: Mock, context: PlanningContext, plan: SkillPlan, arm: str, phase: str
+) -> None:
+    from embodichain.utils.math import quat_from_matrix
+
+    assert plan.success_all
+    ids = robot.get_joint_ids(name=arm)
+    # Include the observed initial pose, even when the first command already
+    # moves the wrist. For combined pre-grasp/reach phases the final reach is
+    # a translation at the same orientation in these fixtures.
+    commands = _joint_trajectory(plan).positions[:, : plan.segment(phase).stop, ids]
+    path = torch.cat((context.last_qpos[:, None, ids], commands), dim=1)
+    # Resolve the direction of joint-linear motion even across a sparse
+    # command interval whose wrist displacement exceeds half a revolution.
+    midpoints = (path[:, 1:] + path[:, :-1]) / 2
+    samples = torch.cat(
+        (torch.stack((path[:, :-1], midpoints), dim=2).flatten(1, 2), path[:, -1:]),
+        dim=1,
+    )
+    rotations = robot.compute_batch_fk(qpos=samples, name=arm, to_matrix=True)[
+        ..., :3, :3
+    ].double()
+    delta = quat_from_matrix(rotations[:, :-1].mT @ rotations[:, 1:])
+    angles = 2 * torch.atan2(delta[..., :3].norm(dim=-1), delta[..., 3].abs())
+    travel_deg = angles.sum(dim=1).rad2deg()
+    assert (
+        travel_deg <= 180.0 + 1e-4
+    ).all(), f"{arm} through {phase}: {travel_deg.tolist()} degrees"
+    # A stationary arm cannot pass. Check the endpoint independently so that
+    # a curved path to the same pre-grasp is free to use the full 180° budget.
+    relative = rotations[:, 0].mT @ rotations[:, -1]
+    cos_endpoint = (relative.diagonal(dim1=-2, dim2=-1).sum(-1) - 1) / 2
+    torch.testing.assert_close(
+        cos_endpoint,
+        torch.full_like(cos_endpoint, math.cos(math.radians(50))),
+        rtol=0,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.parametrize(
+    "skill", ["pick_up", "axis_align", "slide", "open_door", "twist"]
+)
+def test_single_arm_pregrasp_rotation_stays_within_half_turn(skill: str) -> None:
+    motion = _motion_generator()
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    door = _door_affordance()
+    context = _context(scene=_target_scene(obj, timestamp=0.0, version=0))
+    z = torch.tensor([0.0, 0.0, 1.0])
+    direction = (
+        torch.tensor([0.0, -1.0, 0.0]) if skill in {"slide", "open_door"} else -z
+    )
+    nominal = _requested_grasp_rotations(direction)[0]
+    if skill == "open_door":
+        context = _context(scene=_door_scene(obj))
+        action = _bind_action(motion, OpenDoor())
+        goal = OpenDoorGoal(
+            ObjectSemantics(affordance=door, geometry={}, entity_id=DOOR_ENTITY_ID),
+            SceneEntityPose("target"),
+            open_fraction=1 / 3,
+        )
+    elif skill == "slide":
+        action = _bind_action(motion, Slide())
+        affordance = SlideAffordance(
+            mesh_vertices=door.mesh_vertices,
+            mesh_triangles=door.mesh_triangles,
+            translation_axis=direction,
+        )
+        goal = SlideGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"), obj
+        )
+    elif skill == "twist":
+        action = _bind_action(motion, Twist())
+        affordance = TwistAffordance(
+            grasp_position=(0.1, 0.0, 0.0), twist_axis=z, axis_origin=(0.0, 0.0, 0.0)
+        )
+        nominal = affordance.get_grasp_pose(obj)[0, :3, :3]
+        goal = TwistGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"), obj
+        )
+    elif skill == "axis_align":
+        action = _bind_action(motion, AxisAlign())
+        affordance = AxisAlignAffordance(internal_axis=z)
+        goal = AxisAlignGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target")
+        )
+    else:
+        action = _bind_action(motion, PickUp())
+        affordance = AntipodalAffordance(
+            mesh_vertices=door.mesh_vertices, mesh_triangles=door.mesh_triangles
+        )
+        goal = GraspGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"),
+            object_pose=obj,
+        )
+    if skill != "twist":
+        _pregrasp_labels(action, nominal)
+    _install_pregrasp_wrist(motion.robot, nominal)
+    plan = _plan_action(action, _invocation(action, goal, sample_count=90), context)
+    _assert_pregrasp_rotation(motion.robot, context, plan, "arm", "approach")
+
+
+@pytest.mark.parametrize(
+    "right_picks", [False, True], ids=["left-to-right", "right-to-left"]
+)
+@pytest.mark.parametrize(
+    "held", [False, True], ids=["pick-and-transfer", "already-held"]
+)
+def test_handover_pregrasp_rotation_stays_within_half_turn(
+    right_picks: bool, held: bool
+) -> None:
+    motion = _dual_motion_generator()
+    action = _bind_action(motion, HandOver())
+    semantics, _ = _handover_semantics()
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    obj[:, 1, 3] = 0.4
+    source, receiver = (
+        ("right_arm", "left_arm") if right_picks else ("left_arm", "right_arm")
+    )
+    # A free pickup and transfer approach along +Y. When the source already
+    # holds the object, the receiver approaches from its base toward the source.
+    horizontal = math.sqrt(3) / 2
+    direction = (
+        torch.tensor([horizontal if right_picks else -horizontal, 0.0, -0.5])
+        if held
+        else torch.tensor([0.0, horizontal, -0.5])
+    )
+    nominal = _requested_grasp_rotations(direction)[0]
+    _install_pregrasp_wrist(motion.robot, nominal)
+    _pregrasp_labels(action, nominal)
+    context = _handover_context(obj)
+    if held:
+        initial_tcp = motion.robot.compute_fk(
+            qpos=context.last_qpos[:, motion.robot.get_joint_ids(name=source)],
+            name=source,
+        )
+        attachment = replace(
+            _held(semantics), object_to_eef=pose_inv(obj) @ initial_tcp
+        )
+        context = _handover_context(
+            obj,
+            TaskState(
+                batch_size=NUM_ENVS, device="cpu", held_objects={source: attachment}
+            ),
+        )
+    binding = (
+        _dual_binding(action, "destination", "source")
+        if right_picks
+        else _dual_binding(action, "source", "destination")
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="hand_over",
+            goal=HandOverGoal(semantics, target_pose=obj),
+            binding=binding,
+            motion_policy=MotionPolicy(sample_count=90),
+            skill_options=HandOverOptions(
+                arm_selection="bound", release_at_target=False, hand_interp_steps=2
+            ),
+        ),
+        context,
+    )
+    if not held:
+        _assert_pregrasp_rotation(
+            motion.robot, context, plan, source, "pickup_approach"
+        )
+    _assert_pregrasp_rotation(motion.robot, context, plan, receiver, "receive_approach")
+
+
+def test_coordinated_pick_pregrasp_rotation_stays_within_half_turn() -> None:
+    motion = _dual_motion_generator()
+    action = _bind_action(motion, CoordinatedPickment())
+    _stub_dual_arm_grasp_poses(action)
+    _install_pregrasp_wrist(motion.robot, torch.eye(3))
+    obj = torch.eye(4)
+    goal = CoordinatedPickGoal(
+        ObjectSemantics(
+            affordance=AntipodalAffordance(), geometry={}, entity_id="tray"
+        ),
+        object_initial_pose=obj,
+        object_target_pose=obj,
+    )
+    context = _dual_context()
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=goal,
+            binding=_dual_binding(action, "left", "right"),
+            motion_policy=MotionPolicy(sample_count=90),
+        ),
+        context,
+    )
+    for arm in ("left_arm", "right_arm"):
+        _assert_pregrasp_rotation(motion.robot, context, plan, arm, "approach")

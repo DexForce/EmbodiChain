@@ -65,13 +65,13 @@ The labeling command finds the Franka hand and its cube target from the
 program's PickUp calls. It writes one `<key>.pt` per distinct combination of
 mounted hand, scaled object geometry, physical settings, hand commands and
 final TCP. Repeated calls with the same key reuse one file.
-Each file contains `grasp_pose[N, 4, 4]` in object coordinates. The Franka
-generator declares `tcp_symmetry: z_roll_180`. Its compact files also contain
+Each file contains `grasp_pose[N, 4, 4]` in object coordinates and
 `variant_pairs[G, 2]`, the label indices for the original and half-turn about
 the calibrated TCP's local Z axis. A side that failed physical validation
 has index `-1`. Labeling suppresses duplicates in either finger ordering and
-prefers a complete pair when it covers the same successful sides. Rerun
-the labeling command to refresh earlier paired files under the new key.
+prefers a complete pair when it covers the same successful sides.
+Set `task_program.tcp_symmetry: none` in the deployment to plan with original
+sides only. The default, `z_roll_180`, considers both sides of the same file.
 Keep the keyed filename when moving the file. Older pose-only
 files remain usable as single orientations; rerun the labeling command to
 obtain independent validation for both sides.

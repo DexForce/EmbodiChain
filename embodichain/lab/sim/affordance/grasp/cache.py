@@ -396,13 +396,11 @@ def _resolve_label_key(
             legacy = base.copy()
             if "tcp_symmetry" in legacy:
                 del legacy["tcp_symmetry"], legacy["group_nms"]
-            elif (pose_adjustment or {}).get("mirrored") is False:
+                candidates.append(legacy)
+            if (pose_adjustment or {}).get("mirrored") is False:
                 # Direct callers historically hashed an explicit False, while
                 # PickUp's original-side labels omitted this no-op adjustment.
-                legacy["pose_adjustment"] = pose_adjustment
-            else:
-                continue
-            candidates.append(legacy)
+                candidates.append(dict(legacy, pose_adjustment=pose_adjustment))
         for legacy in candidates:
             legacy_key = _cache_key(urdf, vertices, triangles, legacy)
             try:
@@ -441,6 +439,7 @@ def _rank_labels(
     middle_only: bool = False,
     on_support: bool = True,
     qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    allowed_labels: torch.Tensor | None = None,
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
@@ -467,7 +466,10 @@ def _rank_labels(
     )
     for row, (pose, approach) in enumerate(zip(object_poses, directions, strict=True)):
         alignment = tcp_z @ (pose[:3, :3].T @ approach)
-        label_ids = torch.where(alignment >= min_cosine)[0]
+        aligned = alignment >= min_cosine
+        if allowed_labels is not None:
+            aligned &= allowed_labels
+        label_ids = torch.where(aligned)[0]
         if not len(label_ids):
             orders.append(label_ids)
             continue
@@ -578,7 +580,8 @@ class ValidatedGraspCache:
 
     force_refresh: bool = False
     physics: str = "default"
-    tcp_symmetry: str = "none"
+    # Planning policy for the physically tested sides in the label file.
+    tcp_symmetry: str = "z_roll_180"
     validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
     validation_physics_config: dict[str, object] | None = None
     _refreshed: set[str] = field(default_factory=set, init=False, repr=False)
@@ -597,10 +600,10 @@ class ValidatedGraspCache:
         *,
         force_refresh: bool = False,
         physics: str = "default",
-        tcp_symmetry: str = "none",
+        tcp_symmetry: str = "z_roll_180",
         qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     ) -> ValidatedGraspCache:
-        """Use the mounted TCP and canonical contact frame for the validator's hand."""
+        """Use mounted geometry for validation and the run policy for planning."""
         source = geometry.provenance
         tcp = np.asarray(source["root_from_tcp"])
         description = dict(
@@ -722,10 +725,11 @@ class ValidatedGraspCache:
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Rank labels per row using the executed commands and current object pose.
 
-        An enabled ``group_variants`` query on a symmetric cache returns
+        With ``z_roll_180``, a ``group_variants`` query returns
         ``(B, N, 2)`` ordered label indices for the original and half-turn TCP.
-        Each -1 denotes an unavailable side. Flat queries and forced variants
-        retain the ordinary ``(B, N)`` index table.
+        Each -1 denotes an unavailable side. With ``none``, the query returns
+        only eligible original labels in a ``(B, N)`` table. Forced variants
+        select the authored side of their adjusted TCP in either mode.
         """
         if group_variants:
             options["group_variants"] = True
@@ -1024,9 +1028,10 @@ class ValidatedGraspCache:
             mesh_shape=[list(vertices.shape), list(triangles.shape)],
         )
         adjustment = dict(pose_adjustment or {})
-        if self.tcp_symmetry == "z_roll_180" and "mirrored" not in adjustment:
-            signature["tcp_symmetry"] = self.tcp_symmetry
-            signature["group_nms"] = "modulo_half_turn"
+        # These fields identify the physical trials and preserve existing paired keys.
+        # The planner's choice of allowed sides does not change those trials.
+        signature["tcp_symmetry"] = "z_roll_180"
+        signature["group_nms"] = "modulo_half_turn"
         if adjustment.get("mirrored") is False:
             del adjustment["mirrored"]
         if adjustment:
@@ -1113,6 +1118,18 @@ class ValidatedGraspCache:
             def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
                 return self.qualify(world, widths[label_ids])
 
+        pairs = labels.get("variant_pairs")
+        allow_half_turn = self.tcp_symmetry == "z_roll_180" and "mirrored" not in (
+            pose_adjustment or {}
+        )
+        allowed_labels = None
+        if pairs is not None and not allow_half_turn:
+            # Side zero is the authored TCP after all explicit pose adjustments.
+            originals = pairs[:, 0].to(poses.device)
+            allowed_labels = torch.zeros(
+                len(poses), dtype=torch.bool, device=poses.device
+            )
+            allowed_labels[originals[originals >= 0]] = True
         order = _rank_labels(
             poses,
             vertices.to(poses),
@@ -1128,15 +1145,11 @@ class ValidatedGraspCache:
             middle_only=middle_only,
             on_support=on_support,
             qualify=check,
+            allowed_labels=allowed_labels,
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )
-        if (
-            group_variants
-            and self.tcp_symmetry == "z_roll_180"
-            and "mirrored" not in (pose_adjustment or {})
-        ):
-            pairs = labels.get("variant_pairs")
+        if group_variants and allow_half_turn:
             if pairs is None:
                 order = torch.stack((order, torch.full_like(order, -1)), dim=-1)
             else:
@@ -1185,7 +1198,6 @@ def _generate(work: Path) -> None:
         False,
         save_evidence=job.get("save_evidence", True),
         generator_settings=job["generator"],
-        tcp_symmetry=job.get("tcp_symmetry", "none"),
         candidate_transform=(
             (lambda poses: _adjust_candidates(poses, job["pose_adjustment"]))
             if "pose_adjustment" in job
