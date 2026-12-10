@@ -32,3 +32,40 @@ archives:
   task1180:
     path: franka/task1180-reproduction-f3b68e10b.tar.zst
     sha256: 2b24f8c1d7edda079785a4e7c939d51b1f683f5089c513d43e7515582de8377f
+  task1181:
+    path: franka/task1181-reproduction-f3b68e10b.tar.zst
+    sha256: 00d972f2d31ea38f563e181dd41e97eee592bdb8b5f0cb69874ffbe28a8e3dcd
+  task1182:
+    path: franka/task1182-reproduction-f3b68e10b.tar.zst
+    sha256: 4053bae0cb9a47d47efeefee9c2707fe10d1f0da9054da422c3c36176b83c2e0
+  task1183:
+    path: franka/task1183-reproduction-f3b68e10b.tar.zst
+    sha256: f51380d9cbd71b57dae6245d2b52162a625f334ab1ab30a8a91645e963577d85
+  task1184:
+    path: franka/task1184-reproduction-f3b68e10b.tar.zst
+    sha256: 2b9f146433aa94886d5eb0ae860f3dbf823db5ce0258ee89c8ab14de7305184f
+  task1185:
+    path: franka/task1185-reproduction-f3b68e10b.tar.zst
+    sha256: 45ac185bcc03efcd3323a4fab0f4938913673e115191bd470093bb02a5f28d8b
+  task1186:
+    path: franka/task1186-reproduction-2c422afc6.tar.zst
+    sha256: 7e6017d0791cde6feea868db830fdb4e17639104710f1343897491c909c464a1
+    integrity_manifest: manifest.json
+  task1187:
+    path: franka/task1187-reproduction-f3b68e10b.tar.zst
+    sha256: c06a52e8d19478272c364c5ebcb3874215a5d3d3cdaec4b4410f902228ce2a7a
+  task1188:
+    path: franka/task1188-reproduction-f3b68e10b.tar.zst
+    sha256: c0ad7a0793c062479a234fe6418832880bf776c9f9558f1b685356379fdf0512
+  task1189:
+    path: franka/task1189-reproduction-f3b68e10b.tar.zst
+    sha256: 01d225c08b3d9bdc3ea88d1c3009c68605c2b371cf39c109c2e39905d4a4798f
+  task1190-franka:
+    path: franka/task1190-reproduction-2c422afc6.tar.zst
+    sha256: e261d84adc82807a3da16d3a84962d56fbcf718aa44c4e5b908a37f95caafad0
+  task1190-tianji:
+    path: tianji/task1190-reproduction-2c422afc6.tar.zst
+    sha256: e3a68f59618d0049f9520b29d80eec6947fba3feb8363844059511bd5e3ddc54
+  task1190-ur10:
+    path: ur10/task1190-reproduction-2c422afc6.tar.zst
+    sha256: a2e8fb4149245b3ed07d1f459e874623327d5f612d4467713272cad25f417011

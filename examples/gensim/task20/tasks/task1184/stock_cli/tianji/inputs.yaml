@@ -1,0 +1,66 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1184-tianji-cohort60-v2/environment.yaml
+  resolved_sha256: d4de393f689183dc8f6fbaca18bf945e688c18e5eff0b7fb5bdac267e68f6f5b
+  changes: []
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1184-tianji-cohort60-v2/embodiment.yaml
+  resolved_sha256: 2466f61c5c64aaa906f1b4b2cd3225ff08740038a7f019748f194526def23cc3
+  changes:
+  - at: [simulation, control_parts, right_pusher_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_open_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_dial_rim_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_gripper_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: right_arm_postures
+    - resource_id: right_gripper_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_pusher
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_pusher_joints
+        command_preset: right_pusher_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_open
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_open_joints
+        command_preset: right_open_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_dial_rim
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_dial_rim_joints
+        command_preset: right_dial_rim_target
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_pusher_target
+      control_part: right_pusher_joints
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: right_open_target
+      control_part: right_open_joints
+      commands:
+        park: [-0.0, -0.0]
+    - preset_id: right_dial_rim_target
+      control_part: right_dial_rim_joints
+      commands:
+        park: [-0.0135, -0.0135]

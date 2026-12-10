@@ -1,0 +1,92 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1185-tianji-cohort60-v12/environment.yaml
+  resolved_sha256: 3358e7f6491cad3ad9198f6fbe4707799a78351f20b550f2032b2c79069a8de4
+  changes: []
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1185-tianji-cohort60-v9/embodiment.yaml
+  resolved_sha256: 5f1feed46f8bfc53378ffcfb5cfedb019d55af38367e86813e8d4d3e3b07f748
+  changes:
+  - at: [simulation, control_parts, right_rack_open_hand_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_rack_grip_hand_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_rack_preshape_hand_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: diagnostic_drawer_contact
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: toaster_oven_001
+      link_name_list: [drawer_handle]
+    - articulation_uid: TianjiMarvin
+      link_name_list: [right_hand_finger_1_link, right_hand_finger_2_link]
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 64
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_gripper_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: right_arm_postures
+    - resource_id: right_gripper_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_rack_open_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_open_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_open_hand_target
+    - resource_id: right_rack_grip_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_grip_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_grip_hand_target
+    - resource_id: right_rack_preshape_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_preshape_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_preshape_hand_target
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_rack_open_hand_target
+      control_part: right_rack_open_hand_joints
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: right_rack_grip_hand_target
+      control_part: right_rack_grip_hand_joints
+      commands:
+        park: [-0.039, -0.039]
+    - preset_id: right_rack_preshape_hand_target
+      control_part: right_rack_preshape_hand_joints
+      commands:
+        park: [-0.0345, -0.0345]

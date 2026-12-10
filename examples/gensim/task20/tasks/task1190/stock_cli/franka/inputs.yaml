@@ -1,0 +1,222 @@
+embodiment:
+  base: task20-minute-park-20261128/cohort60/1190-franka-physical-inputs-4c4c0c7c9/embodiment.yaml
+  resolved_sha256: 1cb8e1f681758e5c6e63cf6a2beade21f2f7acee688cb3064899a8778da0f934
+  changes:
+  - at: [simulation, control_parts, right_drawer_pull_stage_joints]
+    value:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  - at: [simulation, control_parts, right_drawer_push_stage_joints]
+    value:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  - at: [simulation, control_parts, right_drawer_home_joints]
+    value:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  - at: [simulation, control_parts, right_drawer_grip_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_drawer_preshape_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_post_place_clear_joints]
+    value: [right_fr3_joint1, right_fr3_joint2, right_fr3_joint3, right_fr3_joint4, right_fr3_joint5, right_fr3_joint6,
+      right_fr3_joint7]
+  - at: [simulation, control_parts, right_drawer_receive_home_joints]
+    value:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_fingers_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: right_fingers_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_drawer_pull_stage
+      members: [right_arm_leaf, right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_pull_stage_joints
+        command_preset: right_drawer_pull_stage_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_drawer_push_stage
+      members: [right_arm_leaf, right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_push_stage_joints
+        command_preset: right_drawer_push_stage_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_drawer_home
+      members: [right_arm_leaf, right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_home_joints
+        command_preset: right_drawer_home_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_drawer_grip
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_grip_joints
+        command_preset: right_drawer_grip_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_drawer_preshape
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_preshape_joints
+        command_preset: right_drawer_preshape_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_post_place_clear
+      members: [right_arm_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_post_place_clear_joints
+        command_preset: right_post_place_clear_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_drawer_receive_home
+      members: [right_arm_leaf, right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_drawer_receive_home_joints
+        command_preset: right_drawer_receive_home_target
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_drawer_pull_stage_target
+      control_part: right_drawer_pull_stage_joints
+      commands:
+        park:
+        - 0.4514696002006531
+        - -0.7461602091789246
+        - -1.1006454229354858
+        - -2.8390097618103027
+        - -1.3967386484146118
+        - 2.9875009059906006
+        - -0.9697188138961792
+        - 0.595
+        - -0.595
+        - 0.595
+        - -0.595
+        - -0.595
+        - 0.595
+    - preset_id: right_drawer_push_stage_target
+      control_part: right_drawer_push_stage_joints
+      commands:
+        park:
+        - 0.3212890625
+        - -0.8997001051902771
+        - -0.5827306509017944
+        - -2.992225408554077
+        - 2.0473170280456543
+        - 3.4403164386749268
+        - 2.2777457237243652
+        - 0.7
+        - -0.7
+        - 0.7
+        - -0.7
+        - -0.7
+        - 0.7
+    - preset_id: right_drawer_home_target
+      control_part: right_drawer_home_joints
+      commands:
+        park:
+        - 0.0
+        - -0.569
+        - 0.0
+        - -2.81
+        - 0.0
+        - 3.037
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+    - preset_id: right_drawer_grip_target
+      control_part: right_drawer_grip_joints
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: right_drawer_preshape_target
+      control_part: right_drawer_preshape_joints
+      commands:
+        park: [0.504, -0.504, 0.504, -0.504, -0.504, 0.504]
+    - preset_id: right_post_place_clear_target
+      control_part: right_post_place_clear_joints
+      commands:
+        park: [-0.05798369273543358, -0.36692023277282715, -0.064080610871315, -2.6078920364379883, 1.62086820602417,
+          3.037404775619507, 1.4194644689559937]
+    - preset_id: right_drawer_receive_home_target
+      control_part: right_drawer_receive_home_joints
+      commands:
+        park:
+        - -0.020671792328357697
+        - 0.08868655562400818
+        - -0.22047820687294006
+        - -1.8502084016799927
+        - 0.8658967018127441
+        - 1.4657193422317505
+        - 1.117245078086853
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
