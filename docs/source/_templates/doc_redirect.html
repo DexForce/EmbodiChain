@@ -1,4 +1,11 @@
-{% set target = pathto(doc_redirects[pagename]) %}
+{% set target_doc, _, target_anchor = doc_redirects[pagename].partition('#') %}
+{% set target_path = pathto(target_doc) %}
+{% set target = target_path ~ ('#' ~ target_anchor if target_anchor else '') %}
+{% set anchor_targets = {} %}
+{% for old_anchor, destination in doc_redirect_anchors.get(pagename, {}).items() %}
+  {% set doc, _, anchor = destination.partition('#') %}
+  {% set _ = anchor_targets.update({old_anchor: [pathto(doc), anchor]}) %}
+{% endfor %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -7,7 +14,12 @@
     <meta name="robots" content="noindex">
     <link rel="canonical" href="{{ target | e }}">
     <script>
-      window.location.replace({{ target | tojson }} + window.location.search + window.location.hash);
+      const requestedAnchor = window.location.hash.slice(1);
+      const anchorTargets = {{ anchor_targets | tojson }};
+      const [path, anchor] = Object.prototype.hasOwnProperty.call(anchorTargets, requestedAnchor)
+        ? anchorTargets[requestedAnchor]
+        : [{{ target_path | tojson }}, {{ target_anchor | tojson }} || requestedAnchor];
+      window.location.replace(path + window.location.search + (anchor ? '#' + anchor : ''));
     </script>
     <noscript>
       <meta http-equiv="refresh" content="0; url={{ target | e }}">

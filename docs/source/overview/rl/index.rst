@@ -1,102 +1,52 @@
 Reinforcement Learning
 ======================
 
-This section introduces the overall architecture and submodules of the embodichain RL (Reinforcement Learning) module. The RL framework supports mainstream algorithms (such as PPO) and provides flexible components for policy, buffer, trainer, etc., making it easy to extend and customize.
+EmbodiChain trains policies from task rewards. Choose a training path based on
+the environment and how the policy update uses its rollouts.
 
-.. contents:: Table of contents
-    :local:
-    :depth: 2
+.. _rl-training-paths:
+.. _architecture-diagram-example:
 
-Overview
---------
+Training Paths
+--------------
 
-The embodichain RL module is used to train agents to accomplish tasks in simulation environments. It mainly includes algorithm implementations, policy networks, data buffers, training processes, and utility tools.
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
 
-Training-time evaluation measures learning progress when enabled in the trainer.
-After training, ``embodichain eval-policy`` reloads a saved checkpoint and reports
-completed-episode reward, length, success signals and task metrics. Qualification
-compares those measurements with criteria for the task and deployment. See
-:doc:`/guides/policy_evaluation` for a headless locomotion example and qualification
-criteria. The bundled locomotion PPO configurations disable training-time
-evaluation, so use saved-checkpoint evaluation to assess a trained policy.
+   * - Aspect
+     - :doc:`model_free`
+     - :doc:`model_based`
+   * - Rollout
+     - Sample trajectories with forward environment steps.
+     - Predict trajectories with a differentiable transition and reward.
+   * - Policy update
+     - PPO and GRPO estimate gradients from sampled experience.
+     - APG and APG Actor-Critic backpropagate return through the rollout.
+   * - Environment
+     - A simulator task in ``trainer.gym_config`` or a registered
+       ``trainer.learning_env``.
+     - A differentiable ``trainer.learning_env`` with graph-preserving
+       actions, transitions, and rewards.
 
-Architecture Diagram Example
-----------------------------
+.. _example:
+.. _policy-evaluation:
+.. _training-components:
+.. _see-also:
 
-.. code-block:: text
+Train and Evaluate
+------------------
 
-    +-------------------+
-    |   train.py        |
-    +-------------------+
-             |
-             v
-    +-------------------+
-    | Trainer           |
-    +-------------------+
-      |    |      |   |
-      v    v      v   v
-  Algo  Policy Buffer Env
+* :doc:`/tutorial/rl` covers recipe configuration, launch, and checkpoint recovery.
+* :doc:`/guides/policy_evaluation` covers evaluating a saved policy in simulation.
+* :doc:`/resources/task/index` lists runnable deployments and task-specific metrics.
 
-- train.py is responsible for entry, config parsing, and module initialization.
-- Trainer coordinates algorithm, policy, buffer, and environment.
-- Algo/Policy/Buffer/Env are independent, making extension easy.
-
-Module Categories
------------------
-
-- Algorithm (`algo/`): RL algorithm implementations, including `BaseAlgorithm`, `PPO`, etc.
-- Buffer (`buffer/`): Trajectory data buffer, such as `RolloutBuffer`.
-- Models (`learning/rl/policies/`): RL policy interfaces, actor-critic models and policy builders. Generic MLPs and normalization live in `learning/models/`.
-- Trainer (`utils/trainer.py`): Main training loop and logging management.
-- Config (`utils/config.py`): Algorithm config class definitions.
-- Train Script (`train.py`): RL training entry script.
-
-Extension and Customization
----------------------------
-
-- Users can customize algorithms (by inheriting `BaseAlgorithm`), policies (by inheriting `Policy`), buffers, etc.
-- Supports multi-environment parallelism, event-driven extension, and flexible config management.
-- It is recommended to manage all parameters via config files for reproducibility and batch experiments.
-
-Common Issues and Best Practices
---------------------------------
-- Config files may use JSON or YAML for easy management and reproducibility.
-- Parallel environment sampling can significantly improve training efficiency.
-- The event-driven mechanism allows flexible insertion of custom logic (such as evaluation, saving, callbacks).
-- It is recommended to use WandB/TensorBoard for training process visualization.
-
-Example
--------
-
-.. code-block:: bash
-
-    embodichain train-rl --config embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
-
-For more details, please refer to the source code and API documentation of each submodule.
-
-See also
---------
+See the :doc:`RL Python API </api_reference/embodichain/embodichain.learning.rl>`
+for policy, collector, buffer, and trainer interfaces.
 
 .. toctree::
-    :maxdepth: 1
+   :maxdepth: 1
+   :hidden:
 
-    algorithm.md
-    buffer.md
-    models.md
-    trainer.md
-    config.md
-    train_script.md
-    multi_gpu.md
-    locomotion.md
-    dexterous.md
-
-See Also
---------
-
-- :doc:`/tutorial/rl` — Step-by-step RL training tutorial
-- :doc:`/guides/rlinf` — Train EmbodiChain environments with the external RLinf backend
-- :doc:`/overview/gym/env` — EmbodiedEnv configuration and Action Manager
-- :doc:`/features/online_data` — Online data streaming pipeline
-- :doc:`/resources/task/index` — Available RL task environments
-
-For external training, see :doc:`/guides/rlinf`. The :doc:`/guides/training_frameworks` comparison also covers LeRobot imitation learning and native SL.
+   model_free
+   model_based

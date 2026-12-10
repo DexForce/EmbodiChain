@@ -1,20 +1,21 @@
-# G1 motion tracking with an online world model
+# SuperMimic on Unitree G1
 
-This example collects physical G1 transitions, fits a world model with supervised
-learning, and updates an APG Actor-Critic policy through imagined trajectories.
-The official `UnitreeG1MotionRL-v1` task provides physical collection and independent
-policy evaluation. The published model supports 29-joint G1 motion tracking at
-50 Hz.
+This guide trains a 29-joint G1 to track 40 LAFAN1 clips at 50 Hz with MuJoCo
+Warp (`env.newton.yaml`). The training loop fits a Robot World Model (RWM) to
+measured transitions and uses APG Actor-Critic to update a policy through
+differentiable model rollouts.
 
-The commands below use the installed `embodichain run-example` entry. Data and
-outputs can live outside the source checkout.
+Start with runtime installation and motion preparation below. Then
+[train from scratch](#train-from-scratch) or
+[evaluate the published checkpoint](#download-and-evaluate-the-pretrained-model).
+Use the same shell and asset cache for each step. The installed
+`embodichain run-example` entry supports data and outputs outside the source
+checkout.
 
 ## Install the runtime
 
-Use a source checkout that includes the runtime prerequisites from #836 and the
-motion-tracking changes from #924. FastRT replay also requires #833. From the
-repository root, install EmbodiChain and its bundled tasks and models in a
-Python 3.11 environment on Linux.
+From the repository root, install EmbodiChain and its bundled tasks and models
+in a Python 3.11 environment on Linux.
 
 ```bash
 uv venv --python 3.11 .venv-g1
@@ -34,11 +35,9 @@ simulator build with run results.
 
 The Python 3.11 dependency profile uses PyTorch 2.7, TorchVision 0.22 and
 TorchCodec 0.5. The first install command selects CUDA 12.8 wheels for Torch and
-TorchVision; installing the project selects TorchCodec's CPU decoder from PyPI.
-Earlier candidate installation checks used PyTorch 2.10, TorchVision 0.25 and
-TorchCodec 0.10. The complete training recipe was run on a single NVIDIA RTX PRO
-5000 with 72 GiB of memory.
-The functional recipe uses smaller networks, batches and replay storage.
+TorchVision. The complete training recipe was run on a single NVIDIA RTX PRO
+5000 with 72 GiB of memory. The functional recipe uses smaller networks, batches
+and replay storage.
 
 TorchCodec requires FFmpeg shared libraries, and the simulator requires EGL/OpenGL
 runtime libraries. On Ubuntu, install them with
@@ -83,6 +82,126 @@ machine and retains their source notices. The robot description retains its
 upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 `--cache-dir` selects a Hugging Face download cache.
 
+<a name="train-and-resume"></a>
+
+## Train from scratch
+
+Start with the functional recipe to check collection, RWM fitting, policy
+updates, and evaluation. The three recipes differ in data and batch size.
+
+| Configuration | Purpose | Clips | Environments | Collection iterations | WM updates per actor update |
+|---|---|---:|---:|---:|---:|
+| `model_based.yaml` | Functional run | 2 | 128 | 200 | 2 |
+| `model_based_development.yaml` | Development training | 4 | 512 | 2,000 | 10 |
+| `model_based_full.yaml` | Complete training | 40 | 4,096 | 60,000 | 10 |
+
+Set the recipe directory in the workspace created above. The installed task
+package resolves these paths.
+
+```bash
+CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
+```
+
+### Run the two-clip check
+
+```bash
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
+  --config "$CONFIGS/model_based.yaml" --output outputs/functional
+```
+
+Check `outputs/functional/result.json` for `counters.iterations: 200`,
+`counters.model_updates: 210`, and `counters.policy_updates: 80`.
+`outputs/functional/evaluation-200.json` records the two evaluated clips.
+Use `invalid_transitions` in `result.json` and the `apg/skipped_update` and
+`apg/critic_skipped_updates` entries in `metrics.jsonl` to inspect the run.
+
+### Train on all 40 clips
+
+```bash
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
+  --config "$CONFIGS/model_based_full.yaml" --seed 0 --output outputs/full-seed0
+```
+
+The full recipe collects one vector step per iteration with 4,096 physical
+environments. It schedules 240,000 world-model updates and 24,000 policy updates,
+with a 32-step model rollout for each policy update. The first calls include
+compilation and CUDA graph preparation.
+
+## Evaluate a trained run
+
+The full recipe evaluates the final policy automatically. In
+`outputs/full-seed0/result.json`, check `counters.iterations` for 60,000.
+In `outputs/full-seed0/evaluation-60000.json`, check for 40 entries in `clips`
+and `full_horizon: true`. The horizon field describes the evaluation budget.
+Use `failures`, per-clip `tracking_rmse`, and `macro_normalized_return` to
+assess how the policy tracked the motions.
+
+| Checkpoint | Use |
+| --- | --- |
+| `outputs/full-seed0/policy-060000.pt` | Closed-loop policy evaluation in simulation. |
+| `outputs/full-seed0/latest.pt` | World-model prediction evaluation and training recovery. Contains model weights and the full learning state. |
+
+### Evaluate the policy in simulation
+
+Re-evaluate the saved policy and record a trajectory archive for replay.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_online.py \
+  outputs/full-seed0/policy-060000.pt \
+  --output outputs/full-seed0/policy-evaluation.json \
+  --trajectories outputs/full-seed0/trajectory.npz
+```
+
+Ordinary evaluation uses `--mode quality`. Each clip starts at its first frame
+with nominal physical parameters and deterministic FP32 policy actions, and runs
+to reference completion or physical failure. Normalized return divides cumulative
+reward by the full reference length times the maximum step reward; the macro score
+weights clips equally. Six tracking RMSE values cover usable successor frames,
+including the terminal frame. Body pose errors align reference heading and
+horizontal root position; root pose and body velocity errors use world coordinates.
+`measured_steps` gives each error's denominator. Short evaluations record
+`full_horizon: false`. `--mode physics-regression` enables deterministic Warp
+execution for physical regression checks.
+
+### Check world-model predictions
+
+Use the training checkpoint with the saved RWM weights. Select a new output
+directory for each evaluation.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_world_model.py \
+  outputs/full-seed0/latest.pt \
+  --control policy --num-envs 80 --collect-steps 128 --batch-size 128 \
+  --horizons 1 8 16 32 --seed 10042 \
+  --output outputs/full-seed0/world-model-eval
+```
+
+Read `outputs/full-seed0/world-model-eval/result.json` for the per-horizon
+prediction metrics.
+
+The evaluator collects fresh physical episodes, samples windows within each
+episode, and supplies measured actions to open-loop model rollouts. It reports
+state errors, reward errors and termination disagreement at each horizon, alongside
+a state-hold predictor using the same windows. `--control reference` samples
+reference-PD transitions. The output records the selected motion data, hardware,
+software, sample counts and checks that model weights and normalization statistics
+remain unchanged. These measurements cover fresh trajectories from the training
+motion library.
+
+## Resume training
+
+Continue the two-clip run to a total of 220 collection iterations:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
+  --config "$CONFIGS/model_based.yaml" --output outputs/functional \
+  --iterations 220 --resume outputs/functional/latest.pt
+```
+
+`latest.pt` restores networks, normalizers, optimizers, schedule counters, random
+state and adaptive start-sampling statistics. Recovery constructs a physical scene
+and refills replay before continuing.
+
 ## Download and evaluate the pretrained model
 
 Download the published seed-0 inference bundle:
@@ -116,29 +235,34 @@ CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate
   --trajectories outputs/pretrained-full40/trajectory.npz
 ```
 
-The historical seed-0 evaluation completed 40/40 full clips with a macro
-normalized return of 0.94054. These results predate the reference-heading
-correction; evaluation with the corrected heading remains pending. The model
-bundle's `evaluation.json` records the original per-clip results and environment.
+The bundle also contains RWM weights. To check its open-loop predictions, use
+`"$MODEL"` as the checkpoint in [Check world-model predictions](#check-world-model-predictions)
+and select a separate output directory.
 
-Ordinary evaluation uses `--mode quality`. Each clip starts at its first frame
-with nominal physical parameters and deterministic FP32 policy actions, and runs
-to reference completion or physical failure. Normalized return divides cumulative
-reward by the full reference length times the maximum step reward; the macro score
-weights clips equally. Six tracking RMSE values cover usable successor frames,
-including the terminal frame. Body pose errors align reference heading and
-horizontal root position; root pose and body velocity errors use world coordinates.
-`measured_steps` gives each error's denominator. Short evaluations record
-`full_horizon: false`. `--mode physics-regression` enables deterministic Warp
-execution for physical regression checks.
+### Train through the published world model
+
+Use the downloaded bundle as the world-model checkpoint.
+
+```bash
+CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
+  --config "$CONFIGS/model_based_fixed_wm.yaml" --wm-checkpoint "$MODEL" \
+  --output outputs/fixed-world-model
+```
+
+This configuration updates the actor and critic while holding the world-model
+weights and statistics fixed. The model architecture and robot must match the
+selected checkpoint.
 
 ## Render the recorded policy with FastRT
 
+Use the trajectory archive from [policy evaluation](#evaluate-the-policy-in-simulation).
+
 ```bash
 CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/replay.py \
-  outputs/pretrained-walk/trajectory.npz \
+  outputs/full-seed0/trajectory.npz \
   --clips walk1_subject1 --seconds 10 \
-  --output outputs/pretrained-walk/replay.mp4
+  --output outputs/full-seed0/replay.mp4
 ```
 
 Replay displays the recorded policy states with a scene robot, a green reference
@@ -151,13 +275,13 @@ scene lighting; tracking points and floor traces use the overlay layer. On Linux
 without a display, the entry selects SDL offscreen
 initialization; an explicitly configured SDL video driver is preserved.
 
-Create a labelled multi-clip video from the full evaluation archive:
+The same archive can produce a labelled multi-clip video:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/replay.py \
-  outputs/pretrained-full40/trajectory.npz \
+  outputs/full-seed0/trajectory.npz \
   --clips walk1_subject1,dance1_subject1 --seconds 10 \
-  --output outputs/pretrained-full40/playlist.mp4
+  --output outputs/full-seed0/playlist.mp4
 ```
 
 `--resolution 1920 1080`, `--spp 8` and `--denoising dlss` control rendering.
@@ -170,25 +294,56 @@ tracking points align heading and horizontal root position for body-pose compari
 The panel reports world root XY error and aligned tracked-link RMS position error
 in centimetres.
 
-## Check world-model predictions
+For published weights, use the trajectory archive from
+[the published-checkpoint evaluation](#download-and-evaluate-the-pretrained-model).
 
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_world_model.py "$MODEL" \
-  --control policy --num-envs 80 --collect-steps 128 --batch-size 128 \
-  --horizons 1 8 16 32 --seed 10042 \
-  --output outputs/pretrained-world-model
-```
+## Additional run records
 
-The evaluator collects fresh physical episodes, samples windows within each
-episode, and supplies measured actions to open-loop model rollouts. It reports
-state errors, reward errors and termination disagreement at each horizon, alongside
-a state-hold predictor using the same windows. `--control reference` samples
-reference-PD transitions. The output records the selected motion data, hardware,
-software, sample counts and checks that model weights and normalization statistics
-remain unchanged. These measurements cover fresh trajectories from the training
-motion library.
+| Output | Contents |
+|---|---|
+| `config.yaml` | Resolved recipe and seed |
+| `metrics.jsonl` | Phase, update counts, WM/APG metrics, physical reward and failures, timing and resource samples |
+| `environment-*.json` | Dataset selection, hardware, imported package versions, precision and source checkout |
 
-## Train and resume
+Timing records identify their process invocation. `apg` includes actor rollout and
+critic work; its subtimings are components of that total. Torch allocator peaks and
+sampled native process GPU allocation describe separate memory measurements.
+`optimizer_steps` records minimum and maximum Adam step counters across parameters.
+
+## Implementation details
+
+| Component | Responsibility |
+|---|---|
+| `MotionLibrary` | Reference queries, clip boundaries and adaptive start sampling |
+| `UnitreeG1MotionRL-v1` | Robot/control mapping, physical reset and measured transitions |
+| Shared tracking task | Observations, future goals, rewards and termination from tensor states |
+| `KinematicWorldModel` | Kinematic features, normalized state increments and integration |
+| `RobotWorldModelObjective` and `SupervisedLearner` | Eight-step measured windows and WM optimization |
+| Model environment | Replay starts, history, reference progress and differentiable stepping |
+| Motion-tracking policy | Goal encoder, action decoder and scalar critic |
+| APG Actor-Critic | Differentiable rollout, actor objective, lambda-return targets and critic regression |
+| Online schedule and `train.py` | Collection/update order, normalization cadence, records and recovery |
+
+The full model has 9,166,918 WM parameters, 9,214,877 actor parameters and 291,585
+critic parameters. The actor encodes 730 goal features into a 128-dimensional latent,
+then combines it with 930 history features to produce 29 actions. Its encoder and
+decoder use hidden widths 2048/1024/512/256. The critic maps 1,009 privileged features
+through 256/128 hidden units to one value.
+
+Replay stores detached physical transitions. WM fitting differentiates through
+eight predicted steps. During the actor's 32-step rollout, WM and critic parameters
+and normalization statistics are fixed, while derivatives through actions, states,
+rewards, continuation and terminal value remain connected. Actor backward finishes
+before critic normalization changes. Critic inputs and lambda-return targets are
+detached for value regression. This recipe uses APG pathwise gradients; `ppo.yaml`
+provides the separate PPO task recipe.
+
+Control uses unclamped PD position targets with physical joint and effort limits.
+The legs use absolute setpoints; the upper body uses reference residuals. The
+policy receives robot-relative root position and orientation goals, and adaptive
+sampling caps individual difficult-bin probabilities.
+
+### Training configuration
 
 `MotionTraining` is the G1/SuperMimic composition entry point. Its recipe
 configures the following supported components:
@@ -224,25 +379,29 @@ The resolved evaluation configuration is saved in the checkpoint.
 
 `workflow` also owns measured batch size, replay, WM fitting, update ratio and run
 budget. `trainer.num_envs` is the imagined rollout batch size. The saved
-`config.yaml` contains the complete resolved recipe; `run-manifest.json` records
-the execution environment. Existing checkpoints with flat recipe fields are
-normalized when loading their learning state. Resume also compares a cached
-content identity of the selected motion clips, including positions, velocities,
-clip layout, timing and joint order, before restoring learning state. A changed
-motion archive or an older checkpoint without this identity is rejected; start
-a new run for those inputs.
+`config.yaml` contains the complete resolved recipe. The `environment-*.json`
+records describe the execution environment. The loader normalizes flat recipe
+fields in older checkpoints. Before restoring learning state, it compares the
+selected motion clips' positions, velocities, layout, timing and joint order
+against the recorded identity. Start a new run for a changed motion archive or
+an older checkpoint without this identity.
 
-### Replay and ODS ownership
+### Transition replay and training schedule
 
-| Component | Responsibility |
-| --- | --- |
-| ODS `OnlineDataEngine` and data sources | Production, shared storage, sample selection, validity and producer lifecycle |
-| ODS `ODSFlowController` | Refill, bounded waits, delivery limits and data-supply pacing |
-| `OnlineModelBasedSchedule` | Collection/model/policy ordering and ratios, model-only warmup, update credit and progress |
-| `TransitionReplay` | Device-resident measured transitions, episode-local windows/history and imagination starts |
+The synchronous G1 loop collects a vector step from the simulator and writes
+the measured transitions to device-resident `TransitionReplay`.
+`OnlineModelBasedSchedule` runs collection, model-only warmup, and model and
+policy updates at the configured ratios. Replay supplies training windows for
+RWM and starting states and histories for APG rollouts.
 
-The synchronous G1 path uses device-resident replay. Append copies detached states,
-controls and successors before physical reset; sampled tensors own their storage.
+The from-scratch recipes prefill replay with 64 vector steps. The two-clip and
+development recipes warm up RWM for 50 and 500 updates respectively. The full
+recipe starts joint training after prefill. Its `utd: 0.4` setting schedules two
+policy updates per five collection steps. Check `optimizer_steps` in
+`result.json` for the recorded counts, including critic updates.
+
+Each append copies detached states, controls and pre-reset successors. Sampled
+tensors own their storage.
 `terminated` and `truncated` close an episode after its final stored transition.
 Windows repeat the final transition beyond that boundary with `valid=False`.
 Oldest-first history repeats the earliest state within the episode;
@@ -259,118 +418,3 @@ frame and previous action retain reference progress and observation history.
 The supplied G1 configurations use a 0.02 s control period (50 Hz), checked against
 the task and motion library. Imagined clip suffixes expose `valid` and `next_valid`
 separately from differentiable continuation probabilities.
-
-A future ODS-fed model learner can adapt `BatchSource` / `SequenceBatchSource` to
-`SupervisedBatch` with these sequence and control semantics. The schedule remains
-the owner of collection triggers and update accounting; ODS supply pacing must use
-that trigger rather than schedule an additional collection. Learners and trainer
-callbacks own optimizer steps and complete backward passes before returning.
-
-Configuration paths below resolve through the installed task package:
-
-```bash
-CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based.yaml" --output outputs/functional
-```
-
-The functional recipe runs two clips with 128 physical environments. It completes
-200 collection iterations, 210 world-model updates and 80 actor updates, and writes
-an independent evaluation. Inspect `invalid_transitions`, `apg/skipped_update` and
-`apg/critic_skipped_updates` alongside the optimizer counters in `result.json`.
-
-Continue the same run to a total of 220 collection iterations:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based.yaml" --output outputs/functional \
-  --iterations 220 --resume outputs/functional/latest.pt
-```
-
-`latest.pt` restores networks, normalizers, optimizers, schedule counters, random
-state and adaptive start-sampling statistics. Recovery constructs a physical scene
-and refills replay before continuing. The published inference bundle contains
-weights and configuration; optimizer recovery uses a training run's `latest.pt`.
-
-| Configuration | Purpose | Clips | Environments | Collection iterations | WM updates per actor update |
-|---|---|---:|---:|---:|---:|
-| `model_based.yaml` | Functional run | 2 | 128 | 200 | 2 |
-| `model_based_development.yaml` | Development training | 4 | 512 | 2,000 | 10 |
-| `model_based_full.yaml` | Complete training | 40 | 4,096 | 60,000 | 10 |
-
-Each iteration collects one vector step. `utd: 0.4` schedules two actor updates per
-five collection steps. All recipes prefill replay for 64 steps; functional and
-development recipes then perform 50 and 500 model-only warmup updates. The full
-recipe starts joint online updates after prefill and completes 240,000 WM,
-24,000 actor and 480,000 critic updates. Each actor update uses a 32-step imagined
-trajectory. The full recipe compiles the actor, WM objective and imagined transition;
-first calls include compilation and CUDA graph preparation.
-
-Run complete training with a new output directory and explicit seed:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based_full.yaml" --seed 0 --output outputs/full-seed0
-```
-
-To train a new policy through the published, fixed WM:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based_fixed_wm.yaml" --wm-checkpoint "$MODEL" \
-  --output outputs/fixed-world-model
-```
-
-This configuration updates the actor and critic while holding the world-model
-weights and statistics fixed. The model architecture and robot must match the
-selected checkpoint.
-
-## Run records
-
-| Output | Contents |
-|---|---|
-| `config.yaml` | Resolved recipe and seed |
-| `metrics.jsonl` | Phase, update counts, WM/APG metrics, physical reward and failures, timing and resource samples |
-| `latest.pt` | Complete learning state; replay is reconstructed on resume |
-| `policy-NNNNNN.pt` | Evaluation weights and task configuration |
-| `evaluation-*.json` | Per-clip return, failures, tracking errors and macro score |
-| `environment-*.json` | Dataset selection, hardware, imported package versions, precision and source checkout |
-| `result.json` | Actual optimizer counters, phase times, replay storage, Torch peaks, native GPU samples and CPU peak RSS |
-
-Timing records identify their process invocation. `apg` includes actor rollout and
-critic work; its subtimings are components of that total. Torch allocator peaks and
-sampled native process GPU allocation describe separate memory measurements.
-`optimizer_steps` records minimum and maximum Adam step counters across parameters.
-
-## Components and gradients
-
-| Component | Responsibility |
-|---|---|
-| `MotionLibrary` | Reference queries, clip boundaries and adaptive start sampling |
-| `UnitreeG1MotionRL-v1` | Robot/control mapping, physical reset and measured transitions |
-| Shared tracking task | Observations, future goals, rewards and termination from tensor states |
-| `KinematicWorldModel` | Kinematic features, normalized state increments and integration |
-| `RobotWorldModelObjective` and `SupervisedLearner` | Eight-step measured windows and WM optimization |
-| Model environment | Replay starts, history, reference progress and differentiable stepping |
-| Motion-tracking policy | Goal encoder, action decoder and scalar critic |
-| APG Actor-Critic | Differentiable rollout, actor objective, lambda-return targets and critic regression |
-| Online schedule and `train.py` | Collection/update order, normalization cadence, records and recovery |
-
-The full model has 9,166,918 WM parameters, 9,214,877 actor parameters and 291,585
-critic parameters. The actor encodes 730 goal features into a 128-dimensional latent,
-then combines it with 930 history features to produce 29 actions. Its encoder and
-decoder use hidden widths 2048/1024/512/256. The critic maps 1,009 privileged features
-through 256/128 hidden units to one value.
-
-Replay stores detached physical transitions. WM fitting differentiates through
-eight predicted steps. During the actor's 32-step rollout, WM and critic parameters
-and normalization statistics are fixed, while derivatives through actions, states,
-rewards, continuation and terminal value remain connected. Actor backward finishes
-before critic normalization changes. Critic inputs and lambda-return targets are
-detached for value regression. This recipe uses APG pathwise gradients; `ppo.yaml`
-provides the separate PPO task recipe.
-
-Control uses unclamped PD position targets with physical joint and effort limits.
-The legs use absolute setpoints; the upper body uses reference residuals. The
-policy receives robot-relative root position and orientation goals, and adaptive
-sampling caps individual difficult-bin probabilities.
