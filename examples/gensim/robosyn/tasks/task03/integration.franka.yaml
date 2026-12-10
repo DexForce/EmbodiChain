@@ -1,0 +1,715 @@
+integration_id: robosyn_water_pouring_franka
+program_id: robosyn_water_pouring
+requires:
+  scene_contract: robosyn_water_pouring_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_water_pouring_scene
+  registry_id: robosyn_water_pouring_registry
+  rigid_objects:
+  - entity_id: paper_cup
+    simulation_uid: cup
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_grasp
+      kind: antipodal_grasp
+  - entity_id: water_bottle
+    simulation_uid: bottle
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    affordances:
+    - entity_id: on__table__water_bottle
+      kind: support_surface
+      native_name: top
+      object_target_frame: parent
+      object_target_pose:
+        position:
+        - -0.14500000000000013
+        - -0.15999999999999998
+        - 0.05399999999999994
+        rotation_matrix:
+        - - 1.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - 0.0
+          - -1.0
+        - - 0.0
+          - 1.0
+          - 0.0
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_rotation_threshold: 0.45
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+        attached_rotation_threshold: 0.27
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.085
+      lift_height: 0.086
+      hand_interp_steps: 12
+      grasp_settle_steps: 10
+      grasp_commit_fraction: 0.84
+      fixed_object_to_eef:
+        position:
+        - 0.0030270961578935385
+        - 0.128215491771698
+        - -0.0004159805248491466
+        rotation_matrix:
+        - - -0.17008715990774187
+          - 0.2335872600468343
+          - 0.9573439037139845
+        - - 0.19765024243372567
+          - 0.9598441941490319
+          - -0.19908165315840923
+        - - -0.9654039256707049
+          - 0.1553580216860664
+          - -0.2094257515144305
+      approach_along_grasp_axis: false
+      prefer_least_joint_motion: false
+      approach_direction:
+      - 0.46
+      - 0.2
+      - -0.865
+    simulation.move_held_object:
+      kind: move_held_object
+    place:
+      kind: place
+      hand_interp_steps: 12
+      lift_height: 0.055
+      approach_lift_height: 0.0
+      cartesian_approach: false
+      cartesian_waypoint_count: 3
+      release_settle_steps: 10
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: paper_cup
+      target_id: cup_working_hold
+      preserve_current_object_orientation: true
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.1050000000000001
+          - 0.16000000000000003
+          - 0.16899999999999993
+          rotation_matrix:
+          - - 0.6427876096865394
+            - 0.766044443118978
+            - 0.0
+          - - -0.766044443118978
+            - 0.6427876096865394
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+    - object_id: water_bottle
+      target_id: bottle_cup_approach
+      preserve_current_object_orientation: true
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23454459876952233
+          - -0.14471360397758545
+          - 0.15491622897292262
+          rotation_matrix:
+          - - 0.5364361145604793
+            - -0.005024905890435785
+            - 0.8439259076595057
+          - - 0.8437209413809648
+            - 0.02601916112465494
+            - -0.5361509507916039
+          - - -0.019264135968251644
+            - 0.9996487902493532
+            - 0.018197286191537276
+    - object_id: water_bottle
+      target_id: bottle_lift_clear
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position:
+        - 0.68
+        - -0.082
+        - 0.98
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: water_bottle
+      target_id: water_tilt_01
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23092899694726246
+          - -0.14258166833664437
+          - 0.15388670740722332
+          rotation_matrix:
+          - - 0.5198146437137275
+            - -0.04731126598089121
+            - 0.8529679179154598
+          - - 0.8540222839039375
+            - 0.053256611440020814
+            - -0.5175032013596251
+          - - -0.020942448810010998
+            - 0.9974594568377843
+            - 0.06808846573199333
+    - object_id: water_bottle
+      target_id: water_tilt_02
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22869806035042892
+          - -0.14529250769895558
+          - 0.1482290639970721
+          rotation_matrix:
+          - - 0.5037498387494439
+            - -0.17111467683181175
+            - 0.8467323993054903
+          - - 0.8629054342383257
+            - 0.14548916632366488
+            - -0.4839700461066194
+          - - -0.04037601465630115
+            - 0.9744499216786318
+            - 0.22094596838142636
+    - object_id: water_bottle
+      target_id: water_tilt_03
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22646712375359546
+          - -0.1480033470612668
+          - 0.1425714205869209
+          rotation_matrix:
+          - - 0.4900602971564842
+            - -0.2926833704071931
+            - 0.8210829669034444
+          - - 0.8694532696981205
+            - 0.23153627678821184
+            - -0.43639644341622624
+          - - -0.062384515616645715
+            - 0.9277539338805959
+            - 0.36794130475305364
+    - object_id: water_bottle
+      target_id: water_tilt_04
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23126330983954677
+          - -0.1521741614948816
+          - 0.1421013967804381
+          rotation_matrix:
+          - - 0.49719447893286894
+            - -0.46333872515427393
+            - 0.7335630610875
+          - - 0.8643537977430789
+            - 0.3380128620053852
+            - -0.3723435361733525
+          - - -0.07543257603558001
+            - 0.8191852461601696
+            - 0.5685467899031376
+    - object_id: water_bottle
+      target_id: water_tilt_05
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.2360594959254981
+          - -0.15634497592849642
+          - 0.14163137297395526
+          rotation_matrix:
+          - - 0.5066642014581471
+            - -0.6095974381260543
+            - 0.6096574768604973
+          - - 0.8578282041934315
+            - 0.4271174825529898
+            - -0.28583442702358364
+          - - -0.08615143891436902
+            - 0.6678035092638308
+            - 0.7393351039622833
+    - object_id: water_bottle
+      target_id: water_tilt_06
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.24085568201144938
+          - -0.16051579036211122
+          - 0.14116134916747242
+          rotation_matrix:
+          - - 0.5179746721894676
+            - -0.7238174986604224
+            - 0.4558402749913191
+          - - 0.8502174509957849
+            - 0.49419442632723065
+            - -0.18138921272600897
+          - - -0.09398104418724947
+            - 0.4815184116053832
+            - 0.8713825658007666
+    - object_id: water_bottle
+      target_id: water_tilt_07
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.24078024026007036
+          - -0.15737224886726578
+          - 0.1444198405958393
+          rotation_matrix:
+          - - 0.5278090261864923
+            - -0.7940263814922698
+            - 0.3015619771644585
+          - - 0.845469383465545
+            - 0.5251170602077958
+            - -0.09712613543812455
+          - - -0.0812346307373809
+            - 0.30622548683989054
+            - 0.9484866258106422
+    - object_id: water_bottle
+      target_id: water_tilt_08
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.24070479850869123
+          - -0.1542287073724203
+          - 0.14767833202420616
+          rotation_matrix:
+          - - 0.5353375330781633
+            - -0.8335185955761739
+            - 0.13660294728697214
+          - - 0.842005325802772
+            - 0.539402883354186
+            - -0.008452942268225717
+          - - -0.06663834306700457
+            - 0.11954558276048083
+            - 0.9905898133126371
+    - object_id: water_bottle
+      target_id: water_tilt_09
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.24062935675731215
+          - -0.15108516587757487
+          - 0.15093682345257303
+          rotation_matrix:
+          - - 0.5402826095270842
+            - -0.840838024746695
+            - -0.032954615513748765
+          - - 0.8399530011670245
+            - 0.5365251636369772
+            - 0.08136090030754796
+          - - -0.050730360433102376
+            - -0.07163823184578683
+            - 0.996139743023719
+    - object_id: water_bottle
+      target_id: water_tilt_10
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23553921272012177
+          - -0.14358454425584952
+          - 0.1495375659169379
+          rotation_matrix:
+          - - 0.5345935552384192
+            - -0.8261557803397026
+            - -0.17797821779595135
+          - - 0.8443590937461943
+            - 0.5132688106429019
+            - 0.15366437555060827
+          - - -0.035600044636536765
+            - -0.23242555239880217
+            - 0.9719624441186052
+    - object_id: water_bottle
+      target_id: water_dwell_11
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23553921272012177
+          - -0.14358454425584952
+          - 0.1495375659169379
+          rotation_matrix:
+          - - 0.5345935552384191
+            - -0.8261557803397024
+            - -0.17797821779595135
+          - - 0.8443590937461941
+            - 0.5132688106429018
+            - 0.15366437555060825
+          - - -0.035600044636536765
+            - -0.23242555239880214
+            - 0.971962444118605
+    - object_id: water_bottle
+      target_id: water_upright_12
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23462070329317747
+          - -0.1429677632858116
+          - 0.15172333944987942
+          rotation_matrix:
+          - - 0.5299955766565426
+            - -0.8324131078447429
+            - -0.16184250156783148
+          - - 0.8472961043613232
+            - 0.5120450168029393
+            - 0.14106418321258812
+          - - -0.03455302940893393
+            - -0.21189195300223623
+            - 0.9766820781475348
+    - object_id: water_bottle
+      target_id: water_upright_13
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23316400922783465
+          - -0.14375987874000723
+          - 0.16103450950212855
+          rotation_matrix:
+          - - 0.5110277925107047
+            - -0.8595378519527227
+            - 0.006720494261110359
+          - - 0.8588361605990723
+            - 0.5109010810415048
+            - 0.03715408620996668
+          - - -0.03536885238050749
+            - -0.013214985186117767
+            - 0.9992869466829037
+    - object_id: water_bottle
+      target_id: water_upright_14
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23170731516249174
+          - -0.14455199419420287
+          - 0.17034567955437765
+          rotation_matrix:
+          - - 0.4921289910094674
+            - -0.852274523422582
+            - 0.17730505247677783
+          - - 0.869943008536486
+            - 0.48892129123754346
+            - -0.06445947841188765
+          - - -0.031751045080262906
+            - 0.18596767231732989
+            - 0.9820427125905522
+    - object_id: water_bottle
+      target_id: water_upright_15
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23053613009587412
+          - -0.1441471672662726
+          - 0.17074530674237173
+          rotation_matrix:
+          - - 0.4813507723213323
+            - -0.7883115686530576
+            - 0.3832312531806233
+          - - 0.8760804583245694
+            - 0.44665495366590474
+            - -0.18161022656104178
+          - - -0.028006695980348058
+            - 0.42315966475690736
+            - 0.9056221709223501
+    - object_id: water_bottle
+      target_id: water_upright_16
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22936494502925645
+          - -0.14374234033834227
+          - 0.1711449339303658
+          rotation_matrix:
+          - - 0.4716797107395992
+            - -0.6753342900984617
+            - 0.5669583192747003
+          - - 0.8815123226530489
+            - 0.3766870757975851
+            - -0.2846801071763232
+          - - -0.021311633704291063
+            - 0.6340586301670164
+            - 0.7729912426040834
+    - object_id: water_bottle
+      target_id: water_upright_17
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22819375996263877
+          - -0.14333751341041195
+          - 0.17154456111835986
+          rotation_matrix:
+          - - 0.46371674479454494
+            - -0.5203628477645464
+            - 0.7170698543130238
+          - - 0.8859010774002318
+            - 0.28336530792282555
+            - -0.36726458420455227
+          - - -0.01208187472042705
+            - 0.8055597699441834
+            - 0.5923913222809215
+    - object_id: water_bottle
+      target_id: water_upright_18
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22878345950727508
+          - -0.14234658512147194
+          - 0.1659733397865856
+          rotation_matrix:
+          - - 0.4820166057045691
+            - -0.3365201812198991
+            - 0.8089586195583496
+          - - 0.8761263746215382
+            - 0.19345707174151058
+            - -0.44156180605862183
+          - - -0.007904305483777187
+            - 0.9215901973079573
+            - 0.38808378418032796
+    - object_id: water_bottle
+      target_id: water_upright_19
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.22937315905191136
+          - -0.14135565683253196
+          - 0.1604021184548113
+          rotation_matrix:
+          - - 0.5004342508315922
+            - -0.1362243189847695
+            - 0.8549902831101283
+          - - 0.8657309443475341
+            - 0.08864114929376907
+            - -0.4925977772331481
+          - - -0.008683523102130141
+            - 0.9867044473078525
+            - 0.1622927091783987
+    - object_id: water_bottle
+      target_id: water_upright_20
+      pose:
+        kind: scene_entity
+        entity_id: paper_cup
+        relative_pose:
+          position:
+          - 0.23127186196187782
+          - -0.1413819688749296
+          - 0.15566894702177572
+          rotation_matrix:
+          - - 0.521352460111412
+            - -0.01707032006086004
+            - 0.8531706190497752
+          - - 0.8532194388197144
+            - 0.0273297631318583
+            - -0.5208354488236757
+          - - -0.014426121835913068
+            - 0.9994807054572642
+            - 0.02881318778699728
+    - object_id: paper_cup
+      target_id: cup_wrist_clearance_1
+      preserve_current_object_orientation: false
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.1050000000000001
+          - 0.16000000000000003
+          - 0.16899999999999993
+          rotation_matrix:
+          - - 0.9701677385977364
+            - 0.24153199606061193
+            - 0.020900287660662153
+          - - -0.24110427711256158
+            - 0.9702709343348389
+            - -0.021046710453123667
+          - - -0.02536239008253951
+            - 0.015379681991604839
+            - 0.999560008546818
+    - object_id: paper_cup
+      target_id: cup_wrist_clearance_2
+      preserve_current_object_orientation: false
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.1050000000000001
+          - 0.16000000000000003
+          - 0.16899999999999993
+          rotation_matrix:
+          - - 0.8747076957716086
+            - 0.48442658958536816
+            - 0.014740838126277599
+          - - -0.4839867357849176
+            - 0.8746966733895323
+            - -0.02573895367980082
+          - - -0.02536239008253951
+            - 0.015379681991604839
+            - 0.999560008546818
+    - object_id: paper_cup
+      target_id: cup_wrist_clearance_3
+      preserve_current_object_orientation: false
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.1050000000000001
+          - 0.16000000000000003
+          - 0.16899999999999993
+          rotation_matrix:
+          - - 0.7196377690014596
+            - 0.6943083115826723
+            - 0.007576824833974028
+          - - -0.6938862982394294
+            - 0.7195132796573275
+            - -0.028677129748831662
+          - - -0.02536239008253951
+            - 0.015379681991604839
+            - 0.999560008546818
+    - object_id: paper_cup
+      target_id: cup_wrist_clearance_4
+      preserve_current_object_orientation: false
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.1050000000000001
+          - 0.16000000000000003
+          - 0.16899999999999993
+          rotation_matrix:
+          - - 0.5155257175315044
+            - 0.8568740695443531
+            - -0.00010353654946980432
+          - - -0.8564986561702499
+            - 0.5152962449683909
+            - -0.029661006816677268
+          - - -0.02536239008253951
+            - 0.015379681991604839
+            - 0.999560008546818
+    - object_id: paper_cup
+      target_id: cup_before_release
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position:
+        - 0.6509009003639221
+        - 0.09425320476293564
+        - 0.9132451729774476
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: water_bottle
+      target_id: bottle_turn_over_right_side
+      pose:
+        kind: pose
+        position:
+        - 0.63
+        - -0.143
+        - 0.985
+        quaternion_xyzw:
+        - 0.6968015327580284
+        - -0.11817245487940654
+        - -0.14259306246590828
+        - 0.6929430809167737
+    - object_id: water_bottle
+      target_id: bottle_before_release
+      pose:
+        kind: pose
+        position:
+        - 0.6
+        - -0.157
+        - 0.926
+        quaternion_xyzw:
+        - 0.6968015327580284
+        - -0.11817245487940654
+        - -0.14259306246590828
+        - 0.6929430809167737
+    - object_id: water_bottle
+      target_id: bottle_placement_entry
+      pose:
+        kind: pose
+        position:
+        - 0.58
+        - -0.16
+        - 0.885
+        quaternion_xyzw:
+        - 0.6968015327580284
+        - -0.11817245487940654
+        - -0.14259306246590828
+        - 0.6929430809167737
+  - kind: park
+  settle_presets:
+    bottle_still:
+      min_steps: 8
+      max_steps: 40
+      check_interval_steps: 1
+      required_stable_checks: 4
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.2

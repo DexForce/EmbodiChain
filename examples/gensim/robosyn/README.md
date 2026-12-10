@@ -9,6 +9,7 @@ camera recorder.
 | --- | --- | --- | --- |
 | 01: Click bell | [YAML](tasks/task01/task.franka.stock-cli.yaml) | [YAML](tasks/task01/task.tianji.stock-cli.yaml) | [Task01](tasks/task01/README.md) |
 | 02: Handle basket | [YAML](tasks/task02/task.franka.stock-cli.yaml) | [YAML](tasks/task02/task.tianji.stock-cli.yaml) | [Task02](tasks/task02/README.md) |
+| 03: Water pouring | [YAML](tasks/task03/task.franka.stock-cli.yaml) | Not yet validated | [Task03](tasks/task03/README.md) |
 | 04: Table rearrangement | [YAML](tasks/task04/task.franka.stock-cli.yaml) | [YAML](tasks/task04/task.tianji.stock-cli.yaml) | [Task04](tasks/task04/README.md) |
 | 05: Items handover | [YAML](tasks/task05/task.franka.stock-cli.yaml) | [YAML](tasks/task05/task.tianji.stock-cli.yaml) | [Task05](tasks/task05/README.md) |
 | 06: Drawer open and tomato placement | [YAML](tasks/task06/task.franka.stock-cli.yaml) | [YAML](tasks/task06/task.tianji.stock-cli.yaml) | [Task06](tasks/task06/README.md) |
@@ -53,6 +54,9 @@ python -m embodichain run-task --gym_config "$cfg" --seed 0 --device cpu \
   --headless --renderer no-render --disable-sensor --max_episodes 1 \
   --filter-dataset-saving --record_trajectory --trajectory_save_dir "$state/trajectory"
 ```
+
+Task03 uses Newton CUDA; follow its task-specific dependency, device and
+fluid-recording instructions instead of the CPU command above.
 
 For tasks with separately pinned derived collision meshes, append
 `--collision-cache /path/to/verified-mesh.obj` for each declared mesh to

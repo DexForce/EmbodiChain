@@ -1,0 +1,4 @@
+# Task03-only overlay, matching the pinned DexSim SDK's Newton 1.8.0 sim extra.
+# Official PyPI wheels for CPython 3.12 on Linux x86_64.
+mujoco==3.17.0 --hash=sha256:42371356efe53a5f5f73ed03fcb967bdf04048017f80e2fca01e71a360e42da2
+mujoco-warp==3.17.0 --hash=sha256:3c7d4a6c27e60c61679d3746c6fa32e55803d22dd2f3faf79bcc3b643d61ae0a

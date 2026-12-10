@@ -1,0 +1,27 @@
+id: RoboSynWaterPouringGeneratedFrankaStockCLI-v0
+seed: 0
+environment:
+  component: environment.franka.yaml
+embodiment:
+  component: embodiment.franka.yaml
+task_program:
+  program: program.franka.yaml
+  integration: integration.franka.yaml
+  execution_policy: execution_policy.franka.yaml
+collection:
+  max_attempts: 1
+  qualification:
+    observations:
+      received_volume:
+        min:
+        - 8.6605824e-06
+      water_summary:
+        min:
+        - 0.1
+        - 0.0001
+        - null
+        - null
+        - 1.0
+        when: always
+evaluation:
+  component: evaluation.yaml
