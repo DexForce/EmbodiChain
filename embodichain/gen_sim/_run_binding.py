@@ -1222,6 +1222,7 @@ def _placement(
     companions: list[tuple[dict[str, Any], Any]] | None = None,
     clear_above: float | None = None,
     turn_to_fit: bool = False,
+    inside_check: dict[str, list[float]] | None = None,
 ) -> tuple[list[float], list[float]]:
     """Return a placement pose on or in a reference and its world offset.
 
@@ -1259,6 +1260,11 @@ def _placement(
             the vertical, squared with the reference first and then by 15 to
             90 degrees (see ``_fitting_turns``), and lands at the first heading
             that fits; a note saying so is appended.
+        inside_check: With ``closest_landing``, an object set down over the
+            reference top fills this with the ``position_offset`` and
+            ``position_tolerance`` of a check, in the reference frame, that it
+            ends inside the reference, and in ``region`` when given (see
+            ``_inside_check``): let go over a container, it falls in.
 
     Returns:
         The flattened 4x4 object pose in the reference frame and the world
@@ -1411,6 +1417,8 @@ def _placement(
             f"landing region ({failure}); it is set down over its top"
             + ("" if clear else ", where it overlaps earlier landings least")
         )
+        if inside_check is not None:
+            inside_check.update(_inside_check(ref, vertices, landing_region))
     if region is not None:
         from shapely.geometry import Point
 
@@ -1428,6 +1436,55 @@ def _placement(
     pose = np.eye(4)
     pose[:3, :3], pose[:3, 3] = relative_rotation, landing
     return pose.flatten().tolist(), (reference_rotation @ landing).tolist()
+
+
+def _inside_check(
+    mesh: Any, vertices: Any, within: Any = None
+) -> dict[str, list[float]]:
+    """Return the check that an object let go over a container ends inside it.
+
+    Let go over the top, the object falls in and may roll or tip over, so
+    where it rests is not known. The check takes its origin in the container
+    frame. Its centre stays over the container by at least half its own extent
+    along each horizontal axis, as for a placement in a drawer, and within the
+    extent of the plan's region when there is one. It ends lower than it would
+    resting on the container top, by more than the height tolerance of a
+    measured floor: an object left on the rim or a handle is not inside, while
+    a bowl sunk into another one is.
+
+    Args:
+        mesh: Container mesh in its local Z-up frame.
+        vertices: Object vertices in the same frame, without translation.
+        within: Planar region the object origin must land in, in the same
+            frame; the check keeps at least the point placement tolerance
+            around the middle of its overlap with the container.
+
+    Returns:
+        The ``position_offset`` and ``position_tolerance`` of an
+        ``object_relative_position`` check in the container frame.
+    """
+    import numpy as np
+    from ._articulated_parts import _POINT_PLACEMENT_TOLERANCE_M
+
+    low, high = mesh.bounds
+    lowest, highest = vertices.min(axis=0), vertices.max(axis=0)
+    centre = 0.5 * (low + high)[:2] - 0.5 * (lowest + highest)[:2]
+    room = np.maximum(
+        _POINT_PLACEMENT_TOLERANCE_M,
+        0.5 * (high - low)[:2] - 0.5 * (highest - lowest)[:2],
+    )
+    if within is not None:
+        start = np.maximum(centre - room, within.bounds[:2])
+        end = np.minimum(centre + room, within.bounds[2:])
+        centre = 0.5 * (start + end)
+        room = np.maximum(_POINT_PLACEMENT_TOLERANCE_M, 0.5 * (end - start))
+    top = high[2] - lowest[2] - _FLOOR_HEIGHT_TOLERANCE_M
+    # Tipped over, the origin can sit as low as its reach above the bottom.
+    bottom = low[2] - float(np.linalg.norm(vertices, axis=1).max())
+    return {
+        "position_offset": [*map(float, centre), float(0.5 * (top + bottom))],
+        "position_tolerance": [*map(float, room), float(0.5 * (top - bottom))],
+    }
 
 
 def _top_band(entry: dict[str, Any], export: Path) -> tuple[Any, float]:
@@ -2219,6 +2276,7 @@ def _bind_deployment(
                 )
 
         carry = None
+        inside = None
         if (
             cid == "simulation.coordinated_transport"
             and resolved_placements is not None
@@ -2633,6 +2691,8 @@ def _bind_deployment(
                     current_xy=current_xy(subject),
                 )
             if placement is None:
+                # A lowered object let go over a container is checked inside it.
+                inside = {} if lowered is not None and relation == "inside" else None
                 pose, displacement = _placement(
                     entries[bindings["objects"][subject]],
                     entries[bindings["objects"][reference]],
@@ -2663,6 +2723,7 @@ def _bind_deployment(
                     turn_to_fit=lowered is not None
                     and subject not in aligned_objects
                     and subject not in pointed,
+                    inside_check=inside,
                 )
                 placed = (
                     scene_rotation(reference)
@@ -2696,12 +2757,22 @@ def _bind_deployment(
             call[relation] = affordance
             post = [{"kind": "wait_stable", "entity": subject}]
             validators = [
-                {
-                    "kind": "object_near_relative_target",
-                    "object": subject,
-                    "reference": reference,
-                    "displacement": displacement,
-                },
+                (
+                    {
+                        "kind": "object_relative_position",
+                        "object": subject,
+                        "reference": reference,
+                        "reference_frame": "parent",
+                        **inside,
+                    }
+                    if inside
+                    else {
+                        "kind": "object_near_relative_target",
+                        "object": subject,
+                        "reference": reference,
+                        "displacement": displacement,
+                    }
+                ),
                 *([axis_check(subject)] if subject in pointed else []),
             ]
         elif cid == "simulation.place_relative" and cid in automatic:
@@ -2942,8 +3013,13 @@ def _bind_deployment(
                 object=subject,
                 reference=reference,
                 reference_frame="parent",
-                position_offset=[pose[i] for i in (3, 7, 11)],
-                position_tolerance=[0.04, 0.04, 0.012],
+                **(
+                    inside
+                    or dict(
+                        position_offset=[pose[i] for i in (3, 7, 11)],
+                        position_tolerance=[0.04, 0.04, 0.012],
+                    )
+                ),
             )
         if carry is not None:
             post = [dict(kind="wait_stable", entity=obj)]

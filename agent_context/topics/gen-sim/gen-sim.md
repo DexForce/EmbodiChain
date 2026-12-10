@@ -73,7 +73,9 @@ plan with a step that has no bindable call stops before deployment. Lowered
 placements may carry a region of their support or container. They measure a
 floor that a generated mesh splits into near-coplanar pieces as one, leave out
 floor under raised parts such as handles, leave room for objects set down there
-later, and turn an object that does not fit unless the plan aligns it; held moves continue
+later, and turn an object that does not fit unless the plan aligns it. An object
+a container cannot hold on a measured floor is let go over its top and checked to
+end inside it, not where it was let go; held moves continue
 from the last held pose and orientation, and pointed parts use per-object
 AxisAlign target axes (a later turn toward another direction is made held).
 Returning the arms parks each arm whose embodiment defines a parked posture. Press,

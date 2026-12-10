@@ -373,7 +373,10 @@ height above it: an object lowered from above cannot land there. An object set d
 region keeps the largest margin from the floor edge and from earlier landings, up to 2 cm, at which
 the objects set down there later still fit. An object that does not fit at its heading is turned
 about the vertical, first to square it with the support or container, unless the plan aligns or
-points it; the turn is reported. Pointing a part needs its starting direction, from the instruction or,
+points it; the turn is reported. An object put inside a container that cannot hold it on a measured floor,
+such as a bin whose liner covers its floor, is let go over the top and falls in. Its check is then that it
+ends inside the container, in the region its plan states: over it, and lower than it would rest on the
+container top, so an object left on a rim or a handle fails. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 
