@@ -1,0 +1,316 @@
+program_id: task1186_tianji_tip_smooth_traverse_v47
+instruction: 右臂依次把苹果和橙子放到两臂中间的固定桌面交接点，退到交接区域外后由左臂取起入盘。双臂最后把装有两件水果的盘子抬起、移到中央服务垫上、放下并归位。
+targets:
+  apple_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - -0.052
+    - 0.0
+    - 0.027608289264780303
+    quaternion_xyzw:
+    - 0.0229960210881323
+    - 0.026743293929749397
+    - 0.9992645255797548
+    - 0.015046167677155133
+  orange_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - 0.052
+    - 0.0
+    - 0.0546082892647803
+    quaternion_xyzw:
+    - -0.046126101062900174
+    - 0.035472525775529305
+    - 0.9982760423316274
+    - 0.007682839484367701
+  handoff_on_fixed_table:
+    kind: scene_relative
+    entity: table
+    position:
+    - 0.0
+    - -0.35
+    - 0.700424398734
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+  apple_001_handoff_pose:
+    kind: scene_relative
+    entity: table
+    position:
+    - 0.0
+    - -0.35
+    - 0.700424398734
+    quaternion_xyzw:
+    - 0.022595803104604375
+    - 0.026863011777925883
+    - 0.9993674415251586
+    - 0.005703078093079918
+  orange_001_handoff_pose:
+    kind: scene_relative
+    entity: table
+    position:
+    - 0.0
+    - -0.385
+    - 0.700424398734
+    quaternion_xyzw:
+    - -0.02703469432227162
+    - -0.032588196276749526
+    - 0.8699218586233127
+    - -0.49136859347712736
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: apple_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: right
+    instruction: Lift the apple with the right arm from its original position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: apple_001_handoff_pose
+        resources:
+          primary: right
+    instruction: Set the apple on the fixed work surface at the exchange point.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_right_park_and_confirm_support
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_on_handoff_table
+    instruction: Retract the right gripper and wait for the apple on the table.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: apple_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: left
+    instruction: Pick up the apple from the exchange point with the left arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: apple_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_inside_pan_before_next
+    instruction: Place the apple in its side of the pan and verify real support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: left_park_after_apple
+    instruction: After releasing the apple into the pan, clear the empty left arm
+      into its original home before the right delivers the orange.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: orange_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: right
+    instruction: Lift the orange with the right arm from its original position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: orange_001_handoff_pose
+        resources:
+          primary: right
+    instruction: Set the orange on the fixed work surface at the exchange point.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_park_and_confirm_support
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_on_handoff_table
+    instruction: Retract the right gripper and wait for the orange on the table.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: orange_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: left
+    instruction: Pick up the orange from the exchange point with the left arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: orange_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_inside_pan_before_next
+    instruction: Place the orange in its side of the pan and verify real support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: transport_loaded_pan
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.coordinated_transport
+        arguments:
+          object: pan_001
+          target: step_05_coordinated_target
+        resources:
+          left: left
+          right: right
+    instruction: Lift the loaded pan with both grippers, carry it to the service pad,
+      and release.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: both_arms_park_after_transport
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: pair_home
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: pan_001
+      preset: pan_on_service_pad
+    instruction: Park both arms and confirm complete fruit footprint and actual native
+      pan support, then mat support of the pan.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2

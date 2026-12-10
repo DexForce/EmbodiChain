@@ -1,0 +1,13 @@
+id: GenSimTask1185UR10NativeFullA14-v0
+seed: 0
+environment:
+  component: ../../assets/task1185/task20-minute-park-20261128/cases/main-9a69af5a1/1185-ur10-cohort60-v7/environment.yaml
+embodiment:
+  component: ../../assets/stock_cli_prepared/task1185/ur10/embodiment.yaml
+task_program:
+  program: stock_cli/ur10/program.yaml
+  integration: stock_cli/ur10/integration.yaml
+  execution_policy: ../../assets/task1185/task20-minute-park-20261128/cases/main-b6e99af10/1185-ur10-cohort60-v7/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

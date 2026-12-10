@@ -1,0 +1,13 @@
+id: GenSimTask1185TianjiNativeFullA16-v0
+seed: 0
+environment:
+  component: ../../assets/stock_cli_prepared/task1185/tianji/environment.yaml
+embodiment:
+  component: ../../assets/stock_cli_prepared/task1185/tianji/embodiment.yaml
+task_program:
+  program: stock_cli/tianji/program.yaml
+  integration: stock_cli/tianji/integration.yaml
+  execution_policy: ../../assets/task1185/task20-minute-park-20261128/cases/main-b6e99af10/1185-tianji-cohort60-v12/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

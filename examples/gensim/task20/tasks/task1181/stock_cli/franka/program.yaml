@@ -1,0 +1,490 @@
+program_id: gensim_task1181_franka
+targets:
+  spoon_over_long_edge:
+    kind: cyclic_pose
+    values:
+    - position:
+      - 0.27
+      - -0.51
+      - 0.92
+      quaternion_xyzw:
+      - 0.0
+      - 0.0
+      - -0.7071067811865475
+      - 0.7071067811865476
+  cup_clear_approach:
+    kind: cyclic_pose
+    values:
+    - position:
+      - 0.2531613724
+      - -0.5145070058
+      - 0.8639067498
+      quaternion_xyzw:
+      - 0.6637178446
+      - 0.5134691671
+      - 0.26447645
+      - 0.4752686025
+  spoon_clear_approach:
+    kind: cyclic_pose
+    values:
+    - position:
+      - 0.0411985579
+      - 0.6216105081
+      - 0.8023636703
+      quaternion_xyzw:
+      - -0.6317901648
+      - 0.7743640222
+      - 0.0256771232
+      - 0.0232859214
+  bottle_release_on_mat:
+    kind: scene_relative
+    entity: bottle_pad_001
+    position:
+    - -0.012
+    - 0.025
+    - 0.05152566737961024
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  clear_above_bottle:
+    kind: cyclic_pose
+    values:
+    - position:
+      - 0.01909
+      - -0.30056
+      - 1.03621
+      quaternion_xyzw:
+      - 0.6527612245
+      - 0.653374502
+      - -0.2712255953
+      - -0.2710004066
+  step_02__call_02__staging_target:
+    kind: cyclic_pose
+    values:
+    - position:
+      - -0.01
+      - 0.15
+      - 0.834304576716
+      quaternion_xyzw:
+      - 0.0
+      - 0.0
+      - -0.7071067811865475
+      - 0.7071067811865476
+  step_03__call_02__staging_target:
+    kind: cyclic_pose
+    values:
+    - position: [0.205,0.285,0.885]
+      quaternion_xyzw: [0,0,0.9743700647852352,0.22495105434386492]
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__pregrasp_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: cup_clear_approach
+        resources:
+          primary: left
+    instruction: Approach the paper cup from above its clear side.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.axis_align
+        arguments:
+          object: cup_001
+        resources:
+          primary: left
+    instruction: Approach cup_001 from the side, pick it up and keep it upright.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: cup_001
+          reference: mat_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: mat_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011727850758470599
+      position_tolerance: 0.1
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: mat_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011727850758470599
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: early_cup_001
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bottle_001
+        resources:
+          primary: right
+        grasp: bottle_001_grasp
+    instruction: Pick up bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02__staging
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: bottle_001
+          target: step_02__call_02__staging_target
+        resources:
+          primary: right
+    instruction: Move the held bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: hand_over
+        object: bottle_001
+        resources:
+          source: right
+          destination: left
+    instruction: Hand over bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_04
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bottle_001
+        at: bottle_release_on_mat
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: bottle_001
+      reference: bottle_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.01152566737961024
+      position_tolerance: 0.1
+    instruction: Place bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_02__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: clear_above_bottle
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: bottle_001
+      reference: bottle_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.01152566737961024
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: bottle_001
+      preset: early_bottle_001
+    instruction: Withdraw above the bottle and finish at the left park pose without
+      sweeping the mat.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__pregrasp_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: spoon_clear_approach
+        resources:
+          primary: right
+    instruction: Align the right gripper over the clear side of the spoon.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.axis_align
+        arguments:
+          object: spoon_001
+        resources:
+          primary: right
+    instruction: Pick up spoon_001 without rolling it against the table.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02__staging
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: spoon_001
+          target: step_03__call_02__staging_target
+        resources:
+          primary: right
+    instruction: Move the held spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: hand_over
+        object: spoon_001
+        resources:
+          source: right
+          destination: left
+    instruction: Hand over spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_04
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__align_spoon_for_pad
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: spoon_001
+          target: spoon_over_long_edge
+        resources:
+          primary: left
+    instruction: Carry the spoon clear of the bottle and align it with the length
+      of its pad.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: spoon_001
+          reference: utensil_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: spoon_001
+      reference: utensil_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610255
+      position_tolerance: 0.1
+    instruction: Place spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_03__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: spoon_001
+      reference: utensil_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610255
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: spoon_001
+      preset: terminal_spoon_001
+    - kind: wait_stable
+      entity: cup_001
+      preset: terminal_cup_001
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false
+instruction: Place the empty brown paper cup on the larger light blue rectangular
+  serving mat on the left; this serving mat is distinct from the bottle mat and the
+  utensil mat. Then use the right arm to hand the blue bottle to the left arm, and
+  use the left arm to place and release it on the bottle mat beside the cup. Next,
+  use the right arm to hand the wooden spoon to the left arm, and use the left arm
+  to place and release it on the utensil mat.

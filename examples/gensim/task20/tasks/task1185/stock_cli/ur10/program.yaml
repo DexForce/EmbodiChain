@@ -1,0 +1,517 @@
+program_id: gensim_task1185_ur10
+instruction: Pull out the oven rack, move the bowl to the serving tray, place the
+  cup to the right of the bowl on the table, and push the empty rack back into the
+  oven.
+targets:
+  drawer_open_approach:
+    kind: pose
+    position:
+    - -0.16674541627098494
+    - 0.1365772182384619
+    - 0.6970374417454487
+    quaternion_xyzw:
+    - -4.186799460871992e-08
+    - 0.9238795628453625
+    - -1.0761639572191533e-07
+    - -0.38268335913212737
+  drawer_open_pull:
+    kind: pose
+    position:
+    - 0.040254583729011806
+    - 0.1365772531360531
+    - 0.6970374313852263
+    quaternion_xyzw:
+    - -4.186799460871992e-08
+    - 0.9238795628453625
+    - -1.0761639572191533e-07
+    - -0.38268335913212737
+  right_clear_open_rack:
+    kind: pose
+    position:
+    - 0.1531094615916341
+    - 0.13657717255760932
+    - 0.809892365541073
+    quaternion_xyzw:
+    - 3.65132615813108e-08
+    - 0.9238795724218953
+    - -7.657543265987148e-08
+    - -0.3826833360123338
+  cup_table_landing:
+    kind: pose
+    position:
+    - 0.3072291910648346
+    - -0.19681594771146776
+    - 0.6150330142974854
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  drawer_close_approach:
+    kind: pose
+    position:
+    - 0.03787068332503543
+    - 0.13657725273415752
+    - 0.6970374315045391
+    quaternion_xyzw:
+    - -4.186799460871992e-08
+    - 0.9238795628453625
+    - -1.0761639572191533e-07
+    - -0.38268335913212737
+  drawer_close_push:
+    kind: pose
+    position:
+    - -0.16074541627098501
+    - 0.13657721924998628
+    - 0.6970374414451523
+    quaternion_xyzw:
+    - -4.186799460871992e-08
+    - 0.9238795628453625
+    - -1.0761639572191533e-07
+    - -0.38268335913212737
+  drawer_close_withdraw:
+    kind: pose
+    position:
+    - 0.035147530401386046
+    - 0.1365771651770594
+    - 0.8989304151770725
+    quaternion_xyzw:
+    - 3.65132615813108e-08
+    - 0.9238795724218953
+    - -7.657543265987148e-08
+    - -0.3826833360123338
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: right_preopen_clearance
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_preopen_clearance
+        resources:
+          primary: right
+    instruction: Move the end effector to right_preopen_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_preshape_before_drawer
+    instruction: Preshape the UR10 fingers above the face.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_preshape_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_approach_drawer_handle
+    instruction: Guide the real fingertips to the oven pull bar.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_approach
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_grasp_drawer_handle
+    instruction: Close the fingers on the pull bar.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_grip_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_01
+    instruction: Pull the loaded oven rack out along the rail.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_open_pull
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_release_open_drawer
+    instruction: Let go of the open rack.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_open_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_clear_open_rack
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_clear_open_rack
+        resources:
+          primary: right
+    instruction: Move the end effector to right_clear_open_rack.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: toaster_oven_001
+      preset: rack_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.219
+      maximum_position: -0.19499999999999998
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bowl_001
+        resources:
+          primary: left
+        grasp: bowl_001_grasp
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bowl_001
+        inside: inside__service_tray_001__bowl_001
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: bowl_before_cup
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.axis_align
+        arguments:
+          object: cup_001
+        resources:
+          primary: left
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: cup_001
+        at: cup_table_landing
+        resources:
+          primary: left
+    instruction: Set down the paper cup at the original right-of-bowl table destination
+      without changing its upright heading.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_before_close
+    validators:
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: bowl_001
+      displacement:
+      - 0.0
+      - 0.129
+      - -0.003
+      position_tolerance: 0.052
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_preshape_before_close
+    instruction: Preshape the right fingers away from the open empty rack.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_preshape_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_approach_open_drawer
+    instruction: Approach the handle of the still-open rack.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_approach
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_grasp_for_close
+    instruction: Grip the real drawer bar.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_grip_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_01
+    instruction: Push the empty rack back into the oven.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_push
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_release_closed_drawer
+    instruction: Release the handle without widening the hand against the oven frontage.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_preshape_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_withdraw_after_close
+    instruction: Leave the closed rack and move above the cabinet before opening the
+      hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_withdraw
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: right_open_clear_of_closed_drawer
+    instruction: Open the fingers after clearing the cabinet.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_rack_open_hand
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: toaster_oven_001
+      preset: rack_closed
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+  - kind: segment
+    name: step_04__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: bowl_final
+    - kind: wait_stable
+      entity: cup_001
+      preset: cup_final
+    validators:
+    - kind: articulation_joint_position
+      articulation: toaster_oven_001
+      joint: rack_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: bowl_001
+      displacement:
+      - 0.0
+      - 0.129
+      - -0.003
+      position_tolerance: 0.052
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false
