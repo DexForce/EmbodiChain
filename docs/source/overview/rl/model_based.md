@@ -60,7 +60,7 @@ for terminal-value inputs, continuation masks, and programmatic updates.
 | --- | --- | --- |
 | **PointMass** | Known differentiable dynamics. | Start with the {ref}`PointMass recipes <rl-training-launch>` for APG, APG Actor-Critic, and PPO. The three recipes use the same transition. |
 | **NeRD CartPole** | A fitted neural dynamics model with fixed weights. | Set the recipe's checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |
-| **G1 + RWM** | A world model fitted online to simulator transitions. | The [G1 motion-tracking recipe](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking#train-and-resume) alternates supervised RWM updates with APG Actor-Critic rollouts initialized from replay. |
+| **G1 + RWM** | A world model fitted online to simulator transitions. | [SuperMimic on Unitree G1](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md) walks through setup, training with APG Actor-Critic, and evaluation of the trained policy and RWM. |
 
 (rl-apg-evaluation)=
 
