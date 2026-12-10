@@ -25,6 +25,7 @@ import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
@@ -3438,11 +3439,12 @@ def test_lowered_placement_does_not_turn_away_a_held_pointing(
     assert "'tray' cannot hold the object" in note
 
 
-def _lined_bin() -> trimesh.Trimesh:
+def _lined_bin(handle: bool = False) -> trimesh.Trimesh:
     """Return a 30 cm open bin, 25 cm tall, Y-up, whose liner hides its floor.
 
     The liner sags from 10 cm at the walls to 4 cm at the centre: too steep to
-    be measured as floor, and higher than an object let go on the floor.
+    be measured as floor, and higher than an object let go on the floor. With
+    ``handle``, a bar 35 cm up spans the bin over its middle.
     """
     from trimesh.transformations import translation_matrix
 
@@ -3462,6 +3464,18 @@ def _lined_bin() -> trimesh.Trimesh:
                 [0.30, 0.25, 0.01], transform=translation_matrix([0, 0.125, side])
             )
         )
+    if handle:
+        parts.append(
+            trimesh.creation.box(
+                [0.30, 0.01, 0.02], transform=translation_matrix([0, 0.345, 0])
+            )
+        )
+        for side in (-0.145, 0.145):
+            parts.append(
+                trimesh.creation.box(
+                    [0.01, 0.10, 0.02], transform=translation_matrix([side, 0.30, 0])
+                )
+            )
     rim = [[x, 0.10, z] for x, z in ((-0.14, -0.14), (0.14, -0.14), (0.14, 0.14))]
     liner = trimesh.Trimesh(
         vertices=[*rim, [-0.14, 0.10, 0.14], [0.0, 0.04, 0.0]],
@@ -3537,17 +3551,24 @@ def test_lowered_object_let_go_over_a_bin_is_checked_inside_it(
     assert not inside([0.20, 0.0, 0.03])
 
 
-def test_inside_check_keeps_the_placement_region(tmp_path: Path) -> None:
-    """A bottle let go over the left half of a lined bin is checked there."""
-    from shapely.geometry import box
+def _inside_checks(
+    tmp_path: Path, container: trimesh.Trimesh, regions: list[tuple[Any, Any]]
+) -> list[dict[str, list[float]]]:
+    """Return the inside checks of an upright bottle let go over a container.
 
+    Args:
+        tmp_path: Directory to write the scene in.
+        container: Y-up container mesh.
+        regions: Placement regions in the world frame, each with its preferred
+            point, as the binder gives them.
+    """
     from embodichain.gen_sim._run_binding import _FLOOR_HEIGHT_TOLERANCE_M, _placement
 
     _write_scene(
         tmp_path,
         (
             *_SCENE_OBJECTS[:1],
-            ("bin", _lined_bin(), [0.45, 0.10, 0.32], "static"),
+            ("bin", container, [0.45, 0.10, 0.32], "static"),
             ("bottle", [0.06, 0.20, 0.06], [0.40, -0.20, 0.42], "dynamic"),
         ),
     )
@@ -3557,13 +3578,14 @@ def test_inside_check_keeps_the_placement_region(tmp_path: Path) -> None:
         entry["uid"]: entry for entry in (*scene["background"], *scene["rigid_object"])
     }
     checks = []
-    for region in (None, box(0.30, -0.05, 0.45, 0.25)):
+    for region, preferred in regions:
         check: dict[str, list[float]] = {}
         _placement(
             entries["bottle"],
             entries["bin"],
             export,
             [],
+            preferred_xy=preferred,
             region=region,
             closest_landing=[],
             # As a lowered placement measures the floor, below a 2 cm release.
@@ -3572,16 +3594,67 @@ def test_inside_check_keeps_the_placement_region(tmp_path: Path) -> None:
             inside_check=check,
         )
         checks.append(check)
+    return checks
 
-    def inside(check: dict[str, list[float]], position: list[float]) -> bool:
-        error = np.abs(np.subtract(position, check["position_offset"]))
-        return bool(np.all(error < np.asarray(check["position_tolerance"])))
+
+def _inside(check: dict[str, list[float]], position: list[float]) -> bool:
+    """Return whether an origin in the container frame passes an inside check."""
+    error = np.abs(np.subtract(position, check["position_offset"]))
+    return bool(np.all(error < np.asarray(check["position_tolerance"])))
+
+
+def test_inside_check_keeps_the_placement_region(tmp_path: Path) -> None:
+    """A bottle let go over part of a lined bin is checked in that part.
+
+    The part is the left half of the bin, or the bin away from its centre, as
+    a placement farther from a point at the centre asks.
+    """
+    from shapely.geometry import Point, box
+
+    whole, left, away = _inside_checks(
+        tmp_path,
+        _lined_bin(),
+        [
+            (None, None),
+            (box(0.30, -0.05, 0.45, 0.25), (0.40, 0.10)),
+            (
+                box(0.30, -0.05, 0.60, 0.25).difference(Point(0.45, 0.10).buffer(0.08)),
+                (0.35, 0.10),
+            ),
+        ],
+    )
 
     # Origins in the bin frame, the bottle lying on the liner.
-    whole, left = checks
-    assert inside(whole, [0.06, 0.0, 0.08]) and inside(whole, [-0.06, 0.0, 0.08])
-    assert not inside(left, [0.06, 0.0, 0.08])
-    assert inside(left, [-0.06, 0.0, 0.08])
+    assert _inside(whole, [0.06, 0.0, 0.08]) and _inside(whole, [-0.06, 0.0, 0.08])
+    assert _inside(whole, [0.0, 0.0, 0.08])
+    assert not _inside(left, [0.06, 0.0, 0.08])
+    assert _inside(left, [-0.06, 0.0, 0.08])
+    # Rolled back to the centre, it fails; the box stays clear of the disc.
+    assert not _inside(away, [0.0, 0.0, 0.08])
+    offset, tolerance = (
+        np.asarray(away[key][:2]) for key in ("position_offset", "position_tolerance")
+    )
+    assert np.all(tolerance > 0.01)
+    assert not box(*(offset - tolerance), *(offset + tolerance)).intersects(
+        Point(0.0, 0.0).buffer(0.08 - 1e-6)
+    )
+
+
+def test_inside_check_fails_an_object_tipped_over_on_a_handle(
+    tmp_path: Path,
+) -> None:
+    """A bottle let go upright over a bin handle fails lying across it.
+
+    Lying down, its origin is lower than standing on the handle, but higher
+    than anywhere in the bin.
+    """
+    (check,) = _inside_checks(tmp_path, _lined_bin(handle=True), [(None, None)])
+
+    # Origins in the bin frame: the handle top is 35 cm up.
+    assert not _inside(check, [0.0, 0.0, 0.38])
+    # Standing on the floor in a corner, or lying on the liner.
+    assert _inside(check, [0.10, 0.10, 0.11])
+    assert _inside(check, [0.06, -0.04, 0.08])
 
 
 def test_lowered_drawer_placement_keeps_an_earlier_turn(
