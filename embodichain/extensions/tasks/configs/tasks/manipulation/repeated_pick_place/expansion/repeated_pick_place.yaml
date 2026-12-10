@@ -1,6 +1,8 @@
 # Task-facing expansion overrides. Referenced by task.ur5.yaml.
 runtime:
   num_envs: 16
+  # Each of the three pick/place cycles waits for the longest path in the batch.
+  max_episode_steps: 1800
   env:
     events:
       expansion_profile_reset:

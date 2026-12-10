@@ -164,7 +164,12 @@ embodichain run-task --gym-config "$task" \
 file. Collection uses `target_episodes` as the final data count and `num_envs`
 as batch capacity. The default sequential policy collects 64 rows in four
 batches of sixteen. To check one episode with a trajectory variant on all
-three pickups, append `--max_episodes 1 --expansion-recipe-indices 5`. The legacy
+three pickups, append `--max_episodes 1 --expansion-recipe-indices 5`. To
+compare two grasp branches with the same initial scene and requested trajectory
+variants, use `--max_episodes 2 --expansion-recipe-indices 1 5`. Each pickup's
+planner diagnostics in `meta/embodichain_episodes.jsonl` record the selected
+world-frame TCP poses in `affordance_sample.grasp.selected_poses`. Select the
+row matching the episode's `env_id` in the sample's `env_ids`. The legacy
 `--expansion-candidate-indices` spelling remains accepted. Explicit recipe
 selection requires the list length to equal `collection.target_episodes`.
 The selected environment backend provides the same LeRobot recorder for
