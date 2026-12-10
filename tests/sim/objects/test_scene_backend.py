@@ -1653,3 +1653,42 @@ def test_scene_articulation_accepts_gradient_bearing_joint_commands():
     view.apply_qf(values[:, :1], None, torch.tensor([0]))
     view.apply_qf(values.detach() + 10.0, None, (2, 0, 1))
     torch.testing.assert_close(batch.force, expected + 10.0)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_full_joint_writes_from_two_cuda_streams_reach_the_producer_in_order():
+    device = torch.device("cuda:0")
+    batch = _ArticulationBatch()
+    view = SceneArticulationView(SimpleNamespace(backend="newton"), batch, device)
+    a, b, producer = (torch.cuda.Stream(device=device) for _ in range(3))
+    first = torch.arange(6, dtype=torch.float32, device=device).reshape(2, 3)
+    second = first + 10
+    snapshots = [torch.empty_like(first) for _ in range(2)]
+    commands = iter(snapshots)
+
+    batch.apply_state = lambda **kwargs: len(batch)
+    with torch.inference_mode(), torch.cuda.stream(a):
+        a.wait_stream(torch.cuda.default_stream(device))
+        view.apply_qf(first, None, (2, 0, 1))
+    a.synchronize()
+
+    def apply_state(*, joint_force, **kwargs):
+        caller = torch.cuda.current_stream(device)
+        producer.wait_stream(caller)
+        with torch.cuda.stream(producer):
+            next(commands).copy_(joint_force)
+        caller.wait_stream(producer)
+        return len(batch)
+
+    batch.apply_state = apply_state
+    torch.cuda.current_stream(device).synchronize()
+    with torch.cuda.stream(producer):
+        # Leave both independent caller streams time to populate their inputs.
+        torch.cuda._sleep(300_000_000)
+    with torch.inference_mode(), torch.cuda.stream(a):
+        view.apply_qf(first, None, (2, 0, 1))
+    with torch.inference_mode(), torch.cuda.stream(b):
+        view.apply_qf(second, None, (2, 0, 1))
+    producer.synchronize()
+    torch.testing.assert_close(snapshots[0], first[:, [1, 2, 0]])
+    torch.testing.assert_close(snapshots[1], second[:, [1, 2, 0]])

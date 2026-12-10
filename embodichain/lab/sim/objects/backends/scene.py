@@ -513,6 +513,7 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         self._root_velocity_snapshot: torch.Tensor | None = None
         self._root_pose_scratch: torch.Tensor | None = None
         self._root_pose_stream = None
+        self._joint_apply_stream: int | None = None
         self._joint_apply_scratch: dict[str, torch.Tensor] = {}
         self._dof_perm_cache: dict[tuple[int, ...], torch.Tensor | None] = {}
 
@@ -990,6 +991,14 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
             if value is not None
         }
         columns = self._joint_columns(joint_ids) if fields else None
+        if fields and self.device.type == "cuda":
+            stream = torch.cuda.current_stream(self.device).cuda_stream
+            if stream != self._joint_apply_stream:
+                # Native reads complete in caller-stream order. A different
+                # caller can prepare its command while those reads are pending.
+                self._joint_apply_scratch.clear()
+                self._dof_perm_cache.clear()
+                self._joint_apply_stream = stream
         if (
             fields
             and root_pose is None
