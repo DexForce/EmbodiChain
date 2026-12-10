@@ -1,0 +1,8 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1188-ur10-cohort60-v15/environment.yaml
+  resolved_sha256: 1964e6fa1fcd026a5530602edfe5e706ec65f6a1da6a8d1ade95a12372b8ccdc
+  changes:
+  - at: [simulation, rigid_object, 0, attrs, mass_props, mass]
+    value: 0.3
+  - at: [simulation, rigid_object, 5, attrs, mass_props, mass]
+    value: 0.2

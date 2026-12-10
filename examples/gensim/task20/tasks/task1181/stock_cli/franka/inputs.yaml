@@ -1,0 +1,6 @@
+embodiment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1181-franka-cohort60-v6/embodiment.yaml
+  resolved_sha256: 3a41079bc86426a44e8e430d141fdcd7eef9faf1c11e51093bf9da70b492693a
+  changes:
+  - at: [skill_profile, runtime_services, grasp_pose_generators, right_eef, approach_deviation_angle]
+    value: 0.4537856055

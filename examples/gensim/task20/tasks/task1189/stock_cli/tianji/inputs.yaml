@@ -1,0 +1,64 @@
+embodiment:
+  base: task20-campaign-20261127/cases/1189-tianji-overhead-press-raw/embodiment.yaml
+  resolved_sha256: 9f6d1388530d639eb8f11216d790fc4841129c2b660527eb1635f9d5e70b4475
+  changes:
+  - at: [simulation, control_parts, right_button_close_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_button_open_joints]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, left_arm_stage]
+    value: [SHOULDER_PITCH_L_J1, SHOULDER_ROLL_L_J2, ELBOW_PITCH_L_J3, ELBOW_YAW_L_J4, WRIST_PITCH_L_J5, WRIST_YAW_L_J6,
+      WRIST_ROLL_L_J7]
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_fingers_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: right_arm_postures
+    - resource_id: right_fingers_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_button_close
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_button_close_joints
+        command_preset: right_button_close_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_button_open
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_button_open_joints
+        command_preset: right_button_open_target
+        capabilities: [motion.joint_position]
+    - resource_id: left_initial_stage
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm_stage
+        command_preset: left_initial_stage_postures
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_button_close_target
+      control_part: right_button_close_joints
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: right_button_open_target
+      control_part: right_button_open_joints
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: left_initial_stage_postures
+      control_part: left_arm_stage
+      commands:
+        park: [-2.9901885986328125, 1.8248552083969116, 0.172668918967247, -1.3066822290420532, 3.018361806869507, 0.6714978814125061,
+          -1.5705103874206543]

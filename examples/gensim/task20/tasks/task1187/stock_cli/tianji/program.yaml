@@ -1,0 +1,319 @@
+program_id: gensim_task1187_tianji
+targets:
+  step_02_return_target:
+    kind: pose
+    position:
+    - 0.29
+    - 0.44
+    - 0.7296614646911621
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.7071067811865475
+    - 0.7071067811865476
+  step_02__call_05__return_hover:
+    kind: pose
+    position:
+    - 0.29
+    - 0.44
+    - 0.8896614646911621
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.7071067811865475
+    - 0.7071067811865476
+  step_01_mug_right_side_of_disc:
+    kind: pose
+    position:
+    - 0.5
+    - 0.09
+    - 0.89
+    quaternion_xyzw:
+    - 8.411449466641964e-18
+    - 5.0541087334455335e-18
+    - 0.47715876025960857
+    - 0.8788171126619655
+  right_above_mug_pick:
+    kind: pose
+    position:
+    - 0.4841207893938906
+    - -0.06325621969205233
+    - 0.9912076463757877
+    quaternion_xyzw:
+    - 0.9258304188260543
+    - -0.13831874999555152
+    - -0.01187379303784461
+    - -0.3515180962837269
+instruction: Place the cup on the blue circular coaster. Pick up the kettle and perform
+  one pouring motion toward the same cup, then return the kettle upright and put it
+  back in its original position. Finally, move the cup into the serving tray.
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: mug_001
+        resources:
+          primary: left
+        grasp: mug_001_grasp
+    instruction: Pick up mug_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__orient_mug_above_disc
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: step_01_mug_right_side_of_disc
+          object: mug_001
+        resources:
+          primary: left
+    instruction: Move the held mug_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: mug_001
+          reference: disc_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: mug_001
+      reference: disc_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011718911342322821
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: mug_001
+      preset: gen_sim.step_01__call_02.stable
+    instruction: Place mug_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: kettle_001
+        resources:
+          primary: left
+        grasp: kettle_001_grasp
+    instruction: Pick up kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03__upright_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: kettle_001
+          target: task1187_upright_approach
+          reference: mug_001
+        resources:
+          primary: left
+    instruction: Move the held kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: kettle_001
+          target: task1187_aimed_tilt
+          reference: mug_001
+        resources:
+          primary: left
+    instruction: Move the held kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03__upright_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: kettle_001
+          target: task1187_upright_retreat
+          reference: mug_001
+        resources:
+          primary: left
+    instruction: Move the held kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: kettle_001
+          reference: table
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_target
+      object: kettle_001
+      target: step_02_return_target
+      position_tolerance: 0.06
+    instruction: Place kettle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: handoff__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: handoff__right_mug_staging
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: right_above_mug_pick
+        resources:
+          primary: right
+    instruction: Move the free right gripper to the calibrated approach clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: mug_001
+        resources:
+          primary: right
+        grasp: mug_001_grasp
+    instruction: Pick up mug_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: mug_001
+        inside: inside__service_tray_001__mug_001
+        resources:
+          primary: right
+    instruction: Place mug_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: finish__right_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: mug_001
+      preset: mug_001_in_tray
+    - kind: wait_stable
+      entity: kettle_001
+      preset: kettle_001_returned_to_table
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false

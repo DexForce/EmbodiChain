@@ -1,0 +1,431 @@
+integration_id: gensim_task1186_franka_tabletop_stock_a07
+program_id: gensim_task1186_franka_tabletop_stock
+requires:
+  scene_contract: gen_sim_task1186_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1186_scene_v1
+  registry_id: gen_sim_task1186_scene_registry
+  rigid_objects:
+  - entity_id: apple_001
+    simulation_uid: apple_001
+    dynamics: dynamic
+    semantic_type: apple
+    affordances:
+    - entity_id: apple_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -0.0
+      - 1.0
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: orange_001
+    simulation_uid: orange_001
+    dynamics: dynamic
+    semantic_type: orange
+    affordances:
+    - entity_id: orange_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 1.0
+      - -0.0
+      - 0.0
+  - entity_id: pan_001
+    simulation_uid: pan_001
+    dynamics: dynamic
+    semantic_type: pan
+    affordances:
+    - entity_id: pan_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_pad_001
+    simulation_uid: service_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: service_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.bell_base
+    articulation_id: bell_001
+    native_link_name: bell_base
+  - entity_id: gen_sim.collision_link.bell_001.push_plunger
+    articulation_id: bell_001
+    native_link_name: push_plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    coordinated_pickment:
+      left: left
+      right: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.1
+      lift_height: 0.1
+      approach_alignment_max_angle: 0.35
+      hand_interp_steps: 24
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 8
+      lift_height: 0.09
+      cartesian_waypoint_count: 1
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.075
+    simulation.park:
+      kind: move_joints
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      object_motion_keyframes: 8
+      pre_grasp_distance: 0.1
+      lift_height: 0.1
+      hand_interp_steps: 18
+      hold_steps: 4
+      release: true
+      release_steps: 12
+      retreat_distance: 0.12
+      retreat_steps: 14
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      left_to_right_arm_direction:
+      - 0.0
+      - 1.0
+      - 0.0
+      middle_empty_ratio: 0.4
+      paired_object_to_eef:
+      - - 0.0
+        - -0.9871170143402453
+        - -0.16
+        - 0.001
+        - -1.0
+        - 0.0
+        - 0.0
+        - -0.161052
+        - 0.0
+        - 0.16
+        - -0.9871170143402453
+        - 0.0831595129612844
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.0
+        - 0.9871170143402453
+        - -0.16
+        - 0.001
+        - 1.0
+        - 0.0
+        - 0.0
+        - 0.161026
+        - 0.0
+        - -0.16
+        - -0.9871170143402453
+        - 0.0831595129612844
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    hand_over:
+      kind: hand_over
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+      hand_interp_steps: 40
+      hold_steps: 20
+      grasp_retract_distance: 0.01
+      pickup_approach_tolerance_deg: 10
+      receive_approach_tolerance_deg: 30
+      arm_selection: bound
+      release_at_target: true
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.coordinated_transport:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 10
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: coordinated_transport
+    routes:
+    - object_id: pan_001
+      reference_entity_id: service_pad_001
+      target_id: step_05_coordinated_target
+      relative_pose:
+      - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.04752566737961024
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - kind: move_end_effector
+    routes:
+    - target_id: orange_right_clear_before_park
+      poses:
+      - - -0.6222262978553772
+        - -0.7261872291564941
+        - 0.29238083958625793
+        - 0.4120224118232727
+        - -0.7817560434341431
+        - 0.5567774176597595
+        - -0.28081366419792175
+        - 0.01601254940032959
+        - 0.04113210737705231
+        - -0.403300017118454
+        - -0.9141427874565125
+        - 0.9378204345703125
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.6222262978553772
+        - -0.7261872291564941
+        - 0.29238083958625793
+        - 0.4120224118232727
+        - -0.7817560434341431
+        - 0.5567774176597595
+        - -0.28081366419792175
+        - 0.16601255536079407
+        - 0.04113210737705231
+        - -0.403300017118454
+        - -0.9141427874565125
+        - 0.9378204345703125
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    apple_001_in_pan:
+      kind: supported_placement
+      entity: apple_001
+      reference: pan_001
+      displacement: &id001
+      - -0.064
+      - 0.0
+      - 0.009608289264780301
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: &id002
+        uid: task1186_apple_001_support
+    apple_001_in_pan_before_next:
+      kind: supported_placement
+      entity: apple_001
+      reference: pan_001
+      displacement: *id001
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: *id002
+      duration: 0.56
+    orange_001_in_pan:
+      kind: supported_placement
+      entity: orange_001
+      reference: pan_001
+      displacement: &id003
+      - 0.064
+      - 0.0
+      - 0.009608289264780301
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: &id004
+        uid: task1186_orange_001_support
+    orange_001_in_pan_before_next:
+      kind: supported_placement
+      entity: orange_001
+      reference: pan_001
+      displacement: *id003
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: *id004
+      duration: 0.56
+    pan_on_service_pad:
+      kind: supported_placement
+      entity: pan_001
+      reference: service_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.001525667379610237
+      position_tolerance: 0.055
+      support_tolerance: 0.022
+      com_tolerance: 0.04
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_pan_support
+    apple_001_on_handoff_table:
+      kind: supported_placement
+      entity: apple_001
+      reference: table
+      displacement:
+      - 0.4
+      - -1.1102230246251565e-16
+      - 0.688424398734
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      duration: 0.56
+      timeout: 4.0
+      support_sensor:
+        uid: task1186_tabletop_apple_001_table_support
+    orange_001_on_handoff_table:
+      kind: supported_placement
+      entity: orange_001
+      reference: table
+      displacement:
+      - 0.4
+      - -1.1102230246251565e-16
+      - 0.688424398734
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      duration: 0.56
+      timeout: 4.0
+      support_sensor:
+        uid: task1186_tabletop_orange_001_table_support
+    apple_001_contained_on_pan_floor:
+      kind: supported_region
+      entity: apple_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_apple_001_support
+    orange_001_contained_on_pan_floor:
+      kind: supported_region
+      entity: orange_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_orange_001_support
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 64
+      validation_approach_directions: &id005
+      - - 0.0
+        - 0.0
+        - -1.0
+      - - 0.8660254037844386
+        - 0.0
+        - -0.5
+      - - 0.6123724356957946
+        - 0.6123724356957945
+        - -0.5
+      - - 5.302876193624534e-17
+        - 0.8660254037844386
+        - -0.5
+      - - -0.6123724356957945
+        - 0.6123724356957946
+        - -0.5
+      - - -0.8660254037844386
+        - 1.0605752387249068e-16
+        - -0.5
+      - - -0.6123724356957946
+        - -0.6123724356957945
+        - -0.5
+      - - -1.5908628580873602e-16
+        - -0.8660254037844386
+        - -0.5
+      - - 0.6123724356957944
+        - -0.6123724356957946
+        - -0.5
+      - - 0.34864021569520637
+        - 0.3486402156952063
+        - -0.87
+      - - -0.3486402156952063
+        - 0.34864021569520637
+        - -0.87
+      - - -0.3486402156952064
+        - -0.3486402156952063
+        - -0.87
+      - - 0.34864021569520626
+        - -0.3486402156952064
+        - -0.87
+    right_eef:
+      max_candidates: 64
+      validation_approach_directions: *id005

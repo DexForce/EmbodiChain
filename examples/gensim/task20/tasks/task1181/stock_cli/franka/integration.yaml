@@ -1,0 +1,357 @@
+integration_id: gensim_task1181_franka_candidate
+program_id: gensim_task1181_franka
+requires:
+  scene_contract: gen_sim_task1181_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1181_scene_v1
+  registry_id: gen_sim_task1181_scene_registry
+  rigid_objects:
+  - entity_id: ball_001
+    simulation_uid: ball_001
+    dynamics: dynamic
+    semantic_type: ball
+    affordances:
+    - entity_id: ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, -0.0, 1.0]
+  - entity_id: bottle_pad_001
+    simulation_uid: bottle_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: bottle_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, 0.0, 1.0]
+  - entity_id: mat_001
+    simulation_uid: mat_001
+    dynamics: dynamic
+    semantic_type: mat
+    affordances:
+    - entity_id: mat_001_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon_001
+    simulation_uid: spoon_001
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_001_grasp
+      kind: antipodal_grasp
+      internal_axis: [0.0, 0.0, 1.0]
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: dining_table
+    affordances: []
+  - entity_id: toy_cube_001
+    simulation_uid: toy_cube_001
+    dynamics: dynamic
+    semantic_type: toy_cube
+    affordances:
+    - entity_id: toy_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: utensil_pad_001
+    simulation_uid: utensil_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: utensil_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: push_button_001
+    simulation_uid: push_button_001
+  links:
+  - entity_id: gen_sim.collision_link.push_button_001.button
+    articulation_id: push_button_001
+    native_link_name: button
+  - entity_id: gen_sim.collision_link.push_button_001.housing
+    articulation_id: push_button_001
+    native_link_name: housing
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    hand_over:
+      source: left
+      destination: right
+    axis_align:
+      primary: left
+    coordinated_pickment:
+      left: left
+      right: right
+  effect_monitors:
+    pick: &rigid_grasp_monitor
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.axis_align: *rigid_grasp_monitor
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    place: *id001
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_direction: [-0.517, -0.517, -0.682]
+      approach_alignment_max_angle: 0.90
+      hand_interp_steps: 24
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      approach_along_grasp_axis: true
+      # Pose calibration from the archived Franka bottle grasp, with no recorded commands.
+      fixed_object_to_eef: [
+        -0.689263411897946, 0.7244494741895448, 0.009429123251645242, 0.01206091046333313,
+        0.7243318005981597, 0.6893240350633932, -0.01325961259424997, -0.009282026439905167,
+        -0.016105640658795616, -0.0023095519942315356, -0.9998676283931568, 0.19451862573623657,
+        0.0, 0.0, 0.0, 1.0
+      ]
+    simulation.axis_align:
+      kind: axis_align
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      hand_interp_steps: 24
+      approach_direction: [0.840, -0.357, -0.408]
+      target_axis: [0.0, 0.0, 1.0]
+    hand_over:
+      kind: hand_over
+      pre_grasp_distance: 0.15
+      lift_height: 0.0
+      hand_interp_steps: 16
+      hold_steps: 8
+      retreat_steps: 20
+      retreat_distance: 0.107
+      receive_pick_object_part: center
+      # The old-source bottle grasp worked, but the 75.6-degree receive approach hit the mat.
+      receive_approach_tolerance_deg: 60.0
+      release_at_target: false
+      arm_selection: bound
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.17
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.1
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: [0.0, -0.08, 0.773304557800293]
+    final_quaternion_xyzw: [0.7071067812, 0.0, 0.0, 0.7071067812]
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: cup_clear_approach
+      poses:
+      - [0.3328032436, 0.4302025922, 0.8391470257, 0.2531613724, 0.9329920034, -0.0209383398, -0.3592874999, -0.5145070058, -0.1369960683, 0.90248951, -0.4083439257, 0.8639067498, 0.0, 0.0, 0.0, 1.0]
+    - target_id: spoon_clear_approach
+      poses:
+      - [-0.2005979121, -0.9796669483, 0.0036184434, 0.0411985579, -0.9772751927, 0.2003637105, 0.069190532, 0.6216105081, -0.0685086474, 0.010343235, -0.9975969791, 0.8023636703, 0.0, 0.0, 0.0, 1.0]
+    - target_id: clear_above_bottle
+      poses:
+      - [0.9990080234, 0.0096708479, 0.0434677328, -0.06788, -0.0427724165, -0.0631831942, 0.9970849534, -0.32015, 0.0123890871, -0.9979550885, -0.0627068725, 1.09, 0.0, 0.0, 0.0, 1.0]
+      - [-0.0009231267, 0.7059905867, -0.7082206148, 0.01909, 0.9999995732, 0.0006789204, -0.0006266619, -0.30056, 0.000038408, -0.708220891, -0.7059909121, 1.09, 0.0, 0.0, 0.0, 1.0]
+      - [-0.0009231267, 0.7059905867, -0.7082206148, 0.01909, 0.9999995732, 0.0006789204, -0.0006266619, -0.30056, 0.000038408, -0.708220891, -0.7059909121, 1.03621, 0.0, 0.0, 0.0, 1.0]
+  - kind: axis_align
+    object_ids: [cup_001, spoon_001]
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: mat_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.0517278507584706]
+    - object_id: bottle_001
+      reference_entity_id: bottle_pad_001
+      relation: 'on'
+      world_displacement: [0.0, 0.0, 0.05152566737961024]
+    - object_id: spoon_001
+      reference_entity_id: utensil_pad_001
+      relation: 'on'
+      world_displacement: [0.015, 0.0, 0.0445]
+  - kind: move_held_object
+    routes:
+    - object_id: spoon_001
+      target_id: spoon_over_long_edge
+      pose:
+        kind: pose
+        position: [0.27, -0.51, 0.92]
+        quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+    - object_id: bottle_001
+      target_id: step_02__call_02__staging_target
+      pose:
+        kind: pose
+        position: [-0.01, 0.15, 0.834304576716]
+        quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+    - object_id: spoon_001
+      target_id: step_03__call_02__staging_target
+      pose:
+        kind: pose
+        position: [0.205,0.285,0.885]
+        quaternion_xyzw: [0,0,0.9743700647852352,0.22495105434386492]
+  - kind: park
+  grasp_pose_generator_overrides:
+    left_eef:
+      sample_count: 4096
+      max_candidates: 128
+      # Validate the downward pick and diagonals used to receive from the opposite arm.
+      validation_approach_directions:
+      - [0.0, 0.0, -1.0]
+      - [0.0, 0.866, -0.5]
+      - [0.0, -0.866, -0.5]
+      - [0.866, 0.0, -0.5]
+      - [-0.866, 0.0, -0.5]
+      - [0.612, 0.612, -0.5]
+      - [-0.612, 0.612, -0.5]
+      - [0.612, -0.612, -0.5]
+      - [-0.612, -0.612, -0.5]
+      - [0.0, 0.5, -0.866]
+      - [0.0, -0.5, -0.866]
+    right_eef:
+      sample_count: 4096
+      max_candidates: 128
+      validation_approach_directions:
+      - [0.0, 0.0, -1.0]
+      - [0.087, 0.0, -0.996]
+      - [-0.087, 0.0, -0.996]
+      - [0.0, 0.087, -0.996]
+      - [0.0, -0.087, -0.996]
+  settle_presets:
+    terminal_cup_001:
+      kind: supported_placement
+      entity: cup_001
+      reference: mat_001
+      displacement: &id002 [0.0, 0.0, 0.011727850758470599]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_cup_001_on_pad
+      com_tolerance: 0.003
+      # After the shared filmed hold, check a fresh native contact snapshot.
+      duration: 0.04
+    early_cup_001:
+      kind: supported_placement
+      entity: cup_001
+      reference: mat_001
+      displacement: *id002
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_cup_001_on_pad
+      com_tolerance: 0.003
+      duration: 0.64
+    terminal_bottle_001:
+      kind: supported_placement
+      entity: bottle_001
+      reference: bottle_pad_001
+      displacement: &id003 [0.0, 0.0, 0.01152566737961024]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_bottle_001_on_pad
+      # Demo tolerance for the sparse contact patch; native support and time remain required.
+      com_tolerance: 0.008
+      duration: 0.04
+    early_bottle_001:
+      kind: supported_placement
+      entity: bottle_001
+      reference: bottle_pad_001
+      displacement: *id003
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_bottle_001_on_pad
+      com_tolerance: 0.008
+      duration: 0.64
+    terminal_spoon_001:
+      kind: supported_placement
+      entity: spoon_001
+      reference: utensil_pad_001
+      displacement: &id004 [0.0, 0.0, 0.011525667379610255]
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_spoon_001_on_pad
+      com_tolerance: 0.003
+      duration: 3.0
+    early_spoon_001:
+      kind: supported_placement
+      entity: spoon_001
+      reference: utensil_pad_001
+      displacement: *id004
+      position_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1181_spoon_001_on_pad
+      com_tolerance: 0.003
+      duration: 0.64

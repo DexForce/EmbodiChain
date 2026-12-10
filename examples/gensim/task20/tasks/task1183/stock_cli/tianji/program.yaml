@@ -1,0 +1,382 @@
+program_id: gensim_task1183_tianji
+instruction: Place the white bowl and the wooden spoon on the preparation mat in front
+  of the control panel. Give the timer knob one coarse turn, then press the start
+  button once.
+targets:
+  dial_approach:
+    kind: pose
+    position:
+    - 0.6761409813342434
+    - 0.38955729973125197
+    - 0.8771200991853185
+    quaternion_xyzw:
+    - 0.16672195995717481
+    - 0.6871708580021324
+    - 0.16672196106885007
+    - 0.6871708577042598
+  dial_arc:
+    kind: pose
+    position:
+    - 0.6761409812776114
+    - 0.3902820052207743
+    - 0.8754655732762623
+    quaternion_xyzw:
+    - -0.06142551329755892
+    - 0.7044337515435891
+    - -0.06142549731835959
+    - 0.7044337472619755
+  dial_retract:
+    kind: pose
+    position:
+    - 0.6011409812776114
+    - 0.3902820035717812
+    - 0.8754655738759088
+    quaternion_xyzw:
+    - -0.06142551329755892
+    - 0.7044337515435891
+    - -0.06142549731835959
+    - 0.7044337472619755
+  button_approach:
+    kind: pose
+    position:
+    - 0.6987517081298534
+    - 0.29550620913505554
+    - 0.8779421429743787
+    quaternion_xyzw:
+    - -1.5700924318127877e-16
+    - 0.7071067690849306
+    - -4.679240083136522e-24
+    - 0.7071067932881643
+  button_stroke:
+    kind: pose
+    position:
+    - 0.7158169866599743
+    - 0.29550620913505554
+    - 0.8779421431112929
+    quaternion_xyzw:
+    - -1.5700924318127877e-16
+    - 0.7071067690849306
+    - -4.679240083136522e-24
+    - 0.7071067932881643
+  button_retract:
+    kind: pose
+    position:
+    - 0.622751724819154
+    - 0.29550620913505554
+    - 0.8779421431112929
+    quaternion_xyzw:
+    - -1.5700924318127877e-16
+    - 0.7071067690849306
+    - -4.679240083136522e-24
+    - 0.7071067932881643
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.axis_align
+        arguments:
+          object: bowl_001
+        resources:
+          primary: left
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: bowl_001
+          reference: work_pad_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: bowl_001
+      reference: work_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610244
+      position_tolerance: 0.1
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: spoon_001
+        resources:
+          primary: right
+        grasp: spoon_001_grasp
+    instruction: Pick up spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: spoon_001
+          reference: work_pad_001
+          relation: 'on'
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_relative_target
+      object: spoon_001
+      reference: work_pad_001
+      displacement:
+      - 1.1164211050573858e-05
+      - 0.09731110486609396
+      - 0.011525667379610255
+      position_tolerance: 0.1
+    instruction: Place spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__approach_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_approach
+        resources:
+          primary: left
+    instruction: Approach the timer dial with the Tianji left fingers open.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__grip_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_dial_contact
+    instruction: Close the fingers around the timer rim.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_arc
+        resources:
+          primary: left
+    instruction: Turn the timer dial once.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__release_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_panel_open
+    instruction: Open the fingers to release the dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__clear_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_retract
+        resources:
+          primary: left
+    instruction: Move the fingers away from the dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__form_pusher
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_panel_closed
+    instruction: Close the fingers for pressing the start button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__approach_button
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_approach
+        resources:
+          primary: left
+    instruction: Align the closed fingers in front of the start button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_stroke
+        resources:
+          primary: left
+    instruction: Press the start button once.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__release_button
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_retract
+        resources:
+          primary: left
+    instruction: Withdraw and let the button return.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: gen_sim.step_01__call_02.stable
+    - kind: wait_stable
+      entity: spoon_001
+      preset: gen_sim.step_02__call_02.stable
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false

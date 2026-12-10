@@ -1,9 +1,9 @@
 # GenSim Task20 stock-CLI demonstrations
 
-This suite retains the 30 reproduced deployments for Task1171 through
-Task1180 on Franka, UR10, and Tianji. They use the standard Task Program
-loader outside the official task catalog. Task1181 through Task1190 are
-directory placeholders with no runnable deployment in this suite.
+This suite provides Task1171 through Task1190 deployments on Franka, UR10,
+and Tianji using the standard Task Program loader outside the official task
+catalog. The task notes distinguish reviewed video demonstrations from
+unreviewed reproduction candidates.
 
 | Task | Demonstration and reproduction notes |
 | --- | --- |
@@ -17,27 +17,46 @@ directory placeholders with no runnable deployment in this suite.
 | [1178](tasks/task1178/STOCK-CLI-DEMOS.md) | Move the cup and bottle, then carry the empty tray with both arms. |
 | [1179](tasks/task1179/STOCK-CLI-DEMOS.md) | Set the bowl and cup in the tray, tilt the kettle toward the bowl, and return it upright. |
 | [1180](tasks/task1180/STOCK-CLI-DEMOS.md) | Clear the cup, put the spoon in the cutlery drawer, and close the drawer. |
+| [1181](tasks/task1181/STOCK-CLI-DEMOS.md) | Set the cup, then hand over the bottle and the spoon onto their individual pads. |
+| [1182](tasks/task1182/STOCK-CLI-DEMOS.md) | Tilt and return the measuring cup, place the bowl, then move the cup onto the pad. |
+| [1183](tasks/task1183/STOCK-CLI-DEMOS.md) | Place the bowl and spoon, turn the timer knob, then press start. |
+| [1184](tasks/task1184/STOCK-CLI-DEMOS.md) | Press stop, turn the speed knob, and store the bottle and cup. |
+| [1185](tasks/task1185/STOCK-CLI-DEMOS.md) | Pull out the oven rack, relocate the bowl and cup, and return the empty rack. |
+| [1186](tasks/task1186/STOCK-CLI-DEMOS.md) | Transfer both fruits to the plate at the table, then carry the loaded plate with both arms. |
+| [1187](tasks/task1187/STOCK-CLI-DEMOS.md) | Set the cup on the coaster, tilt and return the kettle, and move the cup to the tray. |
+| [1188](tasks/task1188/STOCK-CLI-DEMOS.md) | Prepare the cup, tilt and return the bottle, and hand the cup to the right arm for placement. |
+| [1189](tasks/task1189/STOCK-CLI-DEMOS.md) | Stand the cup, set it on the separate pad, press start once, and move the cup to the tray. |
+| [1190](tasks/task1190/STOCK-CLI-DEMOS.md) | Put the block in the tray, open the right drawer, hand over and store the bottle, and close the drawer. |
 
 ## Validation boundary
 
-These are video-demonstration deployments, not full native qualifications.
+These are reproduction deployments, not full native qualifications.
 Where the original full-task or shared-support outcome remains unavailable,
 the existing acceptance declarations still fail closed. Projected command
 completion, separate support windows, and a recorded video are not proof of
 the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
-The compact inputs preserve the effective configurations of the reviewed
-deployments. All 30 pass strict static inspection. Task1180 was rerun from
-reset for all three robots with the previously verified collision inputs;
-the other equivalent deployments were not rerun merely to change how their
-YAML is stored.
+The compact inputs preserve the effective configurations of prior native
+runs. All 60 selectors pass strict static inspection. The retained evidence
+contains 59 reviewed video demonstrations; Task1186/Franka is the last
+native attempt, explicitly unreviewed because the full video was not
+completed and the collision check needs follow-up. Task1180 was rerun from
+reset for all three robots with the previously verified collision inputs.
+Task1181/Franka and UR10 were also rerun from
+reset after compaction. Task1181/Tianji has a reviewed full CLI episode
+from reset; the original and compact layouts both remain contact-sensitive
+(see its reproduction notes). Equivalent deployments were not individually
+rerun merely to change how their YAML is stored. A candidate or a static
+check is not a reviewed video demonstration.
 
 ## Stage assets and inspect a deployment
 
 Start from the repository root with this checkout installed and a compatible
 DexSim runtime. Select the task's entry under `archives` in [`sources.yaml`](sources.yaml).
-Verify the archive digest and extract it into `examples/gensim/task20/assets/<task>/`.
+Verify the archive digest and extract it into `examples/gensim/task20/assets/<archive-key>/`.
+The key is the task name except for Task1190, which has one pinned bundle per
+robot (`task1190-franka`, `task1190-ur10`, `task1190-tianji`).
 Do not install cached SDKs or run launchers from the bundle.
 
 For example, download and extract the pinned Task1180 archive:
@@ -127,9 +146,10 @@ step. The link is under the ignored `assets/` directory and is not a PR file.
 
 ## Prepare the opt-in stock-CLI inputs
 
-For Tasks1171 through 1180, keep the verified `input.tar.zst` alongside its
+For Tasks1171 through 1190, keep the verified `input.tar.zst` alongside its
 extracted archive members. Where a Tianji short-path map exists, complete the
-staging step above first. Then run the preparation command for the task number:
+applicable staging step (above or in the task's notes). Then run the
+preparation command for the task number:
 
 ```bash
 suite="examples/gensim/task20"
@@ -138,7 +158,10 @@ python .agents/skills/add-task-program/scripts/inspect_deployment.py \
   "$suite/tasks/task1180/"task.*.stock-cli.yaml --strict-contracts
 ```
 
-Use `--archive PATH` if the pinned archive already exists elsewhere. The
+Use `--archive PATH` if the pinned archive already exists elsewhere, or
+`--robot ROBOT` to prepare one of the available embodiments. For Task1190,
+use both options to prepare one external archive, or stage all three
+archives under their own keys and omit `--archive`. The
 preparation command checks its digest against `sources.yaml`, verifies the
 referenced bundle members, and applies only the recorded differences in
 `stock_cli/<robot>/inputs.yaml`. The assembled environment and embodiment
@@ -146,3 +169,66 @@ YAML live under the ignored `assets/stock_cli_prepared/` directory; exactly
 identical robot declarations share one generated component. The task program,
 integration, and execution policy remain ordinary source YAML and the
 standard CLI reads the prepared files without a custom runtime loader.
+
+## Reproduce a Task1186-1190 deployment
+
+Use the task-specific notes for any staging exceptions. The reference runs
+use seed 0, 25 Hz, the compatible EmbodiChain runtime tree, DexSim 0.7.0rc1
+and no rendering during the native episode. Run label generation and
+simulation only after resource admission, in isolated data/log directories.
+Prefer the exact retained collision-cache and validated label files when
+reproducing a specific recorded episode.
+
+```bash
+(
+  set -eu
+  task=1186
+  robot=franka  # or ur10 / tianji
+  suite="examples/gensim/task20"
+  task_dir="$suite/tasks/task$task"
+  config="$task_dir/task.$robot.stock-cli.yaml"
+  root="$(mktemp -d /tmp/t20.XXXXXX)"
+  export EMBODICHAIN_DATA_ROOT="$root/data"
+  python "$suite/prepare_stock_cli.py" "$task" --robot "$robot"
+  python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config" --strict-contracts
+  python -m embodichain affordance label-grasps --gym-config "$config" --output-dir "$root/raw"
+
+  python - "$robot" "$task_dir/stock_cli/label-subsets.yaml" "$root/raw" "$root/labels" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from shutil import copyfile
+import sys
+
+import torch
+import yaml
+
+robot, recipe, raw, labels = sys.argv[1:]
+raw, labels = Path(raw), Path(labels)
+labels.mkdir()
+entries = yaml.safe_load(Path(recipe).read_bytes())[robot]
+for name, entry in entries.items():
+    poses = torch.load(raw / name, map_location="cpu", weights_only=True)["grasp_pose"]
+    if len(poses) != entry["source_pose_count"]:
+        raise ValueError(f"Unexpected grasp count: {name}")
+    selected = poses[entry["indices"]].contiguous() if "indices" in entry else poses
+    actual = sha256(selected.contiguous().numpy().astype("<f4", copy=False).tobytes()).hexdigest()
+    if actual != entry["selected_float32_sha256"]:
+        raise ValueError(f"Unexpected grasp samples: {name}")
+    if "indices" in entry:
+        with (labels / name).open("xb") as out:
+            torch.save({"grasp_pose": selected}, out)
+    else:
+        copyfile(raw / name, labels / name)
+PY
+  python -m embodichain.lab.scripts.run_task \
+    --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
+    --device cpu --headless --renderer no-render --disable_sensor \
+    --max_episodes 1 --record_trajectory --trajectory_save_dir "$root/native" \
+    --debug-mode --filter-dataset-saving
+)
+```
+
+If newly sampled labels do not match, do not apply the recorded subset indices
+to different poses. Verify the inputs or separately qualify a new label set.
+Render only the newly recorded native states and review the complete original-
+speed video. Do not alter the historical strict acceptance results.

@@ -1,0 +1,14 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-f3b68e10b/1188-franka-cohort60-v8/environment.yaml
+  resolved_sha256: f3cc1cb98f30f09af2a690276f4e4c6bf22ed71f3fc7de498bbb939448ae3483
+  changes:
+  - at: [simulation, rigid_object, 0, attrs, mass_props, mass]
+    value: 0.3
+  - at: [simulation, rigid_object, 5, attrs, mass_props, mass]
+    value: 0.2
+embodiment:
+  base: task20-minute-park-20261128/cases/main-f3b68e10b/1188-franka-cohort60-v8/embodiment.yaml
+  resolved_sha256: 5ca74a08f138cf87a15cc301416159e3415a0fb6810e690c0891c41fd00e3050
+  changes:
+  - at: [simulation, init_qpos, 1]
+    value: -0.3

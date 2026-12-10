@@ -1,0 +1,864 @@
+integration_id: gensim_task1185_tianji_candidate
+program_id: gensim_task1185_tianji
+requires:
+  scene_contract: gen_sim_task1185_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1185_scene_v1
+  registry_id: gen_sim_task1185_scene_registry
+  rigid_objects:
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: oven_mitt_001
+    simulation_uid: oven_mitt_001
+    dynamics: dynamic
+    semantic_type: oven_mitt
+    affordances:
+    - entity_id: oven_mitt_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubiks_cube_001
+    simulation_uid: rubiks_cube_001
+    dynamics: dynamic
+    semantic_type: rubiks_cube
+    affordances:
+    - entity_id: rubiks_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_tray_001
+    simulation_uid: service_tray_001
+    dynamics: dynamic
+    semantic_type: tray
+    affordances:
+    - entity_id: service_tray_001_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__service_tray_001__bowl_001
+      kind: container
+      native_name: inside__service_tray_001__bowl_001
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.08000000000000003
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.056999999999999995
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.011585423558950425
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      release_clearance: 0.05
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: dining_table
+    affordances: []
+  - entity_id: water_bottle_001
+    simulation_uid: water_bottle_001
+    dynamics: dynamic
+    semantic_type: water_bottle
+    affordances:
+    - entity_id: water_bottle_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: toaster_oven_001
+    simulation_uid: toaster_oven_001
+  links:
+  - entity_id: gen_sim.collision_link.toaster_oven_001.oven_housing
+    articulation_id: toaster_oven_001
+    native_link_name: oven_housing
+  - entity_id: gen_sim.collision_link.toaster_oven_001.push_button_1
+    articulation_id: toaster_oven_001
+    native_link_name: push_button_1
+  - entity_id: gen_sim.collision_link.toaster_oven_001.push_button_2
+    articulation_id: toaster_oven_001
+    native_link_name: push_button_2
+  - entity_id: gen_sim.collision_link.toaster_oven_001.rotary_selector
+    articulation_id: toaster_oven_001
+    native_link_name: rotary_selector
+  - entity_id: gen_sim.collision_link.toaster_oven_001.side_swing_glass_door
+    articulation_id: toaster_oven_001
+    native_link_name: side_swing_glass_door
+  - entity_id: toaster_oven_001__sliding_tray
+    articulation_id: toaster_oven_001
+    native_link_name: sliding_tray
+  - entity_id: toaster_oven_001__front_pull_grip
+    articulation_id: toaster_oven_001
+    native_link_name: drawer_handle
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    slide:
+      primary: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.13
+      lift_height: 0.14
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - 0.5000000000000004
+      - 0.8660254037844383
+      - -0.0
+      - -0.0
+      - 0.8660254037844383
+      - -0.5000000000000004
+      - -0.0
+      - -0.0
+      - 0.0
+      - 0.0
+      - -0.9999999999999999
+      - 0.06899999999999995
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.articulation_link_slide:
+      kind: slide
+      approach_distance: 0.1
+      hand_interp_steps: 12
+      preshape_fraction: 0.0
+      release_retreat_distance: 0.069
+      approach_along_grasp_axis: true
+    simulation.axis_align:
+      kind: axis_align
+      pick_object_part: center
+      pre_grasp_distance: 0.13
+      lift_height: 0.115
+      approach_alignment_max_angle: 0.18
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      target_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: bowl_001
+      relation: right_of
+      world_displacement:
+      - 0.0
+      - 0.10603226765990258
+      - 0.04241460003251369
+  - kind: articulation_link_slide
+    articulation_id: toaster_oven_001
+    articulation_simulation_uid: toaster_oven_001
+    link_entity_id: toaster_oven_001__front_pull_grip
+    translation_axis:
+    - 0
+    - 1
+    - 0
+    target_pose_mode: snapshot
+    joint_target:
+      joint_name: rack_slide
+      axis_sign: 1
+  - kind: move_end_effector
+    routes:
+    - target_id: right_preopen_clearance
+      poses:
+      - - -0.25881904510252074
+        - -2.220446049250313e-16
+        - 0.9659258262890682
+        - 0.46952186683128
+        - -5.746937261686308e-17
+        - 1.0
+        - 2.1447861848524057e-16
+        - -0.13657716256548028
+        - -0.9659258262890682
+        - 0.0
+        - -0.25881904510252074
+        - 0.7763249362967771
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: right_clear_open_rack
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.35254365212426214
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657724209602448
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.7077030367545983
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.313906618759084
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657725193477693
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.7480557973882657
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.25881904510252074
+        - -2.220446049250313e-16
+        - 0.9659258262890682
+        - 0.31059148789213986
+        - -5.746937261686308e-17
+        - 1.0
+        - 2.1447861848524057e-16
+        - -0.13657716256548033
+        - -0.9659258262890682
+        - 0.0
+        - -0.25881904510252074
+        - 0.7740664984179604
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: step_01__call_03
+      poses:
+      - - -0.2593921422958374
+        - 0.00011485815048217773
+        - 0.9657720923423767
+        - 0.3905340600013733
+        - 0.00036776065826416016
+        - 0.9999999403953552
+        - -2.014636993408203e-05
+        - -0.18659173250198363
+        - -0.9657719731330872
+        - 0.00034993886947631836
+        - -0.2593921720981598
+        - 0.93
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.5000000000000003
+        - -0.8660254037844384
+        - 0.0
+        - 0.3905340600013733
+        - -0.8660254037844384
+        - 0.5000000000000003
+        - 0.0
+        - -0.18659173250198363
+        - 0.0
+        - 0.0
+        - -0.9999999999999999
+        - 0.93
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.5000000000000003
+        - -0.8660254037844384
+        - 0.0
+        - 0.5247280195440001
+        - -0.8660254037844384
+        - 0.5000000000000003
+        - 0.0
+        - -0.13657716145600005
+        - 0.0
+        - 0.0
+        - -0.9999999999999999
+        - 0.8763150015569999
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_open_approach
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5422251354416663
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657719416325403
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.7128794234026788
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.6194992021720226
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657717448574916
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921739021353441
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_open_pull
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5933742021720234
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.1365771810922675
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921739013439383
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5672492021720242
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657718769878582
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921739005525324
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5411242021720252
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657719430530416
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738997611265
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.514999202172026
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657720091182252
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738989697207
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.4888742021720268
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657720751834085
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738981783148
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.46274920217202764
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657721412485918
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738973869089
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.4366242021720285
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.1365772207313775
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738965955031
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.4104992021720294
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657722733789585
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738958040973
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_approach
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.31553856886550696
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657725151526987
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.7170205212572922
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.40826744894193456
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657722790226404
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738957364906
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_push
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.43392141809569557
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657722141486048
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738965136275
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.45957538724945657
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657721492745695
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738972907644
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.4852293564032176
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.1365772084400534
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738980679013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5108833255569787
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657720195264986
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738988450382
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5365372947107396
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.1365771954652463
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921738996221751
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5621912638645007
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657718897784277
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.692173900399312
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5878452330182617
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.1365771824904392
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.692173901176449
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.6134992021720228
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657717600303568
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.6921739019535859
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: drawer_close_withdraw
+      poses:
+      - - -0.2588190158416771
+        - -2.528810848501095e-07
+        - 0.9659258341294541
+        - 0.5169066187590774
+        - -5.908938340064126e-08
+        - 0.999999999999968
+        - 2.459688108282472e-07
+        - -0.13657720059991676
+        - -0.9659258341294854
+        - 6.585443596855051e-09
+        - -0.25881901584168376
+        - 0.7180558035377542
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.25881904510252074
+        - -2.220446049250313e-16
+        - 0.9659258262890682
+        - 0.46952186683128
+        - -5.746937261686308e-17
+        - 1.0
+        - 2.1447861848524057e-16
+        - -0.13657716256548028
+        - -0.9659258262890682
+        - 0.0
+        - -0.25881904510252074
+        - 0.7763249362967771
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: axis_align
+    object_ids:
+    - cup_001
+  settle_presets:
+    rack_open:
+      kind: joint_position_and_stability
+      entity: toaster_oven_001
+      joint: rack_slide
+      target: -0.207
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    rack_closed:
+      kind: joint_position_and_stability
+      entity: toaster_oven_001
+      joint: rack_slide
+      target: 0.0
+      tolerance: 0.012
+      duration: 0.5
+      timeout: 4.0
+      position_drift: 0.003
+    bowl_before_cup:
+      kind: supported_region
+      entity: bowl_001
+      reference: service_tray_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: bowl_001_on_service_tray_001
+      local_axis:
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      duration: 0.48
+    cup_before_close:
+      kind: supported_region
+      entity: cup_001
+      reference: service_tray_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: cup_001_on_service_tray_001
+      local_axis:
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      duration: 0.48
+    bowl_final:
+      kind: supported_region
+      entity: bowl_001
+      reference: service_tray_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: bowl_001_on_service_tray_001
+      local_axis:
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      duration: 3.0
+    cup_final:
+      kind: supported_region
+      entity: cup_001
+      reference: service_tray_001
+      support_contract_revision: 1
+      support_sensor:
+        uid: cup_001_on_service_tray_001
+      local_axis:
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      duration: 3.0
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 52
+      point_spacing: 0.006
+      validation_approach_directions:
+      - - 0.0
+        - 0.0
+        - -1.0
+      - - 0.9797958971132712
+        - 0.0
+        - -0.2
+      - - 0.6928203230275509
+        - 0.6928203230275508
+        - -0.2
+      - - 5.999519546087384e-17
+        - 0.9797958971132712
+        - -0.2
+      - - -0.6928203230275508
+        - 0.6928203230275509
+        - -0.2
+      - - -0.9797958971132712
+        - 1.1999039092174769e-16
+        - -0.2
+      - - -0.692820323027551
+        - -0.6928203230275508
+        - -0.2
+      - - -1.7998558638262154e-16
+        - -0.9797958971132712
+        - -0.2
+      - - 0.6928203230275507
+        - -0.692820323027551
+        - -0.2
+      - - 0.8384429452816812
+        - 0.34729443921171516
+        - -0.42
+      - - 0.3472944392117152
+        - 0.8384429452816812
+        - -0.42
+      - - -0.34729443921171516
+        - 0.8384429452816812
+        - -0.42
+      - - -0.8384429452816812
+        - 0.34729443921171527
+        - -0.42
+      - - -0.8384429452816813
+        - -0.3472944392117151
+        - -0.42
+      - - -0.34729443921171566
+        - -0.838442945281681
+        - -0.42
+      - - 0.3472944392117154
+        - -0.8384429452816811
+        - -0.42
+      - - 0.838442945281681
+        - -0.3472944392117157
+        - -0.42

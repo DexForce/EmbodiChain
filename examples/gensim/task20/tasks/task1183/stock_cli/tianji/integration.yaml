@@ -1,0 +1,526 @@
+integration_id: gensim_task1183_tianji_candidate
+program_id: gensim_task1183_tianji
+requires:
+  scene_contract: gen_sim_task1183_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1183_scene_v1
+  registry_id: gen_sim_task1183_scene_registry
+  rigid_objects:
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: paper_cup_001
+    simulation_uid: paper_cup_001
+    dynamics: dynamic
+    semantic_type: paper_cup
+    affordances:
+    - entity_id: paper_cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: plastic_bottle_001
+    simulation_uid: plastic_bottle_001
+    dynamics: dynamic
+    semantic_type: plastic_bottle
+    affordances:
+    - entity_id: plastic_bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: rubber_ball_001
+    simulation_uid: rubber_ball_001
+    dynamics: dynamic
+    semantic_type: rubber_ball
+    affordances:
+    - entity_id: rubber_ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon_001
+    simulation_uid: spoon_001
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  - entity_id: wooden_block_001
+    simulation_uid: wooden_block_001
+    dynamics: dynamic
+    semantic_type: wooden_block
+    affordances:
+    - entity_id: wooden_block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: work_pad_001
+    simulation_uid: work_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: work_pad_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: timer_001
+    simulation_uid: timer_001
+  links:
+  - entity_id: gen_sim.collision_link.timer_001.housing
+    articulation_id: timer_001
+    native_link_name: housing
+  - entity_id: timer_001__start_button
+    articulation_id: timer_001
+    native_link_name: start_button
+  - entity_id: timer_001::timer_dial
+    articulation_id: timer_001
+    native_link_name: timer_dial
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.105
+      lift_height: 0.085
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 24
+      grasp_settle_steps: 12
+      grasp_commit_fraction: 1.0
+      fixed_object_to_eef:
+      - -1.0
+      - 1.2246467991473532e-16
+      - 0.0
+      - 0.0005899999999999999
+      - 1.2246467991473532e-16
+      - 1.0
+      - 0.0
+      - 0.01975
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.06199
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+      cartesian_lift: true
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.1
+      cartesian_waypoint_count: 3
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.085
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.axis_align:
+      kind: axis_align
+      pick_object_part: center
+      pre_grasp_distance: 0.105
+      lift_height: 0.11
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 16
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      target_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.0085
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.01
+        detached_rotation_threshold: 3.141592653589793
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: axis_align
+    object_ids:
+    - bowl_001
+  - kind: place_relative
+    routes:
+    - object_id: bowl_001
+      reference_entity_id: work_pad_001
+      relation: 'on'
+      world_displacement:
+      - 0.0
+      - 0.0
+      - 0.0215
+    - object_id: spoon_001
+      reference_entity_id: work_pad_001
+      relation: 'on'
+      world_displacement:
+      - 1.1164211050573858e-05
+      - 0.09731110486609396
+      - 0.0215
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: dial_approach
+      poses:
+      - - -7.800599613178557e-10
+        - -1.4284979563640031e-09
+        - 0.9999999999999998
+        - 0.5761409813342435
+        - 0.45826589051477384
+        - 0.8888151515307899
+        - 1.6271455003753426e-09
+        - 0.38955729956853746
+        - -0.8888151515307899
+        - 0.4582658905147738
+        - -3.8697224650147715e-11
+        - 0.8771200991891883
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -7.800599613178557e-10
+        - -1.4284979563640031e-09
+        - 0.9999999999999998
+        - 0.6761409813342434
+        - 0.45826589051477384
+        - 0.8888151515307899
+        - 1.6271455003753426e-09
+        - 0.38955729973125197
+        - -0.8888151515307899
+        - 0.4582658905147738
+        - -3.8697224650147715e-11
+        - 0.8771200991853185
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: dial_arc
+      poses:
+      - - -2.103438314683401e-09
+        - -4.316995028460502e-09
+        - 0.9999999999999998
+        - 0.6761409813273206
+        - 0.3738773418200172
+        - 0.9274781578417887
+        - 4.7903465221849135e-09
+        - 0.38972470543991083
+        - -0.9274781578417886
+        - 0.3738773418200172
+        - -3.368664673453554e-10
+        - 0.8769178486954301
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -3.153283082567535e-09
+        - -7.315756700386576e-09
+        - 0.9999999999999997
+        - 0.6761409813198965
+        - 0.28626737053172113
+        - 0.9581497756451512
+        - 7.912272697738681e-09
+        - 0.38987263651799353
+        - -0.9581497756451514
+        - 0.28626737053172113
+        - -9.270550440382499e-10
+        - 0.8767009470400909
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -3.9205485345215805e-09
+        - -1.0398944876269503e-08
+        - 0.9999999999999997
+        - 0.6761409813120347
+        - 0.19619084652125454
+        - 0.9805657304542481
+        - 1.0966024714368124e-08
+        - 0.38999981835357805
+        - -0.9805657304542481
+        - 0.1961908465212546
+        - -1.8041777393313102e-09
+        - 0.8764712630993179
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -4.3986237155993684e-09
+        - -1.3539994019932176e-08
+        - 0.9999999999999997
+        - 0.6761409813038032
+        - 0.10442389210772421
+        - 0.9945328806817167
+        - 1.3925290665356596e-08
+        - 0.3901051551155113
+        - -0.994532880681717
+        - 0.10442389210772428
+        - -2.960677040233329e-09
+        - 0.8762307758885621
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -4.583389408032209e-09
+        - -1.671184005033251e-08
+        - 0.9999999999999998
+        - 0.6761409812952727
+        - 0.0117571947900008
+        - 0.9999308817966718
+        - 1.676457276004259e-08
+        - 0.39018773919536964
+        - -0.9999308817966719
+        - 0.011757194790000867
+        - -4.386588253620075e-09
+        - 0.8759815575070058
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -4.473253623460448e-09
+        - -1.9887153532592692e-08
+        - 0.9999999999999997
+        - 0.676140981286517
+        - -0.0810108055185613
+        - 0.9967132232438943
+        - 1.945940701929132e-08
+        - 0.39024685902764483
+        - -0.9967132232438947
+        - -0.08101080551856119
+        - -6.069625364573332e-09
+        - 0.8757257552838266
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -4.0691653199114794e-09
+        - -2.3038575155384775e-08
+        - 0.9999999999999994
+        - 0.6761409812776114
+        - -0.173080796052185
+        - 0.9849076291906472
+        - 2.198657406338236e-08
+        - 0.3902820052207743
+        - -0.9849076291906473
+        - -0.17308079605218488
+        - -7.995286895820907e-09
+        - 0.8754655732762623
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: dial_retract
+      poses:
+      - - -4.0691653199114794e-09
+        - -2.3038575155384775e-08
+        - 0.9999999999999994
+        - 0.6011409812776114
+        - -0.173080796052185
+        - 0.9849076291906472
+        - 2.198657406338236e-08
+        - 0.3902820035717812
+        - -0.9849076291906473
+        - -0.17308079605218488
+        - -7.995286895820907e-09
+        - 0.8754655738759088
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: button_approach
+      poses:
+      - - 3.422854177870249e-08
+        - -2.220445916901415e-16
+        - 1.0
+        - 0.622751724819154
+        - -2.220446049250313e-16
+        - 1.0
+        - 2.220446049250313e-16
+        - 0.29550620913505554
+        - -1.0
+        - -2.220446049250313e-16
+        - 3.422854177870249e-08
+        - 0.8779421431112929
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 3.422854177870249e-08
+        - -2.220445916901415e-16
+        - 1.0
+        - 0.6987517081298534
+        - -2.220446049250313e-16
+        - 1.0
+        - 2.220446049250313e-16
+        - 0.29550620913505554
+        - -1.0
+        - -2.220446049250313e-16
+        - 3.422854177870249e-08
+        - 0.8779421429743787
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: button_stroke
+      poses:
+      - - 3.422854177870249e-08
+        - -2.220445916901415e-16
+        - 1.0
+        - 0.7158169866599743
+        - -2.220446049250313e-16
+        - 1.0
+        - 2.220446049250313e-16
+        - 0.29550620913505554
+        - -1.0
+        - -2.220446049250313e-16
+        - 3.422854177870249e-08
+        - 0.8779421431112929
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: button_retract
+      poses:
+      - - 3.422854177870249e-08
+        - -2.220445916901415e-16
+        - 1.0
+        - 0.622751724819154
+        - -2.220446049250313e-16
+        - 1.0
+        - 2.220446049250313e-16
+        - 0.29550620913505554
+        - -1.0
+        - -2.220446049250313e-16
+        - 3.422854177870249e-08
+        - 0.8779421431112929
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    gen_sim.step_01__call_02.stable:
+      kind: supported_placement
+      entity: bowl_001
+      reference: work_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610244
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1183_bowl_001_terminal
+    gen_sim.step_02__call_02.stable:
+      kind: supported_placement
+      entity: spoon_001
+      reference: work_pad_001
+      displacement:
+      - 1.1164211050573858e-05
+      - 0.09731110486609396
+      - 0.011525667379610255
+      position_tolerance: 0.1
+      support_tolerance: 0.03
+      com_tolerance: 0.1
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1183_spoon_001_terminal
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 160
+      validation_approach_directions:
+      - - 0
+        - 0
+        - -1
+      - - 0.077763801
+        - 0
+        - -0.996971811
+      - - -0.077763801
+        - 0
+        - -0.996971811
+      - - 0
+        - 0.077763801
+        - -0.996971811
+      - - 0
+        - -0.077763801
+        - -0.996971811
+      - - 0.054437953
+        - 0.054437953
+        - -0.997032105
+      - - -0.054437953
+        - 0.054437953
+        - -0.997032105
+      - - 0.054437953
+        - -0.054437953
+        - -0.997032105
+      - - -0.054437953
+        - -0.054437953
+        - -0.997032105
+    right_eef:
+      max_candidates: 196
+      point_spacing: 0.005
+      validation_approach_directions:
+      - - 0
+        - 0
+        - -1
+      - - 0.055912398
+        - 0
+        - -0.998435678
+      - - -0.055912398
+        - 0
+        - -0.998435678
+      - - 0
+        - 0.055912398
+        - -0.998435678
+      - - 0
+        - -0.055912398
+        - -0.998435678
+      - - 0.039139902
+        - 0.039139902
+        - -0.998466893
+      - - -0.039139902
+        - 0.039139902
+        - -0.998466893
+      - - 0.039139902
+        - -0.039139902
+        - -0.998466893
+      - - -0.039139902
+        - -0.039139902
+        - -0.998466893

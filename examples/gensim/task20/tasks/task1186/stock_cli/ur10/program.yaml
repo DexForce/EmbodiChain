@@ -1,0 +1,328 @@
+program_id: task1186_local_retime_v14_ur10
+instruction: 右臂依次把苹果和橙子放到两臂中间的固定桌面交接点，撤离后由左臂取起入盘。双臂最后把装有两件水果的盘子抬起、移到中央服务垫上、放下并归位。
+targets:
+  apple_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - -0.055
+    - 0.012
+    - 0.0246082892647803
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - -0.7071067811865475
+    - 0.7071067811865477
+  orange_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - 0.055
+    - -0.012
+    - 0.0246082892647803
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - -0.7071067811865475
+    - 0.7071067811865477
+  handoff_on_fixed_table:
+    kind: scene_relative
+    entity: table
+    position:
+    - 0.0
+    - -0.43
+    - 0.700424398734
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: apple_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: right
+    instruction: Lift the apple with the right arm from its original position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: handoff_on_fixed_table
+        resources:
+          primary: right
+    instruction: Set the apple on the fixed work surface at the exchange point.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_right_retract_to_normal_park
+    instruction: Withdraw the released right gripper through the original high normal
+      park.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: apple_right_park_and_confirm_support
+    instruction: Move to the screened independent right arm clearance before picking
+      with the left arm.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_clear
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_on_handoff_table
+  - kind: segment
+    name: apple_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: left
+    instruction: Pick up the apple from the exchange point with the left arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: apple_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: apple_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_in_pan_before_next
+    instruction: Place the apple in its side of the pan and verify real support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: orange_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: right
+    instruction: Lift the orange with the right arm from its original position.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: handoff_on_fixed_table
+        resources:
+          primary: right
+    instruction: Set the orange on the fixed work surface at the exchange point.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_retract_to_normal_park
+    instruction: Withdraw the released right gripper through the original high normal
+      park.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: orange_right_park_and_confirm_support
+    instruction: Move to the screened independent right arm clearance before picking
+      with the left arm.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_clear
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_on_handoff_table
+  - kind: segment
+    name: orange_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: left
+    instruction: Pick up the orange from the exchange point with the left arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: orange_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_in_pan_before_next
+    instruction: Place the orange in its side of the pan and verify real support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_return_to_pan_approach_staging
+    instruction: With the left arm still at the pan side, move the right arm back
+      through the original high normal park for synchronized pan pickup.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: transport_loaded_pan
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.coordinated_transport
+        arguments:
+          object: pan_001
+          target: step_05_coordinated_target
+        resources:
+          left: left
+          right: right
+    instruction: Lift the loaded pan with both grippers, carry it to the service pad,
+      and release.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: both_arms_park_after_transport
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: pair_home
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: pan_001
+      preset: pan_on_service_pad
+    instruction: Return both arms to rest and verify both entire fruit footprints
+      and their native support inside the pan, then verify the pan on the mat.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2

@@ -1,0 +1,13 @@
+id: GenSimTask1184UR10RightBottleFullA16-v0
+seed: 0
+environment:
+  component: ../../assets/task1184/task20-minute-park-20261128/cases/main-9a69af5a1/1184-ur10-cohort60-v19/environment.yaml
+embodiment:
+  component: ../../assets/stock_cli_prepared/task1184/ur10/embodiment.yaml
+task_program:
+  program: stock_cli/ur10/program.yaml
+  integration: stock_cli/ur10/integration.yaml
+  execution_policy: ../../assets/task1184/task20-minute-park-20261128/cases/main-4a6ed2305/1184-ur10-cohort60-v19/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

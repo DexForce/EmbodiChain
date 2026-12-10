@@ -1,0 +1,8 @@
+embodiment:
+  base: task20-campaign-20261127/cases/1187-franka-toppra-pour-raw/embodiment.yaml
+  resolved_sha256: 7e5c8432d5482cd50e738dd4401ebc70b0f7517394362de1fcedb862a06d242b
+  changes:
+  - at: [simulation, init_qpos, 0]
+    value: 0.4
+  - at: [simulation, init_qpos, 4]
+    value: 0.35

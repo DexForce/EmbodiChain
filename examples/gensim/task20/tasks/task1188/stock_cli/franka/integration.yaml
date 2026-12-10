@@ -1,0 +1,625 @@
+integration_id: gensim_task1188_franka_candidate
+program_id: gensim_task1188_franka
+requires:
+  scene_contract: gen_sim_task1188_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1188_scene_v1
+  registry_id: gen_sim_task1188_scene_registry
+  rigid_objects:
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -0.0
+      - 1.0
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -0.0
+      - 1.0
+  - entity_id: dish_rack_001
+    simulation_uid: dish_rack_001
+    dynamics: dynamic
+    semantic_type: tray
+    affordances:
+    - entity_id: dish_rack_001_grasp
+      kind: antipodal_grasp
+  - entity_id: mat_001
+    simulation_uid: mat_001
+    dynamics: dynamic
+    semantic_type: mat
+    affordances:
+    - entity_id: mat_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_pad_001
+    simulation_uid: service_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: service_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: dining_table
+    affordances: []
+  - entity_id: toy_001
+    simulation_uid: toy_001
+    dynamics: dynamic
+    semantic_type: toy
+    affordances:
+    - entity_id: toy_001_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: push_button_001
+    simulation_uid: push_button_001
+  links:
+  - entity_id: gen_sim.collision_link.push_button_001.housing
+    articulation_id: push_button_001
+    native_link_name: housing
+  - entity_id: gen_sim.collision_link.push_button_001.plunger
+    articulation_id: push_button_001
+    native_link_name: plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    hand_over:
+      source: left
+      destination: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.15
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+    hand_over:
+      kind: hand_over
+      pre_grasp_distance: 0.15
+      lift_height: 0.0
+      hand_interp_steps: 16
+      hold_steps: 8
+      retreat_steps: 36
+      retreat_distance: 0.1
+      receive_pick_object_part: bottom
+      release_at_target: false
+      arm_selection: bound
+      receive_approach_tolerance_deg: 78.0
+    simulation.place_relative:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.12
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.075
+    simulation.pour:
+      kind: pour
+      dwell_duration: 0.24
+      rotate_angle: 1.0471975512
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: &id003
+    - 0.08
+    - 0.0
+    - 0.8
+    final_quaternion_xyzw: &id004
+    - 0.7071067812
+    - 0.0
+    - 0.0
+    - 0.7071067812
+  settle_presets:
+    cup_on_mat:
+      kind: supported_region
+      entity: cup_001
+      reference: mat_001
+      support_tolerance: 0.023
+      com_tolerance: 0.026
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1188_cup_on_mat
+      duration: 0.64
+      local_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      minimum_alignment: 0.9961946980917455
+    bottle_at_start:
+      kind: supported_placement
+      entity: bottle_001
+      reference: table
+      displacement:
+      - 0.3
+      - -0.1
+      - 0.652236819267273
+      position_tolerance: 0.045
+      support_tolerance: 0.023
+      com_tolerance: 0.026
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1188_bottle_at_start
+      duration: 0.64
+    bottle_in_tray:
+      kind: supported_placement
+      entity: bottle_001
+      reference: dish_rack_001
+      displacement: &id001
+      - 0.0
+      - 0.0
+      - 0.00957406196643451
+      position_tolerance: 0.05
+      support_tolerance: 0.023
+      com_tolerance: 0.026
+      support_contract_revision: 1
+      support_sensor: &id002
+        uid: task1188_bottle_in_tray
+    cup_on_service_pad:
+      kind: supported_placement
+      entity: cup_001
+      reference: service_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.001496951570045424
+      position_tolerance: 0.045
+      support_tolerance: 0.023
+      com_tolerance: 0.026
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1188_cup_on_service_pad
+    bottle_in_tray_early:
+      kind: supported_placement
+      entity: bottle_001
+      reference: dish_rack_001
+      displacement: *id001
+      position_tolerance: 0.05
+      support_tolerance: 0.023
+      com_tolerance: 0.026
+      support_contract_revision: 1
+      support_sensor: *id002
+      duration: 0.64
+  registered_semantic_lowerers:
+  - kind: place_relative
+    routes:
+    - object_id: cup_001
+      reference_entity_id: mat_001
+      relation: 'on'
+      world_displacement:
+      - -0.03401864692568779
+      - 0.019311949610710144
+      - 0.03708509535275853
+    - object_id: bottle_001
+      reference_entity_id: table
+      relation: 'on'
+      world_displacement:
+      - 0.3
+      - -0.1
+      - 0.686236819267273
+    - object_id: bottle_001
+      reference_entity_id: dish_rack_001
+      relation: 'on'
+      world_displacement:
+      - -0.021360669285058975
+      - 0.0065311044454574585
+      - 0.053574061966434515
+    - object_id: cup_001
+      reference_entity_id: service_pad_001
+      relation: 'on'
+      world_displacement:
+      - 0.0
+      - 0.0
+      - 0.035496951570045426
+  - kind: pour
+    object_id: bottle_001
+    target:
+      receiver_id: cup_001
+      source_mouth_pose:
+        position:
+        - -9.437836706638336e-05
+        - -0.0028400011360645294
+        - 0.17627708613872528
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0
+        - 1
+      receiver_mouth_pose:
+        position:
+        - 1.1894851922988892e-05
+        - 1.4813616871833801e-05
+        - 0.24836203455924988
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0
+        - 1
+      mouth_radius: 0.01731430437885068
+      receiver_radius: 0.03870402912323303
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: cup_001
+      target_id: handover_horizontal_exchange
+      pose:
+        kind: pose
+        position: *id003
+        quaternion_xyzw: *id004
+    - object_id: cup_001
+      target_id: right_hold_lift
+      pose:
+        kind: pose
+        position:
+        - 0.08947840332984924
+        - 0.004251956939697266
+        - 0.9581073474884033
+        quaternion_xyzw:
+        - 0.7422282076788654
+        - 0.06507380286612657
+        - -0.07597199058898911
+        - 0.6626393774537594
+    - object_id: cup_001
+      target_id: right_transport_horizontal_high
+      pose:
+        kind: pose
+        position:
+        - 0.2
+        - 0.28
+        - 0.9581073474884033
+        quaternion_xyzw:
+        - 0.7422282076788654
+        - 0.06507380286612657
+        - -0.07597199058898911
+        - 0.6626393774537594
+    - object_id: cup_001
+      target_id: right_upright_rotate_one
+      pose:
+        kind: pose
+        position:
+        - 0.2
+        - 0.28
+        - 0.9581073474884033
+        quaternion_xyzw:
+        - 0.5300374582035744
+        - 0.046470280582121735
+        - -0.054252856964816576
+        - 0.8449600188380915
+    - object_id: cup_001
+      target_id: right_upright_rotate_two
+      pose:
+        kind: pose
+        position:
+        - 0.2
+        - 0.28
+        - 0.9581073474884033
+        quaternion_xyzw:
+        - 0.27592946901130755
+        - 0.024191723900589882
+        - -0.028243215234985658
+        - 0.9604582288777819
+    - object_id: cup_001
+      target_id: right_upright_center
+      pose:
+        kind: pose
+        position:
+        - 0.2
+        - 0.28
+        - 0.9581073474884033
+        quaternion_xyzw:
+        - -1.6740081543176188e-16
+        - -1.3877787807814457e-17
+        - 0.0
+        - 1.0
+    - object_id: cup_001
+      target_id: right_service_high
+      pose:
+        kind: pose
+        position:
+        - 0.36
+        - 0.56
+        - 0.85
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_end_effector
+    routes:
+    - target_id: handover_right_receive_ready
+      poses:
+      - - -0.9186119361434574
+        - 0.0848215789645268
+        - -0.3859497883151258
+        - 0.13745308939245324
+        - 0.013514057054260245
+        - 0.9828627868015531
+        - 0.1838421854938578
+        - -0.09094391896757353
+        - 0.3949294975069887
+        - 0.16366395679132445
+        - -0.9040159619658898
+        - 0.9660337279036096
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 48
+      validation_approach_directions:
+      - &id005
+        - 0.0
+        - 0.0
+        - -1.0
+      - &id006
+        - 0.03316950129982406
+        - 0.03042158314536108
+        - -0.9989866422842955
+      - &id007
+        - 0.030421583145361086
+        - -0.03316950129982405
+        - -0.9989866422842955
+      - &id008
+        - 0.0716027834566585
+        - -0.036753413862547185
+        - -0.9967558517363755
+      - &id009
+        - -0.03675341386254717
+        - -0.07160278345665852
+        - -0.9967558517363755
+      - &id010
+        - 0.052960542009017175
+        - -0.045408701209409756
+        - -0.9975636475155787
+      - &id011
+        - -0.04540870120940974
+        - -0.05296054200901718
+        - -0.9975636475155787
+      - &id012
+        - -0.008436397118741171
+        - -0.05862143091658923
+        - -0.9982446368706154
+      - &id013
+        - -0.05862143091658923
+        - 0.008436397118741158
+        - -0.9982446368706154
+      - - 0.3420201433256687
+        - 0.0
+        - -0.9396926207859084
+      - - 2.094269368838496e-17
+        - 0.3420201433256687
+        - -0.9396926207859084
+      - - -0.3420201433256687
+        - 4.188538737676992e-17
+        - -0.9396926207859084
+      - - -6.282808106515487e-17
+        - -0.3420201433256687
+        - -0.9396926207859084
+      - - 0.766044443118978
+        - 0.0
+        - -0.6427876096865394
+      - - 0.3830222215594891
+        - 0.6634139481689384
+        - -0.6427876096865394
+      - - -0.3830222215594889
+        - 0.6634139481689385
+        - -0.6427876096865395
+      - - -0.766044443118978
+        - 9.381338752702731e-17
+        - -0.6427876096865394
+      - - -0.38302222155948934
+        - -0.6634139481689382
+        - -0.6427876096865394
+      - - 0.3830222215594891
+        - -0.6634139481689384
+        - -0.6427876096865394
+      - - 0.9848077530122081
+        - 0.0
+        - -0.17364817766693044
+      - - 0.6963642403200191
+        - 0.696364240320019
+        - -0.17364817766693044
+      - - 6.030208312509489e-17
+        - 0.9848077530122081
+        - -0.17364817766693044
+      - - -0.696364240320019
+        - 0.6963642403200191
+        - -0.17364817766693044
+      - - -0.9848077530122081
+        - 1.2060416625018979e-16
+        - -0.17364817766693044
+      - - -0.6963642403200191
+        - -0.6963642403200189
+        - -0.17364817766693041
+      - - -1.8090624937528468e-16
+        - -0.9848077530122081
+        - -0.17364817766693044
+      - - 0.6963642403200189
+        - -0.6963642403200192
+        - -0.17364817766693044
+      - - 0.9998476951563913
+        - 0.0
+        - -0.0174524064372836
+      - - 0.7069990853988243
+        - 0.7069990853988242
+        - -0.0174524064372836
+      - - 6.122301397540666e-17
+        - 0.9998476951563913
+        - -0.0174524064372836
+      - - -0.7069990853988242
+        - 0.7069990853988243
+        - -0.0174524064372836
+      - - -0.9998476951563913
+        - 1.2244602795081332e-16
+        - -0.0174524064372836
+      - - -0.7069990853988244
+        - -0.7069990853988242
+        - -0.0174524064372836
+      - - -1.8366904192621996e-16
+        - -0.9998476951563913
+        - -0.0174524064372836
+      - - 0.7069990853988241
+        - -0.7069990853988244
+        - -0.0174524064372836
+    right_eef:
+      max_candidates: 80
+      validation_approach_directions:
+      - *id005
+      - *id006
+      - *id007
+      - *id008
+      - *id009
+      - *id010
+      - *id011
+      - *id012
+      - *id013
+      - - 0.3420201433256687
+        - 0.0
+        - -0.9396926207859084
+      - - 2.094269368838496e-17
+        - 0.3420201433256687
+        - -0.9396926207859084
+      - - -0.3420201433256687
+        - 4.188538737676992e-17
+        - -0.9396926207859084
+      - - -6.282808106515487e-17
+        - -0.3420201433256687
+        - -0.9396926207859084
+      - - 0.766044443118978
+        - 0.0
+        - -0.6427876096865394
+      - - 0.3830222215594891
+        - 0.6634139481689384
+        - -0.6427876096865394
+      - - -0.3830222215594889
+        - 0.6634139481689385
+        - -0.6427876096865395
+      - - -0.766044443118978
+        - 9.381338752702731e-17
+        - -0.6427876096865394
+      - - -0.38302222155948934
+        - -0.6634139481689382
+        - -0.6427876096865394
+      - - 0.3830222215594891
+        - -0.6634139481689384
+        - -0.6427876096865394
+      - - 0.9848077530122081
+        - 0.0
+        - -0.17364817766693044
+      - - 0.6963642403200191
+        - 0.696364240320019
+        - -0.17364817766693044
+      - - 6.030208312509489e-17
+        - 0.9848077530122081
+        - -0.17364817766693044
+      - - -0.696364240320019
+        - 0.6963642403200191
+        - -0.17364817766693044
+      - - -0.9848077530122081
+        - 1.2060416625018979e-16
+        - -0.17364817766693044
+      - - -0.6963642403200191
+        - -0.6963642403200189
+        - -0.17364817766693041
+      - - -1.8090624937528468e-16
+        - -0.9848077530122081
+        - -0.17364817766693044
+      - - 0.6963642403200189
+        - -0.6963642403200192
+        - -0.17364817766693044
+      - - 0.9998476951563913
+        - 0.0
+        - -0.0174524064372836
+      - - 0.7069990853988243
+        - 0.7069990853988242
+        - -0.0174524064372836
+      - - 6.122301397540666e-17
+        - 0.9998476951563913
+        - -0.0174524064372836
+      - - -0.7069990853988242
+        - 0.7069990853988243
+        - -0.0174524064372836
+      - - -0.9998476951563913
+        - 1.2244602795081332e-16
+        - -0.0174524064372836
+      - - -0.7069990853988244
+        - -0.7069990853988242
+        - -0.0174524064372836
+      - - -1.8366904192621996e-16
+        - -0.9998476951563913
+        - -0.0174524064372836
+      - - 0.7069990853988241
+        - -0.7069990853988244
+        - -0.0174524064372836
+      angle_weight: 1.0
+      center_weight: 0.0

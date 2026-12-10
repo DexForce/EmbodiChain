@@ -1,0 +1,57 @@
+environment:
+  base: task20-minute-park-20261128/cases/1189-franka-main-v4/1189-franka-zup/environment.yaml
+  resolved_sha256: 15049f86939bd3ef6c3a94190df91878b7e13bdb50b4370a2631f2d7666dd16b
+  changes:
+  - at: [simulation, rigid_object, 5, attrs, mass_props, mass]
+    value: 0.05
+embodiment:
+  base: task20-campaign-20261127/cases/1189-franka-raw/embodiment.yaml
+  resolved_sha256: 0340526ea056c017deb57cc9f14233b2a1cb019b774516ebdf17155dce7b2717
+  changes:
+  - at: [simulation, control_parts, right_button_close_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_button_open_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_fingers_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: right_fingers_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_button_close
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_button_close_joints
+        command_preset: right_button_close_target
+        capabilities: [motion.joint_position]
+    - resource_id: right_button_open
+      members: [right_fingers_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_button_open_joints
+        command_preset: right_button_open_target
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_button_close_target
+      control_part: right_button_close_joints
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: right_button_open_target
+      control_part: right_button_open_joints
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

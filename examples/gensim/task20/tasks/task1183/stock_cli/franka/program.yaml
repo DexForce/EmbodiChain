@@ -1,0 +1,421 @@
+program_id: gensim_task1183_franka
+instruction: Place the white bowl and the wooden spoon on the preparation mat in front
+  of the control panel. Give the timer knob one coarse turn, then press the start
+  button once.
+targets:
+  bowl_upright_over_work_pad:
+    kind: scene_relative
+    entity: work_pad_001
+    position:
+    - 0.0
+    - 0.0
+    - 0.0175
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  spoon_sideways_release_over_work_pad:
+    kind: scene_relative
+    entity: work_pad_001
+    position:
+    - 0.10397385782562193
+    - -1.999935514853756e-05
+    - 0.02584549222128594
+    quaternion_xyzw:
+    - 0.0
+    - -0.21643961393810288
+    - 0.0
+    - 0.9762960071199334
+  dial_approach:
+    kind: pose
+    position:
+    - -0.1678171502561808
+    - -0.33746447411427427
+    - 0.8752174322920956
+    quaternion_xyzw:
+    - 0.4999990916727995
+    - 0.5000009249293583
+    - -0.4999990757677008
+    - -0.5000009076267831
+  dial_arc:
+    kind: pose
+    position:
+    - -0.16781715025618107
+    - -0.3374644733787946
+    - 0.8752174403106137
+    quaternion_xyzw:
+    - 0.3141698142240227
+    - 0.6334803429951205
+    - -0.31416980455617455
+    - -0.6334803207475057
+  dial_retract:
+    kind: pose
+    position:
+    - -0.09281715025618112
+    - -0.337464473249024
+    - 0.8752174428802294
+    quaternion_xyzw:
+    - 0.3141698142240227
+    - 0.6334803429951205
+    - -0.31416980455617455
+    - -0.6334803207475057
+  button_approach:
+    kind: pose
+    position:
+    - -0.16670774951099743
+    - -0.2455061972141266
+    - 0.8779421435889873
+    quaternion_xyzw:
+    - 1.5313304915006895e-07
+    - -0.707106769084914
+    - -1.531330545485991e-07
+    - 0.7071067932881476
+  button_stroke:
+    kind: pose
+    position:
+    - -0.1917730280411183
+    - -0.2455061972141266
+    - 0.8779421439997297
+    quaternion_xyzw:
+    - 1.5313304915006895e-07
+    - -0.707106769084914
+    - -1.531330545485991e-07
+    - 0.7071067932881476
+  button_retract:
+    kind: pose
+    position:
+    - -0.09070775129913676
+    - -0.2455061972141266
+    - 0.8779421437259014
+    quaternion_xyzw:
+    - 1.5313304915006895e-07
+    - -0.707106769084914
+    - -1.531330545485991e-07
+    - 0.7071067932881476
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bowl_001
+        resources:
+          primary: left
+        grasp: bowl_001_grasp
+    instruction: Pick up bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bowl_001
+        at: bowl_upright_over_work_pad
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: bowl_001
+      reference: work_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610244
+      position_tolerance: 0.1
+    instruction: Place bowl_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_01__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: bowl_001
+      reference: work_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011525667379610244
+      position_tolerance: 0.1
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: spoon_001
+        resources:
+          primary: right
+        grasp: spoon_001_grasp
+    instruction: Pick up spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: spoon_001
+        at: spoon_sideways_release_over_work_pad
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_relative_target
+      object: spoon_001
+      reference: work_pad_001
+      displacement:
+      - -1.9999355148514475e-05
+      - -0.10397385782562193
+      - 0.011525667379610255
+      position_tolerance: 0.1
+    instruction: Place spoon_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    validators:
+    - kind: object_near_relative_target
+      object: spoon_001
+      reference: work_pad_001
+      displacement:
+      - -1.9999355148514475e-05
+      - -0.10397385782562193
+      - 0.011525667379610255
+      position_tolerance: 0.1
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: step_03__approach_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_approach
+        resources:
+          primary: left
+    instruction: Bring the open left gripper around the timer dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__grip_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_dial_contact
+    instruction: Close the left gripper around the timer dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_arc
+        resources:
+          primary: left
+    instruction: Turn the timer dial once through the coarse setting arc.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__release_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_panel_open
+    instruction: Release the timer dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__clear_dial
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_retract
+        resources:
+          primary: left
+    instruction: Withdraw the open gripper from the timer dial.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__form_pusher
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_panel_closed
+    instruction: Close the gripper before approaching the start button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__approach_button
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_approach
+        resources:
+          primary: left
+    instruction: Approach the front of the start button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_stroke
+        resources:
+          primary: left
+    instruction: Press the start button once.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__release_button
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_retract
+        resources:
+          primary: left
+    instruction: Withdraw so the start button can return.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: bowl_001
+      preset: gen_sim.step_01__call_02.stable
+    - kind: wait_stable
+      entity: spoon_001
+      preset: gen_sim.step_02__call_02.stable
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false

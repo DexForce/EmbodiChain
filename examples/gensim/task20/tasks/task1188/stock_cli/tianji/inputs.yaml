@@ -1,0 +1,25 @@
+embodiment:
+  base: task20-minute-park-20261128/cases/main-f3b68e10b/1188-tianji-cohort60-v33/embodiment.yaml
+  resolved_sha256: 35b9123ab1d6a29518bcaa384f8e98999ec5e09d8230ef233b2c758f4830b411
+  changes:
+  - at: [simulation, fpath]
+    value: asset:task1188/task20-minute-park-20261128/cohort60/1188-tianji-authored-finger-caps-4a6ed2305/robot_with_ee_acd.shoulder-roots-a07.urdf
+  - at: [simulation, control_parts, left_arm_stage]
+    value: [SHOULDER_PITCH_L_J1, SHOULDER_ROLL_L_J2, ELBOW_PITCH_L_J3, ELBOW_YAW_L_J4, WRIST_PITCH_L_J5, WRIST_YAW_L_J6,
+      WRIST_ROLL_L_J7]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: left_initial_stage
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm_stage
+        command_preset: left_initial_stage_postures
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: left_initial_stage_postures
+      control_part: left_arm_stage
+      commands:
+        park: [-0.8529787063598633, -0.9830552935600281, 0.3434809446334839, -1.9646414518356323, -0.688668429851532,
+          -0.45367151498794556, -1.5426220893859863]
