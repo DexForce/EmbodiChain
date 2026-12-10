@@ -2163,6 +2163,7 @@ def test_screened_pick_carries_the_following_handover_exchange() -> None:
     destination = workflow.calls[1].bound.binding.resource_ids["destination"]
     assert exchange.receiver_control_part == f"{destination}_arm" != f"{source}_arm"
     assert exchange.retreat_distance == templates["hand_over"].retreat_distance
+    assert exchange.lift_height == templates["hand_over"].lift_height
     assert bool(torch.isfinite(exchange.minimum_height).all())
 
 

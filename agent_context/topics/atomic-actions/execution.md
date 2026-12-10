@@ -323,9 +323,10 @@ leaves that gap to the open pads; CoordinatedPickment's
 `partition_order="outermost"` tries the widest middle gap first. HandOver's
 `screen_downstream_targets` takes a receiving grasp that reaches the receiver's
 next placements, and a pickup followed by a hand-over by the same arm keeps only
-grasps that reach the exchange and the retreat. Hand phases take as many control
-steps as the slowest finger joint needs, at most a quarter of the sample budget.
-OpenDoor reads a hinge up to 0.02 rad past a limit as that limit.
+grasps that reach the exchange and every pose of the source retreat, through its
+final rise. Hand phases take as many control steps as the slowest finger joint
+needs, at most a quarter of the sample budget. OpenDoor reads a hinge up to
+0.02 rad past a limit as that limit.
 
 ## Tolerance-bounded invocation handoff
 

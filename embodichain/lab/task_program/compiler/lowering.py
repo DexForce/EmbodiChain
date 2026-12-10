@@ -2225,6 +2225,7 @@ class SemanticCallCompiler:
             receiver_control_part=motion.endpoint.control_part,
             minimum_height=final[..., 2, 3],
             retreat_distance=options.retreat_distance,
+            lift_height=options.lift_height,
         )
 
     def _lower_pick(

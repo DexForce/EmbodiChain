@@ -3802,6 +3802,7 @@ def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
             receiver_control_part="other_arm",
             minimum_height=torch.tensor(0.3),
             retreat_distance=0.1,
+            lift_height=0.1,
         ),
         object_pose,
         torch.matmul(torch.linalg.inv(object_pose)[:, None, None], variants),
@@ -3814,6 +3815,64 @@ def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
         reached[0][0, 0, 0], torch.tensor([0.0, 0.0, 0.3]), atol=1e-6, rtol=0
     )
     assert feasible.tolist() == [[[True, False]]] * NUM_ENVS
+
+
+@pytest.mark.parametrize(("lift_height", "feasible"), [(0.0, True), (0.1, False)])
+def test_pick_screens_the_rise_that_ends_a_following_handovers_retreat(
+    monkeypatch: pytest.MonkeyPatch, lift_height: float, feasible: bool
+) -> None:
+    from embodichain.lab.sim.atomic_skills.primitives import hand_over
+    from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+        HandoverExchangeScreen,
+    )
+
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def root(robot, part, env_ids, *, num_envs, device):
+        pose = torch.eye(4).repeat(num_envs, 1, 1)
+        pose[:, 0, 3] = -0.3 if part == "arm" else 0.3
+        return pose
+
+    monkeypatch.setattr(hand_over, "arm_root_link_pose", root)
+    reached = []
+
+    def solve(poses, seed, manipulator):
+        reached.append(poses[..., 2, 3].clone())
+        # Nothing above 0.45 m is reachable.
+        return (
+            poses[..., 2, 3] <= 0.45 + 1e-6,
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = solve
+    # A grasp from above: the source hand retraces up, from 0.3 m to 0.4 m,
+    # and then rises by the lift height.
+    down = torch.eye(4)
+    down[:3, :3] = torch.diag(torch.tensor([1.0, -1.0, -1.0]))
+    variants = down[None, None, None].repeat(NUM_ENVS, 1, 1, 1, 1)
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    result = action._handover_exchange_feasibility(
+        HandoverExchangeScreen(
+            receiver_control_part="other_arm",
+            minimum_height=torch.tensor(0.3),
+            retreat_distance=0.1,
+            lift_height=lift_height,
+        ),
+        object_pose,
+        variants,
+        torch.zeros(NUM_ENVS, 1, 1, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        0.1,
+    )
+    heights = torch.stack([height[0, 0, 0] for height in reached])
+    torch.testing.assert_close(
+        heights,
+        torch.tensor([0.3, 0.3 + 0.1 / 3, 0.3 + 0.2 / 3, 0.4, 0.4, 0.4])
+        + torch.tensor([0, 0, 0, 0, 0.5, 1.0]) * lift_height,
+        atol=1e-6,
+        rtol=0,
+    )
+    assert result.tolist() == [[[feasible]]] * NUM_ENVS
 
 
 @pytest.mark.parametrize("screen", [False, True])
