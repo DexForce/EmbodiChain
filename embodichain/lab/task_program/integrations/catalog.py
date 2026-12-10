@@ -346,6 +346,7 @@ def _canonical_value(value: object) -> object:
             (CoordinatedPickmentOptions, "release_clearance", None),
             (CoordinatedPickmentOptions, "partition_order", "preferred"),
             (HandOverOptions, "screen_downstream_targets", False),
+            (HandOverOptions, "exchange_toward_arm_roots", False),
             (PlaceOptions, "approach_waypoint_spacing", None),
             (HandOverOptions, "downstream_object_target_poses", ()),
             (MotionPolicy, "exclude_touched_obstacles", False),

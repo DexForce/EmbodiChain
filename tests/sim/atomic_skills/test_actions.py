@@ -3802,6 +3802,7 @@ def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
             receiver_control_part="other_arm",
             minimum_height=torch.tensor(0.3),
             retreat_distance=0.1,
+            lift_height=0.1,
         ),
         object_pose,
         torch.matmul(torch.linalg.inv(object_pose)[:, None, None], variants),
@@ -3814,6 +3815,111 @@ def test_pick_screens_the_exchange_and_retreat_of_a_following_handover(
         reached[0][0, 0, 0], torch.tensor([0.0, 0.0, 0.3]), atol=1e-6, rtol=0
     )
     assert feasible.tolist() == [[[True, False]]] * NUM_ENVS
+
+
+@pytest.mark.parametrize(("lift_height", "feasible"), [(0.0, True), (0.1, False)])
+def test_pick_screens_the_rise_that_ends_a_following_handovers_retreat(
+    monkeypatch: pytest.MonkeyPatch, lift_height: float, feasible: bool
+) -> None:
+    from embodichain.lab.sim.atomic_skills.primitives import hand_over
+    from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+        HandoverExchangeScreen,
+    )
+
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def root(robot, part, env_ids, *, num_envs, device):
+        pose = torch.eye(4).repeat(num_envs, 1, 1)
+        pose[:, 0, 3] = -0.3 if part == "arm" else 0.3
+        return pose
+
+    monkeypatch.setattr(hand_over, "arm_root_link_pose", root)
+    reached = []
+
+    def solve(poses, seed, manipulator):
+        reached.append(poses[..., 2, 3].clone())
+        # Nothing above 0.45 m is reachable.
+        return (
+            poses[..., 2, 3] <= 0.45 + 1e-6,
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = solve
+    # A grasp from above: the source hand retraces up, from 0.3 m to 0.4 m,
+    # and then rises by the lift height.
+    down = torch.eye(4)
+    down[:3, :3] = torch.diag(torch.tensor([1.0, -1.0, -1.0]))
+    variants = down[None, None, None].repeat(NUM_ENVS, 1, 1, 1, 1)
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    result = action._handover_exchange_feasibility(
+        HandoverExchangeScreen(
+            receiver_control_part="other_arm",
+            minimum_height=torch.tensor(0.3),
+            retreat_distance=0.1,
+            lift_height=lift_height,
+        ),
+        object_pose,
+        variants,
+        torch.zeros(NUM_ENVS, 1, 1, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        0.1,
+    )
+    heights = torch.stack([height[0, 0, 0] for height in reached])
+    torch.testing.assert_close(
+        heights,
+        torch.tensor([0.3, 0.3 + 0.1 / 3, 0.3 + 0.2 / 3, 0.4, 0.4, 0.4])
+        + torch.tensor([0, 0, 0, 0, 0.5, 1.0]) * lift_height,
+        atol=1e-6,
+        rtol=0,
+    )
+    assert result.tolist() == [[[feasible]]] * NUM_ENVS
+
+
+@pytest.mark.parametrize("toward_arm_roots", [False, True])
+def test_pick_screen_accepts_a_hold_reaching_an_exchange_moved_toward_the_arms(
+    monkeypatch: pytest.MonkeyPatch, toward_arm_roots: bool
+) -> None:
+    from embodichain.lab.sim.atomic_skills.primitives import hand_over
+    from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+        HandoverExchangeScreen,
+    )
+
+    action = _bind_action(_motion_generator(), PickUp())
+
+    def root(robot, part, env_ids, *, num_envs, device):
+        pose = torch.eye(4).repeat(num_envs, 1, 1)
+        pose[:, 0, 3] = -0.3 if part == "arm" else 0.3
+        return pose
+
+    monkeypatch.setattr(hand_over, "arm_root_link_pose", root)
+
+    def solve(poses, seed, manipulator):
+        # Only TCPs within 0.25 m of the roots' line are reachable.
+        return (
+            poses[..., 1, 3] <= 0.25,
+            torch.zeros(*poses.shape[:3], ARM_DOF),
+        )
+
+    action._compute_batch_candidate_ik = solve
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_pose[:, 1, 3] = 0.4
+    feasible = action._handover_exchange_feasibility(
+        HandoverExchangeScreen(
+            receiver_control_part="other_arm",
+            minimum_height=torch.tensor(0.3),
+            retreat_distance=0.1,
+            lift_height=0.1,
+            toward_arm_roots=toward_arm_roots,
+        ),
+        object_pose,
+        torch.eye(4)[None, None, None].repeat(NUM_ENVS, 1, 1, 1, 1),
+        torch.zeros(NUM_ENVS, 1, 1, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        0.1,
+    )
+    # The exchange lifted at y = 0.4 is out of reach; moved half way to the
+    # roots (y = 0.2) it is reached.
+    assert feasible.tolist() == [[[toward_arm_roots]]] * NUM_ENVS
 
 
 @pytest.mark.parametrize("screen", [False, True])
@@ -9675,6 +9781,206 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     torch.testing.assert_close(
         trajectory[:, release.start, DUAL_ARM_DOF : DUAL_ARM_DOF + HAND_DOF],
         held_hand_qpos,
+    )
+
+
+@pytest.mark.no_sim
+def test_handover_exchange_candidates_move_toward_the_arm_roots() -> None:
+    exchange = torch.eye(4).repeat(2, 1, 1)
+    exchange[:, :3, 3] = torch.tensor([0.0, 0.4, 0.9])
+    source = torch.eye(4).repeat(2, 1, 1)
+    destination = source.clone()
+    source[:, :3, 3] = torch.tensor([-0.3, -0.4, 0.8])
+    destination[:, :3, 3] = torch.tensor([0.3, -0.4, 0.8])
+    # Torso-rooted arms keep the exchange, as the root midpoint does.
+    destination[1, :3, 3] = source[1, :3, 3]
+
+    candidates = HandOver._exchange_candidates(exchange, source, destination)
+
+    assert [c[0, 1, 3].item() for c in candidates] == pytest.approx([0.2, 0.0, -0.2])
+    for candidate in candidates:
+        torch.testing.assert_close(candidate[0, [0, 2], 3], torch.tensor([0.0, 0.9]))
+        torch.testing.assert_close(candidate[1], exchange[1])
+
+
+@pytest.mark.parametrize("toward_arm_roots", [False, True])
+def test_handover_existing_hold_moves_an_exchange_the_receiver_cannot_reach(
+    monkeypatch: pytest.MonkeyPatch, toward_arm_roots: bool
+) -> None:
+    """The receiver takes the object where the arms reach it, not where it was lifted."""
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    semantics, _ = _handover_semantics()
+    # The source TCP is at the origin and holds the object 0.4 m in front of it.
+    object_to_eef = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_to_eef[:, 1, 3] = -0.4
+    held = HeldObjectState(
+        semantics=semantics,
+        object_to_eef=object_to_eef,
+        grasp_xpos=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        env_mask=torch.ones(NUM_ENVS, dtype=torch.bool),
+    )
+    task = TaskState(batch_size=NUM_ENVS, device="cpu", held_objects={"left_arm": held})
+    # The receiver has a grasp only within 0.25 m of the arm roots' line.
+    action._resolve_grasp = Mock(
+        side_effect=lambda _affordance, sampled_pose, *_args, **kwargs: AffordanceSample(
+            success=sampled_pose[:, 1, 3] <= 0.25,
+            poses=sampled_pose.clone(),
+            metadata={"key": kwargs["sample_key"]},
+        )
+    )
+    monkeypatch.setattr(
+        "embodichain.lab.sim.atomic_skills.primitives.hand_over.reachable_path",
+        lambda robot, part, start, env_ids, waypoints, **_: torch.ones(
+            NUM_ENVS, 1, dtype=torch.bool
+        ),
+    )
+    planned_targets: list[torch.Tensor] = []
+
+    def plan_from_start(
+        motion_generator, control_part, start_qpos, target_poses, n_waypoints, *_
+    ):
+        planned_targets.append(target_poses.clone())
+        return torch.ones(NUM_ENVS, dtype=torch.bool), start_qpos.unsqueeze(1).repeat(
+            1, n_waypoints, 1
+        )
+
+    monkeypatch.setattr(
+        "embodichain.lab.sim.atomic_skills.primitives.hand_over."
+        "plan_named_arm_trajectory",
+        plan_from_start,
+    )
+    exchange = torch.eye(4)
+    exchange[2, 3] = 0.05
+    context = _handover_context(torch.eye(4).repeat(NUM_ENVS, 1, 1), task)
+    context = replace(
+        context,
+        scene=replace(
+            context.scene,
+            entities={
+                **context.scene.entities,
+                "handover_target": EntityState(exchange),
+            },
+        ),
+    )
+    invocation = SkillInvocation(
+        skill_id="hand_over",
+        goal=HandOverGoal(semantics, target_pose=SceneEntityPose("handover_target")),
+        binding=_dual_binding(action, "source", "destination"),
+        motion_policy=MotionPolicy(sample_count=60, strategy="ik_interp"),
+        skill_options=HandOverOptions(
+            release_at_target=False,
+            receive_pick_object_part="center",
+            exchange_toward_arm_roots=toward_arm_roots,
+        ),
+    )
+    plan = action.plan(action.resolve_request(invocation), context)
+
+    if not toward_arm_roots:
+        # The exchange stays 0.4 m in front of the roots, out of the receiver's reach.
+        assert plan.plan_success.tolist() == [False, False]
+        return
+    assert plan.plan_success.tolist() == [True, True]
+    # Half way to the roots is the first exchange with a receiving grasp; the
+    # receiving grasp and the source transfer both use it.
+    torch.testing.assert_close(
+        action._resolve_grasp.call_args.args[1][:, :3, 3],
+        torch.tensor([0.0, 0.2, 0.05]).expand(NUM_ENVS, -1),
+    )
+    torch.testing.assert_close(
+        planned_targets[0][:, 0, :3, 3],
+        torch.tensor([0.0, -0.2, 0.05]).expand(NUM_ENVS, -1),
+    )
+
+
+@pytest.mark.parametrize(("lift_height", "source_y"), [(0.0, 0.0), (0.2, -0.1)])
+def test_handover_existing_hold_moves_an_exchange_whose_retreat_rise_is_out_of_reach(
+    monkeypatch: pytest.MonkeyPatch, lift_height: float, source_y: float
+) -> None:
+    """The source hand must reach every retreat pose, including the final rise."""
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    semantics, _ = _handover_semantics()
+    # The source TCP is at the origin and holds the object 0.4 m in front of it.
+    object_to_eef = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_to_eef[:, 1, 3] = -0.4
+    held = HeldObjectState(
+        semantics=semantics,
+        object_to_eef=object_to_eef,
+        grasp_xpos=torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        env_mask=torch.ones(NUM_ENVS, dtype=torch.bool),
+    )
+    task = TaskState(batch_size=NUM_ENVS, device="cpu", held_objects={"left_arm": held})
+    action._resolve_grasp = Mock(
+        side_effect=lambda _affordance, sampled_pose, *_args, **kwargs: AffordanceSample(
+            success=torch.ones(NUM_ENVS, dtype=torch.bool),
+            poses=sampled_pose.clone(),
+            metadata={"key": kwargs["sample_key"]},
+        )
+    )
+
+    def reachable(robot, part, start, env_ids, waypoints, **_):
+        # The source arm reaches TCPs within 0.42 m of (0, -0.4, 0).
+        if part != "left_arm":
+            return torch.ones(NUM_ENVS, 1, dtype=torch.bool)
+        positions = torch.stack([pose[:, 0, :3, 3] for pose in waypoints], dim=1)
+        distance = torch.linalg.vector_norm(
+            positions - torch.tensor([0.0, -0.4, 0.0]), dim=-1
+        )
+        return (distance <= 0.42).all(dim=1, keepdim=True)
+
+    monkeypatch.setattr(
+        "embodichain.lab.sim.atomic_skills.primitives.hand_over.reachable_path",
+        reachable,
+    )
+    planned_targets: list[torch.Tensor] = []
+
+    def plan_from_start(
+        motion_generator, control_part, start_qpos, target_poses, n_waypoints, *_
+    ):
+        planned_targets.append(target_poses.clone())
+        return torch.ones(NUM_ENVS, dtype=torch.bool), start_qpos.unsqueeze(1).repeat(
+            1, n_waypoints, 1
+        )
+
+    monkeypatch.setattr(
+        "embodichain.lab.sim.atomic_skills.primitives.hand_over."
+        "plan_named_arm_trajectory",
+        plan_from_start,
+    )
+    exchange = torch.eye(4)
+    exchange[2, 3] = 0.05
+    context = _handover_context(torch.eye(4).repeat(NUM_ENVS, 1, 1), task)
+    context = replace(
+        context,
+        scene=replace(
+            context.scene,
+            entities={
+                **context.scene.entities,
+                "handover_target": EntityState(exchange),
+            },
+        ),
+    )
+    invocation = SkillInvocation(
+        skill_id="hand_over",
+        goal=HandOverGoal(semantics, target_pose=SceneEntityPose("handover_target")),
+        binding=_dual_binding(action, "source", "destination"),
+        motion_policy=MotionPolicy(sample_count=60, strategy="ik_interp"),
+        skill_options=HandOverOptions(
+            release_at_target=False,
+            receive_pick_object_part="center",
+            retreat_distance=0.02,
+            lift_height=lift_height,
+            exchange_toward_arm_roots=True,
+        ),
+    )
+    plan = action.plan(action.resolve_request(invocation), context)
+
+    assert plan.plan_success.tolist() == [True, True]
+    # The source TCP at the exchange retreats down to 0.03 m and rises by the
+    # lift height. Risen to 0.23 m at the origin, it is out of reach; a quarter
+    # of the way toward the roots, the whole retreat is reached.
+    torch.testing.assert_close(
+        planned_targets[0][:, 0, :3, 3],
+        torch.tensor([0.0, source_y, 0.05]).expand(NUM_ENVS, -1),
     )
 
 

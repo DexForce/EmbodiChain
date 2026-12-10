@@ -1277,6 +1277,14 @@ handover height exactly; the second waypoint lowers to the final target.
 `receive_prefer_least_joint_motion=True` (opt-in) ranks the receiving arm's
 first 32 reachable validated grasps by its joint travel to the pre-grasp and
 grasp instead of taking the first one in cache order.
+`exchange_toward_arm_roots=True` (opt-in) applies when the source arm already
+holds the object. If the source hold cannot reach the middle pose and every
+pose of its retreat, through the final rise, or the receiving arm has no
+reachable validated grasp there, the
+exchange moves 1/4, 1/2 and then 3/4 of the horizontal way to the midpoint of
+the two arm roots, keeping its height and orientation, and the first pose where
+both arms succeed is used. A pickup that screens the following hand-over then
+accepts a hold that reaches any of these poses.
 
 Planning failures are reported with semantic waypoint names and affected
 environment IDs. For a failed motion phase, HandOver diagnoses each target

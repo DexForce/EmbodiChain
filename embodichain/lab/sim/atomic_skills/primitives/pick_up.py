@@ -214,19 +214,26 @@ class HandoverExchangeScreen:
     """A handover by the picking arm that follows the pickup.
 
     The handover moves the lifted object, in its current orientation, to the
-    midpoint of the two arm roots, at least ``minimum_height`` high, and the
-    source hand then retraces its grasp approach by ``retreat_distance``.
+    midpoint of the two arm roots, at least ``minimum_height`` high. After the
+    release the source hand retraces its grasp approach by
+    ``retreat_distance`` and then rises by ``lift_height``.
 
     Args:
         receiver_control_part: Arm control part that receives the object.
         minimum_height: Lowest exchange height of the object origin [m],
             shared or one per environment.
         retreat_distance: Distance the source hand retraces after release [m].
+        lift_height: World-Z distance the source hand then rises [m].
+        toward_arm_roots: The handover may move its exchange toward the arm
+            roots (``HandOverOptions.exchange_toward_arm_roots``); a hold then
+            needs to reach any of those exchanges.
     """
 
     receiver_control_part: str
     minimum_height: torch.Tensor
     retreat_distance: float
+    lift_height: float
+    toward_arm_roots: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -245,6 +252,15 @@ class HandoverExchangeScreen:
             and self.retreat_distance >= 0.0
         ):
             raise ValueError("retreat_distance must be finite and non-negative.")
+        if not (
+            isinstance(self.lift_height, (int, float))
+            and not isinstance(self.lift_height, bool)
+            and math.isfinite(self.lift_height)
+            and self.lift_height >= 0.0
+        ):
+            raise ValueError("lift_height must be finite and non-negative.")
+        if type(self.toward_arm_roots) is not bool:
+            raise TypeError("toward_arm_roots must be boolean.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -2492,7 +2508,11 @@ class PickUp(
         manipulator: JointPositionTarget,
         lift_height: float,
     ) -> torch.Tensor:
-        """Check the exchange and source retreat of a following handover."""
+        """Check the exchange and source retreat of a following handover.
+
+        The source hand must reach the exchange and every pose of the retreat
+        the handover plans after the release, including its final rise.
+        """
         from .hand_over import HandOver, arm_root_link_pose
 
         num_envs = len(object_poses)
@@ -2510,18 +2530,35 @@ class PickUp(
         height = exchange.minimum_height.to(lifted).expand(num_envs)
         lifted[:, 2, 3] = torch.maximum(lifted[:, 2, 3], height)
         exchange_object = HandOver._middle_object_pose(lifted, *roots)
-        exchange_eef = torch.matmul(
-            exchange_object[:, None, None], object_to_eef_variants
-        )
-        reached, reached_qpos = self._compute_batch_candidate_ik(
-            exchange_eef, lift_qpos, manipulator
-        )
-        retreat = exchange_eef.clone()
-        retreat[..., :3, 3] -= retreat[..., :3, 2] * exchange.retreat_distance
-        retreated, _ = self._compute_batch_candidate_ik(
-            retreat, reached_qpos, manipulator
-        )
-        return reached & retreated
+        exchanges = (exchange_object,)
+        if exchange.toward_arm_roots:
+            exchanges += HandOver._exchange_candidates(exchange_object, *roots)
+        feasible = None
+        for exchange_object in exchanges:
+            exchange_eef = torch.matmul(
+                exchange_object[:, None, None], object_to_eef_variants
+            )
+            reaches, qpos = self._compute_batch_candidate_ik(
+                exchange_eef, lift_qpos, manipulator
+            )
+            flat = exchange_eef.reshape(-1, 4, 4)
+            # The TCP z-axis of a proper rotation never vanishes, so the
+            # destination-based fallback direction of the retreat is never used.
+            retreat = HandOver._source_retreat_waypoints(
+                flat,
+                flat,
+                source_fallback=flat,
+                destination_fallback=flat,
+                retreat_distance=exchange.retreat_distance,
+                lift_height=exchange.lift_height,
+            ).reshape(*exchange_eef.shape[:3], -1, 4, 4)
+            for index in range(retreat.shape[3]):
+                reached, qpos = self._compute_batch_candidate_ik(
+                    retreat[:, :, :, index], qpos, manipulator
+                )
+                reaches = reaches & reached
+            feasible = reaches if feasible is None else feasible | reaches
+        return feasible
 
     def _approach_alignment_mask(
         self,

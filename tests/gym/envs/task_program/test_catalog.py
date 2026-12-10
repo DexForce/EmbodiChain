@@ -1482,6 +1482,7 @@ def test_env_spec_derives_registration_and_injects_runtime_factory() -> None:
                 "screen_downstream_targets",
                 "downstream_object_target_poses",
                 "source_hand_hold",
+                "exchange_toward_arm_roots",
             },
         ),
         (

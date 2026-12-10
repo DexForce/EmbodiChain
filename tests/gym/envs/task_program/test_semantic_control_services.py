@@ -145,9 +145,15 @@ def test_pick_options_decode_the_grasp_selection_extensions():
     assert hold.release_clearance == 0.005
     assert hold.partition_order == "outermost"
     handover = _decode_skill_options(
-        dict(kind="hand_over", screen_downstream_targets=True), path="options"
+        dict(
+            kind="hand_over",
+            screen_downstream_targets=True,
+            exchange_toward_arm_roots=True,
+        ),
+        path="options",
     )
     assert handover.screen_downstream_targets is True
+    assert handover.exchange_toward_arm_roots is True
     place = _decode_skill_options(
         dict(kind="place", approach_waypoint_spacing=0.01), path="options"
     )
