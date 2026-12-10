@@ -984,10 +984,16 @@ class EmbodiedEnv(BaseEnv):
                 dtype=np.float32,
             )
 
-            if (
+            dataset_terms = getattr(self.cfg.dataset, "__dict__", self.cfg.dataset)
+            create_dataset = bool(dataset_terms) and not self.cfg.filter_dataset_saving
+            create_adapter = (
                 task_program_adapter_factory is not None
                 and cfg.task_program_execution == "expert"
-            ):
+            )
+            self._validate_record_episode_outcomes_policy(
+                create_dataset=create_dataset, create_adapter=create_adapter
+            )
+            if create_adapter:
                 from embodichain.lab.task_program.integrations import (
                     TaskProgramEnvironmentAdapter,
                 )
@@ -1000,8 +1006,7 @@ class EmbodiedEnv(BaseEnv):
                     )
                 self._task_program_adapter = adapter
 
-            dataset_terms = getattr(self.cfg.dataset, "__dict__", self.cfg.dataset)
-            if dataset_terms and not self.cfg.filter_dataset_saving:
+            if create_dataset:
                 self.dataset_manager = DatasetManager(self.cfg.dataset, self)
                 self.cfg.init_rollout_buffer = True
                 self._record_raw_actions |= self.dataset_manager.requires_raw_actions
@@ -1113,7 +1118,6 @@ class EmbodiedEnv(BaseEnv):
             self.episode_success_status: torch.Tensor = torch.zeros(
                 self.num_envs, dtype=torch.bool, device=self.device
             )
-            self._validate_record_episode_outcomes_policy()
             self._closed = False
             self._close_error: BaseException | None = None
             self._close_lock = threading.RLock()
@@ -2313,7 +2317,9 @@ class EmbodiedEnv(BaseEnv):
             return build_outcome(clone_payloads=False)
         return _clone_outcome_value(outcome)
 
-    def _validate_record_episode_outcomes_policy(self) -> None:
+    def _validate_record_episode_outcomes_policy(
+        self, *, create_dataset: bool, create_adapter: bool
+    ) -> None:
         """Reject disabling structured outcomes when recording consumers are active."""
         if BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
             return
@@ -2328,11 +2334,10 @@ class EmbodiedEnv(BaseEnv):
                 for functor_cfg in mode_cfgs
             )
         if (
-            getattr(self, "dataset_manager", None) is not None
-            or bool(getattr(self.cfg, "record_trajectory", False))
-            or getattr(self, "_traj_buffer", None) is not None
-            or getattr(self, "rollout_buffer", None) is not None
-            or getattr(self, "_task_program_adapter", None) is not None
+            create_dataset
+            or create_adapter
+            or self.cfg.record_trajectory
+            or self.cfg.init_rollout_buffer
             or has_camera_recorder
         ):
             raise ValueError(
@@ -2406,9 +2411,13 @@ class EmbodiedEnv(BaseEnv):
                 return_detached=True,
             )
         self._last_sealed_step_rows = (
-            env_ids,
-            None if env_ids.is_inference() else env_ids._version,
-            tuple(int(row) for row, *_ in terminal_rows),
+            None
+            if env_ids.is_inference()
+            else (
+                env_ids,
+                env_ids._version,
+                tuple(int(row[0]) for row in terminal_rows),
+            )
         )
         return reports
 

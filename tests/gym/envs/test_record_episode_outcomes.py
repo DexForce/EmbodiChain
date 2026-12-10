@@ -79,17 +79,13 @@ def test_record_episode_outcomes_type_validation() -> None:
             )
 
 
-def _make_validation_env(
+def _check_no_report_policy(
     *,
-    record_episode_outcomes: bool | None = False,
-    dataset_manager: Any = None,
+    create_adapter: bool = False,
     record_trajectory: bool = False,
-    trajectory_auto_save: bool = True,
-    traj_buffer: Any = None,
-    rollout_buffer: Any = None,
-    task_program_adapter: Any = None,
+    init_rollout_buffer: bool = False,
     camera_recorder: bool = False,
-) -> SimpleNamespace:
+) -> None:
     event_manager = None
     events = {}
     if camera_recorder:
@@ -98,39 +94,31 @@ def _make_validation_env(
             _mode_functor_cfgs={"interval": [SimpleNamespace(func=rec)]}
         )
         events = {"cam": True}
-    return SimpleNamespace(
+    env = SimpleNamespace(
         cfg=SimpleNamespace(
-            record_episode_outcomes=record_episode_outcomes,
-            dataset={},
+            record_episode_outcomes=False,
+            init_rollout_buffer=init_rollout_buffer,
             record_trajectory=record_trajectory,
-            trajectory_auto_save=trajectory_auto_save,
             events=events,
         ),
-        dataset_manager=dataset_manager,
-        _traj_buffer=traj_buffer,
-        rollout_buffer=rollout_buffer,
-        _task_program_adapter=task_program_adapter,
         event_manager=event_manager,
+    )
+    EmbodiedEnv._validate_record_episode_outcomes_policy(
+        env, create_dataset=False, create_adapter=create_adapter
     )
 
 
 def test_pure_training_config_allows_disabled_outcomes_and_rejects_recorders() -> None:
-    # Matches official Go2/G1 RL config (dataset={}, trajectory_auto_save=True,
-    # record_trajectory=False).
-    EmbodiedEnv._validate_record_episode_outcomes_policy(_make_validation_env())
+    _check_no_report_policy()
 
     for kwargs in (
-        dict(dataset_manager=object()),
+        dict(create_adapter=True),
         dict(record_trajectory=True),
-        dict(traj_buffer=object()),
-        dict(rollout_buffer=object()),
-        dict(task_program_adapter=object()),
+        dict(init_rollout_buffer=True),
         dict(camera_recorder=True),
     ):
         with pytest.raises(ValueError, match="record_episode_outcomes=False"):
-            EmbodiedEnv._validate_record_episode_outcomes_policy(
-                _make_validation_env(**kwargs)
-            )
+            _check_no_report_policy(**kwargs)
 
 
 def test_disabled_outcomes_reject_external_rollout_buffer_before_binding() -> None:
@@ -273,6 +261,30 @@ class _HarnessEnv(EmbodiedEnv):
     def _seal_episode_outcome(self, *args, **kwargs):
         self.seal_calls += 1
         return super()._seal_episode_outcome(*args, **kwargs)
+
+
+@pytest.mark.parametrize("replace_ids", [False, True])
+@pytest.mark.parametrize("inference", [False, True])
+def test_reset_override_records_the_selected_row_order(replace_ids, inference):
+    class ReorderedResetEnv(_HarnessEnv):
+        def reset(self, seed=None, options=None):
+            ids = options["reset_ids"]
+            if replace_ids:
+                options["reset_ids"] = ids.flip(0)
+            else:
+                ids.copy_(ids.flip(0))
+            return super().reset(seed=seed, options=options)
+
+        def _initialize_episode(self, env_ids=None, **kwargs):
+            super()._initialize_episode(env_ids, **kwargs)
+            with self.episode_context.check("reset/row", env_ids) as finish:
+                finish(accepted=[False, True, True])
+
+    env = ReorderedResetEnv(None)
+    with torch.inference_mode(inference):
+        env.step(torch.zeros(4, 2))
+    # Rows [2, 1, 0] were reset. The first row in that order failed its check.
+    assert env.episode_context.filter_recordable().tolist() == [0, 1, 3]
 
 
 def test_disabled_outcomes_skips_step_and_reset_sealing_while_preserving_rl_tensors() -> (

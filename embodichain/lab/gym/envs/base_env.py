@@ -151,6 +151,12 @@ class EnvCfg:
     See :class:`EnvProfilerCfg` for the available options."""
 
 
+def _done_env_ids(dones: torch.Tensor) -> torch.Tensor:
+    # A reset override can edit these IDs. Keep their version counter during PPO inference.
+    with torch.inference_mode(False):
+        return dones.nonzero(as_tuple=False).squeeze(-1)
+
+
 class _AutoResetOptions(dict[str, Any]):
     """Keep detached step reports with the internal reset that consumes them."""
 
@@ -158,11 +164,19 @@ class _AutoResetOptions(dict[str, Any]):
         self,
         reset_ids: torch.Tensor,
         outcomes: dict[int, dict[str, Any]] | None,
-        host_env_ids: tuple[int, ...] | None = None,
+        sealed_rows: tuple[torch.Tensor, int, tuple[int, ...]] | None,
     ) -> None:
         super().__init__(reset_ids=reset_ids)
         self.outcomes = outcomes
-        self.host_env_ids = host_env_ids
+        self.sealed_rows = sealed_rows
+
+    def cached_host_ids(self) -> tuple[int, ...] | None:
+        if self.sealed_rows is None:
+            return None
+        ids, version, rows = self.sealed_rows
+        if ids is self.get("reset_ids") and ids._version == version:
+            return rows
+        return None
 
 
 class BaseEnv(gym.Env):
@@ -1060,7 +1074,7 @@ class BaseEnv(gym.Env):
             request.preserve_before_reset(request.live)
         is_auto_reset = isinstance(options, _AutoResetOptions)
         step_outcomes = options.outcomes if is_auto_reset else None
-        auto_host_ids = options.host_env_ids if is_auto_reset else None
+        auto_host_ids = options.cached_host_ids() if is_auto_reset else None
         options = {} if options is None else dict(options)
         options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
@@ -1340,7 +1354,7 @@ class BaseEnv(gym.Env):
 
             reset_env_ids = None
             if skip_sensors:
-                reset_env_ids = dones.nonzero(as_tuple=False).squeeze(-1)
+                reset_env_ids = _done_env_ids(dones)
                 if reset_env_ids.numel():
                     # Physics is still at the terminal boundary. Complete the
                     # same frame before hooks or selective reset reuse buffers.
@@ -1367,7 +1381,7 @@ class BaseEnv(gym.Env):
             # The demo executor owns completion after its segment validators run.
             if not replay and getattr(self, "_demo_instruction_snapshot", None) is None:
                 if reset_env_ids is None:
-                    reset_env_ids = dones.nonzero(as_tuple=False).squeeze(-1)
+                    reset_env_ids = _done_env_ids(dones)
                 if len(reset_env_ids) > 0:
                     if isinstance(info, TensorDict):
                         info = info.to_dict()
@@ -1381,17 +1395,8 @@ class BaseEnv(gym.Env):
                         else None
                     )
                     sealed_rows = getattr(self, "_last_sealed_step_rows", None)
-                    host_reset_ids = None
                     if sealed_rows is not None:
                         self._last_sealed_step_rows = None
-                        s_tensor, s_ver, s_host = sealed_rows
-                        cur_ver = (
-                            None
-                            if reset_env_ids.is_inference()
-                            else reset_env_ids._version
-                        )
-                        if s_tensor is reset_env_ids and s_ver == cur_ver:
-                            host_reset_ids = s_host
                     if not no_auto_reset:
                         # Snapshot completed rows before reset reuses buffers.
                         info["terminal_env_ids"] = reset_env_ids.clone()
@@ -1411,7 +1416,7 @@ class BaseEnv(gym.Env):
                                 request.preserve_before_reset(obs)
                             obs, reset_info = self.reset(
                                 options=_AutoResetOptions(
-                                    reset_env_ids, step_outcomes, host_reset_ids
+                                    reset_env_ids, step_outcomes, sealed_rows
                                 )
                             )
                         if reset_info.get("reset_episode_outcomes"):
