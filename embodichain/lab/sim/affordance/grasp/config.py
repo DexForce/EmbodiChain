@@ -28,6 +28,14 @@ __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
 VALIDATION_REVISION = 6
+DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:
+    """Resolve a live query's maximum angle from the requested direction to TCP +Z."""
+    if tolerance_deg is None:
+        tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
+    return math.cos(math.radians(tolerance_deg))
 
 
 def _normalize_validation_directions(value: object) -> np.ndarray:
