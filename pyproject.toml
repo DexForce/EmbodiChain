@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embodichain"
-description = "An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence."
+description = "Generative Simulation and Model Learning for Physical AI"
 readme = "README.md"
 authors = [ { name = "EmbodiChain Developers" } ]
 requires-python = ">=3.11"
