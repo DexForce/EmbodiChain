@@ -409,7 +409,16 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
         status = run_skill(
             {
                 "skill": "pick_up",
-                "goal": {"object": "cube"},
+                # Top-down: the pre-grasp backs off along the grasp's +Z.
+                "goal": {
+                    "object": "cube",
+                    "grasp_offset": [
+                        [1, 0, 0, 0],
+                        [0, -1, 0, 0],
+                        [0, 0, -1, 0],
+                        [0, 0, 0, 1],
+                    ],
+                },
                 "options": {"lift_height": 0.16, "hand_interp_steps": 12},
             }
         )
