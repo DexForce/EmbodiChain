@@ -1,0 +1,28 @@
+program_id: robotwin_grab_roller
+instruction: 'A light wooden rolling pin lies on the table close to the robot, slightly left of the middle, almost
+  parallel to the robot. Use both arms together: the left arm grasps the left part of the rolling pin and the right
+  arm grasps the right part at the same time. Lift the rolling pin above the table with both arms together, keeping
+  it level, carry it about 6 cm farther away from the robot and set it down on the table again. Then open both grippers
+  and move both hands up, away from the rolling pin.'
+targets: {}
+program:
+  segment: both_arms_lift_move_and_set_down_rolling_pin
+  steps:
+    registered:
+      call_id: simulation.coordinated_transport
+      arguments:
+        object: rolling_pin_001
+        target: table_001
+      resources:
+        left: left
+        right: right
+  validators:
+  - condition:
+      ref: rolling_pin_lifted
+  - condition:
+      ref: both_hands_open
+  - object_relative_position:
+      object: rolling_pin_001
+      reference: table_001
+      position_offset: [-0.044, -0.093, 0.027]
+      position_tolerance: [0.03, 0.03, 0.01]

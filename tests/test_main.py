@@ -44,6 +44,7 @@ EXPECTED_COMMANDS = {
     "expansion",
     "gensim",
     "affordance",
+    "label-grasps",
     "list-robot",
     "list-task",
     "show-task",

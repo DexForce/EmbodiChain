@@ -19,13 +19,14 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 __all__ = ["main"]
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Dispatch standalone labeling or deployment cache preparation.
+    """Dispatch grasp labeling or deployment cache preparation.
 
     Args:
         argv: Command-line arguments, or None for the process arguments.
@@ -35,12 +36,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     commands.add_parser(
         "label-grasps",
         add_help=False,
-        help="Write a standalone .pt dataset from a mesh and hand configuration.",
+        help="Label grasps for a standalone hand and mesh or a mounted deployment.",
     )
     commands.add_parser(
         "precompute-grasp-cache",
         add_help=False,
-        help="Prepare mounted hand/object pairs for run-task.",
+        help="Prepare the grasps used by a Task Program deployment.",
     )
     command, remaining = parser.parse_known_args(argv)
     if command.command == "label-grasps":
@@ -52,31 +53,42 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def _precompute(argv: Sequence[str]) -> None:
-    """Warm common deployment hand/affordance pairs before starting a planner."""
+    """Prepare labels for the deployment's sampled-grasp invocations."""
     parser = argparse.ArgumentParser(
         prog="embodichain affordance precompute-grasp-cache",
-        description="Populate the physical grasp cache for mounted hand/object pairs in a Task Program deployment.",
+        description="Discover the sampled grasps in a Task Program deployment and prepare their physical labels.",
     )
     parser.add_argument(
         "--gym-config", required=True, help="Task Program deployment YAML"
     )
+    _add_physics_option(parser)
+    args = parser.parse_args(argv)
+    _prepare_deployment(args)
+
+
+def _add_physics_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--physics", choices=("default", "newton"), help="Select the deployment backend"
     )
-    parser.add_argument(
-        "--pair",
-        nargs=3,
-        action="append",
-        required=True,
-        metavar=("HAND", "OBJECT", "AFFORDANCE"),
-        help="Execution control part, object ID and antipodal affordance ID. Repeat for more pairs.",
-    )
-    args = parser.parse_args(argv)
+
+
+def _prepare_deployment(
+    args: argparse.Namespace, *, output_dir: Path | None = None
+) -> None:
     from embodichain.lab.gym.envs.task_program._grasp_preparation import (
         prepare_deployment_grasps,
     )
 
-    for (part, obj, affordance_id), path in prepare_deployment_grasps(
-        args.gym_config, args.physics, args.pair
-    ):
-        print(f"{part} / {obj} / {affordance_id}: {path}", flush=True)
+    _print_paths(
+        prepare_deployment_grasps(args.gym_config, args.physics, output_dir=output_dir),
+        "This deployment uses no sampled grasp labels.",
+    )
+
+
+def _print_paths(paths: Iterable[tuple[str, str, Path]], empty_message: str) -> None:
+    found = False
+    for hand, target, path in paths:
+        found = True
+        print(f"{hand} / {target}: {path}", flush=True)
+    if not found:
+        print(empty_message)

@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -51,6 +52,8 @@ pytestmark = pytest.mark.no_sim
         ["gensim", "run"],
         ["gensim", "ui"],
         ["asset-engine"],
+        ["asset-engine", "generate-mesh"],
+        ["asset-engine", "generate-articulation"],
         ["scene-engine"],
         ["task-engine"],
         ["preview-scene"],
@@ -106,6 +109,154 @@ def test_asset_ingest_and_legacy_command_share_parameters(
         ]
     )
     assert ingest.call_args_list == [(("raw asset", "simready", "cup"),)] * 2
+
+
+def test_asset_engine_help_lists_generation_commands(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["asset-engine", "--help"])
+
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "asset-engine generate-mesh --help" in help_text
+    assert "asset-engine generate-articulation --help" in help_text
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["usd", "usd-and-package"])
+def test_asset_engine_routes_mesh_generation_and_reports_run_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    package: bool,
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    image, mask, output = (
+        tmp_path / "source.png",
+        tmp_path / "mask.png",
+        tmp_path / "run",
+    )
+    result = SimpleNamespace(
+        artifact_path=output / "usd" / "asset.usda",
+        manifest_path=output / "run_manifest.json",
+        service_calls_path=output / "service_calls.json",
+        evidence_path=None,
+        package_path=output / "asset_package.zip" if package else None,
+    )
+    generate = Mock(return_value=result)
+    monkeypatch.setattr(_generation, "generate_mesh", generate)
+
+    command = [
+        "asset-engine",
+        "generate-mesh",
+        "--image",
+        str(image),
+        "--mask",
+        str(mask),
+        "--output-root",
+        str(output),
+    ]
+    if package:
+        command.append("--package")
+    main(command)
+
+    generate.assert_called_once_with(image, mask, output, package=package)
+    stdout = capsys.readouterr().out
+    assert str(result.artifact_path) in stdout
+    assert str(result.manifest_path) in stdout
+    assert str(result.service_calls_path) in stdout
+    assert ("asset_package.zip" in stdout) is package
+
+
+@pytest.mark.parametrize(
+    ("use_image", "package"),
+    [(False, False), (True, True)],
+    ids=["text-only", "reference-image-and-package"],
+)
+def test_asset_engine_routes_articulation_and_reports_run_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+    use_image: bool,
+    package: bool,
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    prompt = "A wooden cabinet with a hinged door"
+    output = tmp_path / "run"
+    image = tmp_path / "reference.png" if use_image else None
+    evidence = output / "request_evidence.json" if use_image else None
+    result = SimpleNamespace(
+        artifact_path=output / "asset.usdc",
+        manifest_path=output / "run_manifest.json",
+        service_calls_path=output / "service_calls.json",
+        evidence_path=evidence,
+        package_path=output / "asset_package.zip" if package else None,
+    )
+    generate = Mock(return_value=result)
+    monkeypatch.setattr(_generation, "generate_articulation", generate)
+    command = [
+        "asset-engine",
+        "generate-articulation",
+        "--prompt",
+        prompt,
+        "--output-root",
+        str(output),
+    ]
+    if image is not None:
+        command.extend(["--image", str(image)])
+    if package:
+        command.append("--package")
+
+    main(command)
+
+    generate.assert_called_once_with(prompt, output, image_path=image, package=package)
+    stdout = capsys.readouterr().out
+    assert str(result.artifact_path) in stdout
+    assert str(result.manifest_path) in stdout
+    assert str(result.service_calls_path) in stdout
+    assert ("asset_package.zip" in stdout) is package
+    if evidence is not None:
+        assert str(evidence) in stdout
+    else:
+        assert "Request evidence" not in stdout
+
+
+@pytest.mark.parametrize(
+    ("operation", "generate_name", "options"),
+    [
+        (
+            "generate-mesh",
+            "generate_mesh",
+            ["--image", "source.png", "--mask", "mask.png"],
+        ),
+        (
+            "generate-articulation",
+            "generate_articulation",
+            ["--prompt", "A hinged cabinet"],
+        ),
+    ],
+)
+def test_asset_engine_generation_failure_exits_nonzero(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    operation: str,
+    generate_name: str,
+    options: list[str],
+) -> None:
+    from embodichain.gen_sim.asset_engine.pipeline import _generation
+
+    generate = Mock(side_effect=RuntimeError("Provider failed request job-42"))
+    monkeypatch.setattr(_generation, generate_name, generate)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["asset-engine", operation, *options, "--output-root", "run"])
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "Provider failed request job-42" in captured.err
+    assert not captured.out
 
 
 @pytest.mark.parametrize(
@@ -170,6 +321,27 @@ def test_scene_generation_accepts_task_spec_json(monkeypatch) -> None:
         ["gensim", "scene", "generate", "--output", "out"],
         ["gensim", "scene", "edit", "--scene", "out"],
         ["gensim", "asset", "ingest", "--bogus"],
+        [
+            "gensim",
+            "asset",
+            "ingest",
+            "generate-mesh",
+            "--image",
+            "source.png",
+            "--mask",
+            "mask.png",
+            "--output-root",
+            "run",
+        ],
+        [
+            "asset-engine",
+            "generate-mesh",
+            "--image",
+            "source.png",
+            "--output-root",
+            "run",
+        ],
+        ["asset-engine", "generate-articulation", "--output-root", "run"],
         [
             "scene-engine",
             "--output",

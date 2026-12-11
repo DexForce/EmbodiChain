@@ -27,6 +27,20 @@ with live fluid physics. It requires CUDA and a DexSim build with DFSPH support:
 embodichain run-example sim/demo/franka_dexuni_pour_demo --help
 ```
 
+The [X-Humanoid hand-motion example](sim/motion/x_humanoid_hand_motion.py)
+records a right-hand wave, left wrist turn and two-hand reach with a fixed
+upper-body camera. It writes a 30 fps MP4 and a JSON trajectory with the joint
+names, gesture intervals and radian samples. The example loads the
+[published robot assets](../docs/source/resources/robot/x_humanoid/index.rst)
+and requires a DexSim OfflineRT environment with FFmpeg and libx264.
+
+```bash
+embodichain run-example sim/motion/x_humanoid_hand_motion --robot XHumanoidTianyi2Pro
+embodichain run-example sim/motion/x_humanoid_hand_motion --robot XHumanoidTiangong3
+```
+
+The default output directory is `outputs/x_humanoid_hand_motion/`.
+
 A directory with `__main__.py` can be selected by its directory path. All arguments
 after the path go to the script, including `--help`; an optional `--` separator is
 also accepted. `--list` discovers Python files from the directory without importing
@@ -96,14 +110,19 @@ weights and geometry, trains and evaluates the model, and runs an engine demo
 with Newton spheres beside a free model rollout. The demo opens a native window
 or records an engine-camera video with `--headless`.
 
-The [Atomic Skill example catalog](sim/atomic_skill/README.md) owns all per-skill,
-coordinated-manipulation and recovery demonstrations. The two source-checkout
-walkthroughs under `scripts/tutorials/atomic_skill/` teach single-arm and dual-arm
-API composition; they reuse the canonical example setup.
+The [Atomic Skill example catalog](sim/atomic_skill/README.md) contains standalone
+skill, coordinated-manipulation and Atomic Skill recovery demonstrations.
+The two source-checkout walkthroughs under `scripts/tutorials/atomic_skill/`
+teach single-arm and dual-arm API composition using the canonical example setup.
+
+The [Task Program recovery example](sim/task_program/recovery/README.md) runs
+physical fault injections and verifies replanning, retries, workflow recovery,
+safe termination, and parallel row isolation.
 
 The [CobotMagic grasp labeling example](toolkits/grasp_labeling/README.md)
-samples stable cup placements and saves physically verified grasp poses and
-opening widths with `embodichain affordance label-grasps`.
+samples stable cup placements and saves physically verified object-local TCP
+poses with `embodichain affordance label-grasps`. Add `--save-evidence` to
+include opening widths and trial measurements.
 
 The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
 six fixed episodes and checks their outcomes in live simulation.
@@ -120,6 +139,10 @@ scene generation, native binding and configured Task Program execution through
 The [scripted GenSim reproduction](gensim/scripted_pick_place/README.md) rebuilds
 fixed table/cube inputs and executes the same binding/deployment workflow,
 preserving the measured pickup/placement verdict, graph frontend and wall time.
+The [RoboHome cup-on-tray example](gensim/robohome_pick_place/README.md) runs
+scene generation and native pick-and-place with the optional RoboHome provider.
+The [RP1 room pick-and-place example](gensim/rp1_room_pick_place/README.md)
+uses a prepared room to reproduce four contact-driven pick, carry, and place tasks.
 
 The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
 compares a stopped duration objective with autograd optimization of free path
@@ -144,6 +167,22 @@ viewer pairs measured 3D playback with RGB-D, recipes, source clocks and explici
 capability/acceptance results. Full and quick modes preserve unrun and failed cases;
 recovery and portability diagnostics keep their evidence separate from expert data.
 
+
+## DexUni deformable attachments
+
+The garment pocket mounts its cloth to a moving hanger and sews the sides and
+bottom with 53 ordered pairs. A free payload drops into the open pocket. The
+zipper uses four material guides on a free slider. Its measured position releases
+32 pairs while the bottom stop stays closed. Both examples check physical motion
+and report distances in metres. Run with a CUDA build providing DexSim's deformable
+attachments. Omit `--headless` for the native window or use `--viser` for
+browser visualization.
+
+```bash
+python -m embodichain data download --name DexUniAttachmentFixtures
+python -m embodichain run-example sim/attachments/garment_pocket --headless
+python -m embodichain run-example sim/attachments/zipper_panel --headless
+```
 
 ## Newton cable runtime
 
@@ -175,3 +214,45 @@ to follow eight joint and Cartesian goals on Franka and PiPER. They record
 retimed free motion and live recovery from a simulated joint disturbance. Two
 dual Franka examples show synchronized free-space motion and a proximity
 interlock using paired NMG waypoints.
+
+### DexUni material points
+
+The three demos load the shared `DexUniMpmDemoAssets` bundle through
+`embodichain.data.get_data_path()`. The first run downloads the pinned archive
+into the standard asset cache. It contains OpenUSD scene geometry, NPZ material
+points and a manifest of solver settings for each demo.
+
+The [bread-cutting tutorial](../scripts/tutorials/sim/cut_material_point_dough.py)
+loads the fixture URDF, drive targets, textured loaf meshes and skin bindings
+from the bundle. It uses the swept-edge damage law and implicit cohesion solver
+from DexSim's `demo_dexuni_mjmpm_w1_bread_cut.py`. A three-axis tabletop fixture
+follows the sawing and withdrawal trajectory.
+Both runs use one MPM body and the same one-way fixture motion. The intact
+control keeps all links and material strengths active. The visual crust and
+crumb use DexSim's native soft-mesh renderer with eight particle weights per
+vertex. The crumb texture depicts pores; constitutive damage is measured on
+the underlying particles.
+
+The tutorial uses the Python example sources from the matching DexSim build.
+An editable SDK source checkout is discovered automatically. For wheel installs,
+pass `--dexsim-examples /path/to/dexsim/examples/python/physics/multiphys`.
+Add `--frames-dir frames/cut --trace cut.npz` to capture OfflineRT images,
+a same-step close-up and measured trajectories. The final report includes
+fragment sizes, loose samples, conserved mass, opening, recoil and retained notch.
+Run the commands from the matching source checkout with its editable installation,
+or set `PYTHONPATH="$PWD"` there when sharing an existing SDK environment.
+
+```bash
+python -m embodichain data download --name DexUniMpmDemoAssets
+python scripts/tutorials/sim/cut_material_point_dough.py --headless
+python scripts/tutorials/sim/cut_material_point_dough.py --headless --no-damage
+python -m embodichain run-example sim/mpm/sand_collapse --headless --friction 0.1
+python -m embodichain run-example sim/mpm/sand_collapse --headless --friction 0.6
+python -m embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.001
+python -m embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.02
+```
+
+The sand and chute examples require a DexSim build with DexUni MJMPM support.
+Omit `--headless` to open the native viewer. Use `--viser` to view their material
+points in a browser. The sand column reports height and footprint quantiles.
+The chute reports arrival time, half-collection time and the mass in each region.

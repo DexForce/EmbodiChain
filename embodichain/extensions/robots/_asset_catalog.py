@@ -19,6 +19,14 @@
 from __future__ import annotations
 
 ROBOT_ASSETS = {
+    "XHumanoidTianyi2Pro": {
+        "class_path": "embodichain.extensions.robots.x_humanoid.tianyi2_pro.assets:XHumanoidTianyi2Pro",
+        "category": "robot",
+    },
+    "XHumanoidTiangong3": {
+        "class_path": "embodichain.extensions.robots.x_humanoid.tiangong3.assets:XHumanoidTiangong3",
+        "category": "robot",
+    },
     "FlexivRizon4SMenagerie": {
         "class_path": "embodichain.extensions.robots.flexiv.rizon4s._menagerie_assets:FlexivRizon4SMenagerie",
         "category": "robot",
@@ -71,6 +79,10 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.agilex.piper_x.assets:AgilexPiperX",
         "category": "robot",
     },
+    "AgilexNero": {
+        "class_path": "embodichain.extensions.robots.agilex.nero.assets:AgilexNero",
+        "category": "robot",
+    },
     "CobotMagicArm": {
         "class_path": "embodichain.extensions.robots.agilex.cobotmagic.assets:CobotMagicArm",
         "category": "robot",
@@ -109,6 +121,10 @@ ROBOT_ASSETS = {
     },
     "UniversalRobots": {
         "class_path": "embodichain.extensions.robots.universal_robots.assets:UniversalRobots",
+        "category": "robot",
+    },
+    "DexforceH1": {
+        "class_path": "embodichain.extensions.robots.dexforce.h1.assets:DexforceH1",
         "category": "robot",
     },
     "DexforceW1V021": {

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from embodichain.lab.task_program.language.schema import TaskProgramCfg
     from .catalog import TaskProgramIntegrationCatalog
 
+from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
@@ -35,6 +36,7 @@ from embodichain.utils.utility import load_config
 from .composition import (
     ConfiguredTaskProgramDeployment as _ConfiguredTaskProgramDeployment,
 )
+from ._program_overrides import _ProgramComponentOverrides
 from .configured import (
     _ConfiguredTaskProgramAdapterFactory,
     _ConfiguredTaskProgramIntegration,
@@ -71,8 +73,11 @@ _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
         "sample_count",
         "max_candidates",
         "approach_direction_samples",
+        "validation_approach_directions",
+        "validation_physics_config",
         "point_spacing",
         "filter_ground_collision",
+        "tcp_symmetry",
         "force_refresh",
     }
 )
@@ -631,38 +636,69 @@ def _resolve_integration(value: object, *, base_dir: Path) -> dict[str, object]:
     return integration
 
 
+def _select_program(
+    value: object, *, base_dir: Path
+) -> Path | Mapping[str, object] | _ProgramComponentOverrides:
+    """Resolve the program selector and retain any owned deployment overrides."""
+    field = "task_program.program"
+    if isinstance(value, Mapping) and "component" not in value:
+        return _inline_component(value, path=field)
+    selector = (
+        _mapping(
+            value,
+            path=field,
+            required=frozenset({"component"}),
+            optional=frozenset({"overrides"}),
+        )
+        if isinstance(value, Mapping)
+        else None
+    )
+    source = _component_path(
+        value if selector is None else selector["component"],
+        base_dir=base_dir,
+        path=field if selector is None else f"{field}.component",
+        suffixes=frozenset({".json", ".yaml", ".yml"}),
+    )
+    if selector is None or "overrides" not in selector:
+        return source
+
+    return _ProgramComponentOverrides(
+        source, _owned_mapping(selector["overrides"], path=f"{field}.overrides")
+    )
+
+
 def _resolve_task_program_components(
     value: object,
     *,
     base_dir: Path,
-) -> tuple[Path | Mapping[str, object], Mapping[str, object], Mapping[str, object]]:
+) -> tuple[
+    Path | Mapping[str, object] | _ProgramComponentOverrides,
+    Mapping[str, object],
+    Mapping[str, object],
+]:
     """Resolve program, task integration, and execution policy selections."""
     declaration = _mapping(
         value,
         path="task_program",
         required=frozenset({"program", "integration", "execution_policy"}),
-        optional=frozenset({"execution", "action_owners"}),
+        optional=frozenset({"execution", "action_owners", "tcp_symmetry"}),
     )
     execution = declaration.get("execution", "expert")
     if execution not in ("expert", "policy"):
         raise ValueError("task_program.execution must be expert or policy.")
+    if "tcp_symmetry" in declaration and declaration["tcp_symmetry"] not in (
+        "z_roll_180",
+        "none",
+    ):
+        raise ValueError("task_program.tcp_symmetry must be 'z_roll_180' or 'none'.")
     if "action_owners" in declaration and execution != "policy":
         raise ValueError("task_program.action_owners requires policy execution.")
-    program_path = (
-        _inline_component(declaration["program"], path="task_program.program")
-        if isinstance(declaration["program"], Mapping)
-        else _component_path(
-            declaration["program"],
-            base_dir=base_dir,
-            path="task_program.program",
-            suffixes=frozenset({".json", ".yaml", ".yml"}),
-        )
-    )
+    program_source = _select_program(declaration["program"], base_dir=base_dir)
     integration = _resolve_integration(declaration["integration"], base_dir=base_dir)
     _, policy = _resolve_execution_policy(
         declaration["execution_policy"], base_dir=base_dir
     )
-    return program_path, integration, policy
+    return program_source, integration, policy
 
 
 def _compose_integration_payload(
@@ -777,7 +813,7 @@ def _load_configured_task_program_deployment(
 ) -> _ConfiguredTaskProgramDeployment:
     """Compose Task Program metadata after Gym resolves physical components."""
     selected_base_dir = Path(base_dir).expanduser()
-    program_path, task, policy = _resolve_task_program_components(
+    program_source, task, policy = _resolve_task_program_components(
         task_program,
         base_dir=selected_base_dir,
     )
@@ -813,6 +849,12 @@ def _load_configured_task_program_deployment(
         skill_profile=selected_skill_profile,
         scene=scene_binding,
     )
+    if "tcp_symmetry" in task_program:
+        generators = payload.get("runtime_services", {}).get(
+            "grasp_pose_generators", {}
+        )
+        for generator in generators.values():
+            generator["tcp_symmetry"] = task_program["tcp_symmetry"]
     planner_config = deepcopy(policy.get("planner"))
     integration = _decode_configured_task_program_integration(
         payload,
@@ -841,16 +883,18 @@ def _load_configured_task_program_deployment(
         ),
     )
     factory = cast(_ConfiguredTaskProgramAdapterFactory, integration.adapter_factory)
+    catalog = integration.registration.catalog
+    if isinstance(program_source, _ProgramComponentOverrides):
+        program_source = program_source.load(demo_skills=catalog.demo_skill_calls)
     if (
         factory.nominal_motion_sources
         or named_demo_sources
-        or isinstance(program_path, Mapping)
+        or isinstance(program_source, Mapping)
     ):
         from .nominal import _ConfiguredTaskProgramNominalSources
 
-        catalog = integration.registration.catalog
         program = _load_deployment_program(
-            program_path, selection=selection, catalog=catalog
+            program_source, selection=selection, catalog=catalog
         )
         if program.program_id != program_id:
             raise ValueError(
@@ -899,17 +943,23 @@ def _load_configured_task_program_deployment(
             _ConfiguredTaskProgramNominalSources(
                 compiled, factory.nominal_motion_sources
             )
+    normalized_program = None
+    program_declaration = None
+    if isinstance(program_source, NormalizedTaskProgram):
+        normalized_program = program_source
+        program_declaration = program_source.declaration
+    elif isinstance(program_source, Mapping):
+        program_declaration = deepcopy(dict(program_source))
     return _ConfiguredTaskProgramDeployment(
         integration_id=integration_id,
         program_id=program_id,
-        program_path=program_path if isinstance(program_path, Path) else None,
-        program_declaration=(
-            deepcopy(dict(program_path)) if isinstance(program_path, Mapping) else None
-        ),
+        program_path=program_source if isinstance(program_source, Path) else None,
+        program_declaration=program_declaration,
         selection=selection,
         integration=integration,
         scene_binding=deepcopy(dict(scene_binding)),
         planner_config=planner_config,
+        _normalized_program=normalized_program,
         _composed_declarations={
             "integration": deepcopy(task),
             "execution_policy": deepcopy(policy),
@@ -925,17 +975,30 @@ def _inline_component(value: object, *, path: str) -> dict[str, object]:
 
 
 def _load_deployment_program(
-    source: Path | Mapping[str, object],
+    source: Path | Mapping[str, object] | NormalizedTaskProgram,
     *,
     selection: TaskProgramIntegrationCfg,
     catalog: TaskProgramIntegrationCatalog,
 ) -> TaskProgramCfg:
-    """Use the same strict decoder for inline and file-backed programs."""
-    from embodichain.lab.task_program import decode_task_program, load_task_program
+    """Use the same strict decoder for authored and calibrated programs."""
+    from embodichain.lab.task_program import decode_task_program
     from embodichain.lab.task_program.language.loader import (
         _bind_task_program_integration,
+        load_task_program,
     )
 
+    if isinstance(source, NormalizedTaskProgram):
+        from embodichain.lab.task_program.language.decoder import (
+            _decode_normalized_task_program,
+        )
+
+        return _decode_normalized_task_program(
+            NormalizedTaskProgram(
+                _bind_task_program_integration(source.declaration, selection),
+                source.source_map,
+            ),
+            validation_context=catalog,
+        )
     if isinstance(source, Mapping):
         return decode_task_program(
             _bind_task_program_integration(dict(source), selection),

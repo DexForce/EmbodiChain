@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import pickle
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Sequence
 from unittest.mock import Mock
@@ -143,6 +144,26 @@ def test_common_data_contract_combines_and_derives_nodal_state() -> None:
     torch.testing.assert_close(data.nodal_state_w[..., 3:], data.nodal_vel_w)
     torch.testing.assert_close(data.root_pos_w, torch.tensor([[1.0, 2.0, 3.0]]))
     torch.testing.assert_close(data.root_vel_w, torch.tensor([[2.0, 3.0, 4.0]]))
+
+
+def test_particle_preview_samples_selected_arenas_in_requested_order() -> None:
+    particle_sets = [_ParticleSet(offset) for offset in (0.0, 10.0, 20.0)]
+    for item in particle_sets:
+        item.positions = torch.cat((item.positions, item.positions[1:] + 1.0))
+        item.velocities = torch.zeros_like(item.positions)
+    scene = _ParticleScene()
+    scene.create_particle_set_batch = Mock(wraps=scene.create_particle_set_batch)
+    data = DeformableObjectData(particle_sets, scene, torch.device("cpu"))
+
+    sample = data._sample_nodal_positions((2, 0), max_points=2)
+    scene.create_particle_set_batch.assert_called_with(
+        [particle_sets[2], particle_sets[0]]
+    )
+    torch.testing.assert_close(sample[..., 0], torch.tensor([[20.0, 22.0], [0.0, 2.0]]))
+    particle_sets[2].positions.add_(3.0)
+    new_sample = data._sample_nodal_positions((2, 0), max_points=2)
+    torch.testing.assert_close(sample[0, :, 0], torch.tensor([20.0, 22.0]))
+    torch.testing.assert_close(new_sample[0, :, 0], torch.tensor([23.0, 25.0]))
 
 
 def test_backend_capabilities_are_newton_only() -> None:
@@ -357,3 +378,63 @@ def test_data_reads_return_independent_snapshots(property_name: str) -> None:
     particles.velocities.add_(1.0)
     _ = getattr(data, property_name)
     torch.testing.assert_close(snapshot, expected)
+
+
+@pytest.mark.parametrize("use_matrix", [False, True], ids=["euler", "matrix"])
+def test_partitioned_skin_uses_particle_spawn_pose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_matrix: bool
+) -> None:
+    from pxr import Sdf, Usd, UsdGeom, UsdShade
+
+    from embodichain.lab.sim.objects.deformable import _partitioned_mesh as skins
+
+    vertices = np.eye(3, dtype=np.float32)
+    particles = 0.5 * vertices
+    stage = Usd.Stage.CreateNew(str(tmp_path / "skin.usda"))
+    UsdGeom.SetStageMetersPerUnit(stage, 1)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/Patch")
+    mesh.CreatePointsAttr(vertices.tolist())
+    mesh.CreateFaceVertexCountsAttr([3])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2])
+    UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "st", Sdf.ValueTypeNames.TexCoord2fArray
+    ).Set([(0, 0), (1, 0), (0, 1)])
+    material = UsdShade.Material.Define(stage, "/Material")
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    stage.GetRootLayer().Save()
+    np.savez(
+        tmp_path / "skin.npz",
+        patch_particle_ids=np.arange(3, dtype=np.int32)[:, None],
+        patch_weights=np.ones((3, 1), dtype=np.float32),
+        patch_rest_offsets=vertices - particles,
+    )
+    options = {
+        "usd": str(tmp_path / "skin.usda"),
+        "bindings": str(tmp_path / "skin.npz"),
+        "patches": {"patch": "/Patch"},
+        "visible_by_count": [["patch"]],
+    }
+    pose = np.array([[0, -1, 0, 1], [1, 0, 0, -2], [0, 0, 1, 0], [0, 0, 0, 1]])
+    cfg = SimpleNamespace(
+        init_local_pose=pose if use_matrix else None,
+        init_pos=[1, -2, 0],
+        init_rot=[0, 0, 90],
+    )
+    sim = Mock(device="cpu", arena_offsets=torch.tensor([[4.0, 2.0, 1.0]]))
+    sim._material_point_cuts = {"skin": [SimpleNamespace(rest=particles)]}
+    register = sim.spawn_result.world.register_soft_meshes_to_renderer
+    register.return_value = [0]
+    monkeypatch.setattr(skins, "_preview_material", Mock())
+
+    skins._PartitionedMesh(sim, SimpleNamespace(cfg=cfg, uid="skin"), 0, options, 0)
+
+    call = register.call_args
+    np.testing.assert_allclose(
+        call.args[4][0], [[5, 1, 1], [4, 0, 1], [5, 0, 2]], atol=1e-6
+    )
+    np.testing.assert_allclose(
+        call.kwargs["rest_offsets_list"][0],
+        [[0, 0.5, 0], [-0.5, 0, 0], [0, 0, 0.5]],
+        atol=1e-6,
+    )

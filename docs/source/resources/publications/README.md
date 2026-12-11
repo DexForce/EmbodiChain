@@ -38,7 +38,7 @@ This page contains bibliographic information for academic papers and competition
 
 **Links:** [Paper](https://arxiv.org/abs/2606.21525) | [Code](https://github.com/yuecideng/analytic_policy_gradients)
 
-**EmbodiChain integration:** See the [APG algorithm](../../overview/rl/algorithm.md#apg), [differentiable trainer](../../overview/rl/trainer.md#differentiabletrainer), and [training CLI](../../overview/rl/train_script.md) documentation. The Newton-backed [differentiable route](../../overview/sim/sim_manager/physics/newton/runtime_qualification.md#differentiable-route) currently provides a kinematics gradient bridge.
+See [APG variants and horizons](../../overview/rl/model_based.md#apg-variants-and-horizons), the {ref}`differentiable trainer API <rl-differentiable-trainer-api>`, and the [training tutorial](../../tutorial/rl.rst). The Newton-backed [differentiable route](../../overview/sim/sim_manager/physics/newton/runtime_qualification.md#differentiable-route) provides a kinematics gradient bridge.
 
 **Examples:**
 

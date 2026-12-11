@@ -1,0 +1,81 @@
+integration_id: robotwin_pick_dual_bottles_v1
+program_id: robotwin_pick_dual_bottles
+requires:
+  scene_contract: robotwin_pick_dual_bottles
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_pick_dual_bottles
+  registry_id: robotwin_pick_dual_bottles
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: left_bottle
+    simulation_uid: obj_001_bottle
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: left_bottle_grasp
+      kind: antipodal_grasp
+  - entity_id: right_bottle
+    simulation_uid: obj_001_bottle_2
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: right_bottle_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.04
+      approach_direction: [0.227, 0.912, -0.342]
+      approach_alignment_max_angle: 0.4
+      prefer_least_joint_motion: true
+      least_motion_candidates: 4
+      hand_interp_steps: 15
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: left_bottle
+      target_id: left_bottle_initial_pose
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [-0.162, 0.208, 0.845]
+        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+    - object_id: left_bottle
+      target_id: left_robot_half_target
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [-0.1, -0.06, 0.83]
+        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+    - object_id: right_bottle
+      target_id: right_bottle_initial_pose
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [0.164, 0.215, 0.845]
+        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+    - object_id: right_bottle
+      target_id: right_robot_half_target
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [0.1, -0.06, 0.83]
+        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]

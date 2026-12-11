@@ -64,6 +64,7 @@ DEFAULT_MANAGER_MODULES = [
 # Extra manager modules registered by third-party packages via init hooks
 _EXTRA_MANAGER_MODULES: list[str] = []
 _PHYSICS_BACKENDS = frozenset({"default", "newton"})
+_DEFAULT_MAX_EPISODE_STEPS = 300
 _RL_REGISTRATION_LOCK = Lock()
 
 # Pretrained policy bundles keep the training and Gym configuration snapshots
@@ -718,6 +719,9 @@ def config_to_cfg(
         RigidObjectGroupCfg,
         ArticulationCfg,
         CableObjectCfg,
+        DeformableAttachmentCfg,
+        ParticleCurveDriveCfg,
+        ParticleSeamReleaseCfg,
         LightCfg,
         RenderCfg,
         physics_cfg_for_backend,
@@ -863,10 +867,18 @@ def config_to_cfg(
             log_error(f"Missing required config key: {key}")
 
     configured_task_program_integration = None
-    configured_task_program_selection = None
-    configured_task_program_id: str | None = None
-    configured_task_program_path: Path | None = None
     configured_task_program_deployment = None
+    task_program_path_text = None
+    if task_program_path_override is not None:
+        if not isinstance(task_program_path_override, (str, os.PathLike)):
+            raise TypeError("task_program_path must be a string or path.")
+        task_program_path_text = os.fspath(task_program_path_override)
+        if not task_program_path_text or (
+            task_program_path_text != task_program_path_text.strip()
+        ):
+            raise ValueError(
+                "task_program_path must be a non-empty string without outer whitespace."
+            )
     if "task_program" in config:
         if not component_resolution.embodiment_selected:
             raise ValueError(
@@ -893,11 +905,9 @@ def config_to_cfg(
         )
 
         program_selectors = deepcopy(config["task_program"])
-        if task_program_path_override is not None:
-            if not isinstance(task_program_path_override, (str, os.PathLike)):
-                raise TypeError("task_program_path must be a string or path.")
+        if task_program_path_text is not None:
             program_selectors["program"] = str(
-                Path(task_program_path_override).expanduser().resolve()
+                Path(task_program_path_text).expanduser().resolve()
             )
         deployment = _load_configured_task_program_deployment(
             task_program=program_selectors,
@@ -925,9 +935,6 @@ def config_to_cfg(
         )
         configured_task_program_deployment = deployment
         configured_task_program_integration = deployment.integration
-        configured_task_program_selection = deployment.selection
-        configured_task_program_id = deployment.program_id
-        configured_task_program_path = deployment.program_path
 
     elif "robot" not in config:
         log_error("Missing required config key: robot")
@@ -961,69 +968,28 @@ def config_to_cfg(
         )
         _objective_fields(env_cfg.objective.object_uid, rule)
 
-    if (
-        task_program_path_override is not None
-        or configured_task_program_deployment is not None
-    ):
-        inline_deployment = (
-            task_program_path_override is None
-            and configured_task_program_deployment is not None
-            and configured_task_program_deployment.program_path is None
-        )
-        if inline_deployment:
-            task_program_path_text = None
-        elif task_program_path_override is not None:
-            task_program_path = task_program_path_override
-            if not isinstance(task_program_path, (str, os.PathLike)):
-                raise TypeError("task_program_path must be a string or path.")
-        else:
-            assert configured_task_program_path is not None
-            task_program_path = configured_task_program_path
-        if not inline_deployment:
-            task_program_path_text = os.fspath(task_program_path)
-            if not task_program_path_text or (
-                task_program_path_text != task_program_path_text.strip()
-            ):
-                raise ValueError(
-                    "task_program_path must be a non-empty string without outer "
-                    "whitespace."
-                )
+    if configured_task_program_deployment is not None:
+        env_cfg.task_program = configured_task_program_deployment.load_program()
+    elif task_program_path_text is not None:
+        from embodichain.lab.gym.utils.registration import get_env_spec
         from embodichain.lab.task_program.language.loader import (
             load_task_program,
         )
 
-        if configured_task_program_integration is None:
-            from embodichain.lab.gym.utils.registration import get_env_spec
-
-            registration = get_env_spec(config["id"]).task_program_registration
-        else:
-            registration = configured_task_program_integration.registration
+        registration = get_env_spec(config["id"]).task_program_registration
         if registration is not None:
             registration.assert_unchanged()
-        if inline_deployment:
-            task_program = configured_task_program_deployment.load_program()
-        else:
-            task_program = load_task_program(
-                task_program_path_text,
-                integration=configured_task_program_selection,
-                validation_context=(
-                    None if registration is None else registration.catalog
-                ),
-            )
-        if (
-            configured_task_program_id is not None
-            and task_program.program_id != configured_task_program_id
-        ):
-            raise ValueError(
-                f"Task integration expects program_id "
-                f"{configured_task_program_id!r}, got "
-                f"{task_program.program_id!r}."
-            )
+        task_program = load_task_program(
+            task_program_path_text,
+            validation_context=None if registration is None else registration.catalog,
+        )
         if registration is not None:
             registration.catalog.preflight(task_program)
         env_cfg.task_program = task_program
 
-    env_cfg.max_episode_steps = config.get("max_episode_steps", 300)
+    env_cfg.max_episode_steps = config.get(
+        "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+    )
     env_cfg.num_envs = config.get("num_envs", 1)
     env_cfg.seed = config.get("seed", None)
     env_cfg.enable_sensor = config.get("enable_sensor", True)
@@ -1112,11 +1078,55 @@ def config_to_cfg(
         env_cfg.light.indirect = config["light"].get("indirect", None)
 
     # Fluids use one typed declaration path for inline and component scenes.
-    from embodichain.lab.sim.cfg import FluidObjectCfg
+    from embodichain.lab.sim.cfg import (
+        FluidObjectCfg,
+        SurfaceDeformableObjectCfg,
+        VolumeDeformableObjectCfg,
+    )
 
     env_cfg.fluid_object = [
         FluidObjectCfg.from_dict(item) for item in config.get("fluid_object", [])
     ]
+    deformable_types = {
+        "volume": VolumeDeformableObjectCfg,
+        "surface": SurfaceDeformableObjectCfg,
+    }
+    for item in config.get("deformable_object", []):
+        kind = item.get("deformable_type", "volume")
+        if kind not in deformable_types:
+            raise ValueError(f"Unknown deformable object type {kind!r}.")
+        deformable = deformable_types[kind].from_dict(item)
+        if deformable.source is not None:
+            deformable.source.file_path = get_data_path(deformable.source.file_path)
+        model = deformable.model or deformable
+        resolve_shape_paths(getattr(model, "shape", None))
+        resolve_shape_paths(getattr(model, "visual_shape", None))
+        env_cfg.deformable_object.append(deformable)
+    env_cfg.deformable_attachment = [
+        DeformableAttachmentCfg(**item)
+        for item in config.get("deformable_attachment", ())
+    ]
+    env_cfg.particle_seam_release = [
+        ParticleSeamReleaseCfg(**item)
+        for item in config.get("particle_seam_release", ())
+    ]
+    env_cfg.particle_curve_drive = [
+        ParticleCurveDriveCfg(**item) for item in config.get("particle_curve_drive", ())
+    ]
+    if "mpm_metrics" in config:
+        from embodichain.lab.gym.envs.task_program._material_points import (
+            _decode_metrics,
+        )
+        from embodichain.lab.sim.cfg.deformable import MaterialPointModelCfg
+
+        env_cfg.mpm_metrics = _decode_metrics(
+            config["mpm_metrics"],
+            uids={
+                asset.uid
+                for asset in env_cfg.deformable_object
+                if isinstance(asset.model, MaterialPointModelCfg)
+            },
+        )
     for visual_dict in config.get("visual_object", []):
         visual = VisualObjectCfg.from_dict(visual_dict)
         resolve_asset_paths(visual)
@@ -1183,6 +1193,15 @@ def config_to_cfg(
     if type(episode_context_in_info) is not bool:
         raise TypeError("env.episode_context_in_info must be a bool.")
     env_cfg.episode_context_in_info = episode_context_in_info
+    record_episode_outcomes = config["env"].get(
+        "record_episode_outcomes", env_cfg.record_episode_outcomes
+    )
+    if (
+        record_episode_outcomes is not None
+        and type(record_episode_outcomes) is not bool
+    ):
+        raise TypeError("env.record_episode_outcomes must be a bool or None.")
+    env_cfg.record_episode_outcomes = record_episode_outcomes
     task_instruction = config["env"].get("task_instruction")
     if task_instruction is not None and (
         type(task_instruction) is not str
@@ -1913,8 +1932,8 @@ def merge_args_with_gym_config(args: argparse.Namespace, gym_config: dict) -> di
 
 def _apply_expansion_runtime_overlay(
     config: dict[str, Any], *, base_dir: Path | None = None
-) -> dict[str, Any]:
-    """Apply task-owned expansion host values after environment expansion.
+) -> tuple[dict[str, Any], bool]:
+    """Apply task-owned runtime values and indicate an episode limit override.
 
     Physical scene and backend values remain owned by the selected environment
     component. Expansion deployments may add recorder/reset managers and
@@ -1923,7 +1942,7 @@ def _apply_expansion_runtime_overlay(
     """
     expansion = config.get("expansion")
     if not isinstance(expansion, Mapping):
-        return config
+        return config, False
     from embodichain.lab.expansion._job_config import _load_expansion_declaration
 
     expansion, _ = _load_expansion_declaration(
@@ -1932,7 +1951,7 @@ def _apply_expansion_runtime_overlay(
     )
     runtime = expansion.get("runtime")
     if runtime is None:
-        return config
+        return config, False
     if not isinstance(runtime, Mapping):
         raise ValueError("expansion.runtime must be a mapping")
     allowed = {
@@ -1979,7 +1998,7 @@ def _apply_expansion_runtime_overlay(
             ):
                 raise ValueError(f"expansion.runtime.{key} must be a mapping")
             resolved[key] = merge(current, runtime[key])
-    return resolved
+    return resolved, "max_episode_steps" in runtime
 
 
 def build_env_cfg_from_args(
@@ -1998,7 +2017,8 @@ def build_env_cfg_from_args(
 
     Returns:
         tuple[EmbodiedEnvCfg, dict, dict]: A tuple containing the environment configuration object,
-            the merged gym configuration dictionary, and the action configuration dictionary.
+            the merged gym configuration, and keyword arguments for Gymnasium
+            construction, including action configuration and any episode limit override.
     """
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
@@ -2030,7 +2050,10 @@ def build_env_cfg_from_args(
             base_dir=gym_config_source_path.parent,
             selected_backend=getattr(args, "physics", None),
         )
-    gym_config = _apply_expansion_runtime_overlay(
+    declared_step_limit = gym_config.get(
+        "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+    )
+    gym_config, overrides_step_limit = _apply_expansion_runtime_overlay(
         gym_config, base_dir=gym_config_source_path.parent
     )
     gym_config = merge_args_with_gym_config(args, gym_config)
@@ -2039,9 +2062,25 @@ def build_env_cfg_from_args(
 
     collection_config = gym_config.pop("collection", None)
     real2sim_config = gym_config.pop("real2sim", None)
+    config_for_registration = gym_config
+    runtime_step_limit = None
+    if overrides_step_limit and (
+        "task_program" in gym_config or "rl_task" in gym_config
+    ):
+        runtime_step_limit = gym_config.get(
+            "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+        )
+        if type(runtime_step_limit) is not int or runtime_step_limit < 1:
+            raise ValueError("Expansion max_episode_steps must be a positive integer.")
+        # Gym's registered spec belongs to the deployment. An expansion can
+        # give an individual environment instance a different time limit.
+        config_for_registration = {
+            **gym_config,
+            "max_episode_steps": declared_step_limit,
+        }
     try:
         cfg: EmbodiedEnvCfg = config_to_cfg(
-            gym_config,
+            config_for_registration,
             manager_modules=get_manager_modules(),
             source_path=gym_config_source_path,
             task_program_path_override=getattr(args, "task_program", None),
@@ -2083,6 +2122,10 @@ def build_env_cfg_from_args(
     if args.action_config is not None:
         action_config = load_config(args.action_config)
         action_config["action_config"] = action_config
+
+    if runtime_step_limit is not None and runtime_step_limit != cfg.max_episode_steps:
+        cfg.max_episode_steps = runtime_step_limit
+        action_config = {"max_episode_steps": runtime_step_limit, **action_config}
 
     return cfg, gym_config, action_config
 

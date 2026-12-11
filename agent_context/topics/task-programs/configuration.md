@@ -105,7 +105,9 @@ joint-target factory includes the authored target in its registration fingerprin
 
 Configured action options may add clearance waypoints before a native motion.
 PickUp's `initial_lift_height` adds a world-Z offset to the starting TCP pose
-before moving toward pre-grasp. Slide's `push_approach_offset` adds a waypoint
+before moving toward pre-grasp. PickUp's `prefer_least_joint_motion` and
+HandOver's `receive_prefer_least_joint_motion` opt into joint-travel grasp ranking;
+left off they are omitted from the integration identity. Slide's `push_approach_offset` adds a waypoint
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 
@@ -186,6 +188,14 @@ Ownership is explicit rather than a generic deep merge:
   selection/configuration, motion, tracking, recovery, runner, and
   effect-assurance policy. Planner collision objects are attached from the
   selected live scene and are not serialized in the policy.
+
+`task_program.program` accepts a path, an inline declaration, or a closed
+`{component, overrides}` selector. Deployment overrides can tune the pose
+values of existing named targets and the numeric thresholds of existing
+validators. Validator overrides select a unique authored segment name and
+validator kind within that segment. The deployment normalizes the declaration
+once and retains authored diagnostic paths for strict decoding and catalog
+preflight when the program is loaded.
 
 `task_program.integration` also accepts a closed `{component, overrides}`
 selector. It loads the referenced integration relative to the deployment and
@@ -382,6 +392,16 @@ contract above. The lowerer declares `requires_unoccupied_slots = ("primary",)`,
 so grounding rejects the call with `unoccupied_resource_required` when the bound
 manipulator holds a verified object in any eligible environment.
 
+The configured `material_slice` route grounds the same Cartesian call. It
+selects a semantic cuboid support and a native cuttable volume. The live support
+pose and material particle bounds locate each slice fraction. The blade link
+and cutting edge come from the volume's cohesion binding. Blade poses become
+TCP samples through the mounted tool transform. The cut deployment preserves
+these samples on the control grid with sequential IK and checks the robot's
+joint speed limits. Later slices align the original material footprint to the
+remaining connected piece. Task Programs qualify each completed slice with
+material measurements from the same cohesion graph.
+
 Container affordances may declare a local-z release clearance while retaining
 their original semantic target for final acceptance.
 
@@ -406,6 +426,18 @@ receives projected scalar limits and numerical geometry. Search
 and collision policy retain toolkit defaults and the task allowlist. Duplicate
 explicit service ownership is rejected. See the [robot binding owner](../robot-system/robot-system.md)
 for assembly, source identity and TCP validation.
+Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_directions`
+when physical labels must cover specific task approaches. The label trials and
+cache key use the same normalized world-frame directions of tool travel.
+Runtime selection still checks the live object pose and arm IK.
+In a `run-task` deployment, `task_program.tcp_symmetry` selects the planning
+policy for every grasp endpoint. An explicit deployment value overrides each
+generator's policy. The default is `z_roll_180`; `none` selects original-side
+labels only. Both modes read the same independently validated pairs. Asset
+materialization preserves this deployment setting when rebasing the component
+references, and changing it changes the generated deployment ID.
+`validation_physics_config` can select the label trial's solver substeps and
+Newton solver settings. These settings enter the same cache key.
 Capability compatibility does not establish task-geometry compatibility. The
 qualified Pika and dual-Robotiq deployments under `repeated_pick_place` and
 `hand_over` select their own workspace, grasp strategy and execution policy;
@@ -434,16 +466,9 @@ narrowing. When omitted, runtime assembly scopes the embodiment service to the
 selected scene's graspable rigid objects, so reusable embodiments do not name
 task-local objects.
 
-Deployment embodiment robot installation overrides are restricted to `uid`,
-`init_pos`, `init_rot`, and `init_qpos`, plus bounded task calibration.
-`joint_drive_props.stiffness` and `damping` may replace finite, nonnegative
-values of entries the component already names, and
-`grippers.<instance>.commands.open` or `grasp` may replace a declared hand's
-command with positions for every native hand joint within the hand limits.
-New drive entries, other drive fields and structural hand changes are
-rejected. Sensor membership remains owned by the embodiment; the separate
-UID-keyed `camera_overrides` permits only explicitly declared ordinary-camera
-calibration, under the
+Deployments can apply bounded embodiment overrides for robot installation,
+mounted tools, and physical calibration. The separate UID-keyed
+`camera_overrides` selects declared ordinary cameras. Both selectors follow the
 [physical composition contract](../env-framework/configuration.md#reusable-gym-deployment-components).
 Task grasp-generator overrides
 are similarly allowlisted. This gives one embodiment to many tasks and one
@@ -514,6 +539,12 @@ catalog, receives `object_or_link` instead.
 Use `corner_containment_in_object` to check object-local points against a
 region in another rigid object's measured frame. Asymmetric points can check
 which face leads when placing an object at an oriented target.
+
+For material-point deployments, `simulation.mpm_metrics` declares named
+observations per material volume. Bind scalar rules to
+`material_points/<uid>/<metric>` for a mass fraction in a region, slab
+thickness, footprint overlap, material mass, cohesive fragment count or
+passive joint travel. Rigid frame references in a region are physical UIDs.
 
 ### Segment acceptance contracts
 

@@ -591,6 +591,7 @@ Important `PickUpOptions` fields:
 | `lift_height`, `hand_interp_steps` | Lift distance and close-segment discretization |
 | `grasp_settle_steps` | Closed-hand hold frames before lifting |
 | `grasp_variant` | Default `closest` preserves the nearest feasible symmetric TCP roll; `original` or `mirrored` requires that side to pass screening without falling back to the other side |
+| `prefer_least_joint_motion` | Opt-in: rank the first `least_motion_candidates` (32) reachable grasps by joint travel (from the start, or from the clearance waypoint after `initial_lift_height`, to pre-grasp to grasp, `joint_motion_weights`) ahead of the other reachable grasps, which keep their order; with `grasp_variant="closest"` the symmetric roll is also chosen by joint travel, and a `fixed_object_to_eef` grasp may be replaced by its half-turn twin (the authored grasp is planned where the twin's trajectory fails) |
 | `grasp_frame_to_eef` | Fixed SE(3) calibration from canonical grasp frames to the robot TCP |
 | `fixed_object_to_eef` | Optional task/robot-calibrated SE(3) grasp that bypasses affordance sampling when the goal has no explicit grasp |
 | `pick_object_part` | Affordance region: currently `center`, `top`, or `bottom` |
@@ -600,7 +601,11 @@ Important `PickUpOptions` fields:
 
 `grasp_variant` controls the symmetric branch of sampled grasps, not candidate
 generation or trajectory determinism. Explicit goal grasps and
-`fixed_object_to_eef` bypass this selection.
+`fixed_object_to_eef` bypass this selection unless `prefer_least_joint_motion`
+is set. From an upright start pose both roll variants of a top-down grasp are
+often the same rotation angle from the current TCP, so the rotation-error choice
+can roll the wrist almost half a turn; `prefer_least_joint_motion` compares their
+IK solutions instead.
 
 `ObjectSemantics.entity` without an ID is a deprecated compatibility path. Its
 live pose does not create an automatic scene dependency.
@@ -1266,6 +1271,9 @@ With `release_at_target=False`, the source hand opens and retreats while the
 destination remains the verified holder for a later placement action. The first
 placement waypoint changes only horizontal coordinates and preserves the
 handover height exactly; the second waypoint lowers to the final target.
+`receive_prefer_least_joint_motion=True` (opt-in) ranks the receiving arm's
+first 32 reachable validated grasps by its joint travel to the pre-grasp and
+grasp instead of taking the first one in cache order.
 
 Planning failures are reported with semantic waypoint names and affected
 environment IDs. For a failed motion phase, HandOver diagnoses each target

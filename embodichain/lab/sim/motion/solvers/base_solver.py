@@ -30,6 +30,7 @@ _FK_COMPILER_ERRORS = (
     getattr(_dynamo_exc, "RecompileLimitExceeded", _dynamo_exc.TorchDynamoException),
 )
 
+from embodichain.compute.kinematics.periodic import nearest_periodic_equivalents
 from embodichain.utils import configclass, logger
 from embodichain.utils.math import inv_transform
 
@@ -504,6 +505,50 @@ class BaseSolver(metaclass=ABCMeta):
             "lower_qpos_limits": self.lower_qpos_limits.tolist(),
             "upper_qpos_limits": self.upper_qpos_limits.tolist(),
         }
+
+    def get_periodic_joint_mask(self) -> torch.Tensor:
+        """Boolean mask ``(dof,)`` of the solver's revolute (periodic) joints.
+
+        Read from the joint types of the solver's kinematic chain; prismatic joints are
+        ``False``.
+        """
+        mask = getattr(self, "_periodic_joint_mask", None)
+        if mask is None:
+            mask = torch.tensor(
+                [
+                    joint.joint_type in ("revolute", "continuous")
+                    for joint in self.pk_serial_chain.get_joints()
+                ],
+                dtype=torch.bool,
+                device=self.device,
+            )
+            self._periodic_joint_mask = mask
+        return mask
+
+    def nearest_periodic_equivalents(
+        self, candidates: torch.Tensor, reference: torch.Tensor
+    ) -> torch.Tensor:
+        """Shift IK candidates by whole turns to the equivalents nearest a reference.
+
+        Applies :func:`embodichain.compute.kinematics.nearest_periodic_equivalents` with
+        this solver's revolute joints and current joint limits. Backends call it before
+        ranking candidates by joint distance to the seed or to the previous waypoint.
+
+        Args:
+            candidates: Candidate joint positions ``(..., dof)``.
+            reference: Reference joint positions broadcastable to ``candidates``.
+
+        Returns:
+            Candidates with the same end-effector poses, shifted by whole turns per
+            revolute joint whose limits span more than one turn.
+        """
+        return nearest_periodic_equivalents(
+            candidates,
+            reference,
+            self.lower_qpos_limits,
+            self.upper_qpos_limits,
+            self.get_periodic_joint_mask(),
+        )
 
     def set_tcp(self, xpos: np.ndarray) -> None:
         r"""Sets the TCP position with the given 4x4 homogeneous matrix.

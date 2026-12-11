@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
@@ -242,14 +243,30 @@ def _smooth(x):
     return x**3 * (10 + x * (6 * x - 15))
 
 
-def _validation_scene(num_envs, physics, headless):
+def _validation_scene(
+    num_envs, physics, headless, render_cfg: RenderCfg | None, physics_config=None
+):
+    overrides = dict(physics_config or {})
+    if set(overrides) - {"num_substeps", "solver_cfg"}:
+        raise ValueError(
+            "Grasp validation physics accepts num_substeps and solver_cfg."
+        )
     if physics == "default":
-        physics_cfg = DefaultPhysicsCfg(device="cuda:0", physics_dt=DT, num_substeps=4)
+        if "solver_cfg" in overrides:
+            raise ValueError("Grasp validation solver_cfg requires Newton physics.")
+        physics_cfg = DefaultPhysicsCfg(
+            **(dict(device="cuda:0", physics_dt=DT, num_substeps=4) | overrides)
+        )
     elif physics == "newton":
         physics_cfg = NewtonPhysicsCfg(
-            physics_dt=DT,
-            num_substeps=4,
-            solver_cfg={"solver_type": "dexuni", "coupling": "two_way"},
+            **(
+                dict(
+                    physics_dt=DT,
+                    num_substeps=4,
+                    solver_cfg={"solver_type": "dexuni", "coupling": "two_way"},
+                )
+                | overrides
+            )
         )
     else:
         raise ValueError("physics must be default or newton")
@@ -262,7 +279,8 @@ def _validation_scene(num_envs, physics, headless):
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
-            render_cfg=RenderCfg(renderer="no-render" if headless else "fast-rt"),
+            render_cfg=render_cfg
+            or RenderCfg(renderer="no-render" if headless else "fast-rt"),
             physics_cfg=physics_cfg,
         )
     )
@@ -287,6 +305,7 @@ class GraspValidator:
             two-way coupling between the hand and target.
         headless: Set to False to open a native window when the first grasp
             starts and watch arena 0 in real time.
+        render_cfg: Optional renderer configuration, including for offscreen cameras.
         root_from_tcp: Optional 4×4 TCP pose in the native hand root, in metres.
             Candidate transforms refer to this TCP.
         stiffness: Optional position gain for the native gripper drives. The
@@ -306,6 +325,7 @@ class GraspValidator:
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
             then 3 cm along +Y and back, before the three-second hold.
         settle_on_init: Set to False when sampling placements by free fall before validation.
+        physics_config: Optional native substeps and Newton solver settings for the trials.
     """
 
     _root_from_mount: torch.Tensor | None = None
@@ -320,6 +340,7 @@ class GraspValidator:
         gripper_urdf: str | Path | None = None,
         physics: str = "default",
         headless: bool = True,
+        render_cfg: RenderCfg | None = None,
         root_from_tcp: ArrayLike | None = None,
         stiffness: float | None = None,
         max_effort: float | None = None,
@@ -329,8 +350,11 @@ class GraspValidator:
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
         settle_on_init: bool = True,
+        physics_config: dict[str, object] | None = None,
     ) -> None:
-        self.sim = _validation_scene(num_envs, physics, headless)
+        self.sim = _validation_scene(
+            num_envs, physics, headless, render_cfg, physics_config
+        )
         self.temp = TemporaryDirectory()
         try:
             if type(close_wait_steps) is not int or close_wait_steps < 0:
@@ -697,11 +721,15 @@ class GraspValidator:
         SimulationManager.flush_cleanup_queue()
         self.temp.cleanup()
 
-    def validate(self, poses: np.ndarray) -> list[dict]:
+    def validate(
+        self, poses: np.ndarray, *, after_substep: Callable[[float], None] | None = None
+    ) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
             poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            after_substep: Optional observer receiving the physics interval in seconds
+                after each step of the trial. See :meth:`SimulationManager.update`.
 
         Returns:
             One result per pose, with measured disturbance and hold windows
@@ -780,7 +808,7 @@ class GraspValidator:
             ).clone()
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
-            self.sim.update(step=1)
+            self.sim.update(step=1, after_substep=after_substep)
             if step < lift_end - 1:
                 continue
             tcp = (

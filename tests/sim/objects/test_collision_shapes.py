@@ -510,7 +510,8 @@ def test_native_dexuni_compound_and_profiles_in_mixed_scene(tmp_path) -> None:
             physics_cfg=NewtonPhysicsCfg(
                 use_cuda_graph=False,
                 num_substeps=1,
-                solver_cfg={"solver_type": "dexuni"},
+                # Exercise explicit MuJoCo articulation and VBD free-body ownership.
+                solver_cfg={"solver_type": "dexuni", "coupling": "one_way"},
             ),
             render_cfg=RenderCfg(renderer="hybrid"),
         )

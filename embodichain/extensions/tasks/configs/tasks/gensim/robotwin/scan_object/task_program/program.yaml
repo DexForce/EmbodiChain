@@ -1,0 +1,63 @@
+program_id: robotwin_scan_object
+instruction: There is a white barcode scanner lying on the right side of the table, with its head toward the far
+  side and its handle pointing toward the robot, and a small yellow box standing on the left side of the table.
+  First, use the left arm to pick up the yellow box and lift it 16 cm above the table, and keep holding it. Then
+  use the right arm to pick up the scanner and hold it close to the box, just to the right of the box, to scan it.
+  Keep holding both the scanner and the box at the end; do not release them.
+targets:
+  box_held:
+    kind: pose
+    position: [-0.191296, -0.007519, 0.900674]
+    quaternion_xyzw: [0.508603, 0.491237, 0.491203, 0.508653]
+program:
+- segment: left_picks_box
+  steps:
+    pick:
+      object: yellow_box
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: yellow_box
+      minimum_lift: 0.03
+- segment: left_holds_box_up
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: yellow_box_initial_pose
+      resources:
+        primary: left
+  validators:
+  - object_near_target:
+      object: yellow_box
+      target: box_held
+      position_tolerance: 0.03
+- segment: right_picks_scanner
+  steps:
+    pick:
+      object: barcode_scanner
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: barcode_scanner
+      minimum_lift: 0.03
+- segment: scanner_to_box
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: yellow_box
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: barcode_scanner
+      preset: held_still
+  validators:
+  - object_relative_position:
+      object: barcode_scanner
+      reference: yellow_box
+      position_offset: [0.09354, 0.0, -0.04309]
+      position_tolerance: [0.02, 0.02, 0.02]

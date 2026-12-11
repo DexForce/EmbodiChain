@@ -10,7 +10,7 @@
         "TestLightTypes::test_global_light_no_position_in_reset[sun]",
         "TestLightTypes::test_global_light_no_position_in_reset[direction]"
       ],
-      "retained": "TestLightTypes::test_create_each_light_type[spot-4,rect-4,sun-1,direction-1]",
+      "retained": "TestLightTypes::test_create_each_light_type checks spot and rect across four arenas and checks one global instance for sun and direction.",
       "contract": "Native creation with nondefault cone/rectangle configuration; global-light identity and instance count. Original tests did not check readback of cone angles or dimensions, so no readback coverage is claimed."
     },
     {
@@ -71,7 +71,7 @@
       "removed": [
         "TestLightTypes::test_mesh_light_empty_path_warns"
       ],
-      "retained": "TestLightTypes::test_create_each_light_type[mesh-4], now with explicit empty mesh_path and cfg type readback",
+      "retained": "TestLightTypes::test_create_each_light_type covers mesh with an explicit empty mesh_path and cfg type readback.",
       "relocated": {
         "TestLightTypes::test_from_dict_new_types": "test_from_dict_new_types",
         "TestLightTypes::test_set_direction_on_point_warns": "test_inapplicable_light_setters_warn_without_native_calls[point-direction]",
@@ -80,7 +80,7 @@
         "TestLightTypes::test_set_local_pose_on_direction_warns": "test_inapplicable_light_setters_warn_without_native_calls[direction-position]",
         "TestLightTypes::test_set_local_pose_on_sun_warns": "test_inapplicable_light_setters_warn_without_native_calls[sun-position]"
       },
-      "contract": "The configuration assertions are unchanged and require no World. The five unsupported type/setter combinations retain their original call arguments and now assert one warning and no native calls using CPU-only handles. Real supported setters, creation for all six types, unknown-type factory errors, global reset and four-arena legacy compatibility remain native tests."
+      "contract": "The configuration assertions are unchanged and require no World. The five unsupported type/setter combinations retain their original call arguments and now assert one warning and no native calls using CPU-only handles. Native tests cover creation for all six types in a four-arena scene, supported setters, unknown-type factory errors and global reset. TestLight exercises legacy point-light configuration and setters across ten arenas."
     },
     {
       "owner": "tests/sim/objects/test_rigid_object.py;tests/sim/objects/test_rigid_object_group.py",
