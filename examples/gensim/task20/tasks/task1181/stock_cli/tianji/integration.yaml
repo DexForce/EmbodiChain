@@ -250,17 +250,22 @@ runtime_services:
         - 0.5372996083468239
     - object_id: spoon_001
       target_id: step_04__call_02__staging_target
+      # Turn the loaded wrist above the table before presenting the spoon.
+      waypoints:
+      - kind: pose
+        position: [0.46, -0.3, 1.09]
+        quaternion_xyzw: [-0.285829776, -0.617319715, 0.7247141, 0.109577289]
       pose:
         kind: pose
         position:
-        - 0.43
+        - 0.4
         - 0.0
-        - 0.96
+        - 1.04
         quaternion_xyzw:
-        - 0.3808526729248195
-        - 0.7453412369062787
-        - -0.4887059374271909
-        - 0.2461385561354612
+        - 0.327713089
+        - 0.656550402
+        - -0.632871371
+        - 0.247021313
       preserve_current_object_orientation: false
     - object_id: cup_001
       target_id: cup_over_center_before_place
@@ -332,18 +337,27 @@ runtime_services:
         - -0.07892647901187537
     - object_id: spoon_001
       target_id: spoon_over_pad_before_place
-      # Turn the spoon inboard, away from the standing bottle.
+      # Use intermediate rotations to keep the loaded wrist on one IK branch.
       waypoints:
       - kind: pose
-        position: [0.43, -0.06, 0.9]
+        position: [0.455, -0.035, 0.89]
         quaternion_xyzw: [0.26680544, 0.68748281, -0.66594564, 0.11268828]
       - kind: pose
-        position: [0.43, -0.06, 0.9]
-        quaternion_xyzw: [0.21529204, 0.86408262, -0.44379502, 0.10028235]
+        position: [0.455, -0.035, 0.89]
+        quaternion_xyzw: [0.264360391, 0.75521342, -0.592054855, 0.096110993]
+      - kind: pose
+        position: [0.455, -0.035, 0.89]
+        quaternion_xyzw: [0.25918501, 0.815144134, -0.512049287, 0.078541064]
+      - kind: pose
+        position: [0.455, -0.035, 0.89]
+        quaternion_xyzw: [0.251332749, 0.866655984, -0.426755239, 0.060159959]
+      - kind: pose
+        position: [0.455, -0.035, 0.89]
+        quaternion_xyzw: [0.242972909, 0.902165446, -0.353649624, 0.044649945]
       pose:
         kind: pose
-        position: [0.43, -0.06, 0.9]
-        quaternion_xyzw: [0.14583492, 0.96866466, -0.18465589, 0.0795183]
+        position: [0.455, -0.035, 0.89]
+        quaternion_xyzw: [0.234129214, 0.928498242, -0.286597498, 0.030600647]
   - kind: park
   - kind: axis_align
     object_ids:
