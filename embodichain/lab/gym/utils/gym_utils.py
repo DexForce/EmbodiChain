@@ -1193,6 +1193,15 @@ def config_to_cfg(
     if type(episode_context_in_info) is not bool:
         raise TypeError("env.episode_context_in_info must be a bool.")
     env_cfg.episode_context_in_info = episode_context_in_info
+    record_episode_outcomes = config["env"].get(
+        "record_episode_outcomes", env_cfg.record_episode_outcomes
+    )
+    if (
+        record_episode_outcomes is not None
+        and type(record_episode_outcomes) is not bool
+    ):
+        raise TypeError("env.record_episode_outcomes must be a bool or None.")
+    env_cfg.record_episode_outcomes = record_episode_outcomes
     task_instruction = config["env"].get("task_instruction")
     if task_instruction is not None and (
         type(task_instruction) is not str

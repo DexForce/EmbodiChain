@@ -52,9 +52,12 @@ General Helpers
 Trainer Utilities
 -----------------
 
+``Trainer`` pairs a ``SyncCollector`` and ``RolloutBuffer`` with a standard
+algorithm. It coordinates collection, updates, events, metrics, checkpointing,
+and evaluation. See :doc:`/tutorial/rl` for simulator and lightweight launch
+settings and :doc:`embodichain.learning.rl` for the differentiable trainer.
+
 .. automodule:: embodichain.learning.rl.utils.trainer
    :members:
    :undoc-members:
    :show-inheritance:
-
-   

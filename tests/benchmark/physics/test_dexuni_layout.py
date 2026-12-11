@@ -48,19 +48,20 @@ def test_source_and_output_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_default_paths_are_simulator_free() -> None:
-    probe = """
+def test_path_helpers_do_not_load_simulators() -> None:
+    probe = """\
+import runpy
 import sys
 
-sys.path.insert(0, sys.argv[1])
-import paths
-
-paths.input_dir("s01c")
-paths.output_dir("s01t")
+paths = runpy.run_path(sys.argv[1])
+paths["input_dir"]("s01c")
+paths["output_dir"]("s01t")
 loaded = {"dexsim", "isaaclab"}.intersection(sys.modules)
 assert not loaded, loaded
 """
-    subprocess.run([sys.executable, "-I", "-c", probe, str(SUITE)], check=True)
+    subprocess.run(
+        [sys.executable, "-I", "-c", probe, str(SUITE / "paths.py")], check=True
+    )
 
 
 def test_platform_workers_follow_configured_interpreters(

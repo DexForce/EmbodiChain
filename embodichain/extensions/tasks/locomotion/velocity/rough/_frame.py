@@ -80,3 +80,110 @@ def _reference_frame_vectors(
         stream=current_warp_stream(linear.device),
     )
     return tuple(output.unbind(dim=1))
+
+
+@wp.kernel(enable_backward=False)
+def _update_contact_history_and_times_kernel(
+    force: wp.array3d(dtype=wp.float32),
+    history: wp.array4d(dtype=wp.float32),
+    elapsed: wp.float32,
+    current_air: wp.array2d(dtype=wp.float32),
+    current_contact: wp.array2d(dtype=wp.float32),
+    last_air: wp.array2d(dtype=wp.float32),
+    last_contact: wp.array2d(dtype=wp.float32),
+):
+    env, body = wp.tid()
+    hist_len = history.shape[1]
+    for step in range(hist_len - 1, 0, -1):
+        history[env, step, body, 0] = history[env, step - 1, body, 0]
+        history[env, step, body, 1] = history[env, step - 1, body, 1]
+        history[env, step, body, 2] = history[env, step - 1, body, 2]
+    fx = force[env, body, 0]
+    fy = force[env, body, 1]
+    fz = force[env, body, 2]
+    history[env, 0, body, 0] = fx
+    history[env, 0, body, 1] = fy
+    history[env, 0, body, 2] = fz
+    # Match PyTorch force.norm(dim=-1) > 0.0 bit-for-bit in float32.
+    in_contact = wp.sqrt(fx * fx + fy * fy + fz * fz) > 0.0
+    air = current_air[env, body]
+    cont = current_contact[env, body]
+    if in_contact:
+        if air > 0.0:
+            last_air[env, body] = air + elapsed
+        current_air[env, body] = 0.0
+        current_contact[env, body] = cont + elapsed
+    else:
+        if cont > 0.0:
+            last_contact[env, body] = cont + elapsed
+        current_air[env, body] = air + elapsed
+        current_contact[env, body] = 0.0
+
+
+def _update_reference_contact_history_and_times(
+    force: torch.Tensor,
+    history: torch.Tensor,
+    elapsed: float,
+    current_air: torch.Tensor,
+    current_contact: torch.Tensor,
+    last_air: torch.Tensor,
+    last_contact: torch.Tensor,
+    cache: dict[str, tuple[tuple[object, ...], object] | None] | None = None,
+) -> None:
+    """Fused CUDA shift of normal-force history and in-place contact timer update."""
+    stream = current_warp_stream(force.device)
+    elapsed_f = float(elapsed)
+    cache_key = None
+    if cache is not None and torch.is_inference_mode_enabled():
+        cache_key = (
+            force.shape,
+            history.shape,
+            force.data_ptr(),
+            history.data_ptr(),
+            current_air.data_ptr(),
+            current_contact.data_ptr(),
+            last_air.data_ptr(),
+            last_contact.data_ptr(),
+            elapsed_f,
+            str(force.device),
+        )
+        prev = cache.get("contact")
+        if prev is not None and prev[0] == cache_key:
+            cmd = prev[1]
+            if cmd is None:
+                cmd = wp.launch(
+                    _update_contact_history_and_times_kernel,
+                    dim=(force.shape[0], force.shape[1]),
+                    inputs=[
+                        wp.from_torch(force),
+                        wp.from_torch(history),
+                        elapsed_f,
+                        wp.from_torch(current_air),
+                        wp.from_torch(current_contact),
+                        wp.from_torch(last_air),
+                        wp.from_torch(last_contact),
+                    ],
+                    device=str(force.device),
+                    stream=stream,
+                    record_cmd=True,
+                )
+                cache["contact"] = (cache_key, cmd)
+            cmd.launch(stream=stream)
+            return
+    wp.launch(
+        _update_contact_history_and_times_kernel,
+        dim=(force.shape[0], force.shape[1]),
+        inputs=[
+            wp.from_torch(force),
+            wp.from_torch(history),
+            elapsed_f,
+            wp.from_torch(current_air),
+            wp.from_torch(current_contact),
+            wp.from_torch(last_air),
+            wp.from_torch(last_contact),
+        ],
+        device=str(force.device),
+        stream=stream,
+    )
+    if cache is not None:
+        cache["contact"] = (cache_key, None) if cache_key is not None else None

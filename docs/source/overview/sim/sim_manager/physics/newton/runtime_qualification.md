@@ -117,7 +117,7 @@ does not step the configured semi-implicit solver, run collision detection, or
 make an ordinary Gym rollout and arbitrary state mutation differentiable. The
 Franka reach APG example differentiates task-defined FK, action, and reward
 kernels recorded on a Warp tape; it is not qualification evidence for
-differentiable contact dynamics. See {doc}`/overview/rl/algorithm`.
+differentiable contact dynamics. See {doc}`/overview/rl/model_based`.
 
 ## CUDA Graph and rendering status
 
