@@ -35,7 +35,12 @@ import numpy as np
 
 from embodichain.data import get_data_path
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import ArticulationCfg, RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import (
+    ArticulationCfg,
+    NewtonPhysicsCfg,
+    RenderCfg,
+    RigidObjectCfg,
+)
 from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.lab.visualization import (
     FrameOverlay,
@@ -136,6 +141,7 @@ def main() -> None:
         SimulationManagerCfg(
             headless=True,
             sim_device=args.device,
+            physics_cfg=NewtonPhysicsCfg(),
             render_cfg=RenderCfg(renderer=args.renderer),
             physics_dt=physics_dt,
             num_envs=args.num_envs,

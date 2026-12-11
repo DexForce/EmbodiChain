@@ -55,6 +55,7 @@ def parse_arguments() -> argparse.Namespace:
         "Demonstrate MoveJoints with named and explicit qpos targets.",
         features=("visualize_axes",),
     )
+    parser.set_defaults(physics="newton")
     return parser.parse_args()
 
 

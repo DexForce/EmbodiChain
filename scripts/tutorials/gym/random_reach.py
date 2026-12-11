@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Demo for running a random reach environment."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="task environment")
     return parser
 

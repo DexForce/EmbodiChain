@@ -28,6 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create a simulation scene with SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--ik-solver",
         choices=("dexsim", "pytorch", "pink"),

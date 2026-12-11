@@ -50,7 +50,7 @@ _PHASE_HOLD_SECONDS = 0.5
 def _demo_parser(description: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     add_sim_args_to_parser(parser)
-    parser.set_defaults(arena_space=2.0)
+    parser.set_defaults(arena_space=2.0, physics="newton")
     parser.add_argument(
         "--velocity-limit",
         type=float,

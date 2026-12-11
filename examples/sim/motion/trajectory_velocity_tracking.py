@@ -180,9 +180,12 @@ def _compute_fk_trajectory(
 
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without importing simulation dependencies."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="DexUni is used by default. Pass --physics default for the Default backend.",
+    )
     add_sim_args_to_parser(parser)
-    parser.set_defaults(device="cpu", num_envs=1, arena_space=2.0)
+    parser.set_defaults(device="cpu", num_envs=1, arena_space=2.0, physics="newton")
     parser.add_argument("--physics-dt", type=float, default=0.01)
     parser.add_argument("--control-dt", type=float, default=0.04)
     parser.add_argument("--duration", type=float, default=2.0)
