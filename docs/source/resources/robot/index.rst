@@ -43,6 +43,10 @@ Manufacturers
      - :doc:`PiPER-X <agilex/piper_x>`
      - ``AgilexPiperXCfg``
      - Fixed-base six-axis arm with a separately mounted AGX tool.
+   * - :doc:`AgileX <agilex/index>`
+     - :doc:`Nero <agilex/nero>`
+     - ``AgilexNeroCfg``
+     - Fixed-base seven-axis arm with a tool mounting flange.
    * - :doc:`ANYbotics <anybotics/index>`
      - :doc:`ANYmal-C <anybotics/anymal_c>`
      - ``ANYmalCCfg``

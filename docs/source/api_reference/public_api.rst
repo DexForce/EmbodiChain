@@ -6942,6 +6942,7 @@ embodichain.extensions.robots
 .. autosummary::
    :nosignatures:
 
+   AgilexNeroCfg
    FrankaPandaHandCfg
    DHPGI14080Cfg
    CobotMagicV100GripperCfg
@@ -6949,6 +6950,10 @@ embodichain.extensions.robots
    TianjiMarvinGripperCfg
    RobotiqArg2F85Cfg
    RobotiqArg2F140Cfg
+
+.. autoclass:: AgilexNeroCfg
+   :members: from_dict, build_pk_serial_chain
+   :show-inheritance:
 
 .. autoclass:: FrankaPandaHandCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
@@ -6991,6 +6996,39 @@ embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
 .. autoclass:: CobotMagicV100GripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
+
+embodichain.extensions.robots.agilex.nero.assets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.assets
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNero
+
+.. autoclass:: AgilexNero
+   :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero.cfg
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.cfg
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.pika.cfg
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
