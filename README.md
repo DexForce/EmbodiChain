@@ -3,7 +3,7 @@
 <img src="assets/imgs/embodichain-architecture-animated.svg" alt="EmbodiChain system architecture, from simulation inputs and task execution to robot learning, deployment, and evaluation" width="100%">
 
 [![License](https://img.shields.io/github/license/DexForce/EmbodiChain?style=for-the-badge)](LICENSE)
-[![Website](https://img.shields.io/badge/website-dexforce.com-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.com/embodichain/index.html#/)
+[![Website](https://img.shields.io/badge/website-dexforce.github.io-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.github.io/embodichain-site/)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-docs-blue?style=for-the-badge&logo=github&logoColor=white)](https://dexforce.github.io/EmbodiChain/main/index.html)
 [![Python](https://img.shields.io/badge/python-3.11%20|%203.12-blue?style=for-the-badge&logo=python&logoColor=white)](https://docs.python.org/3/whatsnew/3.12.html)
 [![Version](https://img.shields.io/github/v/release/DexForce/EmbodiChain?style=for-the-badge&label=version)](https://github.com/DexForce/EmbodiChain/releases)
