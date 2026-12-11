@@ -2192,6 +2192,7 @@ def _decode_recovery_policy(value: object, *, path: str) -> RecoveryPolicy:
                 "skill_timeout",
                 "planning_budget",
                 "retry_all_failed_plans",
+                "defer_subset_replans",
                 "planning_recovery",
             }
         ),
@@ -2211,6 +2212,10 @@ def _decode_recovery_policy(value: object, *, path: str) -> RecoveryPolicy:
     if "retry_all_failed_plans" in config:
         kwargs["retry_all_failed_plans"] = _boolean(
             config["retry_all_failed_plans"], path=f"{path}.retry_all_failed_plans"
+        )
+    if "defer_subset_replans" in config:
+        kwargs["defer_subset_replans"] = _boolean(
+            config["defer_subset_replans"], path=f"{path}.defer_subset_replans"
         )
     for field_name in (
         "goal_translation_threshold",

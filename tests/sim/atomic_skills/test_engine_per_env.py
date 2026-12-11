@@ -2238,6 +2238,62 @@ def test_subset_replan_restarts_synchronized_active_cohort() -> None:
     assert action.plan_count == 2
 
 
+@pytest.mark.parametrize("deactivate_deferred", [False, True])
+def test_deferred_replan_preserves_the_unaffected_command_cursor(
+    deactivate_deferred: bool,
+) -> None:
+    engine, action = _engine(batch_size=2)
+    base = _invocation(engine, max_replans=1)
+    invocation = replace(
+        base, recovery_policy=replace(base.recovery_policy, defer_subset_replans=True)
+    )
+    start = _context(0.0, (0.0, 0.0), (0.1, 0.2), 0)
+    session = engine.start((invocation,), start)
+    session.tick(start)
+
+    disturbed = session.tick(_context(0.1, (0.0, 0.0), (0.4, 0.2), 1))
+
+    assert action.plan_count == 1
+    event = next(
+        e for e in disturbed.events if e.kind is ExecutionEventKind.REPLAN_DEFERRED
+    )
+    assert event.env_mask.tolist() == [True, False]
+    assert disturbed.command is not None
+    assert disturbed.command.active_mask.tolist() == [False, True]
+    assert _joint_positions(disturbed.command)[1, 0] == pytest.approx(0.2)
+    assert disturbed.eligible_mask.tolist() == [True, True]
+    if deactivate_deferred:
+        session.deactivate_rows(torch.tensor([True, False]), reason="test cancellation")
+
+    later = []
+    measured = [0.0, 0.2]
+    for tick in range(2, 16):
+        update = session.tick(_context(tick / 10, tuple(measured), (0.4, 0.2), 1))
+        later.append(update)
+        if update.command is not None:
+            for row in update.command.active_mask.nonzero(as_tuple=True)[0].tolist():
+                measured[row] = float(_joint_positions(update.command)[row, 0])
+        if update.status is not ExecutionStatus.RUNNING:
+            break
+    assert later[-1].status is ExecutionStatus.COMPLETED
+    assert later[-1].eligible_mask.tolist() == [not deactivate_deferred, True]
+    assert action.plan_count == (1 if deactivate_deferred else 2)
+    if not deactivate_deferred:
+        replan = next(
+            event
+            for tick in later
+            for event in tick.events
+            if event.kind is ExecutionEventKind.REPLANNED
+        )
+        assert replan.env_mask.tolist() == [True, False]
+        commands = [tick.command for tick in later if tick.command is not None]
+        assert commands
+        assert all(
+            command.active_mask.tolist() == [True, False] for command in commands
+        )
+        assert _joint_positions(commands[-1])[0, 0] == pytest.approx(0.4)
+
+
 def test_replan_exhaustion_disables_only_triggering_row() -> None:
     engine, _ = _engine(batch_size=2)
     session = engine.start(

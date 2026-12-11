@@ -56,6 +56,11 @@ to both source/destination arms, including its continuation and failed-waypoint
 diagnostic routes. A one-row planning context does not implicitly select arena
 zero or all arenas of the robot.
 
+With `RecoveryPolicy.defer_subset_replans`, a local replan triggered by a
+subset holds those rows while the remaining cohort finishes the current
+invocation. At its barrier the session replans the deferred rows from fresh
+observations. Whole-action retries still use the synchronized cohort.
+
 ## Package map
 
 | Concern | Source of truth |
