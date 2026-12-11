@@ -1,0 +1,13 @@
+id: GenSimTask1187TianjiVideoA06-v0
+seed: 0
+environment:
+  component: ../../assets/task1187/task20-minute-park-20261128/cases/1187-tianji-main-v2/1187-tianji-toppra-pour-zup/environment.yaml
+embodiment:
+  component: ../../assets/task1187/task20-campaign-20261127/cases/1187-tianji-toppra-pour-raw/embodiment.yaml
+task_program:
+  program: stock_cli/tianji/program.yaml
+  integration: stock_cli/tianji/integration.yaml
+  execution_policy: ../../assets/task1187/task20-minute-park-20261128/cases/main-b6e99af10/1187-tianji-handoff-park-v2/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

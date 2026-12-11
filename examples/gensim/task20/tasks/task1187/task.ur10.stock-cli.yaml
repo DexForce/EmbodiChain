@@ -1,0 +1,13 @@
+id: GenSimTask1187Ur10VideoA09-v0
+seed: 0
+environment:
+  component: ../../assets/stock_cli_prepared/task1187/ur10/environment.yaml
+embodiment:
+  component: ../../assets/task1187/task20-campaign-20261127/cases/1187-ur10-toppra-pour-raw/embodiment.yaml
+task_program:
+  program: stock_cli/ur10/program.yaml
+  integration: stock_cli/ur10/integration.yaml
+  execution_policy: stock_cli/ur10/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

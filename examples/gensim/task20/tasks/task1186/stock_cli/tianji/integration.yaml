@@ -1,0 +1,457 @@
+integration_id: task1186_tianji_tip_smooth_traverse_v47
+program_id: task1186_tianji_tip_smooth_traverse_v47
+requires:
+  scene_contract: gen_sim_task1186_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1186_scene_v1
+  registry_id: gen_sim_task1186_scene_registry
+  rigid_objects:
+  - entity_id: apple_001
+    simulation_uid: apple_001
+    dynamics: dynamic
+    semantic_type: apple
+    affordances:
+    - entity_id: apple_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - -0.0
+      - 1.0
+  - entity_id: block_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: block_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bottle_001
+    simulation_uid: bottle_001
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_001_grasp
+      kind: antipodal_grasp
+  - entity_id: orange_001
+    simulation_uid: orange_001
+    dynamics: dynamic
+    semantic_type: orange
+    affordances:
+    - entity_id: orange_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 1.0
+      - -0.0
+      - 0.0
+  - entity_id: pan_001
+    simulation_uid: pan_001
+    dynamics: dynamic
+    semantic_type: pan
+    affordances:
+    - entity_id: pan_001_grasp
+      kind: antipodal_grasp
+  - entity_id: puzzle_cube_001
+    simulation_uid: puzzle_cube_001
+    dynamics: dynamic
+    semantic_type: puzzle_cube
+    affordances:
+    - entity_id: puzzle_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_pad_001
+    simulation_uid: service_pad_001
+    dynamics: dynamic
+    semantic_type: mousepad
+    affordances:
+    - entity_id: service_pad_001_grasp
+      kind: antipodal_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: coffee_table
+    affordances: []
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.bell_base
+    articulation_id: bell_001
+    native_link_name: bell_base
+  - entity_id: gen_sim.collision_link.bell_001.push_plunger
+    articulation_id: bell_001
+    native_link_name: push_plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+    coordinated_pickment:
+      left: left
+      right: right
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.1
+      lift_height: 0.1
+      approach_alignment_max_angle: 0.4
+      hand_interp_steps: 12
+      grasp_settle_steps: 6
+      grasp_commit_fraction: 1.0
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.09
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.075
+    simulation.park:
+      kind: move_joints
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      object_motion_keyframes: 8
+      pre_grasp_distance: 0.17
+      lift_height: 0.085
+      hand_interp_steps: 10
+      hold_steps: 4
+      release: true
+      release_steps: 10
+      retreat_distance: 0.12
+      retreat_steps: 14
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      left_to_right_arm_direction:
+      - -2.2204117855247718e-16
+      - -1.0
+      - 0.0
+      middle_empty_ratio: 0.4
+      paired_object_to_eef:
+      - - 0.987117014340245
+        - -3.073688158145924e-08
+        - 0.15999999999999923
+        - -0.24824800000000008
+        - -2.6794896468285152e-08
+        - -0.9999999999999996
+        - -2.6794896412774e-08
+        - -3.0144258464370753e-09
+        - 0.1599999999999999
+        - 2.2162514775285778e-08
+        - -0.9871170143402451
+        - 0.1123791270802326
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.987117014340245
+        - -3.073688158145924e-08
+        - -0.15999999999999923
+        - 0.24852900000000006
+        - -2.6794896468285152e-08
+        - -0.9999999999999996
+        - 2.6794896412774e-08
+        - 3.0144258464370753e-09
+        - -0.1599999999999999
+        - -2.2162514775285778e-08
+        - -0.9871170143402451
+        - 0.11238031864695963
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.coordinated_transport:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.03
+        detached_rotation_threshold: 3.141592653589793
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: coordinated_transport
+    routes:
+    - object_id: pan_001
+      reference_entity_id: service_pad_001
+      target_id: step_05_coordinated_target
+      relative_pose:
+      - -1.0
+      - 4.440892098500626e-16
+      - 0.0
+      - 0.0
+      - -4.440892098500626e-16
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.011525667379610237
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  settle_presets:
+    apple_001_in_pan:
+      kind: supported_placement
+      entity: apple_001
+      reference: pan_001
+      displacement: &id001
+      - -1.4210854715202004e-17
+      - 0.064
+      - 0.009608289264780301
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: &id002
+        uid: task1186_apple_001_support
+    apple_001_in_pan_before_next:
+      kind: supported_placement
+      entity: apple_001
+      reference: pan_001
+      displacement: *id001
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: *id002
+      duration: 0.56
+    orange_001_in_pan:
+      kind: supported_placement
+      entity: orange_001
+      reference: pan_001
+      displacement: &id003
+      - 1.4210854715202004e-17
+      - -0.064
+      - 0.009608289264780301
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: &id004
+        uid: task1186_orange_001_support
+    orange_001_in_pan_before_next:
+      kind: supported_placement
+      entity: orange_001
+      reference: pan_001
+      displacement: *id003
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor: *id004
+      duration: 0.56
+    pan_on_service_pad:
+      kind: supported_placement
+      entity: pan_001
+      reference: service_pad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.001525667379610237
+      position_tolerance: 0.055
+      support_tolerance: 0.022
+      com_tolerance: 0.04
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_pan_support
+    apple_001_on_handoff_table:
+      kind: supported_placement
+      entity: apple_001
+      reference: table
+      displacement:
+      - -0.35
+      - -2.6329906181668094e-17
+      - 0.688424398734
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      duration: 0.56
+      timeout: 4.0
+      support_sensor:
+        uid: task1186_tabletop_apple_001_table_support
+    orange_001_on_handoff_table:
+      kind: supported_placement
+      entity: orange_001
+      reference: table
+      displacement:
+      - -0.35
+      - -2.6329906181668094e-17
+      - 0.688424398734
+      position_tolerance: 0.05
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      duration: 0.56
+      timeout: 4.0
+      support_sensor:
+        uid: task1186_tabletop_orange_001_table_support
+    apple_001_inside_pan_before_next:
+      kind: supported_region
+      entity: apple_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_apple_001_support
+      duration: 0.56
+    apple_001_contained_on_pan_floor:
+      kind: supported_region
+      entity: apple_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_apple_001_support
+    orange_001_inside_pan_before_next:
+      kind: supported_region
+      entity: orange_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_orange_001_support
+      duration: 0.56
+    orange_001_contained_on_pan_floor:
+      kind: supported_region
+      entity: orange_001
+      reference: pan_001
+      support_tolerance: 0.025
+      com_tolerance: 0.028
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1186_orange_001_support
+  grasp_pose_generator_overrides:
+    left_eef:
+      max_candidates: 48
+      validation_approach_directions: &id005
+      - - 0.0
+        - 0.0
+        - -1.0
+      - - 0.927183854567
+        - 0.0
+        - -0.374606593416
+      - - 0.802964772034
+        - 0.463591927283
+        - -0.374606593416
+      - - 0.463591927283
+        - 0.802964772034
+        - -0.374606593416
+      - - 0.0
+        - 0.927183854567
+        - -0.374606593416
+      - - -0.463591927283
+        - 0.802964772034
+        - -0.374606593416
+      - - -0.802964772034
+        - 0.463591927283
+        - -0.374606593416
+      - - -0.927183854567
+        - 0.0
+        - -0.374606593416
+      - - -0.802964772034
+        - -0.463591927283
+        - -0.374606593416
+      - - -0.463591927283
+        - -0.802964772034
+        - -0.374606593416
+      - - -0.0
+        - -0.927183854567
+        - -0.374606593416
+      - - 0.463591927283
+        - -0.802964772034
+        - -0.374606593416
+      - - 0.802964772034
+        - -0.463591927283
+        - -0.374606593416
+      - - 0.990268068742
+        - 0.0
+        - -0.13917310096
+      - - 0.857597304087
+        - 0.495134034371
+        - -0.13917310096
+      - - 0.495134034371
+        - 0.857597304087
+        - -0.13917310096
+      - - 0.0
+        - 0.990268068742
+        - -0.13917310096
+      - - -0.495134034371
+        - 0.857597304087
+        - -0.13917310096
+      - - -0.857597304087
+        - 0.495134034371
+        - -0.13917310096
+      - - -0.990268068742
+        - 0.0
+        - -0.13917310096
+      - - -0.857597304087
+        - -0.495134034371
+        - -0.13917310096
+      - - -0.495134034371
+        - -0.857597304087
+        - -0.13917310096
+      - - -0.0
+        - -0.990268068742
+        - -0.13917310096
+      - - 0.495134034371
+        - -0.857597304087
+        - -0.13917310096
+      - - 0.857597304087
+        - -0.495134034371
+        - -0.13917310096
+      - - 0.999847695156
+        - 0.0
+        - -0.017452406437
+      - - 0.706999085399
+        - 0.706999085399
+        - -0.017452406437
+      - - 0.0
+        - 0.999847695156
+        - -0.017452406437
+      - - -0.706999085399
+        - 0.706999085399
+        - -0.017452406437
+      - - -0.999847695156
+        - 0.0
+        - -0.017452406437
+      - - -0.706999085399
+        - -0.706999085399
+        - -0.017452406437
+      - - -0.0
+        - -0.999847695156
+        - -0.017452406437
+      - - 0.706999085399
+        - -0.706999085399
+        - -0.017452406437
+    right_eef:
+      max_candidates: 48
+      validation_approach_directions: *id005

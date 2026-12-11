@@ -1,0 +1,286 @@
+program_id: gensim_task1173_tianji
+targets:
+  step_02_return_target:
+    kind: pose
+    position:
+    - 0.29
+    - 0.44
+    - 0.7296614646911621
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.7071067811865475
+    - 0.7071067811865476
+instruction: Place the blue plastic cup on the light blue mouse pad. Pick up the glass
+  coffee pot and perform one pouring motion toward that cup, then return the pot upright
+  and put it back in its original position. Finally, press the service bell once.
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: cup_001
+        resources:
+          primary: left
+        grasp: cup_001_grasp
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_01__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: cup_001
+          reference: mousepad_001
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_relative_target
+      object: cup_001
+      reference: mousepad_001
+      displacement:
+      - 0.0
+      - 0.0
+      - 0.011718911342322821
+      position_tolerance: 0.1
+    post:
+    - kind: wait_stable
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: coffee_pot_001
+        resources:
+          primary: left
+        grasp: coffee_pot_001_grasp
+    instruction: Pick up coffee_pot_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03__upright_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: coffee_pot_001
+          target: task1173_upright_approach
+          reference: cup_001
+        resources:
+          primary: left
+    instruction: Move the held coffee_pot_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: coffee_pot_001
+          target: task1173_aimed_tilt
+          reference: cup_001
+        resources:
+          primary: left
+    instruction: Move the held coffee_pot_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_03__upright_retreat
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          object: coffee_pot_001
+          target: task1173_upright_retreat
+          reference: cup_001
+        resources:
+          primary: left
+    instruction: Move the held coffee_pot_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_05
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.place_relative
+        arguments:
+          object: coffee_pot_001
+          reference: table
+          relation: 'on'
+        resources:
+          primary: left
+    validators:
+    - kind: object_near_target
+      object: coffee_pot_001
+      target: step_02_return_target
+      position_tolerance: 0.06
+    instruction: Place coffee_pot_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: close_hand_for_bell
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: bell_closed_hand
+    instruction: Close fingers before pressing.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: bell_approach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_approach
+        resources:
+          primary: left
+    instruction: Move above the service bell.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: bell_press
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_press
+        resources:
+          primary: left
+    instruction: Physically depress the service bell button.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: bell_001
+      joint: button_slide
+      minimum_position: -0.007
+      maximum_position: -0.003
+  - kind: segment
+    name: bell_release
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_release
+        resources:
+          primary: left
+    instruction: Withdraw so the service bell button returns.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: bell_001
+      joint: button_slide
+      minimum_position: -0.002
+      maximum_position: 0.002
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: coffee_pot_001
+      preset: coffee_pot_001_returned_to_table
+    - kind: wait_stable
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true

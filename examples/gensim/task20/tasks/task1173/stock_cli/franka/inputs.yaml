@@ -1,0 +1,68 @@
+environment:
+  base: task20-minute-park-20261128/cases/1173-franka-main-v2/1173-franka-toppra-pour-zup/environment.yaml
+  resolved_sha256: e79ed817000174f6782c363671d83cb495aff1c0d0558befd9e5513ef64ec992
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1173-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-campaign-20261127/cases/1173-franka-toppra-pour-raw/embodiment.yaml
+  resolved_sha256: 8033b7a67bb9989b170b5f3d0b9202ec6e653b103cdb7419146e37dce6c941c6
+  changes:
+  - at: [simulation, control_parts, bell_closed_hand]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: bell_touch_button_plunger
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [left_inner_finger_pad, left_right_inner_finger_pad]
+    - articulation_uid: bell_001
+      link_name_list: [button_plunger]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: bell_touch_base_and_bell
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: DualFrankaPanda
+        link_name_list: [left_inner_finger_pad, left_right_inner_finger_pad]
+      - articulation_uid: bell_001
+        link_name_list: [base_and_bell]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: bell_closed_hand
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: bell_closed_hand
+        command_preset: bell_closed_hand
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: bell_closed_hand
+      control_part: bell_closed_hand
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]

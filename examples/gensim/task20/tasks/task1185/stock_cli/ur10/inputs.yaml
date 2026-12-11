@@ -1,0 +1,65 @@
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1185-ur10-cohort60-v7/embodiment.yaml
+  resolved_sha256: 08616c5e20fa5480c3b4a41e31cf8268af14e8becfb04665ba5d6ddf09c38b1c
+  changes:
+  - at: [simulation, control_parts, right_rack_open_hand_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_rack_grip_hand_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [simulation, control_parts, right_rack_preshape_hand_joints]
+    value: [right_finger_joint, right_left_inner_knuckle_joint, right_left_inner_finger_joint, right_outer_knuckle_joint,
+      right_inner_knuckle_joint, right_inner_finger_joint]
+  - at: [skill_profile, resources, 1, members]
+    value: [right_arm_leaf, right_gripper_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_arm
+        command_preset: right_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: right_gripper_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+    - resource_id: right_rack_open_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_open_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_open_hand_target
+    - resource_id: right_rack_grip_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_grip_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_grip_hand_target
+    - resource_id: right_rack_preshape_hand
+      members: [right_gripper_leaf]
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_rack_preshape_hand_joints
+        capabilities: [motion.joint_position]
+        command_preset: right_rack_preshape_hand_target
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_rack_open_hand_target
+      control_part: right_rack_open_hand_joints
+      commands:
+        park: [0.0, -0.0, 0.0, -0.0, -0.0, 0.0]
+    - preset_id: right_rack_grip_hand_target
+      control_part: right_rack_grip_hand_joints
+      commands:
+        park: [0.625, -0.625, 0.625, -0.625, -0.625, 0.625]
+    - preset_id: right_rack_preshape_hand_target
+      control_part: right_rack_preshape_hand_joints
+      commands:
+        park: [0.572, -0.572, 0.572, -0.572, -0.572, 0.572]

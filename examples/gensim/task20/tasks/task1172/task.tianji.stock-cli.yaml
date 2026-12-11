@@ -1,0 +1,13 @@
+id: GenSimTask1172TianjiCloseParkStockCli-v0
+seed: 0
+environment:
+  component: ../../assets/stock_cli_prepared/task1172/tianji/environment.yaml
+embodiment:
+  component: ../../assets/stock_cli_prepared/task1172/tianji/embodiment.yaml
+task_program:
+  program: stock_cli/tianji/program.yaml
+  integration: stock_cli/tianji/integration.yaml
+  execution_policy: stock_cli/tianji/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

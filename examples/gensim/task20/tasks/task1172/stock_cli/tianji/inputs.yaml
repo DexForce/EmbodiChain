@@ -1,0 +1,132 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1172-tianji-cohort60-v26/environment.yaml
+  resolved_sha256: cbca2d59f8acf87384d4c81d6d23475bbafd5c635a8d5ef84df5a6b2488f74c9
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1172-tianji/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1172-tianji-cohort60-v26/embodiment.yaml
+  resolved_sha256: 8f14746ae174e0a671878791c390479294bc590a02ee798d8b34cad7efc597d8
+  changes:
+  - at: [simulation, control_parts, drawer_hand_preshape]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_hand_close]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_hand_loosen]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_hand_open]
+    value: [LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, control_parts, left_open_park]
+    value: [SHOULDER_PITCH_L_J1, SHOULDER_ROLL_L_J2, ELBOW_PITCH_L_J3, ELBOW_YAW_L_J4, WRIST_PITCH_L_J5, WRIST_YAW_L_J6,
+      WRIST_ROLL_L_J7, LEFT_HAND_FINGER_1, LEFT_HAND_FINGER_2]
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: drawer_handle_pad_1
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [left_hand_finger_1_link]
+    - articulation_uid: cabinet_001
+      link_name_list: [drawer_handle]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: drawer_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [left_hand_finger_2_link]
+      - articulation_uid: cabinet_001
+        link_name_list: [drawer_handle]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: drawer_contact_arm
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: left_arm_postures
+    - resource_id: drawer_hand_preshape
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_preshape
+        command_preset: drawer_hand_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_close
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_close
+        command_preset: drawer_hand_close
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_loosen
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_loosen
+        command_preset: drawer_hand_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_hand_open
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_hand_open
+        command_preset: drawer_hand_open
+        capabilities: [motion.joint_position]
+    - resource_id: left_open_park
+      members: [left]
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_open_park
+        command_preset: left_open_park
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: drawer_hand_preshape
+      control_part: drawer_hand_preshape
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: drawer_hand_close
+      control_part: drawer_hand_close
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: drawer_hand_loosen
+      control_part: drawer_hand_loosen
+      commands:
+        park: [-0.035, -0.035]
+    - preset_id: drawer_hand_open
+      control_part: drawer_hand_open
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: left_open_park
+      control_part: left_open_park
+      commands:
+        park: [-1.5875022065801416, 1.2248796197752276, 1.0822212035745409, -2.3307274153917774, 0.5068066018093935,
+          0.8471975511965976, -1.3707963267948964, 0.0, 0.0]

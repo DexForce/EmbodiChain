@@ -1,0 +1,499 @@
+program_id: gensim_task1172_franka_fixed_drawer_full
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: drawer_pregrasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_pregrasp
+        resources:
+          primary: drawer_arm
+    instruction: Move to the archived grasp approach pose.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_preshape
+    instruction: Preshape the right gripper.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_reach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_reach
+        resources:
+          primary: drawer_arm
+    instruction: Reach the archived handle grasp pose.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_grasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_close
+    instruction: Close the fingers on the drawer handle.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_pull
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_pull
+        resources:
+          primary: drawer_arm
+    instruction: Pull along the drawer rail after closing the gripper.
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_loosen
+    instruction: Loosen the fingers enough to release the handle.
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_withdraw
+        resources:
+          primary: drawer_arm
+    instruction: Withdraw before spreading the fingers fully.
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_release
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_open
+    instruction: Open fully after clearing the drawer.
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: task1172.drawer_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: right_clear_open_drawer
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: task1172_drawer_outward_clearance
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    instruction: Move the end effector to task1172_drawer_outward_clearance.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: right_park_after_open
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: cabinet_001
+      preset: task1172.drawer_open
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.202
+      maximum_position: -0.178
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_02__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: left
+        grasp: apple_001_grasp
+    instruction: Pick up apple_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_02__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        inside: inside__fruit_plate_001__apple_001
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: task1172.apple_placed
+    instruction: Place apple_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: left
+        grasp: orange_001_grasp
+    instruction: Pick up orange_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        inside: inside__fruit_plate_001__orange_001
+        resources:
+          primary: left
+    instruction: Place orange_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: left_park_after_fruit
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_pregrasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_pregrasp
+        resources:
+          primary: drawer_arm
+    instruction: 'Close and disengage from the drawer: drawer close pregrasp.'
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_preshape
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_preshape
+    instruction: 'Close and disengage from the drawer: drawer close preshape.'
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_reach
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_close_reach
+        resources:
+          primary: drawer_arm
+    instruction: 'Close and disengage from the drawer: drawer close reach.'
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_close_grasp
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_close
+    instruction: 'Close and disengage from the drawer: drawer close grasp.'
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_push
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_push
+        resources:
+          primary: drawer_arm
+    instruction: 'Close and disengage from the drawer: drawer push.'
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_closed_loosen
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_loosen
+    instruction: 'Close and disengage from the drawer: drawer closed loosen.'
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_closed_withdraw
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_closed_withdraw
+        resources:
+          primary: drawer_arm
+    instruction: 'Close and disengage from the drawer: drawer closed withdraw.'
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: both_arms_parked
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_open_park
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: task1172.apple_001_in_plate
+    - kind: wait_stable
+      entity: orange_001
+      preset: task1172.orange_001_in_plate
+    validators:
+    - kind: articulation_joint_position
+      articulation: cabinet_001
+      joint: drawer_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+    instruction: Open the clear right hand while returning the right arm to park.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: true
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: true
+instruction: Open the drawer, place the apple and orange in their plate, and close
+  the drawer.

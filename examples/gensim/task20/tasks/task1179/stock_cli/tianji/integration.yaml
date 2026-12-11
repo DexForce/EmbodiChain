@@ -1,0 +1,514 @@
+integration_id: gensim_task1179_tianji_candidate
+program_id: gensim_task1179_tianji
+requires:
+  scene_contract: gen_sim_task1179_scene_v1
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gen_sim_task1179_scene_v1
+  registry_id: gen_sim_task1179_scene_registry
+  rigid_objects:
+  - entity_id: ball_001
+    simulation_uid: ball_001
+    dynamics: dynamic
+    semantic_type: ball
+    affordances:
+    - entity_id: ball_001_grasp
+      kind: antipodal_grasp
+  - entity_id: bowl_001
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: bowl_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cube_001
+    simulation_uid: cube_001
+    dynamics: dynamic
+    semantic_type: cube
+    affordances:
+    - entity_id: cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: cup_001
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_001_grasp
+      kind: antipodal_grasp
+  - entity_id: kettle_001
+    simulation_uid: kettle_001
+    dynamics: dynamic
+    semantic_type: kettle
+    affordances:
+    - entity_id: kettle_001_grasp
+      kind: antipodal_grasp
+      internal_axis:
+      - 1.0
+      - -0.0
+      - 0.0
+  - entity_id: rubiks_cube_001
+    simulation_uid: rubiks_cube_001
+    dynamics: dynamic
+    semantic_type: rubiks_cube
+    affordances:
+    - entity_id: rubiks_cube_001_grasp
+      kind: antipodal_grasp
+  - entity_id: service_tray_001
+    simulation_uid: service_tray_001
+    dynamics: dynamic
+    semantic_type: tray
+    affordances:
+    - entity_id: service_tray_001_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__service_tray_001__bowl_001
+      kind: container
+      native_name: inside__service_tray_001__bowl_001
+      object_target_pose:
+      - 0.8660254037844387
+      - -0.49999999999999994
+      - 0.0
+      - -0.09358142062883355
+      - 0.49999999999999994
+      - 0.8660254037844387
+      - 0.0
+      - 0.02
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.011585423558950429
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      release_clearance: 0.04
+    - entity_id: inside__service_tray_001__cup_001
+      kind: container
+      native_name: inside__service_tray_001__cup_001
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.06280157412180802
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.02
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.011585423558950429
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      release_clearance: 0.04
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: table
+    affordances: []
+  articulations:
+  - entity_id: bell_001
+    simulation_uid: bell_001
+  links:
+  - entity_id: gen_sim.collision_link.bell_001.bell_body
+    articulation_id: bell_001
+    native_link_name: bell_body
+  - entity_id: gen_sim.collision_link.bell_001.plunger
+    articulation_id: bell_001
+    native_link_name: plunger
+profile:
+  defaults:
+    pick_up:
+      primary: left
+    place:
+      primary: left
+  skill_options:
+    pick:
+      kind: pick_up
+      pick_object_part: center
+      pre_grasp_distance: 0.008
+      lift_height: 0.16
+      approach_alignment_max_angle: 0.1
+      hand_interp_steps: 12
+      grasp_settle_steps: 0
+      grasp_commit_fraction: 1.0
+      fixed_object_to_eef:
+      - 0.20847507239818236
+      - -0.9780257529192591
+      - 0.001941858720144077
+      - -0.011191457509994507
+      - -0.9780203225001587
+      - -0.20848079478868137
+      - -0.0034651090841916455
+      - 0.00010177493095397949
+      - 0.0037938061703568673
+      - -0.0011767884245306027
+      - -0.9999921110707551
+      - 0.053736865520477295
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+    place:
+      kind: place
+      hand_interp_steps: 12
+      release_settle_steps: 16
+      lift_height: 0.12
+      cartesian_waypoint_count: 2
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.055
+    simulation.pour:
+      kind: pour
+      dwell_duration: 0.34
+      rotate_angle: -1.0471975512
+      mouth_height: 0.06
+      max_mouth_height: 0.15
+      rotation_duration: 0.72
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    pick: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 3
+        attached_translation_threshold: 0.06
+        attached_rotation_threshold: 3.0
+        detached_translation_threshold: 0.08
+        detached_rotation_threshold: 3.141592653589793
+    simulation.move_held_object: *id001
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: pour
+    object_id: kettle_001
+  - kind: move_held_object
+    routes:
+    - object_id: kettle_001
+      target_id: task1179_pour_approach
+      waypoints:
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - 0.11444091937863396
+          - 0.17842059250790265
+          - 0.15363033936531767
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.9659258262890682
+        - -0.258819045102521
+        - 0.0
+        - 0.258819045102521
+        - -0.9659258262890682
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - 0.08060602695515448
+          - 0.04860092764453094
+          - 0.12747654777227735
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.9659258262890682
+        - -0.258819045102521
+        - 0.0
+        - 0.258819045102521
+        - -0.9659258262890682
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      pose:
+        kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - 0.057397891569993656
+          - -0.042465250646703145
+          - 0.09093812520582012
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.9659258262890682
+        - -0.258819045102521
+        - 0.0
+        - 0.258819045102521
+        - -0.9659258262890682
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: kettle_001
+      target_id: task1179_pour_retreat
+      waypoints:
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - 0.11196604564448107
+          - 0.1741339854580321
+          - 0.17363033936531766
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.9659258262890682
+        - -0.258819045102521
+        - 0.0
+        - 0.258819045102521
+        - -0.9659258262890682
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - 0.05005048692444501
+          - 0.2008830232433446
+          - 0.17363033936531766
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.8314696123025451
+        - -0.5555702330196025
+        - 0.0
+        - 0.5555702330196025
+        - -0.8314696123025451
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - -0.017177417515165456
+          - 0.20631038896834508
+          - 0.17363033936531766
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.6087614290087204
+        - -0.7933533402912354
+        - 0.0
+        - 0.7933533402912354
+        - -0.6087614290087204
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - -0.0825821153084993
+          - 0.18984002344061665
+          - 0.17363033936531766
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - -0.321439465303161
+        - -0.9469301294951058
+        - 0.0
+        - 0.9469301294951058
+        - -0.321439465303161
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      pose:
+        kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position:
+          - -0.1392215687709485
+          - 0.153220086991609
+          - 0.17363033936531766
+          quaternion_xyzw:
+          - 0
+          - 0
+          - 0
+          - 1
+        world_orientation:
+        - 5.551115123125783e-16
+        - -1.0000000000000002
+        - 0.0
+        - 1.0000000000000002
+        - 5.551115123125783e-16
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_end_effector
+    routes:
+    - target_id: prepare_bowl_001_grasp
+      poses:
+      - - 0.9925346232718626
+        - 0.11363856420063564
+        - 0.04428654799146257
+        - 0.5922749073963123
+        - 0.11344459459692027
+        - -0.9935205237210356
+        - 0.006876983482598781
+        - -0.26190276924356215
+        - 0.04478108488326867
+        - -0.0018015747271594787
+        - -0.9989951995706388
+        - 0.9767668956310502
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: prepare_cup_001_grasp
+      poses:
+      - - 0.34705837712022125
+        - 0.19714763519217327
+        - 0.9168878300036553
+        - 0.14649291898242292
+        - 0.8902340054144038
+        - 0.23828578809720252
+        - -0.3882052276756744
+        - 0.4913664855692741
+        - -0.29501508177465335
+        - 0.9509746017265805
+        - -0.09280845002727811
+        - 1.0259246914766762
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.34705837712022125
+        - 0.19714763519217327
+        - 0.9168878300036553
+        - 0.07649291898242291
+        - 0.8902340054144038
+        - 0.23828578809720252
+        - -0.3882052276756744
+        - 0.4913664855692741
+        - -0.29501508177465335
+        - 0.9509746017265805
+        - -0.09280845002727811
+        - 0.8459246914766761
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: prepare_kettle_001_grasp
+      poses:
+      - - 0.9780203225001587
+        - 0.20848079478868115
+        - 0.003465109084191646
+        - 0.29937845870641727
+        - 0.20847507239818214
+        - -0.9780257529192591
+        - 0.0019418587201440762
+        - -0.2514827363180161
+        - 0.0037938061703568673
+        - -0.0011767884245306027
+        - -0.9999921110707551
+        - 0.9602504195920905
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    task1179.bowl_001_settled:
+      kind: supported_region
+      entity: bowl_001
+      reference: service_tray_001
+      local_axis: &id002
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      support_contract_revision: 1
+      support_sensor: &id003
+        uid: task1179_bowl_001_tray
+    task1179.cup_001_settled:
+      kind: supported_region
+      entity: cup_001
+      reference: service_tray_001
+      local_axis: &id004
+      - 0
+      - 0
+      - 1
+      minimum_alignment: 0.98
+      support_contract_revision: 1
+      support_sensor: &id005
+        uid: task1179_cup_001_tray
+    task1179.kettle_001_settled:
+      kind: supported_placement
+      entity: kettle_001
+      reference: table
+      displacement:
+      - -0.38000000000000006
+      - -0.24
+      - 0.7555147409439087
+      position_tolerance: 0.05
+      support_tolerance: 0.03
+      com_tolerance: 0.03
+      support_contract_revision: 1
+      support_sensor:
+        uid: task1179_return_table
+    task1179.bowl_001_settled_early:
+      kind: supported_region
+      entity: bowl_001
+      reference: service_tray_001
+      local_axis: *id002
+      minimum_alignment: 0.98
+      support_contract_revision: 1
+      support_sensor: *id003
+      duration: 0.64
+    task1179.cup_001_settled_early:
+      kind: supported_region
+      entity: cup_001
+      reference: service_tray_001
+      local_axis: *id004
+      minimum_alignment: 0.98
+      support_contract_revision: 1
+      support_sensor: *id005
+      duration: 0.64

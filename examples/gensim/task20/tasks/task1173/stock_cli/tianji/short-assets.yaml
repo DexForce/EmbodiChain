@@ -1,0 +1,9 @@
+robot_directory: task20-campaign-20261127/sources/tianji/task1173/bundle/dependencies/00_TianjiMarvin
+scene_files:
+  0/a-zup.glb: task20-campaign-20261127/native-assets/207feae6d442c3f8edc59618dd81088d0e38c3caa2f286aae8e5e5c5f8edd6ef-zup.glb
+  1/a-zup.glb: task20-campaign-20261127/native-assets/009e716d1e72b3100884bed363a1a7d63aa964b0886f92569d6a64b1d8da3202-zup.glb
+  2/a-zup.glb: task20-campaign-20261127/native-assets/8e0462be53e4cde387ff6f8df76768df302be3a84de420f197b16bcbf6bbbc09-zup.glb
+  3/a-zup.glb: task20-campaign-20261127/native-assets/d8c39f3c9534608786f127d5bad81e1418eb9c40a1a217aaacb2ed465f3585a1-zup.glb
+  4/a-zup.glb: task20-campaign-20261127/native-assets/08fd81e145ca483485059330469359a66b38b16f2577ce7086423983672a0265-zup.glb
+  5/a-zup.glb: task20-campaign-20261127/native-assets/cc12d351a41d7369ce4a4424ca24880e50118c4abee5399c4f5a7e767b956ce7-zup.glb
+  6/asset.usdc: task20-campaign-20261127/sources/tianji/task1173/bundle/source_scene/articulated_assets/bell_001/bell_001.usdc

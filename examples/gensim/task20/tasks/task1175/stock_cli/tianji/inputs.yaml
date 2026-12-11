@@ -1,0 +1,155 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-4c4c0c7c9/1175-tianji-cohort60-v12-paced-escape/environment.yaml
+  resolved_sha256: c042527fa245d30b5f7cfd80acfc1af41c5ff9213973ed75e24c63fc27907e5c
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1175-tianji/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-4c4c0c7c9/1175-tianji-cohort60-v12-paced-escape/embodiment.yaml
+  resolved_sha256: 022ff8021a368ce6f13d53985d8c1e264dbdbb3dc4d0377685b4fd6bbb520b87
+  changes:
+  - at: [simulation, control_parts, drawer_right_preshape]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_right_grip]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_right_loosen]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, drawer_right_open]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, right_bottle_arm]
+    value: [SHOULDER_PITCH_R_J1, SHOULDER_ROLL_R_J2, ELBOW_PITCH_R_J3, ELBOW_YAW_R_J4, WRIST_PITCH_R_J5, WRIST_YAW_R_J6,
+      WRIST_ROLL_R_J7]
+  - at: [simulation, solver_cfg, right_bottle_arm]
+    value:
+      class_type: SSIKSolver
+      urdf_path: null
+      joint_names: null
+      end_link_name: right_hand_tool_link
+      root_link_name: right_arm_base
+      tcp:
+      - [-0.28466967048688074, -0.5900132899182106, -0.7555445032721644, 0.163223336595451]
+      - [0.14013119672462082, 0.7540758055248533, -0.6416641857128771, 0.0569829455433337]
+      - [0.9483282271499763, -0.28853768773235483, -0.1319832426812195, -0.023644152453765336]
+      - [0.0, 0.0, 0.0, 1.0]
+      ik_nearest_weight: null
+      user_qpos_limits: null
+      backend: warp
+      geometry_mode: strict
+      axis_alignment_tolerance: 1.0e-05
+      srs_search: uniform
+      rr_search: fixed
+      num_samples: 512
+      position_tolerance: 1.0e-05
+      rotation_tolerance: 1.0e-05
+      max_joint_step: null
+      chunk_size: 512
+      reference_artifact: null
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1175_right_handle_pad_1
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [right_hand_finger_1_link]
+    - articulation_uid: cabinet_001
+      link_name_list: [drawer_handle]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1175_right_handle_pad_2
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_2_link]
+      - articulation_uid: cabinet_001
+        link_name_list: [drawer_handle]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: drawer_right_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_preshape
+        command_preset: drawer_right_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_grip
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_grip
+        command_preset: drawer_right_grip
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_loosen
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_loosen
+        command_preset: drawer_right_loosen
+        capabilities: [motion.joint_position]
+    - resource_id: drawer_right_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: drawer_right_open
+        command_preset: drawer_right_open
+        capabilities: [motion.joint_position]
+    - resource_id: right_bottle
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_bottle_arm
+        capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse, motion.joint_position]
+        command_preset: right_bottle_postures
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: drawer_right_preshape
+      control_part: drawer_right_preshape
+      commands:
+        park: [-0.037500000000000006, -0.037500000000000006]
+    - preset_id: drawer_right_grip
+      control_part: drawer_right_grip
+      commands:
+        park: [-0.05, -0.05]
+    - preset_id: drawer_right_loosen
+      control_part: drawer_right_loosen
+      commands:
+        park: [-0.037500000000000006, -0.037500000000000006]
+    - preset_id: drawer_right_open
+      control_part: drawer_right_open
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: right_bottle_postures
+      control_part: right_bottle_arm
+      commands:
+        park: [1.5875023792379233, 1.2248821108425374, -1.0822204356660736, -2.3307274153917774, -0.5068065733236865,
+          0.8471975511965976, 1.3707963267948964]

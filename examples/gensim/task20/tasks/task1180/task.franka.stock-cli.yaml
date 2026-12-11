@@ -1,0 +1,13 @@
+id: GenSimTask1180FrankaClosedEscapeV2StockCli-v0
+seed: 0
+environment:
+  component: ../../assets/stock_cli_prepared/task1180/franka/environment.yaml
+embodiment:
+  component: ../../assets/stock_cli_prepared/task1180/franka/embodiment.yaml
+task_program:
+  program: stock_cli/franka/program.yaml
+  integration: stock_cli/franka/integration.yaml
+  execution_policy: stock_cli/franka/execution_policy.yaml
+collection:
+  target_episodes: 1
+  max_attempts: 1

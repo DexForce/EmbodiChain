@@ -1,0 +1,405 @@
+program_id: gensim_task1184_tianji
+instruction: Press the stop button once and give the speed knob one coarse turn. Then
+  put the blue bottle, followed by the cup, from the work area into the equipment
+  tray.
+targets:
+  button_prepare:
+    kind: pose
+    position:
+    - 0.48557206348975623
+    - -0.03500000014902606
+    - 1.043721217157177
+    quaternion_xyzw:
+    - -6.123233995736766e-17
+    - 1.0
+    - 1.389999226830696e-13
+    - 0.0
+  button_press:
+    kind: pose
+    position:
+    - 0.48557206348975623
+    - -0.03500000014902357
+    - 1.0258274578553495
+    quaternion_xyzw:
+    - -6.123233995736766e-17
+    - 1.0
+    - 1.389999226830696e-13
+    - 0.0
+  button_reset:
+    kind: pose
+    position:
+    - 0.48557206348975623
+    - -0.03500000014903634
+    - 1.117721217157177
+    quaternion_xyzw:
+    - -6.123233995736766e-17
+    - 1.0
+    - 1.389999226830696e-13
+    - 0.0
+  dial_prepare:
+    kind: pose
+    position:
+    - 0.26442793651024377
+    - -0.03500000014902189
+    - 1.013696201039199
+    quaternion_xyzw:
+    - 0.7071067811865475
+    - -0.7071067811865475
+    - -4.914389395680216e-14
+    - -4.914389395680216e-14
+  dial_turn:
+    kind: pose
+    position:
+    - 0.26442793651024377
+    - -0.03500000014902189
+    - 1.013696201039199
+    quaternion_xyzw:
+    - 0.8958756626162024
+    - -0.4443048470723454
+    - -3.087916969538453e-14
+    - -6.226332391864794e-14
+  dial_reset:
+    kind: pose
+    position:
+    - 0.26442793651024377
+    - -0.03500000014903398
+    - 1.100696201039199
+    quaternion_xyzw:
+    - 0.8958756626162024
+    - -0.4443048470723454
+    - -3.087916969538453e-14
+    - -6.226332391864794e-14
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: step_01__shape_pusher
+    instruction: Close the right gripper to form the pressing surface.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_pusher
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__approach
+    instruction: Approach the red stop button from above.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_prepare
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__call_02
+    instruction: Press the red stop button once.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_press
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_01__release_button
+    instruction: Withdraw the right hand and release the stop button.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: button_reset
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__open_for_dial
+    instruction: Open the right gripper away from the panel.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__approach
+    instruction: Reach the speed selector with the right fingers open.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_prepare
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__grip_dial
+    instruction: Close both finger pads on the selector rim.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_dial_rim
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_02
+    instruction: Turn the speed selector once.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_turn
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__release_dial
+    instruction: Open the right gripper to release the selector.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__clear_panel
+    instruction: Lift the right hand clear of the selector and panel.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: dial_reset
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_02__call_34
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: left_align_bottle_above_workspace
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: left_align_bottle_above_workspace
+        resources:
+          primary: left
+    instruction: Move the end effector to left_align_bottle_above_workspace.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_03__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: bottle_001
+        resources:
+          primary: left
+        grasp: bottle_001_grasp
+    instruction: Pick up bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_03__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: bottle_001
+        inside: inside__service_tray_001__bottle_001
+        resources:
+          primary: left
+    instruction: Place bottle_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: left_clear_bottle_before_cup
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: left_clear_bottle_before_cup
+        resources:
+          primary: left
+    instruction: Move the end effector to left_clear_bottle_before_cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: step_04__call_01
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.axis_align
+        arguments:
+          object: cup_001
+        resources:
+          primary: left
+    instruction: Pick up cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: step_04__call_02
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: cup_001
+        inside: inside__service_tray_001__cup_001
+        resources:
+          primary: left
+    instruction: Place cup_001.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: left_clear_tray_before_final_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: left_clear_tray_before_final_park
+        resources:
+          primary: left
+    instruction: Move the end effector to left_clear_tray_before_final_park.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: finish__left_park
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: bottle_001
+      preset: task1184.bottle_001_in_service_tray
+    - kind: wait_stable
+      entity: cup_001
+      preset: task1184.cup_001_in_service_tray
+    instruction: Park left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false

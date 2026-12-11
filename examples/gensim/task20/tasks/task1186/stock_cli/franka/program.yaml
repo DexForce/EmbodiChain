@@ -1,0 +1,330 @@
+program_id: gensim_task1186_franka_tabletop_stock
+instruction: Set the apple and then orange down at the fixed tabletop exchange point
+  with the right arm, withdraw to confirm table support, then retrieve each with the
+  left arm into the pan. With both arms, carry the pan holding both fruits onto the
+  center serving mat.
+targets:
+  handoff_on_fixed_table:
+    kind: scene_relative
+    entity: table
+    position:
+    - -2.2204460492503126e-17
+    - -0.4
+    - 0.700424398734
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+  apple_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - -0.043
+    - 0.026000000000000002
+    - 0.0246082892647803
+    quaternion_xyzw:
+    - 0.004202898293248263
+    - -0.03619089930627369
+    - -0.7038140204954174
+    - 0.7094493491486309
+  orange_001_in_pan:
+    kind: scene_relative
+    entity: pan_001
+    position:
+    - 0.055
+    - -0.03
+    - 0.0246082892647803
+    quaternion_xyzw:
+    - 0.057582263775902205
+    - 0.008378554923308166
+    - -0.7009717440560375
+    - 0.7108112947547166
+  orange_right_clear_before_park:
+    kind: pose
+    position:
+    - 0.4120224118232727
+    - 0.16601255536079407
+    - 0.9378204345703125
+    quaternion_xyzw:
+    - -0.42870126296891387
+    - 0.8793671914845907
+    - -0.19449034098437412
+    - 0.07142882424584121
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: apple_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+    instruction: Pick up the apple from its initial position with the right arm.
+  - kind: segment
+    name: apple_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: handoff_on_fixed_table
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+    instruction: Place the apple on the fixed tabletop exchange point with the right
+      arm.
+  - kind: segment
+    name: apple_right_park_and_confirm_support
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_on_handoff_table
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+    instruction: Move the right hand away and confirm the apple is supported by the
+      table.
+  - kind: segment
+    name: apple_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: apple_001
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+    instruction: Pick up the apple from the exchange point with the left arm.
+  - kind: segment
+    name: apple_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: apple_001
+        at: apple_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_in_pan_before_next
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+    instruction: Place the apple within its intended pan region and confirm pan support.
+  - kind: segment
+    name: orange_right_pick
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: right
+    instruction: Pick up the orange with the right arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_set_down
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: handoff_on_fixed_table
+        resources:
+          primary: right
+    instruction: Set the orange down at the same tabletop exchange point.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_right_clear_before_park
+    instruction: After release, lift the empty right gripper away from the orange
+      before leaving the exchange point.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: orange_right_clear_before_park
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: orange_right_park_and_confirm_support
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_on_handoff_table
+    instruction: Retract and park the right arm while confirming real tabletop support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: orange_left_pick_from_table
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: orange_001
+        resources:
+          primary: left
+    instruction: Lift the orange from the exchange point with the left arm.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: orange_left_place_in_pan
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: orange_001
+        at: orange_001_in_pan
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_in_pan_before_next
+    instruction: Place the orange in its original pan region and confirm support.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: both_arms_ready_above_pan
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: pair_pan_ready
+    instruction: Set both arms in clear approach positions above the loaded pan.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: transport_loaded_pan
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.coordinated_transport
+        arguments:
+          object: pan_001
+          target: step_05_coordinated_target
+        resources:
+          left: left
+          right: right
+    instruction: Grip the loaded pan with both arms and move it to the serving mat.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: both_arms_park_after_transport
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: pair_home
+    post:
+    - kind: wait_stable
+      entity: apple_001
+      preset: apple_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: orange_001
+      preset: orange_001_contained_on_pan_floor
+    - kind: wait_stable
+      entity: pan_001
+      preset: pan_on_service_pad
+    instruction: Park both arms and verify both fruits are fully contained and physically
+      supported on the pan floor, and the pan is supported by the mat.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+      - kind: post_policy
+        ref: 2
+      - kind: unsupported
+        ref: shared_native_support_window
+        required: false
+      - kind: unsupported
+        ref: original_full_task_native_acceptance
+        required: false

@@ -1,0 +1,106 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1179-franka-cohort60-v1/environment.yaml
+  resolved_sha256: d479ce0ddee049fbb87ca6f46d6d9bf1aba3af0affded51bedea0112c7bed19f
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1179-franka/diagnostics
+          use_videos: false
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1179-franka-cohort60-v1/embodiment.yaml
+  resolved_sha256: e8bf2223174454424f7b6f863cd7d70dba9171cc114b264a989ce93a33b381c1
+  changes:
+  - at: [simulation, control_parts, right_bowl_arm]
+    value: [right_fr3_joint1, right_fr3_joint2, right_fr3_joint3, right_fr3_joint4, right_fr3_joint5, right_fr3_joint6,
+      right_fr3_joint7]
+  - at: [simulation, control_parts, left_cup_arm]
+    value: [left_fr3_joint1, left_fr3_joint2, left_fr3_joint3, left_fr3_joint4, left_fr3_joint5, left_fr3_joint6, left_fr3_joint7]
+  - at: [simulation, solver_cfg, right_bowl_arm]
+    value:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: right_fr3_link8
+      root_link_name: right_base
+      tcp:
+      - [0.4446337968699407, 0.17940358203488463, -0.8775620442077428, 0.028892615550425334]
+      - [0.21672500504223519, 0.9290771950007419, 0.2997429530764582, -0.0005689289462128041]
+      - [0.869097841943278, -0.32346548576719153, 0.37421787857734884, 0.19644067118846256]
+      - [0.0, 0.0, 0.0, 1.0]
+      num_samples: 15
+      pos_eps: 0.005
+  - at: [simulation, solver_cfg, left_cup_arm]
+    value:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: left_fr3_link8
+      root_link_name: left_base
+      tcp:
+      - [0.4096307339516293, 0.14528620646479656, 0.9006078947096329, -0.012720682565635386]
+      - [-0.3867093114326316, 0.9218008905806897, 0.0271850432397468, 0.013279472888903257]
+      - [-0.8262315476024557, -0.3594092880487587, 0.43378150422849404, 0.2147931191222927]
+      - [0.0, 0.0, 0.0, 1.0]
+      num_samples: 15
+      pos_eps: 0.005
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1179_kettle_hold
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, rigid_uid_list]
+    value: [kettle_001]
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: DualFrankaPanda
+      link_name_list: [right_left_inner_finger_pad, right_inner_finger_pad]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: right_bowl
+      endpoints:
+      - endpoint_id: motion
+        control_part: right_bowl_arm
+        command_preset: right_bowl_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: right_eef
+        capabilities: [interaction.grasp]
+        command_preset: right_parallel_gripper
+        gripper: right_eef
+      members: [right]
+    - resource_id: left_cup
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_cup_arm
+        command_preset: left_cup_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+      members: [left]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: right_bowl_postures
+      control_part: right_bowl_arm
+      commands:
+        park: [0.0, -0.569, 0.0, -2.81, 0.0, 3.037, 0.0]
+    - preset_id: left_cup_postures
+      control_part: left_cup_arm
+      commands:
+        park: [0.0, -0.569, 0.0, -2.81, 0.0, 3.037, 0.0]

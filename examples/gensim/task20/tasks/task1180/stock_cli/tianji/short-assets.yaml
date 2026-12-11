@@ -1,0 +1,12 @@
+robot_directory: task20-minute-park-20261128/cohort60/asset-source-1180-tianji/tianji/task1180/bundle/dependencies/00_TianjiMarvin
+scene_files:
+  0/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/a1210a59a628e2451cb936ff45be82cbbf9b9dcd1da8e0903f3da10ef7ac4a7c-zup.glb
+  1/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/8fd1bdb442bb509edcb63f0514098e4d5da6e2fad333980420bd5627b9a2f050-zup.glb
+  2/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/b6f2c860add86d661d798f546005d9a92e1e313108f3eb1b709e5a2261bfea2e-zup.glb
+  3/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/0241355eee35d37e46627e5c8e44de7afcdf88ef7ab9dc04381f926b76a2f2f8-zup.glb
+  4/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/8b2659d56c308b8fc6c7cada51d4dd44f23b2f5477c0ef4db7078cd0b18c2c50-zup.glb
+  5/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/2a8821d516d0baf157595b152e8fb2fa4c7151e393a7cbfcc90e4ae355ab86ab-zup.glb
+  6/a-zup.glb: task20-minute-park-20261128/cases/main-9a69af5a1/1180-tianji-cohort60-v2/native-meshes/c56237734d2401b82cfcd1229a66039519affedcba6d8f716f888a761e0fc217-zup.glb
+  7/a-zup.glb: task20-minute-park-20261128/cohort60/1180-ur10-cup-pad-facet-repair/cup_pad_001_repaired_zup.glb
+  8/asset.usdc: task20-minute-park-20261128/cohort60/asset-source-1180-tianji/tianji/task1180/bundle/source_scene/articulated_assets/bell_001/bell_001.usdc
+  9/asset.usdc: task20-minute-park-20261128/cases/main-9a69af5a1/1180-ur10-cohort60-v1/cabinet_handle_link.usdc

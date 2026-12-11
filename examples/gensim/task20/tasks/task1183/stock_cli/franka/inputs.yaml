@@ -1,0 +1,65 @@
+embodiment:
+  base: task20-minute-park-20261128/cases/main-9a69af5a1/1183-franka-cohort60-v9/embodiment.yaml
+  resolved_sha256: 22bb30bcd3355661f1c32c810f7ca30b70540bf85852b0c982400cd74373f8f4
+  changes:
+  - at: [simulation, control_parts, left_panel_open_joints]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, left_panel_closed_joints]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [simulation, control_parts, left_dial_contact_joints]
+    value: [left_finger_joint, left_inner_knuckle_joint, left_inner_finger_joint, left_right_outer_knuckle_joint, left_right_inner_knuckle_joint,
+      left_right_inner_finger_joint]
+  - at: [skill_profile, resources, 0, members]
+    value: [left_arm_leaf, left_fingers_leaf]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: left_panel_open
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_panel_open_joints
+        command_preset: left_panel_open_joint_target
+        capabilities: [motion.joint_position]
+      members: [left_fingers_leaf]
+    - resource_id: left_panel_closed
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_panel_closed_joints
+        command_preset: left_panel_closed_joint_target
+        capabilities: [motion.joint_position]
+      members: [left_fingers_leaf]
+    - resource_id: left_arm_leaf
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_arm
+        command_preset: left_arm_postures
+        capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position, kinematics.forward]
+    - resource_id: left_fingers_leaf
+      endpoints:
+      - endpoint_id: grasp
+        control_part: left_eef
+        capabilities: [interaction.grasp]
+        command_preset: left_parallel_gripper
+        gripper: left_eef
+    - resource_id: left_dial_contact
+      endpoints:
+      - endpoint_id: motion
+        control_part: left_dial_contact_joints
+        command_preset: left_dial_contact_joint_target
+        capabilities: [motion.joint_position]
+      members: [left_fingers_leaf]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: left_panel_open_joint_target
+      control_part: left_panel_open_joints
+      commands:
+        park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - preset_id: left_panel_closed_joint_target
+      control_part: left_panel_closed_joints
+      commands:
+        park: [0.7, -0.7, 0.7, -0.7, -0.7, 0.7]
+    - preset_id: left_dial_contact_joint_target
+      control_part: left_dial_contact_joints
+      commands:
+        park: [0.58, -0.58, 0.58, -0.58, -0.58, 0.58]

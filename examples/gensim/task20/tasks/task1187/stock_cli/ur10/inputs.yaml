@@ -1,0 +1,6 @@
+environment:
+  base: task20-minute-park-20261128/cases/1187-ur10-main-v2/1187-ur10-toppra-pour-zup/environment.yaml
+  resolved_sha256: 1c39db2612f55264edbf6bd5393c4bd0cbbba6886947b5cea260dd0ebc69df12
+  changes:
+  - at: [simulation, rigid_object, 4, attrs, mass_props, mass]
+    value: 0.05

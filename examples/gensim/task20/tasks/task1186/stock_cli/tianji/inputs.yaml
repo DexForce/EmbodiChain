@@ -1,0 +1,30 @@
+environment:
+  base: payload/cases/tianji/environment.yaml
+  resolved_sha256: 04664032918ff28176a0f84a8f1390feeaf03ae08a15315846e13acbe660ff26
+  changes:
+  - at: [max_episode_steps]
+    value: 3000
+  - at: [simulation, background, 0, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/02708fb01c5379055e4fb47244613b3b5aba2f4d3ff854447d7f6983f6e2a6d9-zup.glb
+  - at: [simulation, rigid_object, 0, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/ab0cc7efda0f31b53fbbea794f9c0293d3ae97379fae5e7db6ce4935a1b7a25e-zup.glb
+  - at: [simulation, rigid_object, 1, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/e747c8694b0c9a5710ab489b01b4ad6501c86a03246091dfc5876a5e4bdaac9f-zup.glb
+  - at: [simulation, rigid_object, 2, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/10c1c69141873b771b740517d3b8c1d36e217fc96ad91fffad205a4e641cae44-zup.glb
+  - at: [simulation, rigid_object, 3, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/64626ce42789c79a69a73db943830827bc32471c5852d04851d62abf70dfff1d-zup.glb
+  - at: [simulation, rigid_object, 4, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/d3635fb3710e786bc378a35002f89b782d5ab062d62e206061403eb7d5e57922-zup.glb
+  - at: [simulation, rigid_object, 5, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/cb7b27e4cdc6ef85dd912bd378e7a12c334bd78160a6bce4bf57f380f9470533-zup.glb
+  - at: [simulation, rigid_object, 6, shape, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/native-meshes/b63c57ab35d2835676cd62e985fbe1d1020651adfc3e0ff51a108448e12fefb0-zup.glb
+  - at: [simulation, articulation, 0, fpath]
+    value: asset:task1186/payload/cases/tianji/assets/source_scene/articulated_assets/bell_001/bell_001.usdc
+embodiment:
+  base: payload/candidates/trajectory-refine/tianji/embodiment.yaml
+  resolved_sha256: 76db6eee05456c2d0dee90ab623f651a084bb50f029e118e32dfae33fb4d559c
+  changes:
+  - at: [simulation, fpath]
+    value: asset:task1186/payload/runtime/native/local_data/TianjiMarvin/robot_with_ee_acd.urdf

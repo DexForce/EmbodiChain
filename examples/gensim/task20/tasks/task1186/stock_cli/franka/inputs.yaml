@@ -1,0 +1,69 @@
+environment:
+  base: payload/candidates/carry-move-velocity/franka/environment.yaml
+  resolved_sha256: c4232852372727498bdadf45609dc12b11bd1bf9877a188c63d848e27495d6c0
+  changes:
+  - at: [max_episode_steps]
+    value: 2825
+  - at: [simulation, background, 0, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/02708fb01c5379055e4fb47244613b3b5aba2f4d3ff854447d7f6983f6e2a6d9-zup.glb
+  - at: [simulation, rigid_object, 0, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/cb226962346976e5cf0d7c63771a6be861583620a23d6c07f8ed426774322ed4-zup.glb
+  - at: [simulation, rigid_object, 1, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/e747c8694b0c9a5710ab489b01b4ad6501c86a03246091dfc5876a5e4bdaac9f-zup.glb
+  - at: [simulation, rigid_object, 2, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/10c1c69141873b771b740517d3b8c1d36e217fc96ad91fffad205a4e641cae44-zup.glb
+  - at: [simulation, rigid_object, 3, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/0a26b09b74c20422ecfc339f9da6b9dfe0bfe965e5d5fb318a5c573755cc4a32-zup.glb
+  - at: [simulation, rigid_object, 4, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/d3635fb3710e786bc378a35002f89b782d5ab062d62e206061403eb7d5e57922-zup.glb
+  - at: [simulation, rigid_object, 5, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/cb7b27e4cdc6ef85dd912bd378e7a12c334bd78160a6bce4bf57f380f9470533-zup.glb
+  - at: [simulation, rigid_object, 6, shape, fpath]
+    value: asset:task1186/payload/cases/franka/assets/native-meshes/b63c57ab35d2835676cd62e985fbe1d1020651adfc3e0ff51a108448e12fefb0-zup.glb
+  - at: [simulation, articulation, 0, fpath]
+    value: asset:task1186/payload/cases/franka/assets/source_scene/articulated_assets/bell_001/bell_001.usdc
+embodiment:
+  base: payload/candidates/cargo-settle/franka/embodiment.yaml
+  resolved_sha256: 20ceac2deb0bf22990d07b74644b3c07d7f59128e6bc786b16c5642a25a3f6e8
+  changes:
+  - at: [simulation, urdf_cfg, components, 0, urdf_path]
+    value: asset:task1186/payload/cases/franka/assets/robot_assets/Franka/Panda/Panda.urdf
+  - at: [simulation, urdf_cfg, components, 1, urdf_path]
+    value: asset:task1186/payload/cases/franka/assets/robot_assets/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
+  - at: [simulation, urdf_cfg, components, 2, urdf_path]
+    value: asset:task1186/payload/cases/franka/assets/robot_assets/Franka/Panda/Panda.urdf
+  - at: [simulation, urdf_cfg, components, 3, urdf_path]
+    value: asset:task1186/payload/cases/franka/assets/robot_assets/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
+  - at: [simulation, control_parts, dual_arm_pan_pregrasp]
+    value: [left_fr3_joint1, left_fr3_joint2, left_fr3_joint3, left_fr3_joint4, left_fr3_joint5, left_fr3_joint6,
+      left_fr3_joint7, right_fr3_joint1, right_fr3_joint2, right_fr3_joint3, right_fr3_joint4, right_fr3_joint5,
+      right_fr3_joint6, right_fr3_joint7]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: pair_pan_ready
+      members: [left, right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: dual_arm_pan_pregrasp
+        command_preset: pair_pan_ready_posture
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: pair_pan_ready_posture
+      control_part: dual_arm_pan_pregrasp
+      commands:
+        park:
+        - -1.210425377
+        - -0.823148608
+        - 1.614945292
+        - -2.091781855
+        - -2.230663061
+        - 4.178948879
+        - -0.014312449
+        - 0.49128893
+        - 0.538495243
+        - 0.716030896
+        - -1.737707615
+        - -0.590904474
+        - 2.150329113
+        - 1.453931928

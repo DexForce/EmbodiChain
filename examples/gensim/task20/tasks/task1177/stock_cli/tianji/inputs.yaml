@@ -1,0 +1,110 @@
+environment:
+  base: task20-minute-park-20261128/cases/main-4c4c0c7c9/1177-tianji-cohort60-v19/environment.yaml
+  resolved_sha256: f29347489cc80b1abc55f521e8087fbcca30b4c1ef0cd152639d8aa5663767ab
+  changes:
+  - at: [env, dataset]
+    value:
+      stock_cli_diagnostics:
+        func: LeRobotRecorder
+        mode: save
+        save_failed_episodes: true
+        params:
+          save_path: examples/gensim/task20/runs/task1177-tianji/diagnostics
+          use_videos: false
+  - at: [simulation, rigid_object, 5, attrs, rigid_props, sleep_threshold]
+    value: 0.0
+  - at: [simulation, articulation, 0, joint_drive_props, friction, temperature_rotation]
+    value: 0.01
+embodiment:
+  base: task20-minute-park-20261128/cases/main-40b13729c/1177-tianji-cohort60-v13/embodiment.yaml
+  resolved_sha256: 97b16a1bc59ad107cc6ac52cea0c3af91358edce7be85877da0e5ed5c50530a7
+  changes:
+  - at: [simulation, control_parts, oven_hand_open]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, oven_hand_preshape]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, control_parts, oven_hand_grip]
+    value: [RIGHT_HAND_FINGER_1, RIGHT_HAND_FINGER_2]
+  - at: [simulation, sensors, 1]
+    remove: true
+  - at: [simulation, sensors, 0]
+    remove: true
+  - at: [sensor, 0, width]
+    remove: true
+  - at: [sensor, 0, height]
+    remove: true
+  - at: [sensor, 0, intrinsics]
+    remove: true
+  - at: [sensor, 0, extrinsics]
+    remove: true
+  - at: [sensor, 0, sensor_type]
+    value: ContactSensor
+  - at: [sensor, 0, uid]
+    value: task1177_right_knob
+  - at: [sensor, 0, max_contacts_per_env]
+    value: 32
+  - at: [sensor, 0, filter_need_both_actor]
+    value: true
+  - at: [sensor, 0, articulation_cfg_list]
+    value:
+    - articulation_uid: TianjiMarvin
+      link_name_list: [right_hand_finger_1_link, right_hand_finger_2_link]
+    - articulation_uid: toaster_oven_001
+      link_name_list: [temperature_knob]
+  - at: [sensor]
+    append:
+    - sensor_type: ContactSensor
+      uid: task1177_right_housing
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_1_link, right_hand_finger_2_link]
+      - articulation_uid: toaster_oven_001
+        link_name_list: [housing]
+    - sensor_type: ContactSensor
+      uid: task1177_right_rack
+      max_contacts_per_env: 32
+      filter_need_both_actor: true
+      articulation_cfg_list:
+      - articulation_uid: TianjiMarvin
+        link_name_list: [right_hand_finger_1_link, right_hand_finger_2_link]
+      - articulation_uid: toaster_oven_001
+        link_name_list: [rack_shaft]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: oven_hand_open
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_open
+        command_preset: oven_hand_open
+        capabilities: [motion.joint_position]
+    - resource_id: oven_hand_preshape
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_preshape
+        command_preset: oven_hand_preshape
+        capabilities: [motion.joint_position]
+    - resource_id: oven_hand_grip
+      members: [right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: oven_hand_grip
+        command_preset: oven_hand_grip
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: oven_hand_open
+      control_part: oven_hand_open
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: oven_hand_preshape
+      control_part: oven_hand_preshape
+      commands:
+        park: [0.0, 0.0]
+    - preset_id: oven_hand_grip
+      control_part: oven_hand_grip
+      commands:
+        park: [-0.05, -0.05]
