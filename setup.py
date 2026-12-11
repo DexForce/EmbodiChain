@@ -211,7 +211,7 @@ def main() -> None:
         version=version,
         url="https://github.com/DexForce/EmbodiChain",
         author="EmbodiChain Developers",
-        description="An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence.",
+        description="Generative Simulation and Model Learning for Physical AI",
         packages=get_packages(),
         package_data=get_package_data(),
         data_files=get_example_data_files(),
