@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_dual_ur5_pgi_coordinated_pickment
-suite_version: atomic_dual_ur5_pgi_coordinated_pickment_v3
+suite_version: atomic_dual_ur5_pgi_coordinated_pickment_v4
 profile: smoke
 
 # CoordinatedPickment on the tutorial dual UR5 + PGI robot and scene.

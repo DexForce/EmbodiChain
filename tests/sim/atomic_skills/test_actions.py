@@ -4775,6 +4775,9 @@ def test_near_roll_search_keeps_far_fallback_across_ik_blocks() -> None:
     order[:, :, 1] = torch.arange(count)
     objects = torch.eye(4).repeat(2, 1, 1)
     objects[0, :3, :2] *= -1
+    # Distinct command groups own separate blocks in the concatenated pool.
+    labels = torch.cat((labels, labels.clone()))
+    order[1, :, 1] += count
 
     def reachable(world: torch.Tensor) -> torch.Tensor:
         x = world[..., 0, 3].abs()
@@ -4788,7 +4791,7 @@ def test_near_roll_search_keeps_far_fallback_across_ik_blocks() -> None:
         reachable,
         reference_pose=lambda: objects,
     )
-    assert result.metadata["candidate_ids"] == [51, 0]
+    assert result.metadata["candidate_ids"] == [51, count]
     assert result.metadata["candidate_ranks"] == [51, 0]
     assert result.metadata["candidate_sides"] == [1, 1]
 
@@ -8716,10 +8719,14 @@ def test_handover_can_end_with_receiving_resource_holding_object(
     assert torch.all(trajectory.positions[:, -1, DUAL_ARM_DOF + 2 :] == 1)
 
 
-@pytest.mark.parametrize("packed", [False, True, "sequential"])
+@pytest.mark.parametrize(
+    ("packed", "fallback"),
+    [(False, False), (True, False), ("sequential", False), (False, True)],
+)
 def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     monkeypatch: pytest.MonkeyPatch,
     packed: bool | str,
+    fallback: bool,
 ) -> None:
     """The receiver enters diagonally from its embodiment side."""
     generator = _dual_motion_generator()
@@ -8750,10 +8757,13 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         motion_policy: MotionPolicy,
         interpolation_dt: float | None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        del motion_generator, control_part, motion_policy, interpolation_dt
+        del motion_generator, motion_policy, interpolation_dt
         planned_targets.append(target_poses.clone())
         trajectory = start_qpos.unsqueeze(1).repeat(1, n_waypoints, 1)
-        return torch.ones(NUM_ENVS, dtype=torch.bool), trajectory
+        ok = torch.ones(NUM_ENVS, dtype=torch.bool)
+        if fallback and control_part == "right_arm":
+            ok[1] = target_poses[1, -1, 0, 0] < 0
+        return ok, trajectory
 
     monkeypatch.setattr(
         "embodichain.lab.sim.atomic_skills.primitives.hand_over."
@@ -8821,9 +8831,14 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
             assert "packed_motion_groups" not in plan.diagnostics.metadata
     grasp_call = action._resolve_grasp.call_args
     received = plan.effect_candidates.held_object_updates["right_arm"]
-    torch.testing.assert_close(
-        received.object_to_eef[:, :3, :3], torch.eye(3).expand(NUM_ENVS, -1, -1)
-    )
+    rotations = torch.eye(3).repeat(NUM_ENVS, 1, 1)
+    if fallback:
+        rotations[1] = jaw_swap[:3, :3]
+    torch.testing.assert_close(received.object_to_eef[:, :3, :3], rotations)
+    reported = plan.diagnostics.metadata["affordance_sample"]["receive_grasp"][
+        "selected_poses"
+    ]
+    torch.testing.assert_close(torch.tensor(reported), received.grasp_xpos)
     expected = torch.tensor([-math.sin(math.pi / 3), 0.0, -0.5]).expand(NUM_ENVS, -1)
     torch.testing.assert_close(grasp_call.args[2], expected)
     preview = action._preview_grasp_approaches(request, context, from_held=True)
@@ -8930,6 +8945,57 @@ def test_handover_center_grasp_rejects_lower_cost_outer_candidates(
     torch.testing.assert_close(sample.poses[:, 2, 3], torch.zeros(NUM_ENVS))
     assert sample.metadata["candidate_ids"] == [4, 1 if sampling_enabled else 4]
     assert sample.metadata["valid_candidate_counts"] == [2, 2]
+
+
+@pytest.mark.parametrize("center", [True, False])
+def test_handover_legacy_label_callback_retains_requested_region(center: bool) -> None:
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    objects = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    axis = objects[:, :3, 2]
+    poses = torch.eye(4).repeat(3, 1, 1)
+    poses[:, 2, 3] = torch.tensor([0.1, -0.8, 0.8])
+
+    def legacy(
+        vertices,
+        triangles,
+        attrs,
+        objects,
+        direction,
+        *,
+        axis,
+        positive,
+        middle_only,
+        tcp_tolerance_deg,
+        on_support,
+        pose_adjustment,
+    ):
+        order = torch.tensor([0]) if middle_only else torch.arange(3)
+        return poses, order.expand(NUM_ENVS, -1), "legacy"
+
+    _GRASP_GENERATORS[id(action)].validated_labels = legacy
+    sample = action._resolve_grasp(
+        AntipodalAffordance(
+            mesh_vertices=torch.tensor(
+                [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [0.0, 0.1, 0.0]]
+            ),
+            mesh_triangles=torch.tensor([[0, 1, 2]]),
+        ),
+        objects,
+        axis,
+        "right_hand",
+        obj_longest_axis=None if center else axis,
+        center_axis=axis if center else None,
+        middle_gap=0.6,
+        is_positive_part=torch.tensor([True, False]),
+        context=_handover_context(objects),
+        sample_key="receive",
+        hand_commands=(torch.zeros(NUM_ENVS, 1), torch.ones(NUM_ENVS, 1)),
+        arm=JointPositionTarget("right_arm", (0,)),
+        start_eef=objects,
+        pre_grasp_distance=0.05,
+    )
+    assert sample.success.all()
+    assert sample.metadata["candidate_ids"] == ([0, 0] if center else [2, 1])
 
 
 def test_handover_uses_source_side_for_pickup_under_the_gripper() -> None:

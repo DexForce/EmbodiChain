@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_spatial_generalization
-suite_version: atomic_franka_robotiq_spatial_generalization_v11
+suite_version: atomic_franka_robotiq_spatial_generalization_v12
 profile: coverage
 
 # Reusable strict-spatial domain definitions. Every track below selects only

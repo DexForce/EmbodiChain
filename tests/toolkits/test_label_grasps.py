@@ -71,7 +71,8 @@ def test_label_file_formats_and_completed_resume(
     paired_tcp = torch.cat(
         (local_tcp, local_tcp @ torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0])))
     )
-    assert saved.keys() == {"grasp_pose", "variant_pairs"}
+    assert saved.keys() == {"grasp_pose", "variant_pairs", "authored_mask"}
+    assert saved["authored_mask"].tolist() == [True, False]
     assert saved["variant_pairs"].tolist() == [[0, 1]]
     torch.testing.assert_close(saved["grasp_pose"], paired_tcp)
     main([*args, str(compact), "--resume"])
@@ -141,6 +142,7 @@ def test_label_file_formats_and_completed_resume(
         saved = torch.load(destination, weights_only=True)
         torch.testing.assert_close(saved["grasp_pose"], half_turn)
         assert saved["variant_pairs"].tolist() == [[-1, 0]]
+        assert saved["authored_mask"].tolist() == [False]
         if full:
             assert saved["trials"]["success"].tolist() == [False, True]
         labels.label_grasps(**kwargs, resume=True)
@@ -256,6 +258,17 @@ def test_paired_nms_prefers_complete_sources_and_maps_successful_sides() -> None
     kept, labels_by_trial, pairs = labels._label_representatives(
         trials, labels.GraspSamplingCfg()
     )
+    authored = labels._authored_label_mask(
+        {
+            "grasp_pose": poses[kept],
+            "variant_pairs": pairs,
+            "trials": {
+                "label_index": labels_by_trial,
+                "tcp_variant": torch.arange(len(poses)) % 2,
+            },
+        }
+    )
+    assert authored.tolist() == [True, True, True, True, True, False]
     assert kept.tolist() == [8, 10, 4, 5, 6, 7]
     assert pairs.tolist() == [[0, -1], [1, -1], [2, 3], [4, 5]]
     assert labels_by_trial.reshape(-1, 2).tolist() == [
@@ -628,6 +641,31 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
             assert key == paired_key
             assert original.tolist() == [[2]]
 
+    # A successful reversed authored trial maps to side 1 of this pair. Only
+    # that side passes the live qualifier. Both original-only policies must see it.
+    torch.save(
+        dict(
+            grasp_pose=poses[:2],
+            variant_pairs=torch.tensor([[0, 1]]),
+            open_length=torch.ones(2),
+            authored_mask=torch.tensor([True, True]),
+        ),
+        tmp_path / f"{paired_key}.pt",
+    )
+    for mode, adjustment in (("none", None), ("z_roll_180", {"mirrored": False})):
+        cache.tcp_symmetry = mode
+        with _external_grasp_label_files([tmp_path]):
+            _, original, key = cache(
+                *mesh,
+                None,
+                tcp[None],
+                torch.tensor([0.0, 0.0, 1.0]),
+                pose_adjustment=adjustment,
+                group_variants=True,
+            )
+        assert key == paired_key
+        assert original.tolist() == [[1]]
+
     # Direct callers on the base revision included explicit False (and all
     # remaining TCP calibration fields) verbatim in their filename.
     adjustment = {"retract": 0.015, "mirrored": False}
@@ -651,6 +689,54 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
         pytest.raises(ValueError, match="variant_pairs"),
     ):
         cache._lookup(*mesh, None, None)
+
+
+def test_partial_cache_honors_requested_tcp_tolerance(monkeypatch) -> None:
+    from functools import partial
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        ValidatedGraspCache,
+        validated_label_provider,
+    )
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        external_label_direction,
+    )
+    from embodichain.toolkits.graspkit.pg_grasp import (
+        AntipodalGraspPoseGeneratorCfg,
+        ParallelJawGraspCollisionCfg,
+    )
+
+    tcp = torch.eye(4)
+    geometry = SimpleNamespace(
+        provenance={"grasp_from_tcp": tcp.tolist()}, points=torch.zeros(1, 3)
+    )
+    cache = ValidatedGraspCache(
+        {}, {}, ParallelJawGraspCollisionCfg(filter_ground_collision=False), geometry
+    )
+    poses = tcp.repeat(2, 1, 1)
+    c, s = math.cos(math.radians(15)), math.sin(math.radians(15))
+    poses[1, 1:3, 1:3] = torch.tensor([[c, -s], [s, c]])
+    monkeypatch.setattr(
+        ValidatedGraspCache,
+        "_lookup",
+        lambda *args: ({"grasp_pose": poses}, "test", AntipodalGraspPoseGeneratorCfg()),
+    )
+    direction = torch.tensor([0.0, 0.0, 1.0])
+    for source in (cache, partial(cache, on_support=False, tcp_tolerance_deg=20)):
+        for angle, expected in ((10, [[0]]), (20, [[0, 1]])):
+            provider = validated_label_provider(
+                SimpleNamespace(validated_labels=source), tcp_tolerance_deg=angle
+            )
+            assert external_label_direction(provider, direction) is None
+            if isinstance(source, partial):
+                assert provider.keywords["on_support"] is False
+            _, order, _ = provider(
+                torch.zeros(2, 3),
+                torch.empty(0, 3, dtype=torch.long),
+                None,
+                tcp[None],
+                direction,
+            )
+            assert order.tolist() == expected
 
 
 def test_live_tcp_cone_and_support_filter_in_each_placement() -> None:

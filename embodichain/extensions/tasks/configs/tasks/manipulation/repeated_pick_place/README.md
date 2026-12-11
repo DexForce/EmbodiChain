@@ -70,6 +70,11 @@ Each file contains `grasp_pose[N, 4, 4]` in object coordinates and
 the calibrated TCP's local Z axis. A side that failed physical validation
 has index `-1`. Labeling suppresses duplicates in either finger ordering and
 prefers a complete pair when it covers the same successful sides.
+The per-label `authored_mask` records which retained orientations represent
+a successful original trial, including originals mapped to the second column.
+Older full-evidence files recover this information from their trial table.
+Older compact pairs can identify only the original side of the representative;
+regenerate them in a fresh output directory to recover all original orientations.
 Set `task_program.tcp_symmetry: none` in the deployment to plan with original
 sides only. The default, `z_roll_180`, considers both sides of the same file.
 Keep the keyed filename when moving the file. Older pose-only
@@ -84,14 +89,15 @@ For the default cache location, use
 and omit `--grasp-labels` when running the task. This uses the full evidence
 file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
-For each placement, PickUp checks support clearance, recomputes the antipodal
-cost over eligible labels, then breaks equal costs by alignment of the runtime
-TCP +Z with the requested approach. It checks each side's pre-grasp, grasp
-and lift in batches of up to 50 TCPs. Within the first reachable grasp pair
-it selects the side nearest the starting TCP orientation, using joint travel
-to break an angular tie. If full trajectory planning or the optional approach
-collision check rejects that side, PickUp can retry the other validated side
-in the same environment.
+For each placement, PickUp first filters the calibrated TCP +Z against the
+requested approach direction (default 20° inclusive). It ranks grasps that pass
+the geometry and clearance checks by contact-frame cost, preserving label order
+for equal costs. It checks pre-grasp, grasp and lift in batches of up to 50 TCPs.
+By default, groups with a reachable wrist roll nearer to the starting orientation
+take priority over groups with only a far roll. Within each tier, geometric rank
+determines the order. Within a pair, the nearer reachable side wins, with joint
+travel breaking angular ties. Full trajectory planning and the optional approach
+collision check can retry the other validated side in the same environment.
 
 To keep grasp quality order and reduce wrist travel, set
 `prefer_least_joint_motion_within_pair: true` in the `pick_up` skill options.

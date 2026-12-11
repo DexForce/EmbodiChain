@@ -72,7 +72,10 @@ validation and included in the cache key. New task labels always test both
 orientations about the final calibrated TCP's local Z axis. The runtime
 `tcp_symmetry` setting uses the same file in either mode. Its default,
 `z_roll_180`, allows both tested sides. With `none`, only surviving original
-sides are eligible. Pose NMS treats reversed
+sides are eligible. The per-label `authored_mask` also identifies original
+trials mapped to the second side of a retained pair. Full legacy tables can
+recover these IDs from their trials. Older compact pairs retain only the
+representative's original side and can be regenerated. Pose NMS treats reversed
 pairs as the same grasp and prefers a complete pair over a nearby compatible
 singleton. The retained label IDs identify exact tested TCPs, with a missing
 side marked -1. Legacy pose-only labels supply singletons.

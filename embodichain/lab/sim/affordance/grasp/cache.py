@@ -90,6 +90,31 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
     return poses
 
 
+def _authored_label_mask(labels: dict) -> torch.Tensor:
+    """Recover authored eligibility from paired trials, or an older compact table."""
+    count = len(labels["grasp_pose"])
+    if "authored_mask" in labels:
+        mask = labels["authored_mask"]
+        if (
+            not isinstance(mask, torch.Tensor)
+            or mask.dtype != torch.bool
+            or mask.shape != (count,)
+        ):
+            raise ValueError(
+                "Expected boolean authored_mask with one entry per grasp_pose."
+            )
+        return mask
+    trials = labels.get("trials")
+    if trials is not None and "tcp_variant" in trials:
+        ids = trials["label_index"][trials["tcp_variant"] == 0]
+    else:
+        # Older compact files retained only the representative's authored side.
+        ids = labels["variant_pairs"][:, 0]
+    mask = torch.zeros(count, dtype=torch.bool, device=ids.device)
+    mask[ids[ids >= 0]] = True
+    return mask
+
+
 def _read_external_labels(
     path: Path, sha256: str | None = None
 ) -> dict[str, torch.Tensor]:
@@ -110,6 +135,7 @@ def _read_external_labels(
         labels["variant_pairs"] = _validated_variant_pairs(
             data["variant_pairs"], poses, path
         )
+        labels["authored_mask"] = _authored_label_mask(data)
     if "open_length" in data:
         widths = data["open_length"]
         if (
@@ -304,6 +330,12 @@ def _external_grasp_label_files(
         _EXTERNAL_LABELS.reset(token)
 
 
+def _is_grasp_cache(provider: Callable | None) -> bool:
+    while isinstance(provider, partial):
+        provider = provider.func
+    return isinstance(provider, ValidatedGraspCache)
+
+
 def validated_label_provider(
     generator: GraspPoseGenerator | None,
     hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
@@ -320,14 +352,14 @@ def validated_label_provider(
             "Antipodal atomic skills require a GraspValidator label cache."
         )
     options = {}
-    if isinstance(provider, ValidatedGraspCache):
+    is_cache = _is_grasp_cache(provider)
+    if is_cache:
         if group_variants:
             options["group_variants"] = True
         if tcp_tolerance_deg is not None:
             options["tcp_tolerance_deg"] = tcp_tolerance_deg
     if hand_commands is not None and (
-        isinstance(generator, AntipodalGraspPoseGenerator)
-        or isinstance(provider, ValidatedGraspCache)
+        isinstance(generator, AntipodalGraspPoseGenerator) or is_cache
     ):
         options["hand_commands"] = hand_commands
     if provider is not None and options:
@@ -852,6 +884,9 @@ class ValidatedGraspCache:
             fields = {"grasp_pose"}
             if "tcp_symmetry" in signature:
                 fields.add("variant_pairs")
+            if "variant_pairs" in fields and "authored_mask" in data:
+                _authored_label_mask(data)
+                fields.add("authored_mask")
             if data.keys() != fields:
                 raise ValueError(
                     f"{path} must contain only {sorted(fields)}. Choose an output directory for compact labels."
@@ -1120,12 +1155,7 @@ class ValidatedGraspCache:
         )
         allowed_labels = None
         if pairs is not None and not allow_half_turn:
-            # Side zero is the authored TCP after all explicit pose adjustments.
-            originals = pairs[:, 0].to(poses.device)
-            allowed_labels = torch.zeros(
-                len(poses), dtype=torch.bool, device=poses.device
-            )
-            allowed_labels[originals[originals >= 0]] = True
+            allowed_labels = _authored_label_mask(labels).to(poses.device)
         order = _rank_labels(
             poses,
             vertices.to(poses),

@@ -64,6 +64,7 @@ from embodichain.toolkits.graspkit.pg_grasp import (
     GraspAnnotationCfg,
     ParallelJawGraspCollisionCfg,
 )
+from .cache import _authored_label_mask
 from .config import (
     VALIDATION_REVISION,
     GraspSamplingCfg,
@@ -540,7 +541,7 @@ def _labels(groups, placements, directions, sampling, physics):
     representatives, trials["label_index"], pairs = _label_representatives(
         trials, sampling
     )
-    return dict(
+    labels = dict(
         variant_pairs=pairs,
         grasp_pose=trials["poses"][representatives],
         open_length=trials["widths"][representatives],
@@ -554,6 +555,8 @@ def _labels(groups, placements, directions, sampling, physics):
         failure_stages=list(_FAILURE_STAGES),
         physics=physics,
     )
+    labels["authored_mask"] = _authored_label_mask(labels)
+    return labels
 
 
 def _support_coverage(labels, modes):
@@ -768,7 +771,10 @@ def _validate_and_save(
             engine_version=version("dexsim-engine"),
             sampling=sampling.to_dict(),
         )
-        compact = {name: labels[name] for name in ("grasp_pose", "variant_pairs")}
+        compact = {
+            name: labels[name]
+            for name in ("grasp_pose", "variant_pairs", "authored_mask")
+        }
         _save(output, labels if save_evidence else compact)
         elapsed = time.perf_counter() - started
         count = len(labels["grasp_pose"])

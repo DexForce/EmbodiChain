@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from functools import partial
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -29,6 +28,7 @@ import torch
 
 from embodichain.lab.sim.affordance.grasp.cache import (
     ValidatedGraspCache,
+    _is_grasp_cache,
     validated_label_provider,
 )
 from embodichain.lab.sim.affordance.grasp.config import _tcp_approach_min_cosine
@@ -321,8 +321,7 @@ def external_label_direction(
     provider: Callable, direction: torch.Tensor
 ) -> torch.Tensor | None:
     """Supply the live direction for filtering labels from external providers."""
-    source = provider.func if isinstance(provider, partial) else provider
-    return None if isinstance(source, ValidatedGraspCache) else direction
+    return None if _is_grasp_cache(provider) else direction
 
 
 def _filter_external_grasp_labels(
@@ -363,7 +362,7 @@ def _reachable_label_groups(
     feasible: Callable[
         [torch.Tensor], torch.Tensor | tuple[torch.Tensor, torch.Tensor]
     ],
-    near_roll: torch.Tensor | None = None,
+    reference_xy: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Keep the first reachable groups, preferring those with a reachable near roll.
 
@@ -385,16 +384,22 @@ def _reachable_label_groups(
     if (last < 0).all():
         return ranks, ids, poses, screened
     rows = torch.arange(batch, device=order.device)[:, None]
-    near = (
-        present
-        if near_roll is None
-        else present & near_roll[rows[:, :, None], order.clamp_min(0)]
-    )
+    chunk = _LABEL_CHUNK_SIZE // side_count
+    near = present
+    if reference_xy is not None:
+        near = torch.empty_like(present)
+        local_xy = local[:, :3, :2].to(reference_xy)
+        for offset in range(0, group_count, chunk):
+            block = order[:, offset : offset + chunk]
+            # A half-turn negates the two lateral TCP axes. Score only the IDs
+            # of this row's command group, retaining ties at the hemisphere boundary.
+            score = torch.einsum(
+                "bij,bgsij->bgs", reference_xy, local_xy[block.clamp_min(0)]
+            )
+            near[:, offset : offset + block.size(1)] = (block >= 0) & (score >= -1e-6)
     last_near = torch.where(near.any(-1), group_indices, -1).amax(1)
     missing = 2 * group_count
     priority = torch.full_like(ranks, missing)
-    # Keep the IK batch bounded in TCPs, including when both sides were tested.
-    chunk = _LABEL_CHUNK_SIZE // side_count
     for offset in range(0, group_count, chunk):
         block = order[:, offset : offset + chunk]
         world = object_pose[:, None, None] @ local[block.clamp_min(0)]
@@ -764,7 +769,7 @@ def select_ranked_grasp(
         limit = max(limit, motion_candidates)
     capacity = max(1, min(limit, order.shape[1]))
     reference = None
-    near_roll = None
+    reference_xy = None
     if (
         paired
         and order.numel()
@@ -774,12 +779,8 @@ def select_ranked_grasp(
     ):
         reference = reference_pose().to(object_pose)
         if motion_cost is None:
-            # A half-turn about local Z negates Rxx + Ryy of the relative
-            # rotation. A nonnegative sum means the tested side is nearer or tied.
-            ref_xy = object_pose[:, :3, :3].transpose(-1, -2) @ reference[:, :3, :2]
-            near_roll = (
-                torch.einsum("bij,lij->bl", ref_xy, local[:, :3, :2].to(ref_xy))
-                >= -1e-6
+            reference_xy = (
+                object_pose[:, :3, :3].transpose(-1, -2) @ reference[:, :3, :2]
             )
     ranks, ids, poses, screened = _reachable_label_groups(
         local,
@@ -787,7 +788,7 @@ def select_ranked_grasp(
         object_pose,
         capacity,
         feasible,
-        near_roll,
+        reference_xy,
     )
     eligible = (ids >= 0).any(-1)
     costs = torch.arange(capacity, device=poses.device, dtype=poses.dtype).expand_as(

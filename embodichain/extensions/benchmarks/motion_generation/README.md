@@ -428,6 +428,10 @@ establish better overall quality.
 
 ## Configure a suite
 
+Atomic-skill suites use the selected TCP's local +Z for the approach from
+pre-grasp to grasp. Regenerate manifests from the previous suite versions before
+replay so their frozen waypoints match this convention.
+
 Copy the closest suite and change its `suite_version` when altering thresholds,
 populations or success semantics. Select `free_space`, `atomic_skill` or
 `affordance_reaching` as the track `scenario`; no second family selector is needed.
