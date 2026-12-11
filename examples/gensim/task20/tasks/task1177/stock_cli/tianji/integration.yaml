@@ -154,7 +154,6 @@ profile:
       lift_height: 0.1
       cartesian_waypoint_count: 4
       preserve_current_object_orientation: true
-      cartesian_approach: true
       approach_lift_height: 0.1
     simulation.move_end_effector:
       kind: move_end_effector
@@ -167,9 +166,9 @@ runtime_services:
       reference_entity_id: heat_pad_001
       relation: 'on'
       world_displacement:
-      - 0.052511494517326354
-      - 0.005447623968124368
-      - 0.042
+      - 0.046
+      - 0.036
+      - 0.04
   - kind: move_end_effector
     routes:
     - target_id: right_clear_knob_for_rack

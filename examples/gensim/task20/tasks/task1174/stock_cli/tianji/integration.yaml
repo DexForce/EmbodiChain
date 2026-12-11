@@ -186,7 +186,7 @@ runtime_services:
       reference_entity_id: catch_pad_001
       relation: 'on'
       world_displacement:
-      - 0.0
+      - -0.015
       - 0.0
       - 0.051525667379610236
   - kind: park
