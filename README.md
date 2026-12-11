@@ -109,7 +109,7 @@ If you find EmbodiChain helpful for your research, please consider citing our wo
 ```bibtex
 @misc{EmbodiChain,
   author = {EmbodiChain Developers},
-  title = {EmbodiChain: Generative Simulation and Model Learning for Physical AI},
+  title = {EmbodiChain: An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence},
   month = {November},
   year = {2025},
   url = {https://github.com/DexForce/EmbodiChain}
