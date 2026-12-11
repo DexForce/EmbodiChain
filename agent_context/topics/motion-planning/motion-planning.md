@@ -148,35 +148,64 @@ For stale obstacles inspect identity/capabilities; for duration or acceleration
 changes inspect normalization and the destination clock before tuning limits.
 Tests target production owners rather than importing tutorial implementations.
 
-For parallel-jaw grasp validation, `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
-owns the gripper, dynamic object and support in replicated physics arenas. Supply one
-object-from-TCP pose per arena to `validate()`. The validator closes the hand, lifts,
-optionally translates 3 cm out and back along world X and Y, and measures retention
-during a three-second hold. `drop_objects()` and `restore_placement()` support replay
-from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
-drives, contact settings, physics backend and resolved open/grasp commands. Rows
-with different commands use their own labels. Planning first filters the final TCP
-+Z axes against the live approach direction, then checks the calibrated closing
-axes. The default final-TCP cone has a 20° half-angle. Eligible labels are ranked
-by contact-frame geometric cost before waypoint IK.
+## Physical grasp validation
 
-For offline labels, `embodichain affordance label-grasps` samples settled placements and
-world-space approaches, then saves validated object-relative TCP poses under
-`grasp_pose`. Use `--save-evidence` for opening widths, placements and trial measurements.
+`embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
+one object-from-TCP pose per replicated arena. The hand closes, lifts, optionally
+moves 3 cm out and back along world +X and then +Y, and by default holds for three seconds.
+`drop_objects()` and `restore_placement()` support replay from measured resting
+poses, including a different pose in each arena.
+
+For offline labels, `embodichain affordance label-grasps` samples settled placements
+and world-space approaches, then saves validated object-relative TCP poses under
+`grasp_pose`. Sampling parameters live in `embodichain/lab/sim/affordance/grasp/config.py`.
+Use `--save-evidence` for opening widths, placements and trial measurements.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
-representative. Both deployment labeling commands discover the mounted hands
-and targets from the Task Program's sampled-grasp calls. Resolved hand
-commands and final TCP adjustments enter the physical cache key.
-`affordance label-grasps --gym-config` writes one object-relative pose file
-per key to `--output-dir` and reuses existing keyed pose files. Adding
-`--record-video` passes the resolved mesh,
-mounted hand settings and completed label paths from NoRender to a fresh
-FastRT process, which saves one 8 × 8 MP4 per hand, target and key under
-`<output-dir>/videos/`. It filters by the calls' approach directions in the
-actual replay placement before selecting the batch. `run-task --grasp-labels`
-finds the matching key in the supplied directories or files.
-`affordance precompute-grasp-cache` prepares full
-evidence in the default cache. Planning reports missing keys before starting
-a grasp trajectory.
+representative.
+
+Both deployment labeling commands discover mounted hands and targets from the
+Task Program's sampled-grasp calls. The physical cache key includes hand drives,
+contact settings, the physics backend, resolved open/grasp commands and final
+TCP adjustments. `affordance label-grasps --gym-config` writes one object-relative
+pose file per key to `--output-dir` and reuses existing matching files.
+With `--record-video`, the NoRender labeling process passes the resolved mesh,
+mounted hand settings and label paths to a fresh FastRT process. The recorder
+filters poses by the calls' approach directions in the replay placement, then
+writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
+
+`run-task --grasp-labels` finds the matching key in the supplied directories
+or files. `affordance precompute-grasp-cache` prepares full evidence in the
+default cache. Planning reports missing keys before starting a grasp trajectory.
+[Atomic grasp selection](../atomic-actions/affordance-sampling.md) filters the
+final TCP +Z against the live approach direction (default half-angle 20°), then
+checks the calibrated closing axis. It ranks eligible physical labels by
+contact-frame geometric cost before waypoint IK.
+
+The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
+freezes ranked object-local TCPs and records one physical trial per candidate.
+Both `run` and `validate` use Newton with DexUni by default. The benchmark
+imports each target as one dynamic rigid body. DexUni uses `coupling="auto"`
+so compatible scenes run on `pure_mujoco`. Each case records the backend
+selected for generation and validation. DexUni builds target mesh collisions
+with VisACD from the whole object's visual geometry, with up to 16 hulls
+per object. Select PhysX with `--physics default` to use
+the asset's collision geometry.
+Its suite configures the hand, drives, open/closed commands, pre-lift wait,
+disturbance, object placements and attempt budgets. Generation and execution
+share the hand URDF, variant, frames and open command. External candidates
+go directly to physical validation. The leaderboard ranks by Precision@10.
+Category stage rates use measured cases for sampling, pre-budget poses for
+collision checks and observed trials for each physical stage. The final
+pre-lift frame supplies bilateral close contact independently of the lift result.
+The benchmark uses shorter disturbance and hold windows than offline labeling.
+Headless benchmark suites schedule up to six independent cases by default
+in spawned processes on the same GPU. `--workers` controls that limit.
+`--candidate-limit` bounds the ranks per case and
+`--num-envs` bounds simultaneously active arenas per case (both default to
+256). PhysX suite workers can set `--physx-found-lost-pairs-capacity` before
+creating each World. The two limits and explicit buffer capacity identify
+checkpoints. Worker count can change when resuming the same checkpoints.
+`run --dextrove-root DIR` discovers the downloaded subset's exclusive
+categories and records single-rigid eligibility for the chosen backend.

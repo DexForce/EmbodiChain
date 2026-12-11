@@ -73,6 +73,16 @@ class _GraspGeometry:
     directions: tuple[torch.Tensor, ...]
 
 
+@dataclass(slots=True)
+class _CandidateCounts:
+    """Counts for one checked object pose, collected before ranking truncation."""
+
+    sampled_poses: int = 0
+    collision_tested: int = 0
+    collision_passed: int = 0
+    eligible_poses: int = 0
+
+
 class _AntipodalMeshBackend:
     """Implement antipodal generation for one mesh.
 
@@ -567,6 +577,7 @@ class _AntipodalMeshBackend:
         visualize_collision: bool = False,
         *,
         axis_region_selector: GraspRegionSelector | None = None,
+        counts: _CandidateCounts | None = None,
     ):
         """Filter valid grasps, optionally to one projected half of the object.
 
@@ -581,6 +592,7 @@ class _AntipodalMeshBackend:
             axis_region_selector: Optional selection from collision-qualified
                 fallback geometry before ranking. Existing viable regions and
                 unpartitioned calls retain their original behavior.
+            counts: Optional counters owned by this invocation.
 
         Returns:
             Success, grasp poses, opening lengths, and grasp costs.
@@ -675,6 +687,7 @@ class _AntipodalMeshBackend:
                     is_positive_part,
                     visualize_collision,
                     axis_region_selector,
+                    counts,
                 )
         return self._filter_valid_grasp_poses(
             origin_points_=origin_points_masked,
@@ -683,6 +696,7 @@ class _AntipodalMeshBackend:
             approach_direction=approach_direction,
             mesh_center=mesh_part_center,
             visualize_collision=visualize_collision,
+            counts=counts,
         )
 
     def get_dual_arm_valid_grasp_poses(
@@ -783,6 +797,7 @@ class _AntipodalMeshBackend:
         mesh_center: torch.Tensor,
         object_pose: torch.Tensor,
         visualize_collision: bool = False,
+        counts: _CandidateCounts | None = None,
     ):
         geometry = self._qualified_geometry(
             origin_points_,
@@ -790,10 +805,11 @@ class _AntipodalMeshBackend:
             approach_direction,
             object_pose,
             visualize_collision=visualize_collision,
+            counts=counts,
         )
         if not len(geometry.poses):
             return self._empty_grasp_result()
-        return self._rank_geometry(geometry, approach_direction, mesh_center)
+        return self._rank_geometry(geometry, approach_direction, mesh_center, counts)
 
     def _empty_grasp_result(self):
         return (
@@ -814,6 +830,7 @@ class _AntipodalMeshBackend:
         directions: tuple[torch.Tensor, ...] = (),
         visualize_collision: bool = False,
         materialize: bool = True,
+        counts: _CandidateCounts | None = None,
     ) -> _GraspGeometry:
         """Reuse original direction draws, optionally skipping pose materialization."""
         if pair_ids is None:
@@ -865,6 +882,8 @@ class _AntipodalMeshBackend:
             )
             valid_grasp_poses_list.append(valid_grasp_poses)
         valid_grasp_poses = torch.vstack(valid_grasp_poses_list)
+        if counts is not None:
+            counts.sampled_poses += len(valid_grasp_poses)
         valid_centers = valid_centers.repeat(len(directions), 1)
         valid_open_lengths = valid_open_lengths.repeat(len(directions))
         valid_pair_ids = pair_ids[valid_mask].repeat(len(directions))
@@ -893,6 +912,8 @@ class _AntipodalMeshBackend:
         valid_pair_ids = valid_pair_ids[nms_indices]
 
         if self._collision_checker is not None:
+            if counts is not None:
+                counts.collision_tested += len(valid_grasp_poses)
             is_colliding, max_penetration = self._collision_checker.query(
                 object_pose,
                 valid_grasp_poses,
@@ -906,6 +927,8 @@ class _AntipodalMeshBackend:
                 )
                 return empty()
             valid_grasp_poses = valid_grasp_poses[~is_colliding]
+            if counts is not None:
+                counts.collision_passed += len(valid_grasp_poses)
             valid_open_lengths = valid_open_lengths[~is_colliding]
             valid_centers = valid_centers[~is_colliding]
             valid_pair_ids = valid_pair_ids[~is_colliding]
@@ -944,7 +967,7 @@ class _AntipodalMeshBackend:
             directions,
         )
 
-    def _rank_geometry(self, geometry, approach_direction, mesh_center):
+    def _rank_geometry(self, geometry, approach_direction, mesh_center, counts=None):
         valid_grasp_poses, valid_open_lengths, valid_centers = (
             geometry.poses,
             geometry.widths,
@@ -959,6 +982,8 @@ class _AntipodalMeshBackend:
         )
 
         n_valid = valid_grasp_poses.shape[0]
+        if counts is not None:
+            counts.eligible_poses = n_valid
         if n_valid == 0:
             # no valid grasp pose
             return False, valid_grasp_poses, valid_open_lengths, total_cost
@@ -993,6 +1018,7 @@ class _AntipodalMeshBackend:
         positive: bool,
         visualize_collision: bool,
         selector: GraspRegionSelector,
+        counts: _CandidateCounts | None = None,
     ) -> tuple[bool, torch.Tensor, torch.Tensor | float, torch.Tensor]:
         """Offer only qualified geometry to a call-owned region selector."""
         pair_ids = torch.arange(len(origins), device=origins.device)
@@ -1003,9 +1029,10 @@ class _AntipodalMeshBackend:
             object_pose,
             pair_ids=pair_ids[original_mask],
             visualize_collision=visualize_collision,
+            counts=counts,
         )
         if len(original.poses):
-            return self._rank_geometry(original, approach, original_center)
+            return self._rank_geometry(original, approach, original_center, counts)
         support = self._qualified_geometry(
             origins,
             hits,
@@ -1014,6 +1041,7 @@ class _AntipodalMeshBackend:
             pair_ids=pair_ids,
             directions=original.directions,
             visualize_collision=visualize_collision,
+            counts=counts,
         )
         if not len(support.poses):
             return self._empty_grasp_result()
@@ -1050,7 +1078,7 @@ class _AntipodalMeshBackend:
             support.pair_ids[selected],
             support.directions,
         )
-        result = self._rank_geometry(geometry, approach, center)
+        result = self._rank_geometry(geometry, approach, center, counts)
         return result if torch.isfinite(result[3]).any() else self._empty_grasp_result()
 
     def get_grasp_poses(

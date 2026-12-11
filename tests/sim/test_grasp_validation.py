@@ -113,7 +113,9 @@ def test_disturbance_precedes_hold_and_loss_is_final():
     assert lost["disturbance"]["drop_s"] == pytest.approx(0.95)
     assert lost["hold"] is None and not any(lost["retention"].values())
     assert _result(row, True, True)["status"] == "missing"
-    assert _result(row[:-1], True, False)["status"] == "missing"
+    partial = _result(row[:-1], True, False)
+    assert partial["status"] == "missing"
+    assert partial["disturbance"]["drop_s"] == pytest.approx(0.95)
 
     # Loss after the completed return belongs to the following hold window.
     row = _trace()
@@ -226,6 +228,8 @@ def trial_validator() -> GraspValidator:
     validator = GraspValidator.__new__(GraspValidator)
     validator._show_trials = False
     validator.enable_disturbance = True
+    validator.disturbance_leg_steps = 30
+    validator.hold_steps = 300
     validator.close_wait_steps = 20
     validator.initial = validator.root_tcp = validator.root_contact = torch.eye(4)
     validator.axes = [0, 1, 2]
@@ -274,10 +278,15 @@ def test_fixed_mount_offset_places_calibrated_root_at_pregrasp(
     torch.testing.assert_close(mount_pose[0] @ mount_from_root, expected)
 
 
-@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize(
+    ("enabled", "leg_steps", "hold_steps"),
+    [(True, 30, 300), (False, 30, 300), (True, 20, 40), (False, 20, 40)],
+)
 def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     trial_validator: GraspValidator,
     enabled: bool,
+    leg_steps: int,
+    hold_steps: int,
 ) -> None:
     validator = trial_validator
     commands = []
@@ -286,6 +295,8 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
 
     validator.enable_disturbance = enabled
+    validator.disturbance_leg_steps = leg_steps
+    validator.hold_steps = hold_steps
     # The hand is rotated 90° around world Z. Its local stage axes differ from
     # the world X and Y translation directions requested by the protocol.
     pose = np.eye(4)
@@ -303,22 +314,70 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
     assert commands[160 - 1].tolist() == pytest.approx([0, 0, 0.13, 1])
     world_xy = torch.stack(commands).numpy()[:, :2] @ pose[:2, :2].T
-    # Lift ends at step 200; each leg takes 30 steps, followed by the 3 s hold.
+    # Lift ends at step 200, before either world-axis round trip.
     if enabled:
         np.testing.assert_allclose(
-            world_xy[[199, 229, 259, 289, 319]],
+            world_xy[199 + leg_steps * np.arange(5)],
             [[0, 0], [0.03, 0], [0, 0], [0, 0.03], [0, 0]],
             atol=1e-7,
         )
-        assert len(commands) == 620
-        assert trial["disturbance"]["duration_s"] == pytest.approx(1.2)
+        assert len(commands) == 200 + 4 * leg_steps + hold_steps
+        assert trial["disturbance"]["duration_s"] == pytest.approx(4 * leg_steps * 0.01)
     else:
         np.testing.assert_allclose(world_xy, 0)
-        assert len(commands) == 500 and trial["disturbance"] is None
+        assert len(commands) == 200 + hold_steps and trial["disturbance"] is None
         assert trial["peak_acceleration_m_s2"] is None
-    np.testing.assert_allclose(world_xy[-300:], 0)
-    assert trial["hold"]["duration_s"] == pytest.approx(3.0)
+    np.testing.assert_allclose(world_xy[-hold_steps:], 0)
+    assert trial["hold"]["duration_s"] == pytest.approx(hold_steps * 0.01)
+    if hold_steps == 40:
+        assert trial["retention"] == {
+            "0.4": True,
+            "0.5": None,
+            "1.0": None,
+            "3.0": None,
+        }
     validator.sim.open_viewer.assert_not_called()
+
+
+@pytest.mark.parametrize("missing_stage", [None, "close", "lift", "shake_end", "hold"])
+def test_contact_at_close_is_independent_of_lift_and_later_evidence(
+    trial_validator: GraspValidator, missing_stage: str | None
+) -> None:
+    validator = trial_validator
+    # The fixture has a 20-step dwell after the 60 approach and 40 closing steps.
+    close_step = 120
+    lift_end = close_step + 80
+    shake_end = lift_end + 120
+    missing_step = {
+        "close": close_step,
+        "lift": lift_end,
+        "shake_end": shake_end,
+        "hold": shake_end + 1,
+    }
+
+    def contacts() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        step = validator.sim.update.call_count
+        on_table = step == close_step
+        return (
+            torch.tensor([[not on_table, True]]),
+            torch.tensor([on_table]),
+            torch.tensor([step == missing_step.get(missing_stage)]),
+        )
+
+    validator._contacts = contacts
+    (trial,) = validator.validate(np.eye(4)[None])
+    assert trial["close_left_contact"] is (None if missing_stage == "close" else False)
+    assert trial["close_right_contact"] is (None if missing_stage == "close" else True)
+    assert trial["lift_success"] is (None if missing_stage == "lift" else True)
+    if missing_stage in ("lift", "shake_end", "hold"):
+        assert trial["status"] == "missing"
+        assert trial.get("hold") is None
+    else:
+        assert trial["status"] == "ok" and trial["success"]
+    if missing_stage in ("lift", "shake_end"):
+        assert trial.get("disturbance") is None
+    else:
+        assert trial["disturbance"]["success"] and trial["disturbance"]["censored"]
 
 
 def test_window_opens_at_first_pregrasp_and_is_reused(
@@ -532,6 +591,7 @@ def _check_native_trials(physics: str) -> None:
         torch.testing.assert_close(validator.initial, placements)
         first, second, centered = validator.validate(poses)
         assert first["failure_stage"] == second["failure_stage"] == "lift"
+        assert first["lift_success"] is second["lift_success"] is False
         assert not first["success"] and not second["success"]
         assert centered["disturbance"]["entered"]
         assert centered["disturbance"]["duration_s"] == pytest.approx(1.2)

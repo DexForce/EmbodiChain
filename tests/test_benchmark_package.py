@@ -103,6 +103,17 @@ def _install_benchmark(workspace: Path) -> Path:
             for value in metadata.get_all("Requires-Dist", [])
         )
         assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        for resource in (
+            "suite.yaml",
+            "visual_check.yaml",
+            "block.yaml",
+            "candidates.jsonl",
+            "cli.py",
+        ):
+            assert (
+                f"embodichain/extensions/benchmarks/grasp_pose_generator/{resource}"
+                in entries
+            )
         assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
         assert "embodichain/cli/benchmark.py" in entries
         assert (
