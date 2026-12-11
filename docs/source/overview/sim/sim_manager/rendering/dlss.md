@@ -23,10 +23,15 @@ The following fields are available under `RenderCfg.dlss`:
 | `render_width`, `render_height` | `0` | Optional internal dimensions for FastRT/OfflineRT windows. Zero derives the dimensions from the quality preset. |
 | `target_width`, `target_height` | `0` | Compatibility fields. Set the actual output size on the window or camera instead. |
 | `upsample_ratio` | `None` | Optional FastRT/OfflineRT ratio used to derive unset internal dimensions. |
+| `tiled_enabled` | `True` | Use one tiled atlas for compatible offscreen camera targets. |
+| `tiled_gutter_pixels` | `16` | Copied guard-band pixels per side when overscan is disabled. |
+| `tiled_overscan_pixels` | `None` | Use the SDK default. Set a positive value on supporting SDKs to render a private border per tile, or `0` to disable overscan. |
+| `frame_time_delta_ms` | `0.0` | DLSS frame interval in milliseconds. Use `0.0` to measure wall time. |
 | `exposure_compensation` | `1.0` | Positive exposure multiplier used by the RR bridge. |
-`DLSSCfg.tiled_enabled` controls whether compatible multi-camera targets use a
-single tiled atlas. Atlas gutter and dimension limits remain owned by DexSim
-and use its native defaults.
+
+Overscan replaces the copied gutter. DexSim crops the private border from
+public outputs and preserves camera intrinsics. A fixed `frame_time_delta_ms`
+describes render cadence. Physics and task control intervals are set separately.
 
 ## Quality and resolution
 
