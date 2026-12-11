@@ -490,6 +490,9 @@ def lower_authoring_plan(
     part_grasp: dict[str, tuple[str, ...]] = {}
     # Parts a joint call moved; the call also let go of them.
     moved_parts: set[str] = set()
+    # The state the slides of the plan move their parts to: the binder gives
+    # every slide call one pull or push direction.
+    slide_state: str | None = None
     # The turn the axis alignment of each object makes. A deployment
     # configures one alignment direction per object.
     aligned_turns: dict[str, Any] = {}
@@ -1430,6 +1433,12 @@ def lower_authoring_plan(
                         f"turning {raw_subject!r} {state!r} about a {mechanism!r} "
                         "has no joint call"
                     )
+                if mechanism == "slide" and slide_state not in (None, state):
+                    raise _Unsupported(
+                        f"sliding {raw_subject!r} {state} after a slide made a "
+                        f"part {slide_state} has no call: every slide of one plan "
+                        "shares one pull or push direction"
+                    )
                 hint = {"control": mechanism, "part": raw_subject, "owner": subject}
                 arm = resources(arms or list(part_grasp.get(raw_subject, ())))
                 if mechanism == "hinge":
@@ -1453,6 +1462,7 @@ def lower_authoring_plan(
                         intent={"state": state},
                         hint=hint,
                     )
+                    slide_state = state
                 if raw_subject in part_grasp and not released_later(index, raw_subject):
                     approximations.append(
                         f"the joint call lets go of {raw_subject!r} after moving it; "

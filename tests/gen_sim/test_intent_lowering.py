@@ -520,6 +520,55 @@ def test_operated_parts_lower_to_joint_calls_on_the_part() -> None:
     assert not lowered.unsupported
 
 
+def test_opening_then_closing_a_drawer_is_reported_unsupported() -> None:
+    """Open a drawer, put a toy in it, close it: the close has no call.
+
+    The binder gives every slide of a plan one pull or push direction, so the
+    plan stops at lowering rather than lowering both slides and failing to
+    bind them.
+    """
+
+    def slide(value: str) -> tuple:
+        return (
+            "articulate",
+            ["drawer"],
+            [],
+            [
+                {
+                    "kind": "articulated",
+                    "subjects": ["drawer"],
+                    "mechanism": "slide",
+                    "value": value,
+                }
+            ],
+        )
+
+    document, graph = _plan(
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "toy": ("object", None),
+        },
+        ["cabinet", "toy"],
+        [
+            ("grasp", ["drawer"], ["right"], [{"kind": "held", "arms": ["right"]}]),
+            slide("open"),
+            ("pick", ["toy"], ["left"], []),
+            ("place", ["toy"], ["left"], [_relation("toy", "inside", "drawer")]),
+            ("grasp", ["drawer"], ["right"], [{"kind": "held", "arms": ["right"]}]),
+            slide("closed"),
+        ],
+        articulated=("cabinet",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    assert lowered.report[1]["status"] != "unsupported"
+    (close,) = lowered.unsupported
+    assert close["step"] == lowered.report[-1]["step"]
+    assert "sliding 'drawer' closed after a slide made a part open" in close["missing"]
+
+
 def test_releasing_a_part_after_its_joint_call_is_absorbed() -> None:
     door = {"kind": "articulated", "subjects": ["door"], "mechanism": "hinge"}
     document, graph = _plan(
