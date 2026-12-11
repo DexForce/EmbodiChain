@@ -147,6 +147,6 @@ without physics steps. The visualization interfaces are supplied by #833.
 
 ODS owns production/storage/supply pacing; the model-based schedule owns learning
 order and update credit, and device replay owns measured episode sequences. The
-[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#replay-and-ods-ownership)
-defines padding, masks, controls and future source-adapter boundaries. Connecting
-ODS must preserve one collection trigger and keep autograd with learner callbacks.
+[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#transition-replay-and-training-schedule)
+defines replay padding, masks and controls. Connecting ODS must preserve one
+collection trigger and keep autograd with learner callbacks.

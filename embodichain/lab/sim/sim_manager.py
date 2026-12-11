@@ -54,7 +54,7 @@ from typing import (
     Sequence,
     Union,
 )
-from dataclasses import dataclass, asdict, field, MISSING
+from dataclasses import dataclass, asdict, field, MISSING, replace
 
 # Global cache directories
 SIM_CACHE_DIR = Path.home() / ".cache" / "embodichain_cache"
@@ -3038,6 +3038,7 @@ class SimulationManager:
         enabled: bool = True,
         newton: NewtonCollisionDesc | None = None,
         geometry: GeometryDesc | None = None,
+        omit_unused_visual: bool = False,
     ) -> None:
         """Configure ground collision before preparing scene physics.
 
@@ -3046,6 +3047,9 @@ class SimulationManager:
             newton: Optional DexSim NewtonCollisionDesc for the plane.
             geometry: Optional DexSim GeometryDesc replacing the global ground
                 geometry for both collision and rendering.
+            omit_unused_visual: Omit the ground render mesh when the World uses
+                NoRender and the caller declared no native render consumers.
+                The collision geometry remains available to physics queries.
 
         Raises:
             RuntimeError: The scene physics has already been prepared.
@@ -3081,9 +3085,18 @@ class SimulationManager:
         # Default materializes the ground during declaration. Redeclaring also
         # updates its native collision and render geometry before prepare().
         self._spawn_scene.remove("default_plane")
-        self._spawn_scene.declare(
-            "rigid_object", "default_plane", self._spawn_default_plane_descriptor
-        )
+        descriptor = self._spawn_default_plane_descriptor
+        if (
+            omit_unused_visual
+            and not self.has_native_renderer
+            and self._requires_native_renderer is False
+        ):
+            descriptor = replace(
+                descriptor,
+                renders=[],
+                collisions=[replace(collision, render_source_index=None)],
+            )
+        self._spawn_scene.declare("rigid_object", "default_plane", descriptor)
         handles = self._spawn_scene.handles("default_plane")
         if handles:
             self._bind_default_plane(handles[0])
