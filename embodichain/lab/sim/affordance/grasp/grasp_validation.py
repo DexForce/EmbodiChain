@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -55,6 +56,9 @@ from embodichain.lab.sim.utility.gripper_binding import (
     _fixed_transform,
     _native_joint_drives,
 )
+
+if TYPE_CHECKING:
+    from dexsim.spawn import ObjectDesc
 
 __all__ = ["GraspValidator"]
 
@@ -329,6 +333,8 @@ class GraspValidator:
             optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
         physics_config: Optional native substeps and Newton solver settings for the trials.
+        prepare_target_collision: Optional callback to configure the resolved target's
+            collision geometry once before the scene creates its replicated arenas.
     """
 
     _root_from_mount: torch.Tensor | None = None
@@ -356,6 +362,9 @@ class GraspValidator:
         hold_steps: int = _HOLD_STEPS,
         settle_on_init: bool = True,
         physics_config: dict[str, object] | None = None,
+        prepare_target_collision: (
+            Callable[[ObjectDesc, RigidObjectCfg], None] | None
+        ) = None,
     ) -> None:
         if type(disturbance_leg_steps) is not int or disturbance_leg_steps < 1:
             raise ValueError("disturbance_leg_steps must be a positive integer")
@@ -430,6 +439,11 @@ class GraspValidator:
             object_cfg = object_cfg.copy()
             object_cfg.uid = "target"
             self.obj = self.sim.add_rigid_object(object_cfg)
+            if prepare_target_collision is not None:
+                descriptor = self.sim._spawn_scene.rigid_geometry_descriptor(
+                    object_cfg.uid
+                )
+                prepare_target_collision(descriptor, self.obj.cfg)
             self.sensor = self.sim.add_sensor(
                 ContactSensorCfg(
                     uid="contacts",

@@ -22,6 +22,7 @@ from pathlib import Path
 
 __all__ = ["suite_objects"]
 
+_DEFAULT_PHYSICS = "newton"
 _USD_SUFFIXES = {".usd", ".usda", ".usdc"}
 
 
@@ -75,7 +76,7 @@ def suite_objects(
     suite: dict,
     suite_dir: Path,
     *,
-    physics: str = "default",
+    physics: str = _DEFAULT_PHYSICS,
     representatives: dict[str, str] | None = None,
 ) -> list[dict]:
     """Resolve explicit objects and unpacked dataset categories for one suite.

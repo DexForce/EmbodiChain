@@ -49,7 +49,8 @@ from embodichain.robot_registry import (
 )
 
 from .metrics import summarize
-from ._objects import _suite_asset_root, suite_objects
+from ._dexuni_collision import MAX_HULLS
+from ._objects import _DEFAULT_PHYSICS, _suite_asset_root, suite_objects
 from ._reporting import (
     _PROTOCOL_VERSION,
     _export_trials,
@@ -90,6 +91,11 @@ def _physics_protocol(physics: str, pair_capacity: int | None = None) -> dict:
         return dict(
             physics="newton",
             solver="dexuni",
+            target_mesh_collision=dict(
+                source="semantic_shape_or_visual_mesh",
+                algorithm="visacd",
+                max_hulls=MAX_HULLS,
+            ),
             coupling="two_way",
             contact_evidence="positive_impulse_or_nonpositive_signed_distance",
         )
@@ -505,9 +511,13 @@ def _make_validator(
     pair_capacity: int | None,
     settle_on_init: bool = True,
 ) -> GraspValidator:
-    """Apply a suite worker's optional PhysX budget before constructing its World."""
+    """Apply the benchmark collision policy for the selected backend."""
     from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 
+    if options.get("physics") == "newton":
+        from ._dexuni_collision import prepare_dexuni_collision
+
+        options = dict(options, prepare_target_collision=prepare_dexuni_collision)
     if pair_capacity is not None:
         import dexsim
         from embodichain.lab.sim.cfg.physics import GPUMemoryCfg
@@ -828,14 +838,14 @@ def main(argv: list[str] | None = None) -> None:
         "--physx-found-lost-pairs-capacity",
         type=int,
         metavar="N",
-        help="Set the GPU broad-phase found/lost pair capacity per PhysX scene in suite workers.",
+        help="Set the GPU broad-phase found/lost pair capacity per scene with --physics default (PhysX).",
     )
     for p in (run, validate):
         p.add_argument(
             "--physics",
             choices=("default", "newton"),
-            default="default",
-            help="Select Default physics or Newton with the DexUni solver.",
+            default=_DEFAULT_PHYSICS,
+            help="Use Newton with the DexUni solver by default. Pass --physics default to use PhysX.",
         )
         p.add_argument(
             "--num-envs",

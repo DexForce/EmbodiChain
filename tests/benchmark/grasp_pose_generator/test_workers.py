@@ -158,7 +158,11 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
         return cli._run_case(spec, "external", [], tmp_path, tmp_path, args)
 
     current = run()
-    assert current["finished"] and current["trial_id_prefix"] != name
+    assert current["finished"]
+    # The v10 PhysX checkpoint must remain reusable.
+    assert current["trial_id_prefix"] == (
+        "278a1ae8ebb06223b34dadc12802fad59458d4d61d9df4ff38059160da30734f"
+    )
     assert current["protocol"]["leg_s"] == 0.2
     assert current["protocol"]["hold_s"] == 0.4
     assert run() == current
@@ -175,14 +179,28 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     assert wider["trial_id_prefix"] != current["trial_id_prefix"]
     assert wider["protocol"]["candidate_limit"] == 512
 
+    # v10 DexUni used authored collision shapes for the same input and limits.
+    authored = "183b8c57cc9b494fb1d669b775a21ccc943c211ef02911d8d081ab009c6dc91f"
+    (tmp_path / (authored + ".json")).write_text(json.dumps(dict(finished=True)))
+    args.physics = "newton"
+    args.candidate_limit = 256
+    rebuilt = run()
+    assert rebuilt["trial_id_prefix"] != authored
+    assert rebuilt["protocol"]["target_mesh_collision"] == {
+        "source": "semantic_shape_or_visual_mesh",
+        "algorithm": "visacd",
+        "max_hulls": 32,
+    }
+    assert run() == rebuilt
+
 
 @pytest.mark.parametrize(
     "options",
     [
         ["--candidate-limit", "0"],
-        ["--physx-found-lost-pairs-capacity", "0"],
-        ["--physx-found-lost-pairs-capacity", str(2**32)],
-        ["--physx-found-lost-pairs-capacity", "262144", "--physics", "newton"],
+        ["--physx-found-lost-pairs-capacity", "0", "--physics", "default"],
+        ["--physx-found-lost-pairs-capacity", str(2**32), "--physics", "default"],
+        ["--physx-found-lost-pairs-capacity", "262144"],
     ],
 )
 def test_cli_rejects_invalid_limits(

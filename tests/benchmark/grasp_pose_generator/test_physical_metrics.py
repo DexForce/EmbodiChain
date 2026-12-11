@@ -397,6 +397,8 @@ def test_inline_suite_reports_gripper_category_and_instance(
             str(config),
             "--close-wait-steps",
             "260",
+            "--physics",
+            "default",
             "--physx-found-lost-pairs-capacity",
             "262144",
             "--output",
@@ -701,11 +703,12 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     from pxr import Usd, UsdGeom, UsdPhysics
 
     downloaded = tmp_path / "subset"
-    book, apple, kit = [str(UUID(int=i)) for i in (1, 2, 3)]
+    book, apple, kit, proxy = [str(UUID(int=i)) for i in (1, 2, 3, 4)]
     for uid, category, body_count in (
         (book, "book", 1),
         (apple, "fruit", 1),
         (kit, "kit", 2),
+        (proxy, "proxy", 1),
     ):
         package = downloaded / "objects" / uid
         package.mkdir(parents=True)
@@ -715,7 +718,10 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
             cube = UsdGeom.Cube.Define(stage, f"/Prop/Part{i}")
             cube.CreateSizeAttr(0.04)
             UsdPhysics.RigidBodyAPI.Apply(cube.GetPrim())
-            UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+            if uid != apple:
+                UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+            if uid == proxy:
+                cube.CreateVisibilityAttr("invisible")
         stage.GetRootLayer().Save()
         link = downloaded / "categories" / category / uid
         link.parent.mkdir(parents=True)
@@ -739,13 +745,15 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     output = tmp_path / "results"
     assert not (output / "report.json").exists()
     inventory = json.loads((output / "dextrove_inventory.json").read_text())
-    counts = dict(discovered=3, eligible=2, excluded=1, grippers=7, planned_cases=14)
+    assert inventory["physics"] == "newton"
+    counts = dict(discovered=4, eligible=2, excluded=2, grippers=7, planned_cases=14)
     assert {k: inventory[k] for k in counts} == counts
     entries = {o["id"]: (o["category"], o["status"]) for o in inventory["objects"]}
     assert entries == {
         book: ("book", "ready"),
         apple: ("fruit", "ready"),
         kit: ("kit", "excluded"),
+        proxy: ("proxy", "excluded"),
     }
     rejected = next(o for o in inventory["objects"] if o["id"] == kit)
     assert "found 2" in rejected["reason"]
@@ -858,7 +866,7 @@ def test_dataset_categories_expand_extracted_usd_packages(tmp_path: Path) -> Non
             for category, mass in (("book", 0.12), ("cup", 0.08))
         ],
     }
-    objects = cli.suite_objects(suite, tmp_path, physics="newton")
+    objects = cli.suite_objects(suite, tmp_path)
     assert (
         cli.suite_objects(
             suite | {"dataset_root": str(root)},
@@ -1085,8 +1093,12 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
 
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
-@pytest.mark.parametrize("physics", ["default", "newton"])
-def test_gpu_cli_isolates_missed_and_held_grasps(tmp_path: Path, physics: str) -> None:
+@pytest.mark.parametrize(
+    ("physics_args", "physics"), [([], "newton"), (["--physics", "default"], "default")]
+)
+def test_gpu_cli_isolates_missed_and_held_grasps(
+    tmp_path: Path, physics_args: list[str], physics: str
+) -> None:
     """Two misses and a centred grasp share a native three-arena batch."""
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
     subprocess.run(
@@ -1097,8 +1109,7 @@ def test_gpu_cli_isolates_missed_and_held_grasps(tmp_path: Path, physics: str) -
             "benchmark",
             "grasp-pose-generator",
             "validate",
-            "--physics",
-            physics,
+            *physics_args,
             "--case",
             str(fixtures / "block.yaml"),
             "--poses",
@@ -1182,6 +1193,8 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     outcome = _result(_trace(121), True, False, disturbance_leg_steps=20, hold_steps=40)
 
     def validator(*, num_envs, **kwargs):
+        assert kwargs["physics"] == "newton"
+        assert callable(kwargs["prepare_target_collision"])
         arena_counts.append(num_envs)
 
         def validate(batch):
@@ -1208,6 +1221,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     assert [rank for batch in batches for rank in batch] == list(range(1, selected + 1))
     report = json.loads((out / "report.json").read_text())
     assert report["complete"]
+    assert report["protocol"]["solver"] == "dexuni"
     assert report["protocol"]["candidate_limit"] == (512 if limits else 256)
     assert report["protocol"]["arena_limit"] == 256
     inventory = {case["object"]: case for case in report["case_inventory"]}
@@ -1262,6 +1276,8 @@ def test_physx_suite_executes_first_256_ranked_poses_in_one_batch(
             "benchmark",
             "grasp-pose-generator",
             "run",
+            "--physics",
+            "default",
             "--suite",
             str(suite),
             "--headless",

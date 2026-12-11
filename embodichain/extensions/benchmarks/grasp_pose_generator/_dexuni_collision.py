@@ -1,0 +1,205 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Cook the grasp benchmark's DexUni target as one VisACD decomposition."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+import hashlib
+from importlib.metadata import version
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from dexsim.spawn import ObjectDesc
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+__all__ = ["MAX_HULLS", "dexuni_collision_mesh", "prepare_dexuni_collision"]
+
+MAX_HULLS = 32
+
+
+def dexuni_collision_mesh(
+    descriptor: ObjectDesc, cfg: RigidObjectCfg
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Read the complete object-local surface before scaling or convex cooking.
+
+    USD render descriptors already select the active variants and rigid owner.
+    Procedural analytic shapes retain their native collision representation.
+    """
+    from dexsim.spawn import GeometryType
+    from dexsim.spawn.adapters.common import generated_mesh
+    from embodichain.lab.sim.shapes import CompoundShapeCfg, MeshCfg
+    from embodichain.lab.sim.spawn._visuals import _semantic_mesh_arrays
+
+    if not cfg.attrs.enable_collision:
+        raise ValueError("DexUni grasp target collisions are explicitly disabled.")
+    if cfg.source is None and descriptor.usd is None:
+        if not isinstance(cfg.shape, (MeshCfg, CompoundShapeCfg)):
+            return None
+        surface = cfg.semantic_shape or cfg.shape
+    else:
+        surface = cfg.semantic_shape
+
+    if surface is not None:
+        vertices, faces = _semantic_mesh_arrays(surface)
+    else:
+        vertices_by_part, faces_by_part = [], []
+        vertex_offset = 0
+        for render in descriptor.renders:
+            if render.geometry_type == GeometryType.GAUSSIAN_SPLAT:
+                continue
+            if render.file_path and render.vertices is None:
+                import trimesh
+                from embodichain.lab.sim.cfg.visuals import _resolve_visual_path
+
+                mesh = trimesh.load(
+                    _resolve_visual_path(render.file_path), force="mesh", process=False
+                )
+                transform = render.local_transform
+                points = mesh.vertices @ transform[:3, :3].T + transform[:3, 3]
+                triangles = np.asarray(mesh.faces)
+            else:
+                points, triangles, _, _ = generated_mesh(render)
+            vertices_by_part.append(points)
+            faces_by_part.append(triangles + vertex_offset)
+            vertex_offset += len(points)
+        if not vertices_by_part:
+            raise ValueError("DexUni VisACD requires a visual or semantic target mesh.")
+        vertices = np.concatenate(vertices_by_part)
+        faces = np.concatenate(faces_by_part)
+
+    vertices = np.ascontiguousarray(vertices, dtype=np.float32)
+    faces = np.ascontiguousarray(faces, dtype=np.int32)
+    if (
+        vertices.ndim != 2
+        or vertices.shape[1] != 3
+        or not len(vertices)
+        or not np.isfinite(vertices).all()
+        or faces.ndim != 2
+        or faces.shape[1] != 3
+        or not len(faces)
+        or faces.min() < 0
+        or faces.max() >= len(vertices)
+    ):
+        raise ValueError(
+            "DexUni VisACD requires a finite, nonempty target triangle mesh."
+        )
+    return vertices, faces
+
+
+def _read_hulls(path: Path) -> list[tuple[np.ndarray, np.ndarray]]:
+    from dexsim.kit.meshproc.convex_cache import load_obj_as_convex_parts
+
+    parts = load_obj_as_convex_parts(str(path))
+    if not 1 <= len(parts) <= MAX_HULLS:
+        raise ValueError(f"VisACD produced {len(parts)} hulls, expected 1–{MAX_HULLS}.")
+    return parts
+
+
+def _visacd_parts(
+    vertices: np.ndarray, faces: np.ndarray
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    from dexsim.kit.meshproc.convex_cache import convex_decomposition_to_obj
+    from filelock import FileLock
+
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = cache / "embodichain" / "grasp_pose_generator" / "visacd"
+    cache.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(
+        f"{version('dexsim-engine')}:{MAX_HULLS}:{vertices.shape}:{faces.shape}".encode()
+    )
+    digest.update(vertices)
+    digest.update(faces)
+    path = cache / (digest.hexdigest() + ".obj")
+    # The SDK writes its OBJ directly. Serialize this mesh across workers and
+    # publish a complete, validated file so a killed worker can be retried.
+    with FileLock(path.with_suffix(".lock")):
+        if path.is_file():
+            return _read_hulls(path)
+        with TemporaryDirectory(dir=cache) as staging:
+            cooked = convex_decomposition_to_obj(
+                vertices,
+                faces,
+                algorithm="visacd",
+                max_convex_hulls=MAX_HULLS,
+                cache_dir=staging,
+            )
+            parts = _read_hulls(Path(cooked))
+            os.replace(cooked, path)
+        return parts
+
+
+def prepare_dexuni_collision(descriptor: ObjectDesc, cfg: RigidObjectCfg) -> None:
+    """Replace the target colliders with at most 32 hulls of its source surface."""
+    from dexsim.spawn import CollisionDesc
+    from embodichain.lab.sim.spawn.descriptors import (
+        _apply_newton_gap_default,
+        _compile_newton_collision,
+        _resolve_rigid_physics,
+    )
+
+    mesh = dexuni_collision_mesh(descriptor, cfg)
+    if mesh is None:
+        return
+    vertices, faces = mesh
+    # The Newton spawner applies body_scale to all shapes at materialization.
+    # Cook in metres, then express the resulting hulls in unscaled body space.
+    scale = np.asarray(descriptor.body_scale, dtype=np.float32)
+    if scale.shape != (3,) or not np.isfinite(scale).all() or np.any(scale <= 0):
+        raise ValueError("DexUni VisACD requires a finite positive target body_scale.")
+    parts = _visacd_parts(vertices * scale, faces)
+
+    source = next(
+        (c for c in descriptor.collisions if c.enable_collision is not False), None
+    )
+    if source is None:
+        physics = _resolve_rigid_physics(cfg.attrs, newton_solver_type="dexuni")
+        material = _compile_newton_collision(physics, newton_solver_type="dexuni")
+    else:
+        material = source.newton
+    if material is not None:
+        material = replace(
+            material,
+            force_sdf=False,
+            is_hydroelastic=False,
+            convert_to_heightfield=False,
+            heightfield_resolution=None,
+            sdf_narrow_band_range=None,
+            sdf_max_resolution=None,
+            sdf_target_voxel_size=None,
+            sdf_texture_format=None,
+            sdf_padding=None,
+            max_hull_vertices=None,
+            preserve_mesh_transform=False,
+            use_native_mesh_loader=False,
+        )
+    collisions = []
+    for index, (points, triangles) in enumerate(parts):
+        hull = CollisionDesc.mesh(
+            vertices=points / scale,
+            triangles=triangles,
+            segment_name=f"visacd_{index}",
+        )
+        hull.newton = material
+        collisions.append(hull)
+    _apply_newton_gap_default(collisions, "dexuni")
+    descriptor.collisions = collisions

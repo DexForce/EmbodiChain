@@ -71,9 +71,8 @@ def dextrove_objects(
     """Return executable suite objects and one import decision per downloaded UUID.
 
     The download's ``categories/`` view defines the population and the category
-    of each object. Only the backend variant and the ability to import one rigid
-    target with collision geometry are checked here. The physical trials measure
-    grasp success.
+    of each object. Preflight checks the backend variant and the geometry used
+    for a single rigid target. DexUni cooks the validated visual mesh in the worker.
 
     Args:
         download_root: Download destination or its ``categories/`` directory.
@@ -89,6 +88,7 @@ def dextrove_objects(
     """
     from embodichain.lab.sim.cfg import RigidObjectCfg
     from embodichain.lab.sim.spawn.usd import rigid_desc_from_usd
+    from ._dexuni_collision import dexuni_collision_mesh
 
     if physics not in {"default", "newton"}:
         raise ValueError(f"Unsupported DexTrove benchmark backend: {physics!r}")
@@ -108,11 +108,14 @@ def dextrove_objects(
         cfg = RigidObjectCfg.from_dict({**settings, "uid": "target"})
         try:
             desc, _ = rigid_desc_from_usd(cfg, newton_solver_type=solver)
+            if solver == "dexuni":
+                dexuni_collision_mesh(desc, cfg)
+            elif not any(
+                shape.enable_collision is not False for shape in desc.collisions
+            ):
+                raise ValueError("No enabled collision shapes")
         except (ValueError, NotImplementedError) as exc:
             row.update(status="excluded", reason=str(exc))
-            continue
-        if not any(shape.enable_collision is not False for shape in desc.collisions):
-            row.update(status="excluded", reason="No enabled collision shapes")
             continue
         row["status"] = "ready"
         objects.append({"id": uid, "category": category, "rigid": settings})

@@ -1,6 +1,8 @@
 # Physical grasp validation
 
-From the repository root, with the simulation dependencies and CUDA available:
+Both `run` and `validate` use Newton with the DexUni solver by default
+(`--physics newton`). Pass `--physics default` to select PhysX.
+Run the examples from the repository root with the simulation dependencies and CUDA available.
 
 ```bash
 d=embodichain/extensions/benchmarks/grasp_pose_generator
@@ -15,22 +17,24 @@ directory from the [subset downloader](../../../../scripts/tools/README.md).
 python -m embodichain benchmark grasp-pose-generator run \
   --dextrove-root outputs/dextrove_subset --headless --resume \
   --workers 4 --candidate-limit 256 --num-envs 256 \
-  --physx-found-lost-pairs-capacity 262144 \
-  --output outputs/benchmarks/grasp-dextrove-256
+  --output outputs/benchmarks/grasp-dextrove-dexuni-256
 ```
 
 The runner discovers every downloaded UUID in `categories/` and checks
-whether the selected backend can import it as one rigid object with collision
-geometry. It evaluates every eligible object in its source orientation with the
-bundled seven grippers. This example uses four workers and a smaller PhysX
-pair buffer to leave memory for larger objects. The headless default is six
-workers. Each object–gripper pair uses 10,000 antipodal samples,
+whether the selected backend can import it as one rigid object. DexUni
+preflight checks the visual geometry used for decomposition. PhysX checks
+the asset's enabled collision shapes. The runner evaluates every eligible
+object in its source orientation with the bundled seven grippers. This
+example uses four workers. The headless default
+is six. Each object–gripper pair uses 10,000 antipodal samples,
 80 disturbance steps and 40 hold steps under the bundled protocol. Matching
 v10 checkpoints resume in the same output directory. The output directory contains
 `dextrove_inventory.json` with the category and eligibility of every UUID,
 reasons for exclusions, and the planned case count. Success metrics cover
 eligible objects. Add `--preflight-only` to write the inventory without starting
-grasp trials.
+grasp trials. To resume a previous PhysX run in its original output directory,
+add `--physics default` and keep its original pair-buffer setting
+(for example, `--physx-found-lost-pairs-capacity 262144`).
 
 ### Run cases and candidate arenas in parallel
 
@@ -59,7 +63,7 @@ processes remaining ranks in subsequent batches. A case with zero candidates
 completes with zero physical attempts. Visual checks use one pose and one
 arena. `validate --poses FILE` processes every supplied rank.
 
-On the default PhysX backend, `run --physx-found-lost-pairs-capacity N`
+With `--physics default`, the PhysX option `--physx-found-lost-pairs-capacity N`
 reserves N broad-phase records per scene for pairs of shapes whose bounding
 boxes start or stop overlapping in a simulation step. The arenas in a scene
 share the buffer, and each concurrent worker allocates its own. The worker sets the
@@ -84,7 +88,7 @@ with a smaller pair buffer.
 
 ```bash
 python -m embodichain benchmark grasp-pose-generator run \
-  --suite "$d/suite.yaml" --headless --workers 1 \
+  --suite "$d/suite.yaml" --physics default --headless --workers 1 \
   --candidate-limit 512 --num-envs 512 --physx-found-lost-pairs-capacity 262144 \
   --resume --output outputs/benchmarks/grasp-desk-512-tuned
 ```
@@ -128,15 +132,25 @@ failure stage. Use `--headless` to run the same checks without a window.
 To watch a completed case again, omit `--resume` and use a fresh output
 directory. Use the default headless mode when comparing execution times.
 
-Both commands accept `--physics default` (the default GPU backend) and
-`--physics newton` (Newton with the DexUni solver). Each invocation evaluates
-one backend. Use distinct output directories to keep both aggregate reports.
+Each invocation evaluates one backend. Use distinct output directories to
+keep both aggregate reports.
 Checkpoint identities include the backend and solver, so a resumed run
-reuses results only from the matching physics configuration. Default uses a
+reuses results only from the matching physics configuration. PhysX uses a
 stationary kinematic table for GPU contact actor identification. DexUni uses
 two-way coupling. Both paths use positive impulses for measured contact rows.
 For geometry-only DexUni rows, a finite signed separation at or below zero
 qualifies contact. Reports record the contact policy alongside the solver.
+
+For DexUni, the benchmark combines the imported target's visual meshes in
+the rigid body's frame and uses VisACD to build its physical collision
+geometry. An explicit `semantic_shape` supplies the surface for a mesh target
+when configured. The whole target shares a budget of **32 convex hulls**.
+These hulls replace the USD collision shapes for both candidate generation
+scenes and physical trials. A procedural primitive such as the example
+block keeps its analytic shape. The resulting hulls share the target's contact settings.
+For assets with per-collider overrides, the first enabled collider supplies
+the surface properties. VisACD requires a CUDA/OptiX-enabled DexSim build. The
+antipodal sampler's geometric screening is separate from this physical mesh.
 
 Use the same YAML/JSONL inputs with the installed CLI. Each JSON line contains a
 4×4 rigid transform `T_object_tcp` in metres, ordered best first. A case selects
@@ -262,8 +276,9 @@ leg raises the commanded peak acceleration from 1.92 to 4.33 m/s².
 Each object-instance/gripper/placement/seed/method
 case freezes its ranked poses before validation. A checkpoint includes the
 protocol version, backend, asset fingerprints, settings and candidate/arena limits.
-Matching v10 runs can resume. Starting this version with `--resume` in a v9
-output directory runs fresh cases under the new protocol.
+Matching v10 runs can resume with the same input assets. The DexUni checkpoint key now also includes
+the VisACD target collision policy. A run with `--resume` therefore
+re-evaluates cases previously tested with USD-authored collisions.
 
 `report.md` ranks methods by **Precision@10**. Each case scores its successful
 grasps in the first ten slots divided by ten. Missing candidate slots score zero.

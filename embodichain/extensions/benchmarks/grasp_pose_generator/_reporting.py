@@ -270,6 +270,14 @@ def _write_report(out, report):
                 "",
             ]
         )
+    if mesh := protocol.get("target_mesh_collision"):
+        lines.extend(
+            [
+                f"Mesh targets use VisACD on their visual geometry, with up to "
+                f"{mesh['max_hulls']} convex hulls per object.",
+                "",
+            ]
+        )
     if (capacity := protocol.get("physx_found_lost_pairs_capacity")) is not None:
         lines.extend(
             [f"The PhysX found/lost pair limit per scene was {capacity:,}.", ""]
