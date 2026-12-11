@@ -9,7 +9,7 @@ EmbodiChain's shared scene, object, sensor, and stepping APIs. Select it with
 configuration.
 
 ```{important}
-For scenes that combine an articulated robot with cloth or a volume soft body,
+For scenes that combine an articulated robot with cloth or a volume deformable,
 start with **DexUni**. It is the DexSim coupled solver configuration for this
 mixed scene class and is the main Newton path documented by EmbodiChain.
 ```
@@ -17,7 +17,8 @@ mixed scene class and is the main Newton path documented by EmbodiChain.
 ## DexSim Unified Coupled Solver For Embodied AI
 
 DexUni is the default Newton solver configuration. It supports rigid scenes
-and scenes that combine articulated robots with cloth or volume soft bodies.
+and scenes that combine articulated robots with cloth, tetrahedral soft bodies,
+or material points.
 Leave `solver_cfg` unset to retain its defaults, or select
 `solver_type="dexuni"` explicitly.
 
@@ -30,47 +31,28 @@ sim_config = SimulationManagerCfg(
         device="cuda:0",
         physics_dt=0.01,
         num_substeps=10,
-        solver_cfg={
-            "solver_type": "dexuni",
-            "contact_mode": "auto",
-            "vbd_options": {"iterations": 8},
-        },
-        # DexUni owns particle-shape collision generation.
+        solver_cfg={"solver_type": "dexuni"},
         collision_cfg=None,
     )
 )
 ```
 
-DexUni is a DexSim integration configuration, not another native solver class
-in Newton's public solver list. Its capabilities and current EmbodiChain
-limitations are documented in {doc}`newton/dexuni`.
+(dexuni-automatic-dispatch)=
+## Configure a DexUni scene
 
-## DexUni automatic dispatch
+Declare every initial robot and object before {meth}`SimulationManager.prepare`.
+DexUni resolves body ownership and contact handling from the complete scene
+during preparation. Leave ownership selectors unset to use the scene defaults.
 
-Leaving `solver_cfg=None` preserves DexSim's `DexUniSolverCfg`. DexUni resolves
-ownership and its internal execution path when {meth}`SimulationManager.prepare`
-finalizes the complete Spawn scene. Unset ownership selectors retain scene-based
-partitioning, while `contact_mode="auto"` selects the native contact path.
+For rigid, cloth, and tetrahedral soft-body scenes, use `contact_mode="auto"`
+for automatic contact selection. For cloth and tetrahedral soft bodies,
+`vbd_options.iterations` controls the iteration count. To simulate granular or
+other particle-based materials, declare a volume with `model.kind: material_point`
+and configure `particle_options`. See {doc}`newton/material_points` for the
+material and grid settings.
 
-| Finalized scene under default ownership | Internal execution |
-| :--- | :--- |
-| Independent rigid bodies only | MuJoCo branch |
-| Articulations with no VBD-owned dynamic bodies or deformables | MuJoCo branch for dynamic joints |
-| Deformables with no MuJoCo-owned joints | VBD branch |
-| Articulations together with VBD-owned rigid bodies or deformables | Mixed execution selected from ownership, joint mode and contact policy |
-
-Add every initial robot and object before `prepare()` so selection sees the
-complete scene. An explicit
-`{"solver_type": "dexuni", "contact_mode": "auto"}` mapping preserves this
-automatic policy. `sim.physics.solver_type` remains `"dexuni"`; inspect
-`sim.spawn_result.get_solver_diagnostics()` after preparation for the resolved
-path. Explicit ownership selectors and kinematic control can change dispatch.
-
-For native solver feature comparisons, joint support, contact-material support,
-and algorithm details, use the
-[Newton Solver Guide](https://newton-physics.github.io/newton/stable/solvers/index.html)
-instead of inferring those properties from the table above. The table describes
-DexSim's scene routing as exposed by this EmbodiChain integration.
+Call `sim.spawn_result.get_solver_diagnostics()` after preparation to inspect
+the resolved settings. See {doc}`newton/dexuni` for supported scene combinations.
 
 ## Explicit solver selection
 
