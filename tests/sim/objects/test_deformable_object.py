@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import pickle
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Sequence
 from unittest.mock import Mock
@@ -377,3 +378,63 @@ def test_data_reads_return_independent_snapshots(property_name: str) -> None:
     particles.velocities.add_(1.0)
     _ = getattr(data, property_name)
     torch.testing.assert_close(snapshot, expected)
+
+
+@pytest.mark.parametrize("use_matrix", [False, True], ids=["euler", "matrix"])
+def test_partitioned_skin_uses_particle_spawn_pose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_matrix: bool
+) -> None:
+    from pxr import Sdf, Usd, UsdGeom, UsdShade
+
+    from embodichain.lab.sim.objects.deformable import _partitioned_mesh as skins
+
+    vertices = np.eye(3, dtype=np.float32)
+    particles = 0.5 * vertices
+    stage = Usd.Stage.CreateNew(str(tmp_path / "skin.usda"))
+    UsdGeom.SetStageMetersPerUnit(stage, 1)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/Patch")
+    mesh.CreatePointsAttr(vertices.tolist())
+    mesh.CreateFaceVertexCountsAttr([3])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2])
+    UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "st", Sdf.ValueTypeNames.TexCoord2fArray
+    ).Set([(0, 0), (1, 0), (0, 1)])
+    material = UsdShade.Material.Define(stage, "/Material")
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    stage.GetRootLayer().Save()
+    np.savez(
+        tmp_path / "skin.npz",
+        patch_particle_ids=np.arange(3, dtype=np.int32)[:, None],
+        patch_weights=np.ones((3, 1), dtype=np.float32),
+        patch_rest_offsets=vertices - particles,
+    )
+    options = {
+        "usd": str(tmp_path / "skin.usda"),
+        "bindings": str(tmp_path / "skin.npz"),
+        "patches": {"patch": "/Patch"},
+        "visible_by_count": [["patch"]],
+    }
+    pose = np.array([[0, -1, 0, 1], [1, 0, 0, -2], [0, 0, 1, 0], [0, 0, 0, 1]])
+    cfg = SimpleNamespace(
+        init_local_pose=pose if use_matrix else None,
+        init_pos=[1, -2, 0],
+        init_rot=[0, 0, 90],
+    )
+    sim = Mock(device="cpu", arena_offsets=torch.tensor([[4.0, 2.0, 1.0]]))
+    sim._material_point_cuts = {"skin": [SimpleNamespace(rest=particles)]}
+    register = sim.spawn_result.world.register_soft_meshes_to_renderer
+    register.return_value = [0]
+    monkeypatch.setattr(skins, "_preview_material", Mock())
+
+    skins._PartitionedMesh(sim, SimpleNamespace(cfg=cfg, uid="skin"), 0, options, 0)
+
+    call = register.call_args
+    np.testing.assert_allclose(
+        call.args[4][0], [[5, 1, 1], [4, 0, 1], [5, 0, 2]], atol=1e-6
+    )
+    np.testing.assert_allclose(
+        call.kwargs["rest_offsets_list"][0],
+        [[0, 0.5, 0], [-0.5, 0, 0], [0, 0, 0.5]],
+        atol=1e-6,
+    )

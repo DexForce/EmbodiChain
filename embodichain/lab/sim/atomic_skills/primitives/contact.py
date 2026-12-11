@@ -387,17 +387,12 @@ def _plan_contact_phase(
             dtype=context.robot.qpos.dtype,
         )
         closed = dict(resolved.data)["closed_qpos"]
-        direction = request.skill_options.approach_direction.to(context.robot.qpos)
-        direction = direction / torch.linalg.vector_norm(
-            direction, dim=-1, keepdim=True
-        )
         success, positions, segments = action._get_full_pickup_trajectory(
             resolved.values,
             context.robot.qpos[:, list(motion.joint_ids)],
             context.robot.qpos,
             request.motion_policy,
             request.skill_options,
-            direction,
             motion,
             hand,
             opened,

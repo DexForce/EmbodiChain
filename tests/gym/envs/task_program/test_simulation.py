@@ -703,6 +703,68 @@ def test_axis_aligned_grasp_binding_preserves_mesh_and_local_axis() -> None:
     assert live_grasp.mesh_vertices is not None
 
 
+@pytest.mark.parametrize("declared", (False, True), ids=("one_hull", "decomposed"))
+def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> None:
+    """Grasps are validated on the collision shape the simulation builds."""
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.shapes import (
+        CompoundShapeCfg,
+        CubeCfg,
+        MeshCfg,
+        MeshCollisionCfg,
+        ShapePartCfg,
+    )
+
+    simulation = _Simulation()
+    collision = (
+        MeshCollisionCfg(approximation="convex_decomposition", max_hulls=16)
+        if declared
+        else None
+    )
+    simulation.rigid_object.cfg = SimpleNamespace(
+        attrs=None, shape=MeshCfg(fpath="cube.obj", collision=collision)
+    )
+
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+
+    # An undeclared mesh collision is one convex hull in simulation.
+    expected = collision.to_dict() if declared else {"approximation": "convex_hull"}
+    assert grasp.validation_attrs == {"collision": expected}
+
+    # The environment the grasp mesh is read from may simulate a replacement.
+    replacement = MeshCollisionCfg(approximation="convex_decomposition", max_hulls=8)
+    simulation.rigid_object.cfg.env_variants = {
+        0: SimpleNamespace(
+            attrs=None, shape=MeshCfg(fpath="mug.obj", collision=replacement)
+        )
+    }
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs == {"collision": replacement.to_dict()}
+
+    # A convex primitive is its own hull.
+    simulation.rigid_object.cfg = SimpleNamespace(
+        attrs=None, shape=CubeCfg(size=[0.05, 0.05, 0.05])
+    )
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs == {"collision": {"approximation": "convex_hull"}}
+
+    # A compound's parts are separate collision shapes. One hull would fill
+    # the inside of this open box, so its grasps keep the validation's default
+    # decomposition.
+    wall = CubeCfg(size=[0.01, 0.08, 0.08])
+    open_box = CompoundShapeCfg(
+        parts=[
+            ShapePartCfg(shape=CubeCfg(size=[0.08, 0.08, 0.01])),
+            ShapePartCfg(shape=wall, position=(-0.035, 0.0, 0.045)),
+            ShapePartCfg(shape=wall, position=(0.035, 0.0, 0.045)),
+        ]
+    )
+    simulation.rigid_object.cfg = SimpleNamespace(attrs=None, shape=open_box)
+    grasp = _scene_binding().build(simulation).lookup("cube_grasp").affordance
+    assert grasp.validation_attrs is None
+
+
 @pytest.mark.parametrize("target_frame", ("parent", "world_axes"))
 def test_placement_frame_follows_live_parent_with_declared_axes(
     target_frame: str,

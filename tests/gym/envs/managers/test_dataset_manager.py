@@ -511,3 +511,41 @@ def test_direct_dataset_recorder_cannot_bypass_context(
             finish(accepted=True)
     else:
         recorder(env, None)
+
+
+def test_automatic_and_manual_reset_report_ownership():
+    env, manager = make_env_for_episode_selection(
+        save_failed_episodes=True, successful_env_ids=[2, 0]
+    )
+    rows = torch.tensor([2, 0])
+    env._elapsed_steps = torch.ones(3, dtype=torch.long)
+    env._demo_episode_metadata = [
+        {"episode_outcome": {"identity": {"row": i}, "persistence": None}}
+        for i in range(3)
+    ]
+
+    def record_receipts(*, mode, env_ids):
+        assert mode == "save"
+        return {row: [f"episode-{row}"] for row in env_ids.tolist()}
+
+    manager.apply = record_receipts
+    info = {"success": False}
+    published = EmbodiedEnv._seal_step_outcomes(
+        env, rows, env.episode_success_status, ~env.episode_success_status, info
+    )
+    consumed = EmbodiedEnv._before_episode_reset(env, rows, _step_outcomes=published)
+    assert list(consumed) == [2, 0]
+    for row in (2, 0):
+        assert consumed[row] is info["terminal_outcomes"][row]
+        assert consumed[row]["persistence"] == {
+            "dataset_selected": True,
+            "dataset": [f"episode-{row}"],
+            "trajectory": None,
+        }
+    manual = EmbodiedEnv._before_episode_reset(env, rows)
+    for row in (2, 0):
+        assert manual[row] == consumed[row]
+        consumed[row]["identity"]["row"] = -1
+        assert manual[row]["identity"]["row"] == row
+        assert env._demo_episode_metadata[row]["episode_outcome"]["persistence"] is None
+    assert env._demo_episode_metadata[1]["episode_outcome"]["identity"]["row"] == 1

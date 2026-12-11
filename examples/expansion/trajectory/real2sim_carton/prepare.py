@@ -418,7 +418,7 @@ def prepare(source_directory: Path, output: Path) -> None:
             np.allclose(entry["shape"]["size"], size, atol=1e-10, rtol=0)
             and np.allclose(entry["init_pos"], pose[:3, 3], atol=1e-10, rtol=0)
             and np.allclose(
-                Rotation.from_euler("xyz", entry["init_rot"], degrees=True).as_matrix(),
+                Rotation.from_euler("XYZ", entry["init_rot"], degrees=True).as_matrix(),
                 pose[:3, :3],
                 atol=1e-10,
                 rtol=0,

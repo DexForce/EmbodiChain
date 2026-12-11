@@ -30,6 +30,7 @@ import torch
 from embodichain.lab.sim.cfg import DenoisingCfg, DLSSCfg, RenderCfg
 from embodichain.lab.sim.sensors import Camera, CameraCfg
 from embodichain.toolkits.graspkit.pg_grasp._ranking import _closing_axis_deviation
+from .config import _tcp_approach_min_cosine
 from .grasp_validation import GraspValidator
 from .labeling import _label_scene_inputs
 
@@ -54,7 +55,6 @@ class _VideoFilter:
         if not any(
             existing.tcp_tolerance_deg == query.tcp_tolerance_deg
             and existing.link_local == query.link_local
-            and existing.use_preview_cone == query.use_preview_cone
             and torch.equal(existing.directions, query.directions)
             for existing in self.approaches
         ):
@@ -75,27 +75,20 @@ class _VideoFilter:
         tcp_z = torch.nn.functional.normalize(world_tcp[:, :, 2], dim=-1)
         accepted = torch.zeros(len(poses), dtype=torch.bool, device=poses.device)
         for query in self.approaches:
-            contact_angle = self.alignment_angle
-            if (
-                query.use_preview_cone
-                and contact_angle is None
-                and query.tcp_tolerance_deg is None
-            ):
-                contact_angle = self.deviation_angle
+            min_cosine = _tcp_approach_min_cosine(query.tcp_tolerance_deg)
             directions = torch.nn.functional.normalize(
                 query.directions.reshape(-1, 3).to(rotation), dim=-1
             )
             for direction in directions:
                 if query.link_local:
                     direction = placement_rotation @ direction
-                match = (
+                match = (tcp_z * direction).sum(-1) >= min_cosine
+                match &= (
                     _closing_axis_deviation(closing, direction) <= self.deviation_angle
                 )
-                if contact_angle is not None:
-                    match &= (contact_z * direction).sum(-1) >= math.cos(contact_angle)
-                if query.tcp_tolerance_deg is not None:
-                    match &= (tcp_z * direction).sum(-1) >= math.cos(
-                        math.radians(query.tcp_tolerance_deg)
+                if self.alignment_angle is not None:
+                    match &= (contact_z * direction).sum(-1) >= math.cos(
+                        self.alignment_angle
                     )
                 accepted |= match
         return torch.where(accepted)[0][:limit]
