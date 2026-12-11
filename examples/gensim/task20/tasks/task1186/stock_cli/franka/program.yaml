@@ -255,6 +255,22 @@ program:
       - kind: post_policy
         ref: 0
   - kind: segment
+    name: both_arms_ready_above_pan
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: pair_pan_ready
+    instruction: Set both arms in clear approach positions above the loaded pan.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
     name: transport_loaded_pan
     steps:
       kind: invoke

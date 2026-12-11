@@ -1,4 +1,4 @@
-# Last native candidate; no complete reviewed video. See STOCK-CLI-DEMOS.md.
+# Verified B01 carry route; retain the existing registration ID.
 id: GenSimTask1186FrankaPanContainedA24-v0
 seed: 0
 environment:

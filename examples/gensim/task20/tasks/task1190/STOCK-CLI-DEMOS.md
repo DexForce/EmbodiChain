@@ -16,4 +16,6 @@ Tianji 为真实肩轴重建原两个空臂根坐标，补偿四个相邻关节�
 
 本题在 `sources.yaml` 中使用每构型独立归档 `task1190-franka`、`task1190-ur10`、`task1190-tianji`。按 [共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment) 执行，`--robot` 选择该构型。使用兼容 EmbodiChain 运行时基线 `32eaf155aa91ce9e87359db6e0f0314d740e688e`、DexSim 0.7.0rc1、Newton 1.8.0、seed 0。
 
+抓姿子集只读取当前木块和瓶子动作请求的缓存键，不需要旧把手试验的标签文件。
+
 这三项为真实运行后视频演示通过，不等同于原历史严格资格。

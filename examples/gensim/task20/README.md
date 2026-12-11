@@ -2,8 +2,8 @@
 
 This suite provides Task1171 through Task1190 deployments on Franka, UR10,
 and Tianji using the standard Task Program loader outside the official task
-catalog. The task notes distinguish reviewed video demonstrations from
-unreviewed reproduction candidates.
+catalog. The task notes document the reviewed video demonstrations and their
+acceptance limits.
 
 | Task | Demonstration and reproduction notes |
 | --- | --- |
@@ -37,18 +37,13 @@ completion, separate support windows, and a recorded video are not proof of
 the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
-The compact inputs preserve the effective configurations of prior native
-runs. All 60 selectors pass strict static inspection. The retained evidence
-contains 59 reviewed video demonstrations; Task1186/Franka is the last
-native attempt, explicitly unreviewed because the full video was not
-completed and the collision check needs follow-up. Task1180 was rerun from
-reset for all three robots with the previously verified collision inputs.
-Task1181/Franka and UR10 were also rerun from
-reset after compaction. Task1181/Tianji has a reviewed full CLI episode
-from reset; the original and compact layouts both remain contact-sensitive
-(see its reproduction notes). Equivalent deployments were not individually
-rerun merely to change how their YAML is stored. A candidate or a static
-check is not a reviewed video demonstration.
+All 60 selectors pass strict static inspection and have reviewed videos from
+native runs starting from reset. Task1186/Franka
+uses B01, a reviewed reset run with separate support for both fruits and the
+plate and no arm-mesh overlap during the carry. Task1181/Tianji uses D04,
+which completed all 20 segments in two independent reset runs with the same
+configuration and labels. The videos are not all from one checkout or evidence
+of two independent runs per configuration.
 
 ## Stage assets and inspect a deployment
 

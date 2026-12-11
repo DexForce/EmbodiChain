@@ -16,14 +16,14 @@ targets:
     kind: cyclic_pose
     values:
     - position:
-      - 0.46
-      - -0.06
-      - 0.92
+      - 0.43
+      - 0.0
+      - 0.96
       quaternion_xyzw:
-      - 0.22620217665777473
-      - 0.8157036285458439
-      - -0.5174862160002248
-      - 0.125172608434103
+      - 0.3808526729248195
+      - 0.7453412369062787
+      - -0.4887059374271909
+      - 0.2461385561354612
   cup_001_on_native_pad:
     kind: scene_relative
     entity: mat_001
@@ -42,9 +42,9 @@ targets:
     entity: bottle_pad_001
     frame: world_axes
     position:
+    - 0.025
     - 0.0
-    - 0.0
-    - 0.016222833401777326
+    - 0.032222833401777326
     quaternion_xyzw: &id001
     - 0.09406091491321403
     - -0.07892647901187541
@@ -57,12 +57,16 @@ targets:
     position:
     - 0.0
     - 0.0
-    - 0.05552567
+    - 0.095
     quaternion_xyzw: &id002
-    - 0.9914448613738104
-    - -0.1305261922200517
-    - 0.0
-    - 0.0
+    - 0.14583492
+    - 0.96866466
+    - -0.18465589
+    - 0.0795183
+  spoon_receiver_ready:
+    kind: pose
+    position: [0.44, 0.19, 0.97]
+    quaternion_xyzw: [0.78763973, -0.06426196, 0.16848278, 0.58915839]
   cup_over_center_before_place:
     kind: cyclic_pose
     values:
@@ -78,7 +82,7 @@ targets:
   bottle_upright_above_native_pad:
     kind: pose
     position:
-    - 0.5900012850761414
+    - 0.6150012850761414
     - 0.30000078678131104
     - 0.84
     quaternion_xyzw: *id001
@@ -96,9 +100,9 @@ targets:
   spoon_over_pad_before_place:
     kind: pose
     position:
-    - 0.45
-    - -0.035
-    - 0.87
+    - 0.43
+    - -0.06
+    - 0.9
     quaternion_xyzw: *id002
 program:
   kind: sequence
@@ -382,6 +386,23 @@ program:
       - kind: call_effect
         ref: 0
         assurance: verified
+  - kind: segment
+    name: step_04__spoon_receiver_ready
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: spoon_receiver_ready
+        resources:
+          primary: left
+    instruction: Bring the left wrist inboard before receiving the spoon.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
   - kind: segment
     name: step_04__call_02
     steps:
