@@ -214,3 +214,61 @@ def test_unknown_wrapper_receives_fresh_sensor_frame_before_policy_projection():
     obs, _, _, _, info = env.step(None)
     assert set(obs.keys()) == {"robot"}
     assert info["recorded"].tolist() == [[1], [1]]
+
+
+def test_auto_reset_skips_discarded_get_info_and_preserves_terminal_outcomes():
+    from embodichain.lab.gym.envs.episode_context import EpisodeContext
+
+    class _BaseResetEnv(_CountingEnv):
+        def __init__(self):
+            super().__init__()
+            self.episode_context = EpisodeContext(2, device="cpu")
+            self._detached_uids_for_reset = []
+            self.sim = SimpleNamespace(
+                device=torch.device("cpu"),
+                render_frame=lambda **kwargs: nullcontext(),
+                render_camera_group=Mock(),
+                reset_objects_state=Mock(),
+            )
+            self.camera = SimpleNamespace(
+                uid="cam",
+                update=Mock(),
+                reset=Mock(),
+                get_data=Mock(side_effect=lambda: self.clock.clone()),
+                requires_substep_update=False,
+            )
+            self.sensors = {"camera": self.camera}
+
+        reset = BaseEnv.reset
+
+        def _initialize_episode(self, env_ids=None, **kwargs):
+            rows = slice(None) if env_ids is None else env_ids
+            self.clock[rows] = 0
+
+    raw = _BaseResetEnv()
+    get_info_calls = 0
+    orig_get_info = raw.get_info
+
+    def counting_get_info(**kwargs):
+        nonlocal get_info_calls
+        get_info_calls += 1
+        return orig_get_info()
+
+    raw.get_info = counting_get_info
+    raw._before_episode_reset = lambda ids, **kwargs: {
+        int(i): {"episode": int(i)} for i in ids.tolist()
+    }
+
+    # Explicit reset must still call get_info and populate episode_context.
+    _, reset_info = raw.reset()
+    assert get_info_calls == 1
+    assert "success" in reset_info and "episode_context" in reset_info
+
+    # Auto-reset inside step() calls get_info once (for step), not a second time for reset,
+    # while still propagating reset_episode_outcomes into info["terminal_outcomes"].
+    get_info_calls = 0
+    raw.finish[0] = True
+    _, _, _, _, step_info = raw.step(None)
+    assert get_info_calls == 1
+    assert step_info["terminal_outcomes"] == {0: {"episode": 0}}
+    assert step_info["terminal_env_ids"].tolist() == [0]

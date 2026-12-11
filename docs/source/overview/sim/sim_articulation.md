@@ -236,6 +236,11 @@ effective gains. Newton uses native modes where supported and gain-based
 fallbacks elsewhere. Non-MuJoCo Newton position mode assumes a zero velocity
 target.
 
+For DexUni robots, an omitted `joint_drive_props.max_effort` preserves the
+source-authored effort limit. Older robot configuration files stored the default
+as the scalar `1e10`, which the loader handles the same way. To explicitly set
+all joints to that value in a file, use `"max_effort": {".*": 1e10}`.
+
 Use `get_joint_drive()` to inspect stiffness, damping, effort limit,
 velocity limit, friction, and armature in that order. Each tensor has shape
 `(E, J)` for a full read. `get_joint_drive_type()` reports the resolved

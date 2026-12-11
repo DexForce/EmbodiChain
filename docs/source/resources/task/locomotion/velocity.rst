@@ -97,6 +97,10 @@ command ranges, rewards, and episode limits are owned by each task. Contact
 observations account for contacts after each physics substep. Actor and
 privileged critic observations are separate.
 
+G1 Rough draws observation noise from a dedicated generator. With the same
+seed and simulation state, collecting full or policy-only observations yields
+the same resampled commands and velocity pushes.
+
 G1 Rough Terrain with DexUni
 ----------------------------
 
@@ -106,6 +110,12 @@ with dynamic joints, automatic contact mode, ``use_mujoco_cpu: false``, and
 ``broad_phase: explicit``, ``reduce_contacts: true``, and
 ``max_triangle_pairs: 2500000``. The ``UnitreeG1Rough`` and ``G1RoughTerrains``
 packages supply the 37-joint model and terrain inputs.
+
+The G1 Rough training preset enables ``omit_unused_terrain_visual``. When
+DexUni runs without rendering and the scene has no render consumers, training
+skips the native terrain render mesh. Terrain collisions and the policy height
+scan use the Newton heightfield. Cameras, native rendering, trajectory recording,
+and resource export retain the terrain visual.
 
 The G1 Rough checkpoint stores terrain levels and types per rank. Resume
 requires the same terrain map and environment count per rank. The first reset
@@ -125,6 +135,13 @@ Evaluation over 64 episodes recorded average length 45.25, average reward
 
 Batched Simulation Updates
 --------------------------
+
+By default, the environment returns structured episode outcomes. An external
+learner that consumes terminal observation tensors and manages its own rollout
+buffer can set ``env.record_episode_outcomes: false`` to skip generating these
+reports. Terminal observations, masks, and environment IDs remain available.
+Keep the default for the native PPO collector, which attaches a shared rollout
+buffer, and for dataset, trajectory, camera, and Task Program recording.
 
 RL rollouts allocate demonstration action histories when recording starts.
 Demonstration metadata requests still produce an owned episode snapshot.
