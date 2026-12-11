@@ -1,0 +1,396 @@
+program_id: robosyn_sample_loading
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: pick_test_tube
+    instruction: Pick the inert model tube with the right arm.
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: test_tube
+        resources:
+          primary: right
+    validators:
+    - kind: object_lifted
+      object: test_tube
+      minimum_lift: 0.026
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: present_at_exchange
+    instruction: Move the held model tube to the archived exchange datum.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: exchange_datum
+        resources:
+          primary: right
+    validators:
+    - kind: condition
+      ref: tube_at_exchange
+    contract:
+      prerequisites:
+      - kind: held
+        ref: test_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: receiver_approach
+    instruction: Receiver approach.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_receiver_approach
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: receiver_reach
+    instruction: Receiver reach.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_receiver_reach
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: receiver_close
+    instruction: Receiver close.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_receiver_close
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: donor_open
+    instruction: Donor open.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_donor_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: donor_retreat
+    instruction: Donor retreat.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_donor_retreat
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: receiver_lift
+    instruction: Receiver lift.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_exchange_receiver_lift
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: object_lifted
+      object: test_tube
+      minimum_lift: 0.015
+  - kind: segment
+    name: park_donor
+    instruction: Park donor.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_park_donor
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: turn_model_upright
+    instruction: Turn model upright.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_turn_model_upright
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: above_original_guide
+    instruction: Above original guide.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_above_original_guide
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: align_over_guide
+    instruction: Align over guide.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_align_over_guide
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: lower_stage_1
+    instruction: Lower stage 1.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_lower_stage_1
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: lower_stage_2
+    instruction: Lower stage 2.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_lower_stage_2
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: lower_stage_3
+    instruction: Lower stage 3.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_lower_stage_3
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: lower_in_original_guide
+    instruction: Lower in original guide.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_lower_in_original_guide
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tube_aligned_for_release
+    - kind: condition
+      ref: tube_upright
+  - kind: segment
+    name: release_in_rack
+    instruction: Release in rack.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_release_in_rack
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+    validators:
+    - kind: condition
+      ref: tube_seated
+    - kind: condition
+      ref: tube_upright_demo
+    post:
+    - kind: wait_stable
+      entity: test_tube
+      preset: tube_still
+  - kind: segment
+    name: withdraw_receiver
+    instruction: Withdraw receiver.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_withdraw_receiver
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tube_seated
+    - kind: condition
+      ref: tube_upright_demo
+  - kind: segment
+    name: return_left
+    instruction: Return left.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_return_left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tube_seated
+    - kind: condition
+      ref: tube_upright_demo
+  - kind: segment
+    name: return_right
+    instruction: Return right.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: rack_insert_return_right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tube_seated
+    - kind: condition
+      ref: tube_upright_demo

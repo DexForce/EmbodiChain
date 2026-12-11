@@ -13,7 +13,7 @@ embodichain run-example gensim/scripted_pick_place --output outputs/gensim-scrip
 The [RoboHome cup-on-tray example](robohome_pick_place/README.md) generates a
 room through the optional RoboHome provider and executes a dual-UR5 task in it.
 
-The [RoboSyn stock-CLI demonstrations](robosyn/README.md) use pinned generated
+The [RoboSyn stock-CLI demonstrations](../../embodichain/extensions/tasks/configs/tasks/gensim/robosyn/README.md) use pinned generated
 scene assets and configured Task Programs. The first examples reproduce
 Task06 with dual-arm Franka and Tianji outside the official task catalog.
 
