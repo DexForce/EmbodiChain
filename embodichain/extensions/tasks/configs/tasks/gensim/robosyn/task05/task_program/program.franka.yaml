@@ -11,6 +11,10 @@ targets:
     - 0.0
     - 0.0
     - 0.9238795325112867
+  pen_insertion_datum:
+    kind: pose
+    position: [0.5013836459930806, 0.10008510345397004, 0.95134]
+    quaternion_xyzw: [0.18301270189221938, 0.6830127018922193, 0.18301270189221924, -0.6830127018922192]
 program:
   kind: sequence
   items:
@@ -90,7 +94,9 @@ program:
       call:
         kind: place
         object: pen
-        inside: inside__pen_holder__pen
+        at:
+          kind: target_ref
+          target: pen_insertion_datum
         resources:
           primary: left
     post:

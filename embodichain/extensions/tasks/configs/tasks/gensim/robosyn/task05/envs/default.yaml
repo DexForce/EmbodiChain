@@ -22,6 +22,36 @@ env:
         check_interval_steps: 2
         required_stable_checks: 5
         timeout_behavior: raise
+    record_main_camera:
+      func: record_camera_data
+      mode: interval
+      interval_step: 1
+      is_global: true
+      params:
+        name: main
+        resolution:
+        - 1280
+        - 720
+        intrinsics:
+        - 660
+        - 660
+        - 640
+        - 360
+        eye:
+        - 0.47
+        - -0.125
+        - 1.922
+        target:
+        - 0.66085
+        - -0.1202
+        - 0.825
+        up:
+        - 0.98508
+        - 0.01514
+        - 0.17144
+        max_env_num: 1
+        fps: null
+        save_path: video
 simulation:
   background:
   - uid: table
@@ -74,7 +104,7 @@ simulation:
         max_hulls: 8
     attrs:
       mass_props:
-        mass: 0.005
+        mass: 0.03
       material_props:
         restitution: 0.1
       collision_props:
@@ -102,12 +132,13 @@ simulation:
       fpath: RoboSynAssets/task05/inputs/assets/generated_workcell/pen.obj
       compute_uv: false
       collision:
-        approximation: convex_decomposition
-        max_hulls: 8
+        approximation: convex_hull
     attrs:
       mass_props:
         mass: 0.005
       material_props:
+        static_friction: 1.5
+        dynamic_friction: 1.2
         restitution: 0.01
       collision_props:
         contact_offset: 0.0015

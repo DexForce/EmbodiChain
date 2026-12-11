@@ -19,7 +19,7 @@ tracking:
   consecutive_acceptances: 4
   grace_period: 0.2
 recovery:
-  max_replans: 0
+  max_replans: 1
   max_skill_retries: 0
   # The lightweight holder rotates slightly as the released pen settles.
   # Its measured final position and pen containment stay separately gated.

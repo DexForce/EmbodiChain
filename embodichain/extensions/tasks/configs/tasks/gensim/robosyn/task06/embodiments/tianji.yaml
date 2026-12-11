@@ -3,7 +3,7 @@ simulation:
   class_type: TianjiMarvin
   uid: TianjiMarvin
   with_gripper: true
-  init_pos: [0.05, 0.0, 0.0]
+  init_pos: [0.075, 0.0, 0.0]
   init_qpos:
   - -1.5875022065801416
   - 1.5875023792379233

@@ -44,8 +44,8 @@ simulation:
       mass_props:
         mass: 10.0
       material_props:
-        static_friction: 0.0
-        dynamic_friction: 0.0
+        static_friction: 0.65
+        dynamic_friction: 0.5
         restitution: 0.01
       collision_props:
         contact_offset: 0.0
@@ -102,12 +102,13 @@ simulation:
       fpath: RoboSynAssets/task05/inputs/assets/generated_workcell/pen.obj
       compute_uv: false
       collision:
-        approximation: convex_decomposition
-        max_hulls: 8
+        approximation: convex_hull
     attrs:
       mass_props:
         mass: 0.005
       material_props:
+        static_friction: 1.5
+        dynamic_friction: 1.2
         restitution: 0.01
       collision_props:
         contact_offset: 0.0015

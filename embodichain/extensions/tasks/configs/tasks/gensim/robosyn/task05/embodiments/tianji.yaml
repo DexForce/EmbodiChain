@@ -407,28 +407,19 @@ simulation:
     - WRIST_ROLL_R_J7
     receiver_reach: &id001
     - SHOULDER_PITCH_L_J1
-    - SHOULDER_PITCH_R_J1
     - SHOULDER_ROLL_L_J2
-    - SHOULDER_ROLL_R_J2
     - ELBOW_PITCH_L_J3
-    - ELBOW_PITCH_R_J3
     - ELBOW_YAW_L_J4
-    - ELBOW_YAW_R_J4
     - WRIST_PITCH_L_J5
-    - WRIST_PITCH_R_J5
     - WRIST_YAW_L_J6
-    - WRIST_YAW_R_J6
     - WRIST_ROLL_L_J7
-    - WRIST_ROLL_R_J7
     - LEFT_HAND_FINGER_1
     - LEFT_HAND_FINGER_2
     - RIGHT_HAND_FINGER_1
     - RIGHT_HAND_FINGER_2
     receiver_clamp: *id001
     hand_over_pen: *id001
-    donor_withdraw: *id001
-    receiver_lift: *id001
-    place_high: &id002
+    donor_withdraw: &id002
     - SHOULDER_PITCH_L_J1
     - SHOULDER_PITCH_R_J1
     - SHOULDER_ROLL_L_J2
@@ -447,11 +438,31 @@ simulation:
     - LEFT_HAND_FINGER_2
     - RIGHT_HAND_FINGER_1
     - RIGHT_HAND_FINGER_2
-    place_turn: *id002
-    place_above: *id002
-    place_lower: *id002
-    withdraw_left: *id002
-    place_pen: *id002
+    receiver_lift: *id002
+    place_high: &id003
+    - SHOULDER_PITCH_L_J1
+    - SHOULDER_PITCH_R_J1
+    - SHOULDER_ROLL_L_J2
+    - SHOULDER_ROLL_R_J2
+    - ELBOW_PITCH_L_J3
+    - ELBOW_PITCH_R_J3
+    - ELBOW_YAW_L_J4
+    - ELBOW_YAW_R_J4
+    - WRIST_PITCH_L_J5
+    - WRIST_PITCH_R_J5
+    - WRIST_YAW_L_J6
+    - WRIST_YAW_R_J6
+    - WRIST_ROLL_L_J7
+    - WRIST_ROLL_R_J7
+    - LEFT_HAND_FINGER_1
+    - LEFT_HAND_FINGER_2
+    - RIGHT_HAND_FINGER_1
+    - RIGHT_HAND_FINGER_2
+    place_turn: *id003
+    place_above: *id003
+    place_lower: *id003
+    withdraw_left: *id003
+    place_pen: *id003
   solver_cfg:
     left_arm:
       class_type: SSIKSolver
@@ -714,19 +725,12 @@ skill_profile:
     commands:
       park:
       - 0.06375930794264312
-      - 0.364301860332489
       - -0.9521684561055321
-      - -1.052093267440796
       - -0.13038882614794234
-      - -0.32922491431236267
       - -1.3044212120280956
-      - -1.429036259651184
       - 0.17377707366718204
-      - 0.28854718804359436
       - -0.9042487230083837
-      - -0.7320653796195984
       - -0.6658925796106737
-      - 0.9577405452728271
       - 0.0
       - 0.0
       - -0.05
@@ -736,19 +740,12 @@ skill_profile:
     commands:
       park:
       - 0.06375930794264312
-      - 0.364301860332489
       - -0.9521684561055321
-      - -1.052093267440796
       - -0.13038882614794234
-      - -0.32922491431236267
       - -1.3044212120280956
-      - -1.429036259651184
       - 0.17377707366718204
-      - 0.28854718804359436
       - -0.9042487230083837
-      - -0.7320653796195984
       - -0.6658925796106737
-      - 0.9577405452728271
       - -0.05
       - -0.05
       - -0.05
@@ -758,19 +755,12 @@ skill_profile:
     commands:
       park:
       - 0.06375930794264312
-      - 0.364301860332489
       - -0.9521684561055321
-      - -1.052093267440796
       - -0.13038882614794234
-      - -0.32922491431236267
       - -1.3044212120280956
-      - -1.429036259651184
       - 0.17377707366718204
-      - 0.28854718804359436
       - -0.9042487230083837
-      - -0.7320653796195984
       - -0.6658925796106737
-      - 0.9577405452728271
       - -0.05
       - -0.05
       - 0.0

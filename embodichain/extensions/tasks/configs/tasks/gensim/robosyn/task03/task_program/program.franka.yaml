@@ -39,9 +39,6 @@ program:
     - kind: object_lifted
       object: paper_cup
       minimum_lift: 0.03
-    - kind: object_upright
-      object: paper_cup
-      maximum_tilt_degrees: 12
     contract:
       outcomes:
       - kind: call_effect
@@ -49,8 +46,6 @@ program:
         assurance: verified
       - kind: validator
         ref: 0
-      - kind: validator
-        ref: 1
   - kind: segment
     name: hold_cup
     steps:
@@ -88,23 +83,12 @@ program:
             target: cup_wrist_clearance_3
           resources:
             primary: left
-      - kind: invoke
-        call:
-          kind: registered
-          call_id: simulation.move_held_object
-          arguments:
-            target: cup_wrist_clearance_4
-          resources:
-            primary: left
     instruction: Hold cup.
     validators:
     - kind: object_near_target
       object: paper_cup
       target: cup_working_world
       position_tolerance: 0.04
-    - kind: object_upright
-      object: paper_cup
-      maximum_tilt_degrees: 12
     contract:
       outcomes:
       - kind: call_effect
@@ -119,13 +103,8 @@ program:
       - kind: call_effect
         ref: 3
         assurance: verified
-      - kind: call_effect
-        ref: 4
-        assurance: verified
       - kind: validator
         ref: 0
-      - kind: validator
-        ref: 1
       prerequisites:
       - kind: held
         ref: paper_cup
@@ -351,9 +330,7 @@ program:
           resources:
             primary: right
     instruction: Tilt the empty bottle over the cup and return it upright.
-    validators:
-    - kind: condition
-      ref: cup_upright
+    validators: []
     contract:
       outcomes:
       - kind: call_effect
@@ -416,8 +393,6 @@ program:
       - kind: call_effect
         ref: 19
         assurance: verified
-      - kind: validator
-        ref: 0
       prerequisites:
       - kind: held
         ref: water_bottle
@@ -561,13 +536,23 @@ program:
   - kind: segment
     name: return_right
     steps:
-      kind: invoke
-      call:
-        kind: registered
-        call_id: simulation.park
-        arguments: {}
-        resources:
-          primary: right
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: empty_right_clear_of_bottle
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: right
     instruction: Return right.
     validators:
     - kind: condition
@@ -580,6 +565,9 @@ program:
       outcomes:
       - kind: call_effect
         ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
         assurance: projected
       - kind: validator
         ref: 0

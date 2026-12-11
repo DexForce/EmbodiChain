@@ -21,7 +21,7 @@ scene_binding:
       native_name: interior
       object_target_pose:
         position:
-        - -0.042
+        - 0.015
         - 0.0
         - 0.0360722868684591
         rotation_matrix:
@@ -73,20 +73,20 @@ profile:
         position:
         - 0.003
         - 0.0035
-        - 0.042
+        - 0.037
         rotation_matrix:
-        - [0.9998339516961016, -0.004115795642916475, 0.017751880519631818]
-        - [-0.0021957316079617576, -0.9942723261529159, -0.10685373278072857]
-        - [0.018089991665651246, 0.1067970115344774, -0.9941162661021302]
+        - [1.0, 0.0, 0.0]
+        - [0.0, -1.0, 0.0]
+        - [0.0, 0.0, -1.0]
       approach_along_grasp_axis: true
-      pre_grasp_distance: 0.073
-      lift_height: 0.13
+      pre_grasp_distance: 0.054
+      lift_height: 0.075
       hand_interp_steps: 14
       grasp_settle_steps: 9
       grasp_commit_fraction: 0.84
     place:
       kind: place
-      lift_height: 0.095
+      lift_height: 0.055
       approach_lift_height: 0.0
       cartesian_waypoint_count: 1
       hand_interp_steps: 14
@@ -259,9 +259,9 @@ runtime_services:
         entity_id: drawer_handle
         relative_pose:
           position:
-          - 0.031
+          - 0.015
           - 0.0
-          - 0.15
+          - 0.105
           rotation_matrix:
           - - -1.0
             - 0.0
@@ -277,7 +277,7 @@ runtime_services:
         entity_id: drawer_handle
         relative_pose:
           position:
-          - 0.031
+          - 0.015
           - 0.0
           - 0.0370722868684591
           rotation_matrix:

@@ -69,23 +69,14 @@ profile:
     pick:
       kind: pick_up
       fixed_object_to_eef:
-        position:
-        - -0.007
-        - 0.0035
-        - 0.034
+        position: [0.0, 0.0, 0.030]
         rotation_matrix:
-        - - 0.9998339516961016
-          - -0.004115795642916475
-          - 0.017751880519631818
-        - - -0.0021957316079617576
-          - -0.9942723261529159
-          - -0.10685373278072857
-        - - 0.018089991665651246
-          - 0.1067970115344774
-          - -0.9941162661021302
+        - [1.0, 0.0, 0.0]
+        - [0.0, -1.0, 0.0]
+        - [0.0, 0.0, -1.0]
       approach_along_grasp_axis: true
       pre_grasp_distance: 0.073
-      lift_height: 0.13
+      lift_height: 0.105
       hand_interp_steps: 14
       grasp_settle_steps: 9
       grasp_commit_fraction: 0.84

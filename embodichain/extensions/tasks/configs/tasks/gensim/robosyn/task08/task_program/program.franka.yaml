@@ -123,27 +123,6 @@ program:
     - kind: condition
       ref: connectors_axial
   - kind: segment
-    name: release_seated_right_tube
-    steps:
-      kind: invoke
-      call:
-        kind: place
-        object: right_tube
-        at:
-          kind: target_ref
-          target: seated_right_tube
-        resources:
-          primary: right
-    instruction: Release seated right tube.
-    contract:
-      prerequisites:
-      - kind: held
-        ref: right_tube
-      outcomes:
-      - kind: call_effect
-        ref: 0
-        assurance: verified
-  - kind: segment
     name: release_seated_left_tube
     steps:
       kind: invoke
@@ -160,6 +139,27 @@ program:
       prerequisites:
       - kind: held
         ref: left_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: release_seated_right_tube
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: right_tube
+        at:
+          kind: target_ref
+          target: seated_right_tube
+        resources:
+          primary: right
+    instruction: Release seated right tube.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: right_tube
       outcomes:
       - kind: call_effect
         ref: 0

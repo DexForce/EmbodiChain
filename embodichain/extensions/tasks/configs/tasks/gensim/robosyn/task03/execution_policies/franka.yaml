@@ -19,7 +19,7 @@ tracking:
   consecutive_acceptances: 4
   grace_period: 0.2
 recovery:
-  max_replans: 0
+  max_replans: 2
   max_skill_retries: 0
   skill_timeout: 12.0
 workflow_recovery:

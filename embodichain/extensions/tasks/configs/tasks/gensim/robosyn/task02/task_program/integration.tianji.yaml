@@ -141,7 +141,7 @@ runtime_services:
           - - 0.0
             - 1.0
             - 2.220446049250313e-16
-      preserve_current_object_orientation: false
+      preserve_current_object_orientation: true
   - kind: park
   - kind: move_end_effector
     routes:

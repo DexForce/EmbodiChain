@@ -8,8 +8,8 @@ motion:
   dynamic_collision_mode: auto
   ik_seed_mode: sequential
   require_final_velocity: false
-  velocity_limit: 1.3
-  acceleration_limit: 3.5
+  velocity_limit: 0.95
+  acceleration_limit: 2.3
 tracking:
   kind: joint_position
   in_flight_max_abs_error: 0.17

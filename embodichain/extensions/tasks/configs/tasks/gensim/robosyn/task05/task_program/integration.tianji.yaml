@@ -55,27 +55,21 @@ profile:
   skill_options:
     pick:
       kind: pick_up
+      initial_lift_height: 0.04
       pre_grasp_distance: 0.048
       lift_height: 0.044
       hand_interp_steps: 11
       grasp_settle_steps: 4
       grasp_commit_fraction: 0.84
+      # Fingertips extend 51 mm past this TCP. Grip across the pen at table clearance.
       fixed_object_to_eef:
-        position:
-        - -0.04121437772235481
-        - -0.02286209673973766
-        - 0.04105736633418833
+        position: [-0.031, 0.0008, 0.0495]
         rotation_matrix:
-        - - -6.98991533266585e-19
-          - -0.9998602884831861
-          - -0.01671536760947185
-        - - -0.8736830494178449
-          - -0.008131952113066963
-          - 0.4864275902071825
-        - - -0.48649555923968707
-          - 0.01460393334518364
-          - -0.873560985833796
+        - [0.0, -1.0, 0.0]
+        - [-1.0, 0.0, 0.0]
+        - [0.0, 0.0, -1.0]
       approach_along_grasp_axis: true
+      cartesian_lift: true
     simulation.park:
       kind: move_joints
     simulation.move_end_effector:
