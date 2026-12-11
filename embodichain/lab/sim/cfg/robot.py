@@ -43,8 +43,9 @@ from .articulation import (
 from .asset import AssetPhysicsMode
 from .source import UsdSourceCfg, _usd_source_from_value
 from .rigid import _rigid_body_physics_from_dict
-from .simulation import (
+from .physics import (
     PhysicsBackendCfg,
+    _effective_newton_solver_type,
     _normalize_newton_solver_type,
     physics_backend_from_cfg,
 )
@@ -437,20 +438,11 @@ class RobotPresetCfg:
         if backend == "default":
             candidates = ("default",)
         else:
-            solver_type = newton_solver_type
-            if solver_type is None:
-                solver_cfg = physics_cfg.solver_cfg
-                if solver_cfg is None:
-                    solver_type = "dexuni"
-                elif isinstance(solver_cfg, Mapping):
-                    solver_type = str(
-                        solver_cfg.get("solver_type")
-                        or solver_cfg.get("class_type")
-                        or "dexuni"
-                    )
-                else:
-                    solver_type = str(getattr(solver_cfg, "solver_type"))
-            solver_type = _normalize_newton_solver_type(solver_type)
+            solver_type = (
+                _effective_newton_solver_type(physics_cfg.solver_cfg)
+                if newton_solver_type is None
+                else _normalize_newton_solver_type(newton_solver_type)
+            )
             solver_candidates = []
             solver_candidates.append(f"newton_{solver_type}")
             if solver_type == "dexuni":

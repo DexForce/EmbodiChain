@@ -90,7 +90,10 @@ already omit robots, and this route rejects USD robot configuration bindings.
 The source importer does not identify robots from names or generate task semantics.
 
 Component resolution statically compiles the scene without a World or facades,
-retaining a detached `usd_scene_inventory`. Binding validation includes imported
+using the file's physics and effective solver selection. The detached
+`usd_scene_inventory` includes relationship resources as well as physical
+objects. See [deformable attachments](../simulation-system/deformables.md#deformable-attachments)
+for solver requirements and the USD CHA seam override. Binding validation includes imported
 resource types and link names. Environment construction rechecks source bytes and
 the actual import mapping, declares the whole scene once, then uses the ordinary
 prepare/reset/Task Program lifecycle. The deployment inspector prints source prim,

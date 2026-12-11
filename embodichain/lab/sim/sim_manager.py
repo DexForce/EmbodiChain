@@ -4084,10 +4084,14 @@ class SimulationManager:
         """Return cable UIDs in declaration order."""
         return list(getattr(self, "_cable_objects", {}))
 
-    def _require_deformable_connection_scene(self) -> None:
+    def _require_deformable_connection_scene(self, *, allow_cha: bool = False) -> None:
+        solver_type = self._active_newton_solver_type
         if (
             not self.is_newton_backend
-            or self._active_newton_solver_type != "dexuni"
+            or (
+                solver_type != "dexuni"
+                and not (allow_cha and solver_type == "dexunicha")
+            )
             or self.device.type != "cuda"
             or self.sim_config.physics_cfg.requires_grad
         ):
@@ -4105,12 +4109,15 @@ class SimulationManager:
         Args:
             cfg: Connection between already declared arena-local endpoints.
         """
-        self._require_deformable_connection_scene()
+        from .cfg.attachments import _require_attachment_solver
+
+        self._require_deformable_connection_scene(allow_cha=True)
         cfg.validate()
         self._spawn_scene._require_available_uid(cfg.uid)
         if cfg.uid in self.asset_uids:
             raise ValueError(f"Attachment UID {cfg.uid!r} is already in use.")
         descriptor = cfg._descriptor()
+        _require_attachment_solver(self._active_newton_solver_type, descriptor)
         self._spawn_scene.builder.add_attachment(descriptor)
 
     def add_deformable_control(
@@ -4191,7 +4198,7 @@ class SimulationManager:
         solver_type = self._active_newton_solver_type
         if solver_type == "dexuni" and getattr(self, "_fluid_objects", {}):
             raise NotImplementedError("DexUni fluids cannot coexist with deformables.")
-        supported_solvers = {"dexuni", "xpbd", "semi_implicit", "vbd"}
+        supported_solvers = {"dexuni", "dexunicha", "xpbd", "semi_implicit", "vbd"}
         if solver_type in {"mujoco_warp", "featherstone"}:
             raise NotImplementedError(
                 f"Newton solver {solver_type!r} does not support deformable particle sets."
@@ -4283,7 +4290,13 @@ class SimulationManager:
         if cfg.source is not None:
             from .spawn.usd import _deformable_desc_from_usd
 
-            descriptor, materials = _deformable_desc_from_usd(cfg)
+            descriptor, materials = _deformable_desc_from_usd(
+                cfg, newton_solver_type=solver_type
+            )
+        elif isinstance(cfg, SurfaceDeformableObjectCfg):
+            descriptor, materials = descriptor_factory(
+                cfg, per_env=True, newton_solver_type=solver_type
+            )
         else:
             descriptor, materials = descriptor_factory(cfg, per_env=True)
         if isinstance(cfg.model, MaterialPointModelCfg):

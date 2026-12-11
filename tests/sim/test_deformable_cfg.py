@@ -173,6 +173,40 @@ def test_ordinary_cloth_does_not_require_pneumatic_support(monkeypatch) -> None:
     assert descriptor.physics.pneumatic is None
 
 
+def test_cha_surface_model_uses_explicit_panels() -> None:
+    from dexsim import spawn
+
+    if not hasattr(spawn, "NewtonCHAClothMaterialDesc"):
+        pytest.skip("Requires DexSim CHA panel materials.")
+    cfg = SurfaceDeformableObjectCfg.from_dict(
+        {
+            "uid": "panel",
+            "model": {
+                "kind": "triangle_surface",
+                "shape": {
+                    "vertices": [[0, 0, 0], [0.1, 0, 0], [0, 0.1, 0]],
+                    "triangles": [[0, 1, 2]],
+                },
+                "attrs": {
+                    "density": 0.3,
+                    "newton_cha": {
+                        "panel_vertices": [[0, 0], [0.1, 0], [0, 0.1]],
+                        "panel_triangles": [[0, 1, 2]],
+                        "stretch": [10, 20, 30],
+                        "bending": [1, 2, 3],
+                    },
+                },
+            },
+        }
+    )
+    restored = SurfaceDeformableObjectCfg.from_dict(cfg.to_dict())
+    desc, _ = surface_deformable_desc_from_cfg(restored, newton_solver_type="dexunicha")
+    assert desc.physics.surface_density == 0.3
+    assert desc.physics.newton_cha.stretch == (10, 20, 30)
+    with pytest.raises(ValueError, match="requires DexUniCHA"):
+        surface_deformable_desc_from_cfg(restored, newton_solver_type="dexuni")
+
+
 def test_explicit_cavity_rejects_unsupported_wheel(monkeypatch) -> None:
     """Never silently discard requested gas physics on an older SDK."""
     import dexsim.spawn

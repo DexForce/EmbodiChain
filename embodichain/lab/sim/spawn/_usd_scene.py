@@ -30,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from embodichain.lab.sim.cfg import RobotCfg, UsdImportCfg
+from embodichain.lab.sim.cfg import PhysicsBackendCfg, RobotCfg, UsdImportCfg
 
 __all__: list[str] = []
 
@@ -99,6 +99,7 @@ def _inspect_usd_scene(
     physics_backend: str = "default",
     device: str | None = None,
     gravity: Sequence[float] = (0.0, 0.0, -9.81),
+    physics_cfg: PhysicsBackendCfg | None = None,
 ) -> dict[str, Any]:
     """Use the runtime compiler without allocating a World or object facades."""
     from pxr import Ar, Usd, UsdGeom, UsdPhysics, UsdUtils
@@ -171,8 +172,10 @@ def _inspect_usd_scene(
         plan = _compile_usd_import(
             None,
             resolved,
+            reserved_uids=tuple(reserved_uids),
             physics_backend=physics_backend,
             device_type="cuda" if device is None else str(device).split(":")[0],
+            physics_cfg=physics_cfg,
         )
         duplicates = {
             uid

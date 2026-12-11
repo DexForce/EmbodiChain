@@ -2330,22 +2330,16 @@ class RigidObject(BatchEntity):
         """
         apply_rigid_initial_state(self)
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
-        """Restore selected instances' initial state without advancing physics.
-
-        Args:
-            env_ids: Environment indices to reset. None resets all instances.
-        """
-        local_env_ids = self._all_indices if env_ids is None else env_ids
-
+    def _reset_appearance(self, env_ids: Sequence[int]) -> None:
+        """Restore the authored visibility and materials for selected instances."""
         binding = getattr(self, "_visual_binding", None)
         if binding is not None:
-            binding.reset(local_env_ids)
+            binding.reset(env_ids)
         else:
             from ..common import _validated_env_ids
             from ..cfg.visuals import _descriptor_visual_env_ids
 
-            ids = _validated_env_ids(local_env_ids, self.num_instances)
+            ids = _validated_env_ids(env_ids, self.num_instances)
             visual_ids = _descriptor_visual_env_ids(self.cfg, ids)
             if visual_ids:
                 self.set_visible(True, env_ids=visual_ids)
@@ -2363,7 +2357,16 @@ class RigidObject(BatchEntity):
             ]
             if native_gaussian_ids:
                 self.set_visible(self.cfg.render_enabled, env_ids=native_gaussian_ids)
-        self.restore_visual_material(env_ids=local_env_ids)
+        self.restore_visual_material(env_ids=env_ids)
+
+    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+        """Restore selected instances' initial state without advancing physics.
+
+        Args:
+            env_ids: Environment indices to reset. None resets all instances.
+        """
+        local_env_ids = self._all_indices if env_ids is None else env_ids
+        self._reset_appearance(local_env_ids)
 
         # Preserve the legacy Default-backend attribute reset before restoring
         # the backend-resolved mass-property snapshot below.

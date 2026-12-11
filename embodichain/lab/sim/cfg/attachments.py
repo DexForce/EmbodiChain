@@ -45,6 +45,23 @@ def _path(arena: str, uid: str) -> str:
     return f"{arena}/{uid}"
 
 
+def _require_attachment_solver(solver_type: str | None, desc: AttachmentDesc) -> None:
+    """Check the solver-specific limits of a creation-time attachment."""
+    if solver_type == "dexuni":
+        return
+    if solver_type != "dexunicha":
+        raise NotImplementedError(f"Attachment {desc.name!r} requires DexUni.")
+    if desc.target_particles is None or desc.damping != 0:
+        raise NotImplementedError(
+            f"Attachment {desc.name!r}: DexUniCHA requires paired particles and damping=0."
+        )
+    if desc.rest_length == 0:
+        raise ValueError(
+            f"Attachment {desc.name!r}: DexUniCHA requires a positive rest length. "
+            "Set UsdImportCfg.attachment_rest_lengths for an authored USD seam."
+        )
+
+
 @configclass
 class DeformableAttachmentCfg:
     """Mount selected simulation nodes to a body/link or pair them with other nodes.

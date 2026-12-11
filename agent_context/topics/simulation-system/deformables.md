@@ -18,16 +18,15 @@ own their geometry and material settings. Older flat mesh configs use the same
 descriptor paths and accept their original fields when `model` is omitted.
 
 The supported path is Newton on CUDA, without gradient mode. Declarations
-accept the default DexUni solver or an explicit supported particle solver
+accept DexUni composed, DexUniCHA, or an explicit supported particle solver
 (`xpbd`, `semi_implicit`, `vbd`); they reject unsupported backends/solvers and
 post-finalization additions. Default soft/cloth compatibility is absent.
 Future backend support belongs at dispatch, not inside a monolithic config.
 
 `UsdImportCfg` whole-scene loading and a deformable config's optional `source`
-bind authored soft-body/cloth descriptors through these same facades. Source
-physics and simulation/render topology are retained; the source route accepts
-identity, pose and particle flag/radius overrides rather than regenerating a
-mesh with the procedural meshing defaults.
+bind authored soft-body/cloth descriptors through these same facades. Keep the
+source simulation/render topology when overriding identity, pose, or particle
+flags and radius. CHA cloth also accepts explicit panel material.
 
 `spawn/descriptors.py` translates volume/surface configs to typed `SoftBodyDesc`
 and `ClothDesc`; volume meshing uses `SoftBodyMeshingDesc`. Runtime mutation
@@ -48,6 +47,15 @@ DexUni computes implicit body-local anchors after initial joint poses and FK.
 Dynamic MuJoCo targets require two-way coupling. Stiffness and damping are
 distributed over the attachment's rows.
 
+For authored relationships, use `add_usd()` to declare the endpoints together.
+The compiler rebinds attachments, filters and cable weld targets after UID
+overrides. Relationship inventory keys use SDK names, including the namespace.
+Deformable collision filters require composed MJVBD point contacts.
+CHA supports paired-particle attachments with zero damping and positive rest
+length. USD point attachments parse with zero rest length. Supply explicit SI
+values keyed by the SDK attachment name in `UsdImportCfg.attachment_rest_lengths`
+when importing these seams with CHA.
+
 Before `prepare()`, register a `ParticleSeamReleaseCfg` or
 `ParticleCurveDriveCfg` with `add_deformable_control()`. Select handles by
 control UID and environment with `get_deformable_controls()`. Whole named
@@ -56,6 +64,16 @@ release control. A curve drive applies force per guide to a standalone dynamic
 VBD body and its material curves. Commands are set between physics updates.
 Episode reset restores selected worlds and control history together.
 The pocket and zipper examples under `examples/sim/attachments/` exercise both.
+
+## DexUniCHA cloth
+
+Set `attrs.newton_cha` on a triangle-surface model, or on a USD cloth prim's
+`asset_cfgs` entry. Provide developed 2D panel vertices in metres, one panel
+triangle per simulation face in matching order, and the stretch and bending
+triples in weft, warp and shear order. The explicit panels own stretch and
+bend material. Author `restBendAnglesDefault=restShape` on the USD simulation
+mesh and retain its density, topology and initial state. Mixed CHA rigid and
+deformable scenes are qualified in a single Arena on the current SDK.
 
 ## Material-point volumes
 

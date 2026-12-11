@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnvCfg
     from embodichain.lab.evaluation import PredicateRegistry
     from embodichain.lab.gym.envs.managers.cfg import RLTaskCfg
-    from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.sim.cfg import DefaultPhysicsCfg, NewtonPhysicsCfg, RobotCfg
     from embodichain.lab.sim.sensors import SensorCfg
 
 # Default manager modules for config parsing
@@ -90,6 +90,29 @@ def _declared_physics_backend(config: Mapping[str, object]) -> str:
             f"got {backend!r}."
         )
     return backend
+
+
+def _physics_cfg_from_dict(
+    physics_backend: str, value: object
+) -> DefaultPhysicsCfg | NewtonPhysicsCfg:
+    """Decode file-owned physics settings for both composition and execution."""
+    from embodichain.lab.sim.cfg import physics_cfg_for_backend
+
+    if not isinstance(value, Mapping):
+        raise TypeError("Gym config physics_config must be a mapping.")
+    if not all(type(key) is str for key in value):
+        raise TypeError("Gym config physics_config keys must be exact strings.")
+    options = deepcopy(dict(value))
+    if "gravity" in options:
+        options["gravity"] = np.asarray(options["gravity"])
+    cfg_type = type(physics_cfg_for_backend(physics_backend))
+    try:
+        return cfg_type(**options)
+    except TypeError as exc:
+        raise ValueError(
+            f"physics_config does not match declared physics backend "
+            f"{physics_backend!r}: {exc}"
+        ) from exc
 
 
 def configure_fluid_spacing(cfg: EmbodiedEnvCfg, spacing: float) -> None:
@@ -724,7 +747,6 @@ def config_to_cfg(
         ParticleSeamReleaseCfg,
         LightCfg,
         RenderCfg,
-        physics_cfg_for_backend,
     )
     from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.visualization import VisualizationCfg, ViserServerCfg
@@ -843,22 +865,9 @@ def config_to_cfg(
         )
 
     physics_backend = _declared_physics_backend(config)
-    physics_config_value = config.get("physics_config", {})
-    if not isinstance(physics_config_value, Mapping):
-        raise TypeError("Gym config physics_config must be a mapping.")
-    if not all(type(key) is str for key in physics_config_value):
-        raise TypeError("Gym config physics_config keys must be exact strings.")
-    physics_config = deepcopy(dict(physics_config_value))
-    if "gravity" in physics_config:
-        physics_config["gravity"] = np.asarray(physics_config["gravity"])
-    physics_cfg = physics_cfg_for_backend(physics_backend)
-    try:
-        physics_cfg = type(physics_cfg)(**physics_config)
-    except TypeError as exc:
-        raise ValueError(
-            f"physics_config does not match declared physics backend "
-            f"{physics_backend!r}: {exc}"
-        ) from exc
+    physics_cfg = _physics_cfg_from_dict(
+        physics_backend, config.get("physics_config", {})
+    )
 
     # Check required fields after reusable task expansion.
     required_keys = ["id", "env"]
