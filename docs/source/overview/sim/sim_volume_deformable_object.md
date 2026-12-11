@@ -4,10 +4,12 @@
 ```{currentmodule} embodichain.lab.sim
 ```
 
-{class}`~objects.VolumeDeformableObject` simulates a soft solid using a
-tetrahedral mesh. Its simulation nodes carry world-frame positions and
-velocities. Use a {doc}`surface deformable <sim_surface_deformable_object>` for
-geometry simulated as a triangle surface.
+{class}`~objects.VolumeDeformableObject` supports tetrahedral meshes and
+material-point volumes. In both models, simulation nodes carry world-frame
+positions and velocities. This page covers tetrahedral soft bodies. For
+material points, see {doc}`sim_manager/physics/newton/material_points`. Use a
+{doc}`surface deformable <sim_surface_deformable_object>` for geometry
+simulated as a triangle surface.
 
 Use Newton on CUDA with a particle-capable solver and gradients disabled.
 Declare the soft object before `sim.prepare()`. See
@@ -121,9 +123,12 @@ state[..., 3:] = 0
 soft.set_nodal_state(state, env_ids=[0])
 ```
 
-Use `get_surface_vertices()` and `get_surface_triangles()` for the rendered
-surface. `get_collision_surface_triangles()` indexes the simulated body
-nodes on its physical boundary.
+For a tetrahedral volume, use `get_surface_vertices()` and
+`get_surface_triangles()` for the rendered surface.
+`get_collision_surface_triangles()` indexes the simulated body nodes on its
+physical boundary. For a material-point volume, read `data.nodal_pos_w` for
+geometry and reset through `SimulationManager.reset_objects_state()` to
+restore the solver history.
 
 #### Visual Material
 

@@ -430,6 +430,12 @@ Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_
 when physical labels must cover specific task approaches. The label trials and
 cache key use the same normalized world-frame directions of tool travel.
 Runtime selection still checks the live object pose and arm IK.
+In a `run-task` deployment, `task_program.tcp_symmetry` selects the planning
+policy for every grasp endpoint. An explicit deployment value overrides each
+generator's policy. The default is `z_roll_180`; `none` selects original-side
+labels only. Both modes read the same independently validated pairs. Asset
+materialization preserves this deployment setting when rebasing the component
+references, and changing it changes the generated deployment ID.
 `validation_physics_config` can select the label trial's solver substeps and
 Newton solver settings. These settings enter the same cache key.
 Capability compatibility does not establish task-geometry compatibility. The

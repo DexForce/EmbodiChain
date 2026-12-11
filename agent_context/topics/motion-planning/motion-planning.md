@@ -176,10 +176,12 @@ filters poses by the calls' approach directions in the replay placement, then
 writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
 
 `run-task --grasp-labels` finds the matching key in the supplied directories
-or files. `affordance precompute-grasp-cache`
-prepares full evidence in the default cache. Planning reports missing keys before
-starting a grasp trajectory and filters available poses by the live approach
-direction and calibrated closing axis before ranking and batch IK.
+or files. `affordance precompute-grasp-cache` prepares full evidence in the
+default cache. Planning reports missing keys before starting a grasp trajectory.
+[Atomic grasp selection](../atomic-actions/affordance-sampling.md) filters the
+final TCP +Z against the live approach direction (default half-angle 20°), then
+checks the calibrated closing axis. It ranks eligible physical labels by
+contact-frame geometric cost before waypoint IK.
 
 The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
 freezes ranked object-local TCPs and records one physical trial per candidate.

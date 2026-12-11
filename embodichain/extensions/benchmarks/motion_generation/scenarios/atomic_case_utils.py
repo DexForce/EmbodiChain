@@ -30,6 +30,10 @@ from embodichain.lab.sim.atomic_skills import (
     ObjectSemantics,
 )
 from embodichain.compute.geometry import rotate_rigid_grasp
+from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    offset_pose,
+    pre_grasp_pose,
+)
 
 from ..models import BenchmarkCase
 from ._atomic_pose_sampling import (
@@ -168,6 +172,26 @@ def difficulty(config: Mapping[str, object]) -> str:
     if difficulty not in TASK_DIFFICULTIES:
         raise ValueError(f"task_difficulty must be one of {sorted(TASK_DIFFICULTIES)}.")
     return difficulty
+
+
+def _slide_poses(
+    grasp: torch.Tensor,
+    translation_axis: torch.Tensor,
+    *,
+    direction: str,
+    approach_distance: float,
+    translation_distance: float,
+) -> list[torch.Tensor]:
+    """Mirror the TCP approach, rail translation and post-release return of Slide."""
+    sign = -1.0 if direction == "pull" else 1.0
+    poses = [
+        pre_grasp_pose(grasp, approach_distance),
+        grasp,
+        offset_pose(grasp, translation_axis * sign * translation_distance),
+    ]
+    if direction == "push":
+        poses.append(offset_pose(grasp, -translation_axis * approach_distance))
+    return poses
 
 
 def slide_direction(value: object) -> Literal["pull", "push"]:

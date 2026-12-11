@@ -19,9 +19,10 @@ from __future__ import annotations
 import zlib
 
 import inspect
+from contextlib import nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import Mapping
 from numbers import Real
 
@@ -130,10 +131,52 @@ class EnvCfg:
     ``episode_context.snapshot()`` calls remain available.
     """
 
+    record_episode_outcomes: bool | None = field(
+        default=None,
+        kw_only=True,
+        metadata={"omit_none_from_provenance": True},
+    )
+    """Emit structured episode-outcome reports on step and reset boundaries.
+
+    ``None`` (default) enables structured reports while preserving historical
+    ``config_hash`` provenance for configurations that omit this field. Set
+    explicitly to ``False`` for pure batched RL training that only consumes
+    tensor terminal observations and does not enable dataset, trajectory,
+    camera, rollout-buffer, or task-program recording.
+    """
+
     profiler: EnvProfilerCfg | None = None
     """Optional profiler for reset/step wall-time breakdown. ``None`` keeps
     the profiler disabled unless one is configured directly on ``sim_cfg``.
     See :class:`EnvProfilerCfg` for the available options."""
+
+
+def _done_env_ids(dones: torch.Tensor) -> torch.Tensor:
+    # A reset override can edit these IDs. Keep their version counter during PPO inference.
+    with torch.inference_mode(False):
+        return dones.nonzero(as_tuple=False).squeeze(-1)
+
+
+class _AutoResetOptions(dict[str, Any]):
+    """Keep detached step reports with the internal reset that consumes them."""
+
+    def __init__(
+        self,
+        reset_ids: torch.Tensor,
+        outcomes: dict[int, dict[str, Any]] | None,
+        sealed_rows: tuple[torch.Tensor, int, tuple[int, ...]] | None,
+    ) -> None:
+        super().__init__(reset_ids=reset_ids)
+        self.outcomes = outcomes
+        self.sealed_rows = sealed_rows
+
+    def cached_host_ids(self) -> tuple[int, ...] | None:
+        if self.sealed_rows is None:
+            return None
+        ids, version, rows = self.sealed_rows
+        if ids is self.get("reset_ids") and ids._version == version:
+            return rows
+        return None
 
 
 class BaseEnv(gym.Env):
@@ -211,6 +254,7 @@ class BaseEnv(gym.Env):
         else:
             logger.log_info(f"No seed is set for the environment.")
 
+        BaseEnv._cfg_record_episode_outcomes(self.cfg)
         self._configure_timing()
 
         try:
@@ -1028,7 +1072,11 @@ class BaseEnv(gym.Env):
         if request is not None and request.env is self and request.live is not None:
             # An outer same-step autoreset may recycle the sensor buffers.
             request.preserve_before_reset(request.live)
+        is_auto_reset = isinstance(options, _AutoResetOptions)
+        step_outcomes = options.outcomes if is_auto_reset else None
+        auto_host_ids = options.cached_host_ids() if is_auto_reset else None
         options = {} if options is None else dict(options)
+        options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
         if prepare is not None:
             if not callable(prepare):
@@ -1040,68 +1088,87 @@ class BaseEnv(gym.Env):
                     "episode_prepare must accept zero arguments."
                 ) from error
         context = self.episode_context
-        reset_ids = context._ids(options.pop("reset_ids", None))
-        if "commit_env_ids" in options:
-            commit_ids = context._ids(options["commit_env_ids"])
-            if not bool(torch.isin(commit_ids, reset_ids).all()):
-                raise ValueError(
-                    "commit_env_ids must be a subset of the rows being reset."
-                )
-            options["commit_env_ids"] = commit_ids
-        if seed is not None:
-            seed = self._set_seed(seed)
-        super().reset(seed=seed)
-
-        with self._profiler.section("reset", is_root=True):
-            with self._profiler.section("is_task_success"):
-                self._task_success = self._task_success_before_reset(reset_ids)
-            # Consume old buffers before any physical state or eligibility changes.
-            reset_outcomes = self._before_episode_reset(reset_ids, **options)
-            context._begin_episode(reset_ids)
-            try:
-                with self._profiler.section("reset_objects_state"):
-                    self.sim.reset_objects_state(
-                        env_ids=reset_ids,
-                        excluded_uids=self._detached_uids_for_reset,
-                        excluded_sensor_uids=[
-                            sensor.uid for sensor in self.sensors.values()
-                        ],
+        raw_reset_ids = options.pop("reset_ids", None)
+        ids_scope = (
+            context._validated_ids_scope(raw_reset_ids, rows=auto_host_ids)
+            if hasattr(context, "_validated_ids_scope") and auto_host_ids is not None
+            else (
+                context._validated_ids_scope(raw_reset_ids)
+                if hasattr(context, "_validated_ids_scope")
+                else nullcontext(context._ids(raw_reset_ids))
+            )
+        )
+        with ids_scope as reset_ids:
+            if "commit_env_ids" in options:
+                commit_ids = context._ids(options["commit_env_ids"])
+                if not bool(torch.isin(commit_ids, reset_ids).all()):
+                    raise ValueError(
+                        "commit_env_ids must be a subset of the rows being reset."
                     )
-                for sensor in self.sensors.values():
-                    sensor.reset(env_ids=reset_ids)
-                    if isinstance(sensor, BaseSensor):
-                        sensor._invalidate_samples(reset_ids)
-                with self._profiler.section("initialize_episode"):
-                    self._initialize_episode(reset_ids, **options)
-                if prepare is not None:
-                    with self._profiler.section("episode_prepare"):
-                        prepare()
-                self._reset_physical_objective(reset_ids)
-                self._elapsed_steps.index_fill_(
-                    0, reset_ids.to(self._elapsed_steps.device), 0
-                )
-                with self.sim.render_frame(force_visualization=True):
-                    with self._profiler.section("get_obs"):
-                        observation_frame = self._capture_observation(**options)
-                        obs = observation_frame.policy
-                reward_manager = getattr(self, "reward_manager", None)
-                if reward_manager is not None:
-                    reward_manager.initialize_observation(observation_frame, reset_ids)
-                self._after_episode_reset(obs, reset_ids)
-                context._finish_initialization(reset_ids)
-                self._record_initial_observation(observation_frame, reset_ids)
-                with self._profiler.section("get_info"):
-                    info = self.get_info(**options)
-                if (
-                    getattr(self.cfg, "episode_context_in_info", True)
-                    and "episode_context" not in info
-                ):
-                    info["episode_context"] = context.snapshot()
-                if reset_outcomes:
-                    info["reset_episode_outcomes"] = reset_outcomes
-            except BaseException as error:
-                context._abort_initialization(reset_ids, error)
-                raise
+                options["commit_env_ids"] = commit_ids
+            if seed is not None:
+                seed = self._set_seed(seed)
+            super().reset(seed=seed)
+
+            with self._profiler.section("reset", is_root=True):
+                with self._profiler.section("is_task_success"):
+                    self._task_success = self._task_success_before_reset(reset_ids)
+                # Consume old buffers before any physical state or eligibility changes.
+                before_reset = options
+                if step_outcomes is not None:
+                    before_reset = dict(options, _step_outcomes=step_outcomes)
+                reset_outcomes = self._before_episode_reset(reset_ids, **before_reset)
+                context._begin_episode(reset_ids)
+                try:
+                    with self._profiler.section("reset_objects_state"):
+                        self.sim.reset_objects_state(
+                            env_ids=reset_ids,
+                            excluded_uids=self._detached_uids_for_reset,
+                            excluded_sensor_uids=[
+                                sensor.uid for sensor in self.sensors.values()
+                            ],
+                        )
+                    for sensor in self.sensors.values():
+                        sensor.reset(env_ids=reset_ids)
+                        if isinstance(sensor, BaseSensor):
+                            sensor._invalidate_samples(reset_ids)
+                    with self._profiler.section("initialize_episode"):
+                        self._initialize_episode(reset_ids, **options)
+                    if prepare is not None:
+                        with self._profiler.section("episode_prepare"):
+                            prepare()
+                    self._reset_physical_objective(reset_ids)
+                    self._elapsed_steps.index_fill_(
+                        0, reset_ids.to(self._elapsed_steps.device), 0
+                    )
+                    with self.sim.render_frame(force_visualization=True):
+                        with self._profiler.section("get_obs"):
+                            observation_frame = self._capture_observation(**options)
+                            obs = observation_frame.policy
+                    reward_manager = getattr(self, "reward_manager", None)
+                    if reward_manager is not None:
+                        reward_manager.initialize_observation(
+                            observation_frame, reset_ids
+                        )
+                    self._after_episode_reset(obs, reset_ids)
+                    context._finish_initialization(reset_ids)
+                    self._record_initial_observation(observation_frame, reset_ids)
+                    if is_auto_reset:
+                        # BaseEnv.step() consumes only reset_episode_outcomes.
+                        info = {}
+                    else:
+                        with self._profiler.section("get_info"):
+                            info = self.get_info(**options)
+                        if (
+                            getattr(self.cfg, "episode_context_in_info", True)
+                            and "episode_context" not in info
+                        ):
+                            info["episode_context"] = context.snapshot()
+                    if reset_outcomes:
+                        info["reset_episode_outcomes"] = reset_outcomes
+                except BaseException as error:
+                    context._abort_initialization(reset_ids, error)
+                    raise
         if request is not None and request.env is self:
             request.live = obs
         return obs, info
@@ -1115,14 +1182,24 @@ class BaseEnv(gym.Env):
     ) -> dict[int, dict[str, Any]] | None:
         """Consume old recording buffers before the selected physical rows change."""
 
+    @staticmethod
+    def _cfg_record_episode_outcomes(cfg: Any) -> bool:
+        """Resolve whether structured episode-outcome sealing is enabled."""
+        value = getattr(cfg, "record_episode_outcomes", None)
+        if value is None:
+            return True
+        if type(value) is not bool:
+            raise TypeError("cfg.record_episode_outcomes must be a bool or None.")
+        return value
+
     def _seal_step_outcomes(
         self,
         env_ids: torch.Tensor,
         terminated: torch.Tensor,
         truncated: torch.Tensor,
         info: dict[str, Any],
-    ) -> None:
-        """Publish completed transition outcomes before a row can reset."""
+    ) -> dict[int, dict[str, Any]] | None:
+        """Return the detached reports published before the selected rows reset."""
 
     def _after_episode_reset(self, obs: EnvObs, env_ids: torch.Tensor) -> None:
         """Seed selected recorders from the authoritative post-reset observation."""
@@ -1277,7 +1354,7 @@ class BaseEnv(gym.Env):
 
             reset_env_ids = None
             if skip_sensors:
-                reset_env_ids = dones.nonzero(as_tuple=False).squeeze(-1)
+                reset_env_ids = _done_env_ids(dones)
                 if reset_env_ids.numel():
                     # Physics is still at the terminal boundary. Complete the
                     # same frame before hooks or selective reset reuse buffers.
@@ -1304,25 +1381,31 @@ class BaseEnv(gym.Env):
             # The demo executor owns completion after its segment validators run.
             if not replay and getattr(self, "_demo_instruction_snapshot", None) is None:
                 if reset_env_ids is None:
-                    reset_env_ids = dones.nonzero(as_tuple=False).squeeze(-1)
+                    reset_env_ids = _done_env_ids(dones)
                 if len(reset_env_ids) > 0:
                     if isinstance(info, TensorDict):
                         info = info.to_dict()
-                    self._seal_step_outcomes(
-                        reset_env_ids, terminateds, truncateds, info
+                    step_outcomes = (
+                        self._seal_step_outcomes(
+                            reset_env_ids, terminateds, truncateds, info
+                        )
+                        if BaseEnv._cfg_record_episode_outcomes(
+                            getattr(self, "cfg", None)
+                        )
+                        else None
                     )
+                    sealed_rows = getattr(self, "_last_sealed_step_rows", None)
+                    if sealed_rows is not None:
+                        self._last_sealed_step_rows = None
                     if not no_auto_reset:
                         # Snapshot completed rows before reset reuses buffers.
                         info["terminal_env_ids"] = reset_env_ids.clone()
                         info["terminal_observation_mask"] = (
                             truncateds & ~terminateds
                         ).clone()
-                        if isinstance(obs, TensorDict):
-                            info["terminal_observation"] = obs[reset_env_ids]
-                        else:
-                            info["terminal_observation"] = torch.utils._pytree.tree_map(
-                                lambda value: value[reset_env_ids], obs
-                            )
+                        info["terminal_observation"] = self._terminal_observation(
+                            obs, reset_env_ids, **kwargs
+                        )
                         with self._profiler.section("auto_reset"):
                             if (
                                 request is not None
@@ -1332,7 +1415,9 @@ class BaseEnv(gym.Env):
                                 # An outer wrapper may truncate the remaining rows.
                                 request.preserve_before_reset(obs)
                             obs, reset_info = self.reset(
-                                options={"reset_ids": reset_env_ids}
+                                options=_AutoResetOptions(
+                                    reset_env_ids, step_outcomes, sealed_rows
+                                )
                             )
                         if reset_info.get("reset_episode_outcomes"):
                             info.setdefault("terminal_outcomes", {}).update(
@@ -1342,6 +1427,14 @@ class BaseEnv(gym.Env):
         if request is not None:
             request.live = obs
         return obs, rewards, terminateds, truncateds, info
+
+    def _terminal_observation(
+        self, obs: EnvObs, env_ids: torch.Tensor, **kwargs: Any
+    ) -> EnvObs:
+        """Snapshot the finished transition rows before reset reuses their buffers."""
+        if isinstance(obs, TensorDict):
+            return obs[env_ids]
+        return torch.utils._pytree.tree_map(lambda value: value[env_ids], obs)
 
     def add_detached_uids_for_reset(self, uids: List[str]) -> None:
         """Add the UIDs of objects that are detached from automatic reset.

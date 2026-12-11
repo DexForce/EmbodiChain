@@ -1,6 +1,6 @@
-# EmbodiChain
+# <img src="assets/imgs/embodichain-mark.svg" alt="" height="25"> EmbodiChain
 
-![teaser](assets/imgs/teaser.jpg)
+<img src="assets/imgs/embodichain-architecture-animated.svg" alt="EmbodiChain system architecture, from simulation inputs and task execution to robot learning, deployment, and evaluation" width="100%">
 
 [![License](https://img.shields.io/github/license/DexForce/EmbodiChain?style=for-the-badge)](LICENSE)
 [![Website](https://img.shields.io/badge/website-dexforce.com-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.com/embodichain/index.html#/)
@@ -22,17 +22,24 @@ evaluate them in simulation.
 
 ## Key Features
 
-- 🚀 **High-Fidelity GPU Simulation**: Realistic physics for rigid & deformable objects, advanced ray-traced sensors, all GPU-accelerated for high-throughput batch simulation.
-- 🤖 **Unified Robot Learning Environment**: Standardized interfaces for Imitation Learning, Reinforcement Learning, and more.
-- 📊 **Scalable Data Pipeline**: Automated data collection, efficient processing, and large-scale generation for model training.
-- ⚡ **Efficient Training & Evaluation**: Online data streaming, parallel environment rollouts, and modern training paradigms.
-- 🧩 **Modular & Extensible**: Easily integrate new robots, environments, and learning algorithms.
-
-The figure below illustrates the overall architecture of EmbodiChain:
-
-<p align="center">
-  <img src="assets/imgs/frameworks.jpg" alt="architecture" width="90%"/>
-</p>
+- 🚀 **GPU-parallel multiphysics** in DexSim uses DexUni to simulate rigid
+  bodies, articulated robots, deformable objects, and fluids.
+- 🎥 **Multimodal batch rendering** produces color, depth, and segmentation
+  with rasterization and ray tracing. DexSim also supports differentiable
+  3D Gaussian Splatting and relightable Gaussian–mesh rendering.
+- 🤖 **Declarative robot tasks** compose reusable Atomic Skills in Task
+  Programs that bind to compatible robots and scenes. Expert demonstrations
+  and policy rollouts share the same physical outcome checks.
+- 🌐 **Generative Simulation** combines Real2Sim and Gen2Sim to build assets,
+  scenes, and executable tasks from observations, demonstrations, and
+  instructions. Expand experience by varying layouts, motions, appearance,
+  and physical properties under the same task objectives.
+  See the [Real2Sim and Gen2Sim settings](https://dexforce.github.io/EmbodiChain/main/features/generative_sim/index.html#real2sim-and-gen2sim-settings).
+- ⚡ **Policy and dynamics model learning** covers imitation learning,
+  model-free and model-based reinforcement learning, and supervised dynamics
+  fitting from measured transitions. Online Data Streaming delivers expert
+  demonstrations during training, and learned dynamics support prediction,
+  planning, and differentiable policy optimization.
 
 Explore EmbodiChain's module relationships with the [interactive architecture visualization](https://dexforce.github.io/EmbodiChain/main/overview/architecture/index.html#).
 

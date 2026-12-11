@@ -80,6 +80,7 @@ env:
         timeout_behavior: raise
 
 task_program:
+  tcp_symmetry: none
   program:
     component: task_program/program.workbench.yaml
     overrides:

@@ -247,6 +247,7 @@ def run_handover_demo(
             arm_control_part=side + "_arm",
             n_sample=args.n_sample,
             force_refresh=args.force_reannotate,
+            tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
             approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
             gripper_data=(
                 HORIZONTAL_GRIPPER_MODEL if is_horizontal else HANDOVER_GRIPPER_MODEL
