@@ -22,7 +22,8 @@ python -m embodichain benchmark grasp-pose-generator run \
 
 The runner discovers every downloaded UUID in `categories/` and checks
 whether the selected backend can import it as one rigid object. DexUni
-preflight checks the visual geometry used for decomposition. PhysX checks
+preflight checks that the resolved target is a dynamic rigid body and that
+its visual geometry can supply the decomposition. PhysX checks
 the asset's enabled collision shapes. The runner evaluates every eligible
 object in its source orientation with the bundled seven grippers. This
 example uses four workers. The headless default
@@ -137,14 +138,25 @@ keep both aggregate reports.
 Checkpoint identities include the backend and solver, so a resumed run
 reuses results only from the matching physics configuration. PhysX uses a
 stationary kinematic table for GPU contact actor identification. DexUni uses
-two-way coupling. Both paths use positive impulses for measured contact rows.
+`coupling="auto"` during both candidate generation and physical validation.
+For compatible rigid scenes, DexUni selects `pure_mujoco` for the gripper
+and target together. Each case records the observed backend in `solver_backends`
+and the SDK's selection reason in `solver_ownership_reasons`, keyed by the stages
+that actually ran (`generation` and `validation`). Suite reports include these
+fields in `report.json`.
+For example, the bundled CobotMagicV100Gripper has 48 collision shapes.
+Its 1,128 internal exclusion pairs exceed the 1,024-pair mask compilation
+limit in DexSim 0.7.0rc1, so this gripper can report `coupled` with reason
+`collision_filter` even for a single rigid target.
+
+Both physics backends use positive impulses for measured contact rows.
 For geometry-only DexUni rows, a finite signed separation at or below zero
 qualifies contact. Reports record the contact policy alongside the solver.
 
 For DexUni, the benchmark combines the imported target's visual meshes in
 the rigid body's frame and uses VisACD to build its physical collision
 geometry. An explicit `semantic_shape` supplies the surface for a mesh target
-when configured. The whole target shares a budget of **32 convex hulls**.
+when configured. The whole target shares a budget of **16 convex hulls**.
 These hulls replace the USD collision shapes for both candidate generation
 scenes and physical trials. A procedural primitive such as the example
 block keeps its analytic shape. The resulting hulls share the target's contact settings.
@@ -276,9 +288,10 @@ leg raises the commanded peak acceleration from 1.92 to 4.33 m/s².
 Each object-instance/gripper/placement/seed/method
 case freezes its ranked poses before validation. A checkpoint includes the
 protocol version, backend, asset fingerprints, settings and candidate/arena limits.
-Matching v10 runs can resume with the same input assets. The DexUni checkpoint key now also includes
-the VisACD target collision policy. A run with `--resume` therefore
-re-evaluates cases previously tested with USD-authored collisions.
+Matching v10 runs can resume with the same input assets. The DexUni checkpoint
+key includes the VisACD target collision policy and the coupling setting.
+`--resume` re-evaluates cases previously tested with USD-authored collisions,
+a 32-hull budget or `two_way` coupling.
 
 `report.md` ranks methods by **Precision@10**. Each case scores its successful
 grasps in the first ten slots divided by ten. Missing candidate slots score zero.

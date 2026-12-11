@@ -67,6 +67,7 @@ if TYPE_CHECKING:
 _RUN_CANDIDATES = 256
 _RUN_WORKERS = 6
 _ANTIPODAL_SAMPLES = 10_000
+_DEXUNI_COUPLING = "auto"
 _PHYSICS_DT_S = 0.01
 _HOLD_STEPS = 40
 _DISTURBANCE_LEG_STEPS = 20
@@ -96,7 +97,7 @@ def _physics_protocol(physics: str, pair_capacity: int | None = None) -> dict:
                 algorithm="visacd",
                 max_hulls=MAX_HULLS,
             ),
-            coupling="two_way",
+            coupling=_DEXUNI_COUPLING,
             contact_evidence="positive_impulse_or_nonpositive_signed_distance",
         )
     protocol = dict(
@@ -511,13 +512,19 @@ def _make_validator(
     pair_capacity: int | None,
     settle_on_init: bool = True,
 ) -> GraspValidator:
-    """Apply the benchmark collision policy for the selected backend."""
+    """Apply the benchmark solver and collision settings for the selected backend."""
     from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 
     if options.get("physics") == "newton":
         from ._dexuni_collision import prepare_dexuni_collision
 
-        options = dict(options, prepare_target_collision=prepare_dexuni_collision)
+        options = dict(
+            options,
+            physics_config={
+                "solver_cfg": {"solver_type": "dexuni", "coupling": _DEXUNI_COUPLING}
+            },
+            prepare_target_collision=prepare_dexuni_collision,
+        )
     if pair_capacity is not None:
         import dexsim
         from embodichain.lab.sim.cfg.physics import GPUMemoryCfg
@@ -546,6 +553,18 @@ def _make_validator(
     return validator
 
 
+def _record_solver_backend(case: dict, validator: GraspValidator, stage: str) -> None:
+    """Record the route selected by DexUni for this prepared scene."""
+    if case["physics"] == "newton":
+        diagnostics = validator.sim.spawn_result.get_solver_diagnostics()
+        case.setdefault("solver_backends", {})[stage] = diagnostics["features"][
+            "backend"
+        ]
+        case.setdefault("solver_ownership_reasons", {})[stage] = diagnostics.get(
+            "ownership_reason"
+        )
+
+
 def _evaluate_case(case, source, options, defaults, path, args):
     import psutil
     import torch
@@ -572,6 +591,7 @@ def _evaluate_case(case, source, options, defaults, path, args):
                 validator = _make_validator(
                     options, num_envs=1, pair_capacity=pair_capacity
                 )
+                _record_solver_backend(case, validator, "generation")
                 if not args.headless:
                     print(f"Generating grasp candidates for {label}", flush=True)
                 candidates, case["generation"] = _generate(
@@ -621,6 +641,7 @@ def _evaluate_case(case, source, options, defaults, path, args):
                 else:
                     case["initial"] = validator.initial.cpu().tolist()
                     _save(path, case)
+            _record_solver_backend(case, validator, "validation")
             print(
                 f"{label}: {len(pending)} pending grasps, {arena_count} arenas",
                 flush=True,

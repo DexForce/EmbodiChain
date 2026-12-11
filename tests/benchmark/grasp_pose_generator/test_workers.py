@@ -179,17 +179,23 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     assert wider["trial_id_prefix"] != current["trial_id_prefix"]
     assert wider["protocol"]["candidate_limit"] == 512
 
-    # v10 DexUni used authored collision shapes for the same input and limits.
+    # Old DexUni checkpoints used authored shapes or VisACD with two-way coupling.
     authored = "183b8c57cc9b494fb1d669b775a21ccc943c211ef02911d8d081ab009c6dc91f"
-    (tmp_path / (authored + ".json")).write_text(json.dumps(dict(finished=True)))
+    two_way = "9f9cc70d112690caa32fb541c8220f27fac583b8ebd187dc352bc15876196a50"
+    for key in (authored, two_way):
+        (tmp_path / (key + ".json")).write_text(json.dumps(dict(finished=True)))
     args.physics = "newton"
     args.candidate_limit = 256
+    with monkeypatch.context() as legacy:
+        legacy.setattr(cli, "MAX_HULLS", 32)
+        previous_limit = run()["trial_id_prefix"]
     rebuilt = run()
-    assert rebuilt["trial_id_prefix"] != authored
+    assert rebuilt["trial_id_prefix"] not in (authored, two_way, previous_limit)
+    assert rebuilt["protocol"]["coupling"] == "auto"
     assert rebuilt["protocol"]["target_mesh_collision"] == {
         "source": "semantic_shape_or_visual_mesh",
         "algorithm": "visacd",
-        "max_hulls": 32,
+        "max_hulls": 16,
     }
     assert run() == rebuilt
 

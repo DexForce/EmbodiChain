@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 __all__ = ["MAX_HULLS", "dexuni_collision_mesh", "prepare_dexuni_collision"]
 
-MAX_HULLS = 32
+MAX_HULLS = 16
 
 
 def dexuni_collision_mesh(
@@ -47,9 +47,12 @@ def dexuni_collision_mesh(
     """
     from dexsim.spawn import GeometryType
     from dexsim.spawn.adapters.common import generated_mesh
+    from dexsim.types import ActorType
     from embodichain.lab.sim.shapes import CompoundShapeCfg, MeshCfg
     from embodichain.lab.sim.spawn._visuals import _semantic_mesh_arrays
 
+    if descriptor.physics is None or descriptor.physics.actor_type != ActorType.DYNAMIC:
+        raise ValueError("DexUni grasp target must be a dynamic rigid body.")
     if not cfg.attrs.enable_collision:
         raise ValueError("DexUni grasp target collisions are explicitly disabled.")
     if cfg.source is None and descriptor.usd is None:
@@ -149,7 +152,7 @@ def _visacd_parts(
 
 
 def prepare_dexuni_collision(descriptor: ObjectDesc, cfg: RigidObjectCfg) -> None:
-    """Replace the target colliders with at most 32 hulls of its source surface."""
+    """Replace the target colliders with up to 16 hulls of its source surface."""
     from dexsim.spawn import CollisionDesc
     from embodichain.lab.sim.spawn.descriptors import (
         _apply_newton_gap_default,

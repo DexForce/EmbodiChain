@@ -185,9 +185,12 @@ contact-frame geometric cost before waypoint IK.
 
 The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
 freezes ranked object-local TCPs and records one physical trial per candidate.
-Both `run` and `validate` use Newton with DexUni by default. DexUni builds
-target mesh collisions with VisACD from the whole object's visual geometry,
-with up to 32 hulls per object. Select PhysX with `--physics default` to use
+Both `run` and `validate` use Newton with DexUni by default. The benchmark
+imports each target as one dynamic rigid body. DexUni uses `coupling="auto"`
+so compatible scenes run on `pure_mujoco`. Each case records the backend
+selected for generation and validation. DexUni builds target mesh collisions
+with VisACD from the whole object's visual geometry, with up to 16 hulls
+per object. Select PhysX with `--physics default` to use
 the asset's collision geometry.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution

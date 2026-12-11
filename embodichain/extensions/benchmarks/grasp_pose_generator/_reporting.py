@@ -89,6 +89,8 @@ def _export_trials(out, cases, inventory):
                 "trial_id_prefix",
                 "finished",
                 "performance",
+                "solver_backends",
+                "solver_ownership_reasons",
                 "error",
             )
             if key in case
@@ -399,7 +401,7 @@ def _visual_report(cases: Iterable[dict], protocol: dict) -> dict:
     for index, case in enumerate(cases):
         status, reason = _visual_outcome(case)
         counts[status] += 1
-        rows[case.get("_suite_index", index)] = dict(
+        row = dict(
             gripper=case["gripper"],
             category=case["category"],
             object=case["object"],
@@ -407,6 +409,10 @@ def _visual_report(cases: Iterable[dict], protocol: dict) -> dict:
             reason=reason,
             attempts=len(case["trials"]),
         )
+        for key in ("solver_backends", "solver_ownership_reasons"):
+            if key in case:
+                row[key] = case[key]
+        rows[case.get("_suite_index", index)] = row
     return dict(
         protocol=protocol,
         complete=counts["missing"] == counts["error"] == 0,

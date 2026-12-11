@@ -717,7 +717,10 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
         for i in range(body_count):
             cube = UsdGeom.Cube.Define(stage, f"/Prop/Part{i}")
             cube.CreateSizeAttr(0.04)
-            UsdPhysics.RigidBodyAPI.Apply(cube.GetPrim())
+            # The bundled dynamic overlay must also accept kinematic source assets.
+            UsdPhysics.RigidBodyAPI.Apply(cube.GetPrim()).CreateKinematicEnabledAttr(
+                uid == book
+            )
             if uid != apple:
                 UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
             if uid == proxy:
@@ -1132,6 +1135,9 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
     assert case["protocol"]["solver"] == (
         "dexuni" if physics == "newton" else "default"
     )
+    if physics == "newton":
+        assert case["protocol"]["coupling"] == "auto"
+        assert case["solver_backends"]["validation"] == "pure_mujoco"
     assert case["finished"]
     assert case["protocol"]["enable_disturbance"] is True
     trials = {r["rank"]: r for r in case["trials"]}
@@ -1194,6 +1200,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
 
     def validator(*, num_envs, **kwargs):
         assert kwargs["physics"] == "newton"
+        assert kwargs["physics_config"]["solver_cfg"]["coupling"] == "auto"
         assert callable(kwargs["prepare_target_collision"])
         arena_counts.append(num_envs)
 
@@ -1202,11 +1209,11 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
             batches.append(np.rint(batch[:, 0, 3] * 1000).astype(int).tolist())
             return [outcome] * len(batch)
 
-        return Mock(
-            initial=torch.eye(4),
-            sim=SimpleNamespace(num_envs=num_envs),
-            validate=validate,
-        )
+        sim = Mock(num_envs=num_envs)
+        sim.spawn_result.get_solver_diagnostics.return_value = {
+            "features": {"backend": "coupled"}
+        }
+        return Mock(initial=torch.eye(4), sim=sim, validate=validate)
 
     monkeypatch.setattr(cli, "ProcessPoolExecutor", lambda **_: ThreadPoolExecutor(1))
     monkeypatch.setattr(grasp_validation, "GraspValidator", validator)
@@ -1226,6 +1233,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     assert report["protocol"]["arena_limit"] == 256
     inventory = {case["object"]: case for case in report["case_inventory"]}
     assert inventory["empty"]["count"] == 0
+    assert inventory["short"]["solver_backends"] == {"validation": "coupled"}
     checkpoint = out / (inventory["short"]["trial_id_prefix"] + ".json")
     short = json.loads(checkpoint.read_text())
     pending_ranks = [4, selected]
