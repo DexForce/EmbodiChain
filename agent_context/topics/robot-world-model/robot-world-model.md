@@ -147,5 +147,5 @@ without physics steps. The visualization interfaces are supplied by #833.
 
 The model-based schedule owns learning order and update credit; device replay
 owns measured episode sequences. The
-[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#replay-ownership)
+[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#transition-replay-and-training-schedule)
 defines padding, masks and controls.

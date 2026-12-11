@@ -29,10 +29,21 @@
    consumes the USD file without GenSim manifests or private state restoration.
    Runtime staging assets are removed after export. These files represent a
    scene, not a complete `EmbodiedEnv` deployment.
-6. The Asset Engine CLI is a separate ingest path. `asset_engine/cli/start.py` sets
-   `PYOPENGL_PLATFORM=egl`, builds `JsonStore` and `ParserManager`, then calls
-   `ingest_one_asset()`.
-7. Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
+6. `asset_engine/pipeline/_generation.py` calls `geometry_reconstruction` for
+   `asset-engine generate-mesh` and `articulated_generation` for
+   `asset-engine generate-articulation`. After the configured service run,
+   `asset_engine/pipeline/_delivery.py` prepares the staged local outputs. It
+   uses DexSim `convert_asset` for rigid `usd/asset.usda` and its relative
+   dependencies. That USD keeps the GLB's Y-up metre frame and adds a static
+   approximate box collider. Articulation publishes validated, self-contained
+   `asset.usdc`. For either command, `--package` adds `asset_package.zip`
+   with canonical `asset.usda` and AssetRevision metadata. The run manifest
+   records input hashes, service selection, the available `request_id`, terminal
+   outcome, and output paths. For rigid assets it also records provider pose
+   and scale. Failure retains records and available `asset.request.json` evidence.
+7. `asset_engine/cli/start.py` sets `PYOPENGL_PLATFORM=egl` for asset ingest,
+   builds `JsonStore` and `ParserManager`, then calls `ingest_one_asset()`.
+   Ingest accepts mesh formats for canonicalization and `.urdf`/`.usd` for direct copy. Both
    branches hash and archive the source in a UUID asset directory. The direct-copy branch
    copies raw input and saves immediately; only the unified mesh branch normalizes the mesh,
    injects semantic/user extras, runs parser capabilities, and then saves asset/registry JSON
@@ -52,12 +63,22 @@
 - Editable scene state is Y-up; portable runtime output is Z-up. Export converts world
   position/rotation only. `body_scale` stays on the object instead of being baked into the
   GLB.
+- Generation turns the finished scene about world z (`scene_z_rotation_degrees`, 180 from
+  the CLI and provider) before `SceneExporter` runs, which puts the photograph's camera on
+  +Y. Export-time image comparisons, such as the articulation orientation review, must look
+  from that turned side; `generate.py` passes the turn to the exporter.
 - Every generated scene must contain a rigid table. Export gives articulated objects a runtime
   USDC plus a GLB edit proxy.
 - Export validates and writes the new scene before removing stale assets during overwrite. Do
   not make deletion the first mutation.
 - The Scene Engine's internal SimReady processor fixes table physics as kinematic and object
-  physics as dynamic; it is distinct from the general asset-ingest pipeline.
+  physics as dynamic; it is distinct from the general asset-ingest pipeline. Rigid assets
+  take mass and friction from the `asset_physics` inference the asset parser also uses
+  (`asset_engine/parser/_physics_inference.py`), given the description and the generated
+  bounding box; the role resolves through the `services` the generation entry point
+  passes down, never through the vision client. The mass applies whatever mode the
+  answer names, friction only when it is given. Without services or a usable mass an
+  asset keeps the light default, and `debug/asset_physics.json` records each outcome.
 - Parser capabilities should be idempotent. `ParserManager` runs the selected sequence
   and records `status.parsed` after completion; it does not skip recorded stages.
   The CLI creates a new UUID for each invocation rather than resuming by source hash.

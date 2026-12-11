@@ -114,6 +114,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
                 for name, value in mapping.items():
                     term_cfg.params.setdefault(name, value)
             if self.explicit_pd_effort_control:
+                cfg.robot.joint_drive_props.target_mode = "none"
                 cfg.robot.joint_drive_props.stiffness = 0.0
                 cfg.robot.joint_drive_props.damping = 0.0
         super().__init__(cfg, **kwargs)
@@ -157,11 +158,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
 
         super()._init_sim_state(**kwargs)
         self.add_detached_uids_for_reset([self.robot.uid])
-        self.policy_joint_ids = torch.tensor(
-            [self.robot.joint_names.index(name) for name in config.joint_names],
-            dtype=torch.long,
-            device=self.device,
-        )
+        self._initialize_policy_joint_ids()
         self.foot_link_ids = torch.tensor(
             [self.robot.link_names.index(name) for name in self.foot_link_names],
             dtype=torch.long,
@@ -538,18 +535,43 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
 
     def _update_heading_commands(self) -> None:
         command = self.velocity_task_config.data["commands"]["twist"]
-        quaternion = self.robot.body_data.root_pose[:, 3:7]
-        x, y, z, w = quaternion.unbind(dim=-1)
+        pose = self.robot.body_data.root_pose
+        ranges = self._active_command_ranges()
+        gain = float(command.get("heading_control_stiffness", 0.0))
+        if (
+            self.command.is_cuda
+            and torch.is_inference_mode_enabled()
+            and isinstance(ranges, torch.Tensor)
+            and self.command.dtype
+            == pose.dtype
+            == self._heading_target.dtype
+            == ranges.dtype
+            and self.command.dtype == torch.float32
+            and ranges.device == self.command.device
+        ):
+            from embodichain.compute.trajectory._warp.heading import (
+                update_heading_commands,
+            )
+
+            update_heading_commands(
+                self.command,
+                pose,
+                self._heading_target,
+                self._heading_env,
+                self._standing_env,
+                ranges,
+                gain,
+            )
+            return
+        x, y, z, w = pose[:, 3:7].unbind(dim=-1)
         heading = torch.atan2(
             2.0 * (w * z + x * y),
             1.0 - 2.0 * (y.square() + z.square()),
         )
         error = self._heading_target - heading
         error = torch.atan2(torch.sin(error), torch.cos(error))
-        yaw_range = self._active_command_ranges()[2]
-        yaw = (float(command.get("heading_control_stiffness", 0.0)) * error).clamp(
-            min=yaw_range[0], max=yaw_range[1]
-        )
+        yaw_range = ranges[2]
+        yaw = (gain * error).clamp(min=yaw_range[0], max=yaw_range[1])
         self.command[:, 2].copy_(
             torch.where(self._heading_env, yaw, self.command[:, 2])
         )
@@ -655,6 +677,30 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         self.reward_command[ids] = self.command[ids]
         self._invalidate_task_cache()
 
+    def _initialize_policy_joint_ids(self) -> None:
+        indices = tuple(
+            self.robot.joint_names.index(name)
+            for name in self.velocity_task_config.joint_names
+        )
+        # Keep the mapping versioned even if the caller creates the env in inference mode.
+        with torch.inference_mode(False):
+            self.policy_joint_ids = torch.tensor(
+                indices, dtype=torch.long, device=self.device
+            )
+        self._policy_joint_ids_tensor = self.policy_joint_ids
+        self._policy_joint_ids_version = self.policy_joint_ids._version
+        self._policy_joint_ids_host = indices
+
+    def _policy_joint_ids_for_write(self) -> tuple[int, ...] | torch.Tensor:
+        """Reuse the host indices while the policy joint mapping is unchanged."""
+        ids = self.policy_joint_ids
+        if (
+            ids is getattr(self, "_policy_joint_ids_tensor", None)
+            and ids._version == self._policy_joint_ids_version
+        ):
+            return self._policy_joint_ids_host
+        return ids
+
     def _write_episode_initial_state(
         self,
         env_ids: torch.Tensor,
@@ -664,7 +710,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         """Write the sampled default root and joint state."""
         self.robot.set_state(
             env_ids=env_ids,
-            joint_ids=self.policy_joint_ids,
+            joint_ids=self._policy_joint_ids_for_write(),
             root_pose=root_pose,
             qpos=joint_position,
             target_qpos=joint_position,

@@ -103,6 +103,8 @@ Routing
    :undoc-members:
    :show-inheritance:
 
+.. _rl-differentiable-trainer-api:
+
 Differentiable Trainer
 ----------------------
 

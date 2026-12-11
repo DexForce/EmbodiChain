@@ -177,6 +177,14 @@ for _variant in (
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
     ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
+for _variant in ("so101_follower", "so101_follower.dexuni"):
+    _DEPLOYMENTS[
+        Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
+    ] = (
+        "repeated_tabletop_cube_pick_place",
+        "repeated_pick_place_so101_workbench",
+        "so101_follower",
+    )
 _DEPLOYMENTS[Path("tasks/manipulation/carton_stocking/task.panda.rgbd.yaml")] = (
     "real2sim_carton_stocking",
     "carton_worktop",
@@ -376,6 +384,9 @@ _RESOURCE_PATHS = frozenset(
         ),
         Path("tasks/manipulation/repeated_pick_place/catalog.yaml"),
         Path("tasks/manipulation/repeated_pick_place/README.md"),
+        Path(
+            "tasks/manipulation/repeated_pick_place/task_program/execution_policy.so101.yaml"
+        ),
         Path("tasks/manipulation/repeated_pick_place/objective.yaml"),
         Path("tasks/manipulation/push_cube/catalog.yaml"),
         Path("tasks/manipulation/push_cube/README.md"),
@@ -551,7 +562,6 @@ import sys
 build_lib = Path(sys.argv[1]).resolve()
 expected_deployments = json.loads(sys.argv[2])
 import embodichain.extensions.tasks.configs as config_package
-from embodichain.lab.task_program import load_task_program
 from embodichain.lab.task_program.integrations._configured_composition import (
     _load_configured_task_program_deployment,
 )
@@ -574,12 +584,7 @@ for relative_path, expected_ids in expected_deployments.items():
         base_dir=env_path.parent,
         evaluation=physical.evaluation,
     )
-    program = load_task_program(
-        deployment.program_path,
-        integration=deployment.selection,
-        validation_context=deployment.integration.registration.catalog,
-    )
-    deployment.integration.registration.catalog.preflight(program)
+    program = deployment.load_program()
     actual_ids = [
         program.program_id,
         deployment.integration.registration.scene_binding.registry_id,

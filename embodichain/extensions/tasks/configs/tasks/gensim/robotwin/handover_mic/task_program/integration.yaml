@@ -1,0 +1,90 @@
+integration_id: robotwin_handover_mic_v1
+program_id: robotwin_handover_mic
+requires:
+  scene_contract: robotwin_handover_mic
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_handover_mic
+  registry_id: robotwin_handover_mic
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: microphone_001
+    simulation_uid: obj_018_microphone
+    dynamics: dynamic
+    semantic_type: microphone
+    affordances:
+    - entity_id: microphone_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.1
+      lift_height: 0.1
+      fixed_object_to_eef:
+        position: [0.0, 0.0228, 0.055]
+        rotation_matrix: [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]]
+      prefer_least_joint_motion: true
+    hand_over:
+      kind: hand_over
+      release_at_target: false
+      arm_selection: bound
+      pre_grasp_distance: 0.08
+      lift_height: 0.03
+      retreat_distance: 0.06
+      hand_interp_steps: 8
+      hold_steps: 4
+      retreat_steps: 10
+      receive_pick_object_part: top
+      receive_approach_tolerance_deg: 20
+      receive_prefer_least_joint_motion: true
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        detached_translation_threshold: 0.05
+        attached_rotation_threshold: 0.4
+        detached_rotation_threshold: 0.6
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: [0.0, -0.05, 0.9]
+    final_quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: microphone_001
+      target_id: mic_exchange_pose
+      pose:
+        kind: pose
+        position: [0.0, -0.05, 0.93]
+        quaternion_xyzw: [0.706999, 0.012341, 0.698401, -0.110616]
+    - object_id: microphone_001
+      target_id: mic_with_left
+      preserve_current_object_orientation: true
+      pose:
+        kind: pose
+        position: [-0.1, -0.08, 0.96]
+        quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]

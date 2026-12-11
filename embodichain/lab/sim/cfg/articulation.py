@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import MISSING, field, fields
+from enum import Enum
 import numbers
 from typing import Any, Dict, List, Literal, Sequence
 
@@ -275,6 +276,12 @@ def link_attrs_from_dict(
     return link_attrs
 
 
+class _RobotDriveDefault(float, Enum):
+    """Numeric fallback for robot drives without a configured effort limit."""
+
+    MAX_EFFORT = 1e10
+
+
 @configclass
 class JointDrivePropertiesCfg:
     """Portable joint-drive and joint-dynamics properties.
@@ -465,9 +472,19 @@ class JointDrivePropertiesCfg:
                 )
         return cfg
 
+    @property
+    def has_explicit_max_effort(self) -> bool:
+        """Whether the caller supplied an override for a source-authored limit."""
+        return (
+            self.max_effort is not None
+            and self.max_effort is not _RobotDriveDefault.MAX_EFFORT
+        )
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize joint properties with their backend subtype."""
         data = {item.name: getattr(self, item.name) for item in fields(self)}
+        if self.max_effort is _RobotDriveDefault.MAX_EFFORT:
+            del data["max_effort"]
         if isinstance(self, NewtonJointDrivePropertiesCfg):
             data["backend"] = "newton"
         return data
@@ -571,6 +588,25 @@ class ArticulationCfg(ObjectBaseCfg):
 
     fpath: str = None
     """Path to the articulation asset file."""
+
+    urdf_attachments: list[dict[str, object]] = field(
+        default_factory=list, kw_only=True
+    )
+    """URDF fragments or named source subtrees to attach to a file-backed URDF.
+
+    Each entry provides ``file_path`` and may select ``root_links``. The input
+    fragment owns its mount joints and references registered meshes through
+    ``asset://<dataset>/<path>`` or files beside that fragment.
+    """
+
+    urdf_read_inertia: bool = field(default=True, kw_only=True)
+    """Whether to preserve URDF link inertia instead of deriving it from shapes."""
+
+    interpolate_joint_targets: bool = field(default=False, kw_only=True)
+    """Interpolate authored joint-position endpoints over each Newton step.
+
+    Requires dynamic MuJoCo joints and a complete named initial pose.
+    """
 
     source: UsdSourceCfg | None = field(default=None, kw_only=True)
     """USD source asset; mutually exclusive with :attr:`fpath`."""
@@ -727,11 +763,12 @@ class ArticulationCfg(ObjectBaseCfg):
                 )
 
         if cfg.init_local_pose is None:
+            # Intrinsic X-Y-Z, the order spawn and reset read init_rot in.
             from scipy.spatial.transform import Rotation as R
 
             T = np.eye(4)
             T[:3, 3] = np.array(cfg.init_pos)
-            T[:3, :3] = R.from_euler("xyz", np.deg2rad(cfg.init_rot)).as_matrix()
+            T[:3, :3] = R.from_euler("XYZ", np.deg2rad(cfg.init_rot)).as_matrix()
             cfg.init_local_pose = T
         else:
             from scipy.spatial.transform import Rotation as R
@@ -739,7 +776,7 @@ class ArticulationCfg(ObjectBaseCfg):
             cfg.init_local_pose = np.asarray(cfg.init_local_pose)
             cfg.init_pos = tuple(cfg.init_local_pose[:3, 3])
             cfg.init_rot = tuple(
-                R.from_matrix(cfg.init_local_pose[:3, :3]).as_euler("xyz", degrees=True)
+                R.from_matrix(cfg.init_local_pose[:3, :3]).as_euler("XYZ", degrees=True)
             )
 
         path = cfg.source.file_path if cfg.source is not None else cfg.fpath

@@ -1,0 +1,33 @@
+program_id: robotwin_place_object_scale
+instruction: There is a silver service bell with a black base to the left of the middle of the table and an electronic
+  scale with a round silver weighing pan on the left side of the table, close to the robot. Use the left arm only.
+  Pick up the bell and place it on the weighing pan of the scale. Then release it, so that the bell rests on the
+  scale at the end.
+targets: {}
+program:
+- segment: pick_bell
+  steps:
+    pick:
+      object: service_bell
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: service_bell
+      minimum_lift: 0.03
+- segment: place_bell_on_scale
+  steps:
+    place:
+      object: service_bell
+      'on': weighing_pan
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: service_bell
+  validators:
+  - object_near_relative_target:
+      object: service_bell
+      reference: electronic_scale
+      displacement: [0.0096, 0.0128, 0.042]
+      position_tolerance: 0.03

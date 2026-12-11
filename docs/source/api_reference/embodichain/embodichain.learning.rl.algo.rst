@@ -45,6 +45,50 @@ policy, while :func:`compute_gae` provides generalized advantage estimation.
    :undoc-members:
    :show-inheritance:
 
+PPO Training Options
+--------------------
+
+These optional settings belong under ``algorithm.cfg``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 18 50
+
+   * - Setting
+     - Default
+     - Effect
+   * - ``num_mini_batches``
+     - ``null``
+     - Split a rollout into this many minibatches. By default PPO uses ``batch_size``.
+   * - ``use_clipped_value_loss``
+     - ``false``
+     - Clip updated values around their stored rollout estimates.
+   * - ``schedule`` / ``desired_kl``
+     - ``fixed`` / ``null``
+     - Select ``adaptive`` with a positive target KL to adjust the learning rate.
+   * - ``minimum_learning_rate`` / ``maximum_learning_rate``
+     - ``1e-5`` / ``1e-2``
+     - Bound the adaptive learning rate.
+   * - ``normalize_advantage_per_mini_batch``
+     - ``false``
+     - Normalize advantages within each minibatch.
+   * - ``action_bound_coef``
+     - ``0.0``
+     - Penalize action means outside ``[-1, 1]`` for normalized action spaces.
+
+Adaptive KL scheduling and ``algorithm.cfg.lr_scheduler`` are mutually
+exclusive. At a time limit PPO bootstraps from the pre-reset observation.
+
+APG Update Boundaries
+---------------------
+
+Programmatic updates begin with ``begin_update()``. Use
+``accumulate_segment()`` or ``accumulate_complete_rollout()`` before
+``finish_update()``. Basic APG accepts a graph-connected terminal value in a
+complete rollout for rows that reach the horizon before termination or
+truncation. Both APG variants default to ``skip_nonfinite_updates=True`` for
+actor updates with non-finite losses or gradients.
+
 APG Actor-Critic environment inputs
 ------------------------------------
 

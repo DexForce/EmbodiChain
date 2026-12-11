@@ -16,7 +16,7 @@
 
 
 from __future__ import annotations
-from .._telemetry import record_attempt
+from .._telemetry import record_attempt, record_request_id
 
 __all__: list[str] = []
 
@@ -126,6 +126,7 @@ class ArticulatedGenerationClient:
             raise TypeError(
                 "Articulated Generation Server response must contain a request_id."
             )
+        record_request_id(request_id)
 
         resolved_output_path = Path(output_path).expanduser().resolve()
         resolved_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -246,8 +247,10 @@ class ArticulatedGenerationClient:
         path: str,
         **request_kwargs: object,
     ) -> bytes:
-        last_error: Exception | None = None
-        for _ in range(1 if method.casefold() == "post" else self._max_attempts):
+        submitting = method.casefold() == "post"
+        attempt_limit = 1 if submitting else self._max_attempts
+        last_error: requests.RequestException | None = None
+        for _ in range(attempt_limit):
             try:
                 record_attempt()
                 response = getattr(self._session, method)(
@@ -257,20 +260,26 @@ class ArticulatedGenerationClient:
                 )
                 response.raise_for_status()
                 return response.content
-            except (requests.Timeout, requests.ConnectionError) as exc:
-                if method.casefold() == "post":
+            except requests.RequestException as exc:
+                if submitting and isinstance(
+                    exc, (requests.Timeout, requests.ConnectionError)
+                ):
                     raise SubmissionUnknown(
                         "Articulation submission result is unknown", attempts=1
                     ) from None
                 last_error = exc
-            except requests.RequestException as exc:
-                last_error = exc
 
         assert last_error is not None
-        raise RuntimeError(
+        if isinstance(last_error, requests.Timeout):
+            raise ServiceTimeout(
+                f"Articulated Generation Server request timed out after {attempt_limit} attempts.",
+                attempts=attempt_limit,
+            ) from None
+        raise ServiceTransportError(
             "Articulated Generation Server request failed after "
-            f"{self._max_attempts} attempts."
-        ) from last_error
+            f"{attempt_limit} attempts.",
+            attempts=attempt_limit,
+        ) from None
 
     def _url(self, path: str) -> str:
         return urljoin(self._base_url, path.lstrip("/"))

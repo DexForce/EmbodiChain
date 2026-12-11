@@ -295,7 +295,7 @@ with `Scene.get_hydroelastic_contact_capabilities()` and surface output enabled 
 the solver's collision pipeline. Mount on a physical pad body or articulation
 link in every arena. `target_uids` identify the opposing collision actors.
 The provider binds shape IDs for the current topology and uses the
-collision-input pad pose from the owned snapshot. Regular layouts bin face
+collision-input pad pose from the owned device snapshot. Regular layouts bin face
 centroids in pad XY and check normal clearance. Explicit layouts select the
 nearest probe within `surface.max_distance`.
 

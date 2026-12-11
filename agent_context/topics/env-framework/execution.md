@@ -27,6 +27,11 @@ Read this when the request needs these details. [Topic overview](env-framework.m
   position-plus-velocity for expert execution and persistence.
 - Creates managers in `_init_sim_state()` from config.
 - Overrides `_extend_obs()` to run `ObservationManager.compute()`.
+- `EnvCfg.record_episode_outcomes` defaults to full structured reports. A tensor-only
+  rollout can set it to `False` to skip sealing reports while keeping terminal
+  observations, masks and row IDs. Dataset, trajectory, camera and Task Program
+  recorders and shared rollout buffers require full reports. The native PPO
+  collector attaches a shared buffer through `set_rollout_buffer()`.
 - Overrides `_extend_reward()` to run `RewardManager.compute()` and add to
   base reward.
 - Uses `_before_episode_reset()` to save/discard old records before physical reset,

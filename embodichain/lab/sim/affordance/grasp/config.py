@@ -28,6 +28,35 @@ __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
 VALIDATION_REVISION = 6
+DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:
+    """Resolve a live query's maximum angle from the requested direction to TCP +Z."""
+    if tolerance_deg is None:
+        tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
+    return math.cos(math.radians(tolerance_deg))
+
+
+def _normalize_validation_directions(value: object) -> np.ndarray:
+    """Return the unit vectors used by label trials in float32."""
+    directions = np.asarray(value, dtype=np.float64)
+    if (
+        directions.ndim != 2
+        or directions.shape[1] != 3
+        or not len(directions)
+        or not np.isfinite(directions).all()
+    ):
+        raise ValueError("Validation approach directions require finite 3D vectors.")
+    scale = np.abs(directions).max(axis=1, keepdims=True)
+    if (scale == 0).any():
+        raise ValueError("Validation approach directions must be nonzero.")
+    directions = directions / scale
+    unit = (directions / np.linalg.norm(directions, axis=1, keepdims=True)).astype(
+        np.float32
+    )
+    unit[unit == 0.0] = 0.0
+    return unit
 
 
 @configclass

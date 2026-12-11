@@ -33,6 +33,7 @@ import torch
 import numpy as np
 import gymnasium as gym
 
+from embodichain.lab.sim.cfg.deformable import DeformableObjectCfg
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 
 from dataclasses import MISSING, fields
@@ -58,6 +59,9 @@ from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     UsdImportCfg,
     CableObjectCfg,
+    DeformableAttachmentCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
     LightCfg,
 )
 from embodichain.lab.sim.objects import Robot
@@ -78,7 +82,6 @@ from embodichain.lab.gym.envs.demo import (
     DemoEpisodeResult,
     DemoSegment,
     DemoSegmentResult,
-    _as_bool_tuple,
 )
 from embodichain.lab.gym.utils.trajectory_state import FluidTrajectoryRecorder
 from embodichain.lab.gym.envs.types import ControllerAction
@@ -148,6 +151,79 @@ if TYPE_CHECKING:
     from embodichain.lab.gym.envs.task_program.bridge import TaskProgramDemoBridge
 
 __all__ = ["EmbodiedEnvCfg", "EmbodiedEnv"]
+
+
+_OUTCOME_IMMUTABLE_TYPES = frozenset((type(None), bool, int, float, str, bytes))
+_OUTCOME_IN_PROGRESS = object()
+
+
+class _OutcomeDeepCopyFallback(Exception):
+    """Signal fallback to copy.deepcopy for non-plain containers or custom types."""
+
+
+def _clone_outcome_value(
+    value: Any,
+    *,
+    _immutable: frozenset[type] = _OUTCOME_IMMUTABLE_TYPES,
+    _type: Any = type,
+    _id: Any = id,
+    _in_progress: object = _OUTCOME_IN_PROGRESS,
+) -> Any:
+    """Deep-copy plain outcome payloads without generic copy.deepcopy dispatch.
+
+    Preserves deep container isolation, intra-report shared references, cyclic
+    plain dicts/lists, and unknown fields; falls back to copy.deepcopy for
+    custom types, container subclasses, or cyclic tuples.
+    """
+    if _type(value) in _immutable:
+        return value
+    memo: dict[int, Any] = {}
+
+    def clone_node(node: Any) -> Any:
+        node_type = _type(node)
+        if node_type in _immutable:
+            return node
+        obj_id = _id(node)
+        existing = memo.get(obj_id)
+        if existing is not None:
+            if existing is _in_progress:
+                raise _OutcomeDeepCopyFallback
+            return existing
+        if node_type is dict:
+            cloned: dict[Any, Any] = {}
+            memo[obj_id] = cloned
+            for key, item in node.items():
+                cloned[key if _type(key) in _immutable else clone_node(key)] = (
+                    item if _type(item) in _immutable else clone_node(item)
+                )
+            return cloned
+        if node_type is list:
+            cloned_list: list[Any] = []
+            memo[obj_id] = cloned_list
+            for item in node:
+                cloned_list.append(
+                    item if _type(item) in _immutable else clone_node(item)
+                )
+            return cloned_list
+        if node_type is tuple:
+            if not node:
+                return node
+            memo[obj_id] = _in_progress
+            items = [
+                item if _type(item) in _immutable else clone_node(item) for item in node
+            ]
+            if all(a is b for a, b in zip(items, node)):
+                memo[obj_id] = node
+                return node
+            cloned_tuple = tuple(items)
+            memo[obj_id] = cloned_tuple
+            return cloned_tuple
+        raise _OutcomeDeepCopyFallback
+
+    try:
+        return clone_node(value)
+    except _OutcomeDeepCopyFallback:
+        return copy.deepcopy(value)
 
 
 def _outcome_row(value: Any, env_id: int) -> Any:
@@ -327,6 +403,19 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-topology cables declared before simulation preparation."""
     fluid_object: list[FluidObjectCfg] = []
     """Fixed-count fluids owned by the physical environment component."""
+    deformable_object: list[DeformableObjectCfg] = []
+    """Volume and surface deformables declared before simulation preparation."""
+    deformable_attachment: list[DeformableAttachmentCfg] = []
+    """Creation-time body mounts and particle-pair seams between declared assets."""
+
+    particle_seam_release: list[ParticleSeamReleaseCfg] = []
+    """Named controls for releasing ordered seam springs."""
+
+    particle_curve_drive: list[ParticleCurveDriveCfg] = []
+    """Named controls for driving a rigid body along material curves."""
+
+    mpm_metrics: dict = {}
+    """Named material-point evidence used by physical acceptance rules."""
 
     events: Union[object, None] = None
     """Event settings. Defaults to None, in which case no events are applied through the event manager.
@@ -529,7 +618,7 @@ class EmbodiedEnv(BaseEnv):
     - background: Kinematic or Static rigid objects, such as obstacles or landmarks.
     - rigid_object: Dynamic objects that can be interacted with.
     - rigid_object_group: Groups of rigid objects that can be interacted with.
-    - deformable_object(TODO: supported in the future): Deformable volumes or surfaces (cloth) that can be interacted with.
+    - deformable_object: Deformable volumes or surfaces declared by the physical environment.
     - articulation: Articulated objects that can be manipulated, such as doors, drawers, etc.
     - event manager: The event manager is used to manage the events in the environment, such as randomization,
         perturbation, etc.
@@ -895,10 +984,16 @@ class EmbodiedEnv(BaseEnv):
                 dtype=np.float32,
             )
 
-            if (
+            dataset_terms = getattr(self.cfg.dataset, "__dict__", self.cfg.dataset)
+            create_dataset = bool(dataset_terms) and not self.cfg.filter_dataset_saving
+            create_adapter = (
                 task_program_adapter_factory is not None
                 and cfg.task_program_execution == "expert"
-            ):
+            )
+            self._validate_record_episode_outcomes_policy(
+                create_dataset=create_dataset, create_adapter=create_adapter
+            )
+            if create_adapter:
                 from embodichain.lab.task_program.integrations import (
                     TaskProgramEnvironmentAdapter,
                 )
@@ -911,8 +1006,7 @@ class EmbodiedEnv(BaseEnv):
                     )
                 self._task_program_adapter = adapter
 
-            dataset_terms = getattr(self.cfg.dataset, "__dict__", self.cfg.dataset)
-            if dataset_terms and not self.cfg.filter_dataset_saving:
+            if create_dataset:
                 self.dataset_manager = DatasetManager(self.cfg.dataset, self)
                 self.cfg.init_rollout_buffer = True
                 self._record_raw_actions |= self.dataset_manager.requires_raw_actions
@@ -1366,6 +1460,11 @@ class EmbodiedEnv(BaseEnv):
                 f"got {rollout_buffer.shape[0]} rows for {self.num_envs} envs."
             )
 
+        if not BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+            raise ValueError(
+                "cfg.record_episode_outcomes=False cannot be combined with a rollout buffer."
+            )
+
         self.rollout_buffer = rollout_buffer
         self._rollout_buffer_mode = self._infer_rollout_buffer_mode(rollout_buffer)
         self._rollout_action_semantics = (
@@ -1605,6 +1704,8 @@ class EmbodiedEnv(BaseEnv):
                     "rigid_object_group",
                     "cable_object",
                     "fluid_object",
+                    "deformable_object",
+                    "deformable_attachment",
                 )
                 for item in getattr(self.cfg, field)
                 if item.uid is not None
@@ -1886,6 +1987,13 @@ class EmbodiedEnv(BaseEnv):
                     != self._usd_scene_inventory[field]
                 ):
                     raise ValueError(f"USD scene {field} changed since preflight.")
+        for attachment in self.cfg.deformable_attachment:
+            self.sim.add_deformable_attachment(attachment)
+        for control in (
+            *self.cfg.particle_seam_release,
+            *self.cfg.particle_curve_drive,
+        ):
+            self.sim.add_deformable_control(control)
         if self._physical_replay is not None:
             self._physical_replay.prepare_scene(self)
 
@@ -1895,6 +2003,10 @@ class EmbodiedEnv(BaseEnv):
         The events manager applies its functors after physics simulation and rendering,
         and before the observation and reward computation (if applicable).
         """
+        if getattr(self.cfg, "mpm_metrics", None):
+            from .task_program._material_points import _evidence
+
+            _evidence(self).advance(self)
         if self.cfg.events:
             if "interval" in self.event_manager.available_modes:
                 with self._profiler.section("event_interval"):
@@ -2115,7 +2227,14 @@ class EmbodiedEnv(BaseEnv):
         pending = []
         sealed = []
         accepted = []
-        for env_id in env_ids.tolist():
+        rows_helper = getattr(self.episode_context, "_rows", None)
+        row_ids = (
+            rows_helper(env_ids)
+            if rows_helper is not None
+            and env_ids.device == self.episode_context._device
+            else env_ids.tolist()
+        )
+        for env_id in row_ids:
             snapshot = rows[env_id].get("episode_outcome")
             if snapshot is None or snapshot["execution"]["source"] == "environment":
                 pending.append(env_id)
@@ -2192,11 +2311,13 @@ class EmbodiedEnv(BaseEnv):
         eligible: bool,
         program_accepted: bool | None = None,
         info: Mapping[str, Any] | None = None,
+        return_detached: bool = False,
     ) -> dict[str, Any]:
         """Own the terminal row before any recorder or reset can consume it."""
         metadata = self._demo_episode_metadata[env_id]
         if "episode_outcome" in metadata:
-            return metadata["episode_outcome"]
+            existing = metadata["episode_outcome"]
+            return _clone_outcome_value(existing) if return_detached else existing
         for key in ("task_outcome", "physical_objective"):
             if info is not None:
                 if key in info:
@@ -2218,60 +2339,132 @@ class EmbodiedEnv(BaseEnv):
             and getattr(self, "termination_manager", None) is not None
         ):
             metadata["task_initial_state"] = self.get_task_initial_state(env_id)
-        outcome = {
-            "identity": {
-                **{
-                    key: metadata.get(key)
-                    for key in (
-                        "run_uuid",
-                        "episode_uuid",
-                        "env_id",
-                        "seed",
-                        "program_run_id",
-                        "program_hash",
-                        "config_hash",
-                    )
-                },
-                "episode": episode_id,
-            },
-            "execution": {
-                "source": source,
-                "length": metadata["length"],
-                "completed": metadata["completed"],
-                "program_accepted": program_accepted,
-                "segments": [
-                    _segment_outcome(segment, env_id)
-                    for segment in metadata.get("segments", ())
-                ],
-            },
-            "physical": {
-                "objective": metadata.get("physical_objective"),
-                "conditions": metadata.get("task_outcome"),
-                "final_acceptance": final,
-                **(
-                    {
-                        "stage_progress": _outcome_row(
-                            self.task_program_progress.snapshot(), env_id
-                        )
-                    }
-                    if getattr(self, "task_program_progress", None) is not None
-                    else {}
+
+        run_uuid = metadata.get("run_uuid")
+        episode_uuid = metadata.get("episode_uuid")
+        meta_env_id = metadata.get("env_id")
+        seed = metadata.get("seed")
+        program_run_id = metadata.get("program_run_id")
+        program_hash = metadata.get("program_hash")
+        config_hash = metadata.get("config_hash")
+        length = metadata["length"]
+        completed = metadata["completed"]
+        accepted = metadata["success"]
+        terminated = metadata["terminated"]
+        truncated = metadata["truncated"]
+        reason = metadata["terminal_reason"]
+        raw_segments = metadata.get("segments", ())
+        objective = metadata.get("physical_objective")
+        conditions = metadata.get("task_outcome")
+        progress_mgr = getattr(self, "task_program_progress", None)
+        has_extra_payloads = bool(
+            raw_segments
+            or objective is not None
+            or conditions is not None
+            or final is not None
+            or progress_mgr is not None
+        )
+
+        def build_outcome(*, clone_payloads: bool) -> dict[str, Any]:
+            physical: dict[str, Any] = {
+                "objective": (
+                    _clone_outcome_value(objective) if clone_payloads else None
                 ),
-            },
-            "acceptance": {
-                "eligible": eligible,
-                "accepted": metadata["success"],
-                "reason": metadata["terminal_reason"],
-            },
-            "termination": {
-                "terminated": metadata["terminated"],
-                "truncated": metadata["truncated"],
-                "reason": metadata["terminal_reason"],
-            },
-            "persistence": None,
-        }
-        metadata["episode_outcome"] = copy.deepcopy(outcome)
-        return metadata["episode_outcome"]
+                "conditions": (
+                    _clone_outcome_value(conditions) if clone_payloads else None
+                ),
+                "final_acceptance": (
+                    _clone_outcome_value(final) if clone_payloads else None
+                ),
+            }
+            if clone_payloads and progress_mgr is not None:
+                physical["stage_progress"] = _clone_outcome_value(
+                    _outcome_row(progress_mgr.snapshot(), env_id)
+                )
+            return {
+                "identity": {
+                    "run_uuid": run_uuid,
+                    "episode_uuid": episode_uuid,
+                    "env_id": meta_env_id,
+                    "seed": seed,
+                    "program_run_id": program_run_id,
+                    "program_hash": program_hash,
+                    "config_hash": config_hash,
+                    "episode": episode_id,
+                },
+                "execution": {
+                    "source": source,
+                    "length": length,
+                    "completed": completed,
+                    "program_accepted": program_accepted,
+                    "segments": (
+                        [
+                            _clone_outcome_value(_segment_outcome(segment, env_id))
+                            for segment in raw_segments
+                        ]
+                        if clone_payloads and raw_segments
+                        else []
+                    ),
+                },
+                "physical": physical,
+                "acceptance": {
+                    "eligible": eligible,
+                    "accepted": accepted,
+                    "reason": reason,
+                },
+                "termination": {
+                    "terminated": terminated,
+                    "truncated": truncated,
+                    "reason": reason,
+                },
+                "persistence": None,
+            }
+
+        outcome = build_outcome(clone_payloads=has_extra_payloads)
+        metadata["episode_outcome"] = outcome
+        if not return_detached:
+            return outcome
+        if not has_extra_payloads and (
+            type(run_uuid) in _OUTCOME_IMMUTABLE_TYPES
+            and type(episode_uuid) in _OUTCOME_IMMUTABLE_TYPES
+            and type(meta_env_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(seed) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_run_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_hash) in _OUTCOME_IMMUTABLE_TYPES
+            and type(config_hash) in _OUTCOME_IMMUTABLE_TYPES
+            and type(episode_id) in _OUTCOME_IMMUTABLE_TYPES
+            and type(program_accepted) in _OUTCOME_IMMUTABLE_TYPES
+        ):
+            return build_outcome(clone_payloads=False)
+        return _clone_outcome_value(outcome)
+
+    def _validate_record_episode_outcomes_policy(
+        self, *, create_dataset: bool, create_adapter: bool
+    ) -> None:
+        """Reject disabling structured outcomes when recording consumers are active."""
+        if BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+            return
+        has_camera_recorder = False
+        event_manager = getattr(self, "event_manager", None)
+        if getattr(self.cfg, "events", None) and event_manager is not None:
+            from embodichain.lab.gym.envs.managers.record import record_camera_data
+
+            has_camera_recorder = any(
+                isinstance(functor_cfg.func, record_camera_data)
+                for mode_cfgs in event_manager._mode_functor_cfgs.values()
+                for functor_cfg in mode_cfgs
+            )
+        if (
+            create_dataset
+            or create_adapter
+            or self.cfg.record_trajectory
+            or self.cfg.init_rollout_buffer
+            or has_camera_recorder
+        ):
+            raise ValueError(
+                "cfg.record_episode_outcomes=False cannot be combined with "
+                "dataset, trajectory, camera, rollout-buffer, or task-program recording."
+            )
 
     def _seal_step_outcomes(
         self,
@@ -2279,9 +2472,10 @@ class EmbodiedEnv(BaseEnv):
         terminated: torch.Tensor,
         truncated: torch.Tensor,
         info: dict[str, Any],
-    ) -> None:
+    ) -> dict[int, dict[str, Any]] | None:
         if (
-            "success" not in info
+            not BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None))
+            or "success" not in info
             or not getattr(self, "_demo_episode_metadata", None)
             or (
                 getattr(self, "_final_acceptance_rules", ())
@@ -2289,21 +2483,36 @@ class EmbodiedEnv(BaseEnv):
             )
         ):
             return
-        rows = env_ids.tolist()
-        success = _as_bool_tuple(info["success"], self.num_envs)
-        terminated = terminated[env_ids].tolist()
-        truncated = truncated[env_ids].tolist()
-        lengths = self._elapsed_steps[env_ids].tolist()
+        success = info["success"]
+        flags = torch.as_tensor(
+            False if success is None else success,
+            device=env_ids.device,
+            dtype=torch.bool,
+        ).reshape(-1)
+        if flags.numel() not in (1, self.num_envs):
+            raise ValueError(
+                f"Expected {self.num_envs} environment flags, got {flags.numel()}."
+            )
+        # Transfer the terminal rows together before building host-owned reports.
+        terminal_rows = torch.stack(
+            (
+                env_ids,
+                flags.expand(self.num_envs)[env_ids],
+                terminated[env_ids],
+                truncated[env_ids],
+                self._elapsed_steps[env_ids],
+            ),
+            dim=1,
+        ).tolist()
         reports = info.setdefault("terminal_outcomes", {})
         episode_ids = self.episode_context.episode_ids
-        for row, term, trunc, length in zip(
-            rows, terminated, truncated, lengths, strict=True
-        ):
+        for row, succeeded, term, trunc, length in terminal_rows:
+            term, trunc = bool(term), bool(trunc)
             metadata = self._demo_episode_metadata[row]
             if "episode_outcome" in metadata:
-                reports[row] = copy.deepcopy(metadata["episode_outcome"])
+                reports[row] = _clone_outcome_value(metadata["episode_outcome"])
                 continue
-            accepted = success[row] and not trunc
+            accepted = bool(succeeded) and not trunc
             metadata.update(
                 length=length,
                 completed=accepted,
@@ -2314,15 +2523,24 @@ class EmbodiedEnv(BaseEnv):
                     "truncated" if trunc else "success" if accepted else "failure"
                 ),
             )
-            reports[row] = copy.deepcopy(
-                self._seal_episode_outcome(
-                    row,
-                    episode_id=episode_ids[row],
-                    source="rl" if "task_outcome" in info else "environment",
-                    eligible=accepted,
-                    info=info,
-                )
+            reports[row] = self._seal_episode_outcome(
+                row,
+                episode_id=episode_ids[row],
+                source="rl" if "task_outcome" in info else "environment",
+                eligible=accepted,
+                info=info,
+                return_detached=True,
             )
+        self._last_sealed_step_rows = (
+            None
+            if env_ids.is_inference()
+            else (
+                env_ids,
+                env_ids._version,
+                tuple(int(row[0]) for row in terminal_rows),
+            )
+        )
+        return reports
 
     def _before_episode_reset(
         self, env_ids: Sequence[int] | None = None, **kwargs
@@ -2372,16 +2590,56 @@ class EmbodiedEnv(BaseEnv):
         # (including asynchronous snapshots). The existing state buffer retains
         # the source episode's initial state even when training exports fragments.
         _traj_buffer = getattr(self, "_traj_buffer", None)
-        valid_recording_ids = self.episode_context.filter_recordable(env_ids_to_process)
+        valid_recording_ids: torch.Tensor | None = None
+
+        def get_valid_recording_ids() -> torch.Tensor:
+            nonlocal valid_recording_ids
+            if valid_recording_ids is None:
+                valid_recording_ids = self.episode_context.filter_recordable(
+                    env_ids_to_process
+                )
+            return valid_recording_ids
+
+        step_outcomes = kwargs.get("_step_outcomes")
         terminal_outcomes = {}
-        if getattr(self, "_demo_episode_metadata", None):
+        record_outcomes = BaseEnv._cfg_record_episode_outcomes(
+            getattr(self, "cfg", None)
+        )
+        if record_outcomes and getattr(self, "_demo_episode_metadata", None):
             episode_ids = self.episode_context.episode_ids
-            for env_id in env_ids_to_process.tolist():
+            rows_helper = getattr(self.episode_context, "_rows", None)
+            row_ids = (
+                rows_helper(env_ids_to_process)
+                if rows_helper is not None
+                and env_ids_to_process.device == self.episode_context._device
+                else env_ids_to_process.tolist()
+            )
+            unsealed_lengths: dict[int, int] | None = None
+            if getattr(self, "_demo_steps", None) is not None:
+                unsealed_rows = [
+                    env_id
+                    for env_id in row_ids
+                    if "episode_outcome" not in self._demo_episode_metadata[env_id]
+                ]
+                if unsealed_rows:
+                    rollout_steps = getattr(self, "rollout_steps", None)
+                    steps_tensor = (
+                        rollout_steps
+                        if rollout_steps is not None and self.rollout_buffer is not None
+                        else self._demo_steps
+                    )
+                    unsealed_idx = torch.tensor(
+                        unsealed_rows, dtype=torch.long, device=steps_tensor.device
+                    )
+                    unsealed_lengths = dict(
+                        zip(unsealed_rows, steps_tensor[unsealed_idx].tolist())
+                    )
+            for env_id in row_ids:
                 metadata = self._demo_episode_metadata[env_id]
                 if (
                     "episode_outcome" not in metadata
-                    and getattr(self, "_demo_steps", None) is not None
-                    and _demo_recorded_length(self, env_id) > 0
+                    and unsealed_lengths is not None
+                    and unsealed_lengths.get(env_id, 0) > 0
                 ):
                     metadata.update(self.get_demo_episode_metadata(env_id))
                     self._seal_episode_outcome(
@@ -2391,9 +2649,12 @@ class EmbodiedEnv(BaseEnv):
                         eligible=not metadata["truncated"],
                     )
                 if "episode_outcome" in metadata:
-                    terminal_outcomes[env_id] = copy.deepcopy(
-                        metadata["episode_outcome"]
-                    )
+                    if step_outcomes is not None and env_id in step_outcomes:
+                        terminal_outcomes[env_id] = step_outcomes[env_id]
+                    else:
+                        terminal_outcomes[env_id] = _clone_outcome_value(
+                            metadata["episode_outcome"]
+                        )
         trajectories = {}
         if (
             save_data
@@ -2401,7 +2662,7 @@ class EmbodiedEnv(BaseEnv):
             and getattr(self.cfg, "trajectory_auto_save", False)
         ):
             with self._profiler.section("trajectory_save"):
-                for env_id in valid_recording_ids.tolist():
+                for env_id in get_valid_recording_ids().tolist():
                     trajectories[env_id] = self._save_trajectory_for_env(env_id)
 
         # Save dataset before clearing buffers for environments that are being reset
@@ -2517,9 +2778,12 @@ class EmbodiedEnv(BaseEnv):
     def _initialize_episode(
         self, env_ids: Sequence[int] | torch.Tensor | None = None, **kwargs: Any
     ) -> None:
-        env_ids_to_process, metadata_ids = self.episode_context._resolve_ids(
-            env_ids, include_rows=True
-        )
+        ids_and_rows = getattr(self.episode_context, "_ids_and_rows", None)
+        if ids_and_rows is not None:
+            env_ids_to_process, metadata_ids = ids_and_rows(env_ids)
+        else:
+            env_ids_to_process = self.episode_context._ids(env_ids)
+            metadata_ids = env_ids_to_process.cpu().tolist()
         replay = getattr(self, "_physical_replay", None)
         if replay is not None:
             replay.reset(self, env_ids_to_process)
@@ -2550,11 +2814,17 @@ class EmbodiedEnv(BaseEnv):
             self._demo_metadata_initialized = True
         if episode_metadata is not None:
             if not getattr(self, "_demo_metadata_initialized", True):
-                # Unrecorded RL episodes still seal terminal reports. Discard
-                # only the reset rows so the next episode cannot reuse them,
-                # without materializing recording provenance or UUIDs.
-                for env_id in metadata_ids:
-                    episode_metadata[env_id] = {}
+                # Unrecorded RL episodes still seal terminal reports unless
+                # explicitly disabled. Discard only non-empty reset rows so
+                # the next episode cannot reuse them without allocating empty
+                # dictionaries when outcome sealing is disabled.
+                if BaseEnv._cfg_record_episode_outcomes(getattr(self, "cfg", None)):
+                    for env_id in metadata_ids:
+                        episode_metadata[env_id] = {}
+                else:
+                    for env_id in metadata_ids:
+                        if episode_metadata[env_id]:
+                            episode_metadata[env_id] = {}
             elif isinstance(episode_metadata, _EpisodeMetadataRows):
                 if metadata_ids:
                     episode_metadata.reset_rows(
@@ -4385,6 +4655,8 @@ class EmbodiedEnv(BaseEnv):
             self.sim.add_cable_object(cfg=cfg)
         for cfg in self.cfg.fluid_object:
             self.sim.add_fluid_object(cfg)
+        for cfg in self.cfg.deformable_object:
+            self.sim.add_deformable_object(cfg)
 
     def preview_sensor_data(
         self,

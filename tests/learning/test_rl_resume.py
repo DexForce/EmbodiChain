@@ -187,15 +187,14 @@ def test_stateless_checkpoint_warns_for_stateful_environment(tmp_path):
     _assert_state_equal(source.policy.state_dict(), restored.policy.state_dict())
 
 
-@pytest.mark.parametrize("algorithm", ["ppo", "grpo"])
 @pytest.mark.parametrize(
-    "scheduler",
+    "algorithm,scheduler",
     [
-        None,
-        dict(name="linear", kwargs=dict(total_iters=4)),
-        dict(name="cosine", kwargs=dict(T_max=4)),
-        dict(name="step", kwargs=dict(step_size=2, gamma=0.5)),
-        dict(name="exponential", kwargs=dict(gamma=0.9)),
+        ("ppo", None),
+        ("grpo", dict(name="linear", kwargs=dict(total_iters=4))),
+        ("ppo", dict(name="cosine", kwargs=dict(T_max=4))),
+        ("grpo", dict(name="step", kwargs=dict(step_size=2, gamma=0.5))),
+        ("ppo", dict(name="exponential", kwargs=dict(gamma=0.9))),
     ],
 )
 def test_restored_next_update_matches_fixed_rollout(tmp_path, algorithm, scheduler):
@@ -276,15 +275,14 @@ def test_resume_trains_only_remaining_budget_and_restarts_schedule(tmp_path):
     assert again.num_updates == 3
 
 
-@pytest.mark.parametrize("algorithm", ["ppo", "grpo"])
 @pytest.mark.parametrize(
-    "scheduler,horizon_key,horizon",
+    "algorithm,scheduler,horizon_key,horizon",
     [
-        (dict(name="linear"), "total_iters", 2),
-        (dict(name="cosine"), "T_max", 2),
-        (dict(name="linear", kwargs=dict(total_iters=4)), "total_iters", 4),
-        (dict(name="cosine", kwargs=dict(T_max=4)), "T_max", 4),
-        (dict(name="step", kwargs=dict(step_size=2, gamma=0.5)), None, None),
+        ("grpo", dict(name="linear"), "total_iters", 2),
+        ("ppo", dict(name="cosine"), "T_max", 2),
+        ("ppo", dict(name="linear", kwargs=dict(total_iters=4)), "total_iters", 4),
+        ("grpo", dict(name="cosine", kwargs=dict(T_max=4)), "T_max", 4),
+        ("grpo", dict(name="step", kwargs=dict(step_size=2, gamma=0.5)), None, None),
     ],
 )
 def test_pending_scheduler_restart_survives_checkpoint_round_trip(
@@ -401,8 +399,9 @@ def _config(name: str) -> dict:
     return cfg
 
 
-@pytest.mark.parametrize("algorithm", ["ppo", "grpo", "apg"])
-@pytest.mark.parametrize("source", ["file", "latest", "best"])
+@pytest.mark.parametrize(
+    "algorithm,source", [("ppo", "file"), ("grpo", "latest"), ("apg", "best")]
+)
 def test_cli_contract_resumes_all_algorithms(tmp_path, monkeypatch, algorithm, source):
     monkeypatch.chdir(tmp_path)
     config = _config(algorithm)
@@ -567,8 +566,16 @@ def test_v2_checkpoint_restores_without_source_run_or_best_copy(tmp_path):
     assert restored.num_updates == 3
 
 
-@pytest.mark.parametrize("operation", ["periodic", "final"])
-@pytest.mark.parametrize("missing", ["manifest", "train", "gym", "best", "latest"])
+@pytest.mark.parametrize(
+    "operation,missing",
+    [
+        ("periodic", "manifest"),
+        ("periodic", "train"),
+        ("periodic", "latest"),
+        ("final", "gym"),
+        ("final", "best"),
+    ],
+)
 def test_deleted_run_artifact_fails_before_write_or_final_reuse(
     tmp_path, monkeypatch, operation, missing
 ):

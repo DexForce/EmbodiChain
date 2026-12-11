@@ -68,6 +68,15 @@ def test_record_camera_is_marked_for_visualization() -> None:
     assert env.camera_group_ids == [7, 8]
 
 
+@pytest.mark.parametrize("kind", [record_camera_data, record_camera_data_async])
+def test_disabled_outcomes_reject_camera_recorder_before_sensor_creation(kind):
+    env = _Environment()
+    env.cfg = SimpleNamespace(record_episode_outcomes=False)
+    with pytest.raises(ValueError, match="record_episode_outcomes=False"):
+        kind(FunctorCfg(func=kind), env)
+    assert env.sim.sensor_cfg is None
+
+
 @pytest.mark.parametrize("fps", [0, -1, float("nan"), float("inf")])
 def test_invalid_recording_rate_does_not_create_camera(fps):
     env = _Environment()

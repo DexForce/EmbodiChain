@@ -312,6 +312,7 @@ def _evaluation_observation_cfgs(
                 "robot_links/",
                 "cables/",
                 "fluids/",
+                "material_points/",
                 "measurements/",
             )
         ):
@@ -355,6 +356,28 @@ def _validate_evaluation_observation_bindings(env: _TrajectoryEnv, configs) -> N
             if max(indices) >= nodes.shape[1]:
                 raise ValueError(
                     "Acceptance particle index exceeds the verified mesh size."
+                )
+        elif parts[0] == "material_points":
+            _, uid, name = parts
+            metric = env.cfg.mpm_metrics.get((uid, name))
+            if metric is None:
+                raise ValueError(
+                    f"Evaluation field {cfg.name!r} requires a configured metric."
+                )
+            for _, reference, *_ in metric.get("regions", ()):
+                if (
+                    reference is not None
+                    and reference not in env.sim.get_rigid_object_uid_list()
+                ):
+                    raise ValueError(
+                        f"Evaluation field {cfg.name!r} has no rigid frame {reference!r}."
+                    )
+            if (
+                metric["kind"] == "joint_span"
+                and metric["joint"] not in env.robot.joint_names
+            ):
+                raise ValueError(
+                    f"Evaluation field {cfg.name!r} has no bound robot joint."
                 )
         elif parts[0] == "articulations":
             _, uid, _, joint = parts

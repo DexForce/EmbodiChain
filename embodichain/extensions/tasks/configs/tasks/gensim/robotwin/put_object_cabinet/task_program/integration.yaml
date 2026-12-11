@@ -1,0 +1,110 @@
+integration_id: robotwin_put_object_cabinet_v1
+program_id: robotwin_put_object_cabinet
+requires:
+  scene_contract: robotwin_put_object_cabinet
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_put_object_cabinet
+  registry_id: robotwin_put_object_cabinet
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: pink_toy_car
+    simulation_uid: obj_057_toycar
+    dynamics: dynamic
+    semantic_type: toy_car
+    affordances:
+    - entity_id: pink_toy_car_grasp
+      kind: antipodal_grasp
+  articulations:
+  - entity_id: cabinet
+    simulation_uid: obj_036_cabinet
+    dynamics: dynamic
+    semantic_type: cabinet
+  links:
+  - entity_id: drawer_handle
+    articulation_id: cabinet
+    native_link_name: lower_drawer
+    dynamics: dynamic
+    semantic_type: drawer
+    affordances:
+    - entity_id: inside__bottom_drawer__pink_toy_car
+      kind: container
+      native_name: inside__bottom_drawer__pink_toy_car
+      is_default: true
+      object_target_pose: [0.0, 0.0, -1.0, 0.0683, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.0275, 0.0, 0.0, 0.0, 1.0]
+profile:
+  defaults: {}
+  action_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.15
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.5
+      approach_lift_height: 0.17
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.45
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: bottom_drawer_pull
+      poses:
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.045940485, -0.707106781, 0.0, -0.707106781, 0.873582418,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, 0.00355699, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.01644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.03644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.05644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.07644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.09644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.11644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.13644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.15644301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.15244301, -0.707106781, 0.0, -0.707106781, 0.824084943,
+        0.0, 0.0, 0.0, 1.0]
+      - [-0.0, -1.0, 0.0, 0.0, -0.707106781, 0.0, 0.707106781, -0.201940485, -0.707106781, 0.0, -0.707106781, 0.873582418,
+        0.0, 0.0, 0.0, 1.0]
+  - kind: move_held_object
+    routes:
+    - object_id: pink_toy_car
+      target_id: pink_toy_car_lift_target
+      preserve_current_object_orientation: false
+      pose:
+        kind: pose
+        position: [-0.19, -0.05, 0.96]
+        quaternion_xyzw: [0.707106781, 0.0, 0.0, 0.707106781]
+  - kind: park

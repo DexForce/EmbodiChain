@@ -36,6 +36,7 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     DenoisingCfg,
     RenderCfg,
+    UsdImportCfg,
     UsdSourceCfg,
     VisualObjectCfg,
 )
@@ -52,10 +53,7 @@ pytestmark = [pytest.mark.requires_sim, pytest.mark.renderer]
         "DexSim !1613 and EmbodiChain source-material mapping adoption."
     ),
 )
-@pytest.mark.parametrize("delivery", ["usda", "usdz", "asset_package"])
-def test_exported_usd_texture_matches_native_gltf(
-    tmp_path: Path, delivery: str
-) -> None:
+def test_exported_usd_texture_matches_native_gltf(tmp_path: Path) -> None:
     # An asymmetric atlas detects a vertical inversion; primary colours also
     # avoid colour-space rounding obscuring the orientation comparison.
     pixels = (
@@ -104,17 +102,14 @@ def test_exported_usd_texture_matches_native_gltf(
         source_glb=mesh_root / "table.glb", destination_root=tmp_path / "reference_gltf"
     )
     usd_path = build_scene_usd(output_root=tmp_path)
-    if delivery == "usdz":
-        usd_path = build_scene_usdz(scene_usd_path=usd_path)
-    elif delivery == "asset_package":
-        relocated = tmp_path / "relocated package"
-        with zipfile.ZipFile(tmp_path / "scene_package.zip") as package:
-            package.extractall(relocated)
-        usd_path = relocated / "asset.usda"
-    parsed = parse_usd(str(usd_path))
-    source_prim = next(
-        item.usd.prim_path for item in parsed.mesh_objects if item.name == "table"
-    )
+    relocated = tmp_path / "relocated package"
+    with zipfile.ZipFile(tmp_path / "scene_package.zip") as package:
+        package.extractall(relocated)
+    deliveries = {
+        "usda": usd_path,
+        "usdz": build_scene_usdz(scene_usd_path=usd_path),
+        "asset_package": relocated / "asset.usda",
+    }
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=True,
@@ -129,31 +124,42 @@ def test_exported_usd_texture_matches_native_gltf(
             ),
         )
     )
-    imported = {}
+    imported_assets = []
+    visuals = {}
     texture_files = []
-    reference = exported = camera = item = None
+    camera = item = None
     try:
-        from embodichain.lab.sim.cfg import UsdImportCfg
-
-        imported = sim.add_usd(
-            UsdImportCfg(
-                name="whole_scene", source=UsdSourceCfg(file_path=str(usd_path))
-            )
-        )
-        reference = sim.add_visual_object(
+        visuals["reference"] = sim.add_visual_object(
             VisualObjectCfg(
                 uid="gltf_reference",
                 shape=MeshCfg(fpath=str(reference_gltf)),
             )
         )
-        exported = sim.add_visual_object(
-            VisualObjectCfg(
-                uid="usd_export",
-                source=UsdSourceCfg(
-                    file_path=str(usd_path), source_prim_path=source_prim
-                ),
+        for delivery, path in deliveries.items():
+            source_prim = next(
+                mesh.usd.prim_path
+                for mesh in parse_usd(str(path)).mesh_objects
+                if mesh.name == "table"
             )
-        )
+            imported = sim.add_usd(
+                UsdImportCfg(
+                    name=delivery,
+                    namespace=delivery,
+                    source=UsdSourceCfg(file_path=str(path)),
+                )
+            )
+            for item in imported.values():
+                assert item.cfg.source.file_path == str(path)
+                imported_assets.append(item)
+            visuals[delivery] = sim.add_visual_object(
+                VisualObjectCfg(
+                    uid=f"export_{delivery}",
+                    source=UsdSourceCfg(
+                        file_path=str(path), source_prim_path=source_prim
+                    ),
+                )
+            )
+            assert visuals[delivery].cfg.source.file_path == str(path)
         camera = sim.add_sensor(
             CameraCfg(
                 uid="texture_validation",
@@ -169,9 +175,7 @@ def test_exported_usd_texture_matches_native_gltf(
             )
         )
         sim.prepare()
-        assert exported.cfg.source.file_path == str(usd_path)
-        for item in imported.values():
-            assert item.cfg.source.file_path == str(usd_path)
+        for item in imported_assets:
             item.set_visible(False)
         texture_files = [
             Path(material.base_color_map)
@@ -179,31 +183,32 @@ def test_exported_usd_texture_matches_native_gltf(
             if material.base_color_map is not None
             and "embodichain-usdz-textures-" in material.base_color_map
         ]
-        if delivery == "usdz":
-            assert texture_files
-            assert all(path.is_file() for path in texture_files)
+        assert texture_files
+        assert all(path.is_file() for path in texture_files)
         sim.set_ground_plane_visibility(False)
-        images = []
-        for show_reference in (True, False):
-            reference.set_visible(show_reference)
-            exported.set_visible(not show_reference)
+        images = {}
+        for label in visuals:
+            for name, item in visuals.items():
+                item.set_visible(name == label)
             sim.sync_render_state()
             for _ in range(16):
                 camera.update()
-            images.append(camera.get_data()["color"][0, :, :, :3].cpu().numpy().copy())
-        for label, image in zip(("reference", "exported"), images):
+            image = camera.get_data()["color"][0, :, :, :3].cpu().numpy()
             Image.fromarray(image).save(tmp_path / f"{label}.png")
-        expected, actual = (image.astype(np.float32) for image in images)
+            images[label] = image.astype(np.float32)
+        expected = images.pop("reference")
         foreground = np.ptp(expected, axis=2) > 50.0
         assert (
             foreground.sum() > 200
         ), "The reference must contain a visible coloured atlas."
         # Allow reconstruction noise at edges, while an inverted atlas differs
         # across entire coloured regions by tens of 8-bit levels.
-        assert np.abs(actual - expected)[foreground].mean() < 4.0
+        for label, actual in images.items():
+            assert np.abs(actual - expected)[foreground].mean() < 4.0, label
     finally:
         sim.destroy(exit_process=False)
-        imported = None
-        reference = exported = camera = item = None
+        imported_assets.clear()
+        visuals.clear()
+        imported = camera = item = None
         SimulationManager.flush_cleanup_queue()
     assert all(not path.exists() for path in texture_files)

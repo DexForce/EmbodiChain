@@ -1,0 +1,127 @@
+integration_id: robotwin_put_bottles_dustbin_v1
+program_id: robotwin_put_bottles_dustbin
+requires:
+  scene_contract: robotwin_put_bottles_dustbin
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_put_bottles_dustbin
+  registry_id: robotwin_put_bottles_dustbin
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: silver_dustbin_1
+    simulation_uid: obj_011_dustbin
+    dynamics: static
+    semantic_type: dustbin
+    affordances:
+    - entity_id: silver_dustbin_1_opening
+      kind: container
+      native_name: silver_dustbin_1_opening
+      is_default: true
+      object_target_pose: [0.0, 0.0, -1.0, -0.1, 0.0, 1.0, 0.0, 0.8, 1.0, 0.0, 0.0, -0.05, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: yellow_bottle_1
+    simulation_uid: obj_114_bottle
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: yellow_bottle_1_grasp
+      kind: antipodal_grasp
+  - entity_id: water_bottle_1
+    simulation_uid: obj_114_bottle_2
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: water_bottle_1_grasp
+      kind: antipodal_grasp
+  - entity_id: cola_bottle_1
+    simulation_uid: obj_114_bottle_3
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: cola_bottle_1_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.12
+      lift_height: 0.12
+      fixed_object_to_eef:
+        position: [0.0, 0.05, 0.0]
+        rotation_matrix: [[-1.0, 0.0, 0.0], [0.0, 0.9396926, -0.3420201], [0.0, -0.3420201, -0.9396926]]
+      prefer_least_joint_motion: true
+      approach_along_grasp_axis: true
+      hand_interp_steps: 20
+    hand_over:
+      kind: hand_over
+      release_at_target: false
+      arm_selection: bound
+      pre_grasp_distance: 0.1
+      lift_height: 0.03
+      retreat_distance: 0.06
+      hand_interp_steps: 8
+      hold_steps: 4
+      retreat_steps: 10
+      receive_pick_object_part: center
+      receive_approach_tolerance_deg: 30
+      receive_prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.3
+      lift_height: 0.05
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.7
+        attached_translation_threshold: 0.05
+        detached_rotation_threshold: 1.2
+        detached_translation_threshold: 0.12
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.05
+        attached_rotation_threshold: 0.4
+        detached_rotation_threshold: 0.6
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.04
+        attached_rotation_threshold: 0.4
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: [0.0, -0.17, 0.85]
+    final_quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: cola_bottle_1
+      target_id: cola_exchange_pose
+      waypoints:
+      - kind: pose
+        position: [0.02, -0.1, 0.92]
+        quaternion_xyzw: [0.707107, 0.0, 0.0, 0.707107]
+      pose:
+        kind: pose
+        position: [0.0, -0.17, 0.95]
+        quaternion_xyzw: [0.0, 0.707107, 0.0, 0.707107]

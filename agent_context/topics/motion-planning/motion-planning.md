@@ -155,9 +155,10 @@ optionally translates 3 cm out and back along world X and Y, and measures retent
 during a three-second hold. `drop_objects()` and `restore_placement()` support replay
 from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
 drives, contact settings, physics backend and resolved open/grasp commands. Rows
-with different commands use their own labels. At planning time, cached labels are
-filtered by the live approach direction and the calibrated closing axis before
-ranking and batch IK.
+with different commands use their own labels. Planning first filters the final TCP
++Z axes against the live approach direction, then checks the calibrated closing
+axes. The default final-TCP cone has a 20° half-angle. Eligible labels are ranked
+by contact-frame geometric cost before waypoint IK.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements and
 world-space approaches, then saves validated object-relative TCP poses under
@@ -169,7 +170,13 @@ representative. Both deployment labeling commands discover the mounted hands
 and targets from the Task Program's sampled-grasp calls. Resolved hand
 commands and final TCP adjustments enter the physical cache key.
 `affordance label-grasps --gym-config` writes one object-relative pose file
-per key to `--output-dir`. `run-task --grasp-labels` finds the matching key in
-the supplied directories or files. `affordance precompute-grasp-cache` prepares full
+per key to `--output-dir` and reuses existing keyed pose files. Adding
+`--record-video` passes the resolved mesh,
+mounted hand settings and completed label paths from NoRender to a fresh
+FastRT process, which saves one 8 × 8 MP4 per hand, target and key under
+`<output-dir>/videos/`. It filters by the calls' approach directions in the
+actual replay placement before selecting the batch. `run-task --grasp-labels`
+finds the matching key in the supplied directories or files.
+`affordance precompute-grasp-cache` prepares full
 evidence in the default cache. Planning reports missing keys before starting
 a grasp trajectory.

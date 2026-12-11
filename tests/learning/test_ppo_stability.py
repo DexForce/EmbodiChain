@@ -1427,6 +1427,7 @@ def test_base_env_preserves_terminal_rows_before_reused_reset_storage(
     )
     env._get_termination_flags = lambda obs, info: (terminated, truncated)
     env._seal_step_outcomes = lambda *args: BaseEnv._seal_step_outcomes(env, *args)
+    env._terminal_observation = BaseEnv._terminal_observation.__get__(env)
     env._after_observation = lambda *args: BaseEnv._after_observation(env, *args)
     _, step_reward, step_terminated, step_truncated, info = BaseEnv.step(
         env, torch.zeros(3, 1)

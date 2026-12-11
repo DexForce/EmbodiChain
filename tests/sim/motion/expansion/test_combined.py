@@ -137,6 +137,11 @@ def test_recipe_schedule_is_complete_nominal_and_stable() -> None:
         (cycle.affordance_requested, cycle.trajectory_requested) == (0, 0)
         for cycle in recipes[0].cycle_schedule
     )
+    # The packaged UR5 task varies the three pickup paths in recipe 5.
+    recipe = recipes[5]
+    call_variants = [call.trajectory_requested for call in recipe.call_schedule]
+    assert call_variants == [1, 0, 3, 0, 1, 0]
+    assert [cycle.trajectory_requested for cycle in recipe.cycle_schedule] == [1, 3, 1]
     assert len({item.candidate_id for item in recipes}) == 64
     assert schedule_digest(recipes) == schedule_digest(
         enumerate_candidate_recipes(profile, families=families)
@@ -148,6 +153,20 @@ def test_recipe_schedule_is_complete_nominal_and_stable() -> None:
         "cube_pose_03",
     }
     assert {item.visual_profile_id for item in recipes} == set(profile.visual.profiles)
+
+
+def test_cycle_schedule_includes_a_second_call_and_an_unpaired_final_call() -> None:
+    payload = _profile().to_dict()
+    payload["source"].update(
+        call_count=3, affordance_call_indices=[1], trajectory_call_indices=[1, 2]
+    )
+    profile = CombinedExpansionProfile.from_mapping(payload)
+    recipe = enumerate_candidate_recipes(profile)[5]
+
+    assert [
+        (cycle.affordance_requested, cycle.trajectory_requested)
+        for cycle in recipe.cycle_schedule
+    ] == [(1, 1), (0, 3)]
 
 
 def test_authored_pose_profile_controls_family_geometry_and_identity() -> None:
