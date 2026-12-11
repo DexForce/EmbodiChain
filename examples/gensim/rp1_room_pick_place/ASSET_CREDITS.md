@@ -1,0 +1,14 @@
+# RP1 room pick-and-place render assets
+
+The living room is a procedurally authored reconstruction for this demo. Its floor textures use [Wood Floor 012](https://ambientcg.com/view?id=WoodFloor012) by ambientCG (CC0). Its window backplate comes from [Green Point Park](https://polyhaven.com/a/green_point_park) by Poly Haven (CC0).
+
+The task objects below retain their original visual geometry and materials in the render bundle. The associated example includes derived collision proxies, placement transforms, and measured contact parameters.
+
+- food_produce_apple_redDelicous_a01 by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/2ee095ae-eead-4d7b-ab70-c91ca57508d9/revisions/46e285ff-4988-4f95-bfee-fc13c9546fd6#sha256:4153eb47e3c109b1d894729d7dd966a18ac48ed586ed08df447b9661df8894d4`.
+- ceramic_bowl by marso by M-XR, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/ed222a93-d90d-4803-97ae-8f0d8abb7d4e/revisions/dd4c0c01-1a90-4c7f-bf9f-ec179ca24984#sha256:8d2c81febb4ad00ddd4a634b02a6f59d5175aa2d0576c8160f3a45624c30d608`.
+- Juice Drink by Palatial Platforms, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/efbb3158-4687-4efb-b571-03b6c188512a/revisions/06bf04db-6e5a-42d3-b9e9-fdf15198c71b#sha256:cb34a235a0b6aaaf4f311336b225138472183cfed47fd05b26ae513a8622b01e`.
+- utensil_breadBasket_a01 by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/1480c898-f969-4b4a-b0f7-ccf771cd3219/revisions/f8468905-9fa9-4962-88a1-b0147d9eda41#sha256:e1a8e5c80a0d8f1bf664e588bfd920c8a44efd0159d9284850f159489f0dd383`.
+- dishware_mug_coffee_a01 by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/5e6cc937-ce71-4eb9-ba85-a90ae106f6ec/revisions/fe07e67b-23c0-4e07-8ea2-f3c1016f8249#sha256:a87b0663d535ea94d95b999cee297c729d35a2b9a400945bff38bd799849343b`.
+- Wire Basket by Palatial Platforms, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/22d20669-75bb-4c56-b464-d6e2bbe23fc7/revisions/6f211770-9e35-4f05-9b66-02697aed2df9#sha256:99015ba5ce4bc853f62d439e05e70fef40b7817d5a06aadbb0fd9345890a4fe0`.
+- food_canned_peach_a01 by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/2673722c-8b17-4dda-9cf1-5e42dc0c63a3/revisions/dc847279-47bf-45ed-938d-891c54c136c8#sha256:9bf4e1026015e1ef686efc4acaae2f2d61fc45732b4ccded9f900051ad088368`.
+- Bamboo Steamer Board Wooden Container by Palatial Platforms, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source revision `dextrove://assets/3b85f2d8-e74c-490b-bc9c-b908d6ec6629/revisions/6d7c2b3a-cdaa-402d-b7be-1bbf52801f30#sha256:b4324fa5f7001fcafdb32def4a4792f218d76011ec7e43b8a0a77c49d69279d9`.
