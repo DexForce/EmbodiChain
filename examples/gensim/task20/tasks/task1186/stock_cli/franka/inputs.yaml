@@ -24,7 +24,7 @@ environment:
     value: asset:task1186/payload/cases/franka/assets/source_scene/articulated_assets/bell_001/bell_001.usdc
 embodiment:
   base: payload/candidates/cargo-settle/franka/embodiment.yaml
-  resolved_sha256: 909a026531edcd4f1d33f582a3df59352518c8b0eca27a4018552ae307af0038
+  resolved_sha256: 20ceac2deb0bf22990d07b74644b3c07d7f59128e6bc786b16c5642a25a3f6e8
   changes:
   - at: [simulation, urdf_cfg, components, 0, urdf_path]
     value: asset:task1186/payload/cases/franka/assets/robot_assets/Franka/Panda/Panda.urdf
@@ -34,3 +34,36 @@ embodiment:
     value: asset:task1186/payload/cases/franka/assets/robot_assets/Franka/Panda/Panda.urdf
   - at: [simulation, urdf_cfg, components, 3, urdf_path]
     value: asset:task1186/payload/cases/franka/assets/robot_assets/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
+  - at: [simulation, control_parts, dual_arm_pan_pregrasp]
+    value: [left_fr3_joint1, left_fr3_joint2, left_fr3_joint3, left_fr3_joint4, left_fr3_joint5, left_fr3_joint6,
+      left_fr3_joint7, right_fr3_joint1, right_fr3_joint2, right_fr3_joint3, right_fr3_joint4, right_fr3_joint5,
+      right_fr3_joint6, right_fr3_joint7]
+  - at: [skill_profile, resources]
+    append:
+    - resource_id: pair_pan_ready
+      members: [left, right]
+      endpoints:
+      - endpoint_id: motion
+        control_part: dual_arm_pan_pregrasp
+        command_preset: pair_pan_ready_posture
+        capabilities: [motion.joint_position]
+  - at: [skill_profile, command_presets]
+    append:
+    - preset_id: pair_pan_ready_posture
+      control_part: dual_arm_pan_pregrasp
+      commands:
+        park:
+        - -1.210425377
+        - -0.823148608
+        - 1.614945292
+        - -2.091781855
+        - -2.230663061
+        - 4.178948879
+        - -0.014312449
+        - 0.49128893
+        - 0.538495243
+        - 0.716030896
+        - -1.737707615
+        - -0.590904474
+        - 2.150329113
+        - 1.453931928
