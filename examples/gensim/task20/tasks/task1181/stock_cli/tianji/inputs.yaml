@@ -1,6 +1,6 @@
 environment:
   base: task20-minute-park-20261128/cases/main-4c4c0c7c9/1181-tianji-cohort60-v3/environment.yaml
-  resolved_sha256: 3e5986648ca6f02dffa1ec3ead12369b44e817d8fa8279d87fb7637bbfabad7c
+  resolved_sha256: 839d50bd2f42e5a3b7d1bad292ac0656ab4b14fa313fd249b220a189d4df065e
   changes:
   - at: [env, dataset]
     value:
@@ -11,6 +11,9 @@ environment:
         params:
           save_path: examples/gensim/task20/runs/task1181-tianji/diagnostics
           use_videos: false
+  # Keep support contacts current without changing the graspable bottle.
+  - at: [simulation, rigid_object, 7, attrs, rigid_props, sleep_threshold]
+    value: 0.0
 embodiment:
   base: task20-minute-park-20261128/cases/main-4c4c0c7c9/1181-tianji-cohort60-v3/embodiment.yaml
   resolved_sha256: 3dedb740a4ef6f883cb29919042bcfdf79a223c9907894a841841cd4d853170d

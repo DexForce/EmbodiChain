@@ -2,7 +2,7 @@
 
 先把纸杯放在自己的垫上，再分别由右手持瓶、持勺，左手接稳后分别放到瓶垫和勺垫。使用原场景和标准 CLI 从初态规划并执行，不使用旧轨迹作为动作输入。
 
-| 构型 | 原速实跑 | 说明 |
+| 构型 | 历史演示实跑 | 说明 |
 | --- | ---: | --- |
 | Franka | 74.08 s | 18 段，交接时两手分开夹持；仅用户指定的瓶子终态接触斑严格项豁免 |
 | UR10 | 85.52 s | 依次完成杯、瓶交接和勺交接 |
@@ -10,7 +10,16 @@
 
 Franka 的瓶子在原垫上，终态距落点约 30.8 mm；原严格支撑失败记录保留。所有已有终态、接触或完整任务的证据声明保持实际演示配置的原值，未将视频演示通过等同于严格资格。
 
-Tianji 的精简入口只保留 D04。纸杯流程不变；瓶在原垫内外移并抬高释放，给左腕留出避开杯垫的余量；右手在中央递勺，左手先移到接勺位，再在瓶子内侧转勺并从原勺垫上方释放。两次实跑都用逐指接触记录独立确认瓶和勺的交接，杯、瓶、勺各通过连续 3.0 s 原生支撑检查。历史 C05 全程回执以及后续失败记录仍保留，不再供运行入口选择，也不改原完整任务的严格资格。
+## Tianji 配置复检
+
+上表的 D04 是历史演示，不是当前配置。当前版本保留瓶子原落点，释放时偏航由 -170° 调到 -160°，
+瓶垫保持物理唤醒。右手经高位路点转腕后在 (0.40, 0, 1.04) m 处递勺，左手接勺后分段转腕，
+从原勺垫上方释放。选择器保留原有 Gym ID，不能依据 ID 后缀识别配置版本。
+
+同配置本机两次实跑均为 103.08 s，断网 Docker 复检为 103.16 s，三次都完成 20 段。
+杯、瓶、勺分别通过连续 3.0 s 支撑检查。逐指接触记录独立确认了两次交接：
+Docker 中接收方双指接触且交出方仍有接触的时间，瓶为 0.92 s、勺为 0.52 s；
+交出方开始松手后，接收方双指分别持续接触 2.40 s 和 2.64 s。
 
 场景归档、碰撞网格、抓姿标签和验收合同均不变。肩部运动链的四个关节坐标原点仍按 `stock_cli/tianji/urdf-origins.yaml` 从固定归档重建；准备步骤会校验输入和输出 SHA-256。Franka 与 UR10 的精简样板曾从 seed 0 初态分别再现 18/18 和 16/16 段，本次没有修改这两套配置。
 
@@ -55,11 +64,14 @@ for name, entry in yaml.safe_load(Path(recipe).read_bytes())[robot].items():
     with (labels / name).open("xb") as out:
         torch.save({"grasp_pose": selected}, out)
 PY
+  diagnostics=()
+  if [ "$robot" = tianji ]; then diagnostics=(--dataset-dir "$root/diagnostics"); fi
   python -m embodichain.lab.scripts.run_task \
     --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
     --device cpu --headless --renderer no-render --max_episodes 1 \
-    --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
+    --record_trajectory --trajectory_save_dir "$root/native" --debug-mode "${diagnostics[@]}"
 )
 ```
 
+Tianji 保留传感器和数据集记录，用本次 `diagnostics` 下的逐指接触数据核对交接，不以夹爪指令替代接触。
 重任务使用独立数据目录和整机 RAM 监控，串行执行。对照原复跑时保留当时核验的碰撞网格缓存。新结果按相同标准单独验收。

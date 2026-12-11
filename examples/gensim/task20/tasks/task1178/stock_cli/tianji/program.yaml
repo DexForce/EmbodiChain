@@ -10,8 +10,8 @@ targets:
     quaternion_xyzw:
     - 0.0
     - 0.0
-    - -1.1102230246251565e-16
-    - 1.0
+    - 0.5446390350150271
+    - 0.838670567945424
   water_bottle_001_landing:
     kind: scene_relative
     entity: bottle_pad_001

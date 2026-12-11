@@ -2,8 +2,8 @@
 
 This suite provides Task1171 through Task1190 deployments on Franka, UR10,
 and Tianji using the standard Task Program loader outside the official task
-catalog. The task notes document the reviewed video demonstrations and their
-acceptance limits.
+catalog. The task notes distinguish the reviewed videos from later runs of
+the updated configurations.
 
 | Task | Demonstration and reproduction notes |
 | --- | --- |
@@ -37,13 +37,29 @@ completion, separate support windows, and a recorded video are not proof of
 the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
-All 60 selectors pass strict static inspection and have reviewed videos from
-native runs starting from reset. Task1186/Franka
-uses B01, a reviewed reset run with separate support for both fruits and the
-plate and no arm-mesh overlap during the carry. Task1181/Tianji uses D04,
-which completed all 20 segments in two independent reset runs with the same
-configuration and labels. The videos are not all from one checkout or evidence
-of two independent runs per configuration.
+All 60 selectors passed strict static inspection. In the offline Docker
+reproduction checks, 54 deployments met the demonstration criteria on the
+original configurations. Six revised Tianji deployments subsequently met
+the same criteria: Tasks 1174, 1177, 1178, 1181, 1182 and 1185. The cumulative
+result is 20/20 per robot, not a single run of the full suite at this revision.
+Each of the six revisions also passed two independent local runs from reset.
+The original videos predate these changes; the Docker checks recorded new
+trajectories, not new videos.
+
+The checks used the runtime from `635e987582ea8cf403ce2c9fba412fda87484629`,
+DexSim 0.7.0rc1, default physics, seed 0 and 25 Hz. Each deployment ran the
+standard CLI from reset with its own data and compiler caches, pinned scene
+and robot assets, and frozen collision meshes and grasp labels where required.
+Those frozen inputs are not bundled here. Newly generated inputs are not
+covered by these results.
+
+The demonstration check compares the executed segments, required effects
+and individual support durations with the reference run. It accepts no new
+failures. Of the 60 accepted traces, 31 reported episode `success=true`;
+57 had at least one unavailable historical criterion, including some
+successful episodes. Task1181/Tianji additionally passed independent
+per-finger contact checks for both transfers. Task1186/Franka retains the
+B01 carry clearance and separate support checks, not the original 64 s limit.
 
 ## Stage assets and inspect a deployment
 

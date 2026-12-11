@@ -16,14 +16,14 @@ targets:
     kind: cyclic_pose
     values:
     - position:
-      - 0.43
+      - 0.4
       - 0.0
-      - 0.96
+      - 1.04
       quaternion_xyzw:
-      - 0.3808526729248195
-      - 0.7453412369062787
-      - -0.4887059374271909
-      - 0.2461385561354612
+      - 0.327713089
+      - 0.656550402
+      - -0.632871371
+      - 0.247021313
   cup_001_on_native_pad:
     kind: scene_relative
     entity: mat_001
@@ -45,11 +45,11 @@ targets:
     - 0.025
     - 0.0
     - 0.032222833401777326
-    quaternion_xyzw: &id001
-    - 0.09406091491321403
-    - -0.07892647901187541
-    - 0.9892895259261897
-    - -0.07892647901187537
+    quaternion_xyzw:
+    - 0.1005818806349
+    - -0.0704281910279
+    - 0.9786460847046
+    - -0.1648484033553
   spoon_001_on_native_pad:
     kind: scene_relative
     entity: utensil_pad_001
@@ -59,10 +59,10 @@ targets:
     - 0.0
     - 0.095
     quaternion_xyzw: &id002
-    - 0.14583492
-    - 0.96866466
-    - -0.18465589
-    - 0.0795183
+    - 0.234129214
+    - 0.928498242
+    - -0.286597498
+    - 0.030600647
   spoon_receiver_ready:
     kind: pose
     position: [0.44, 0.19, 0.97]
@@ -85,7 +85,11 @@ targets:
     - 0.6150012850761414
     - 0.30000078678131104
     - 0.84
-    quaternion_xyzw: *id001
+    quaternion_xyzw:
+    - 0.09406091491321403
+    - -0.07892647901187541
+    - 0.9892895259261897
+    - -0.07892647901187537
   bottle_clear_before_left_park:
     kind: pose
     position:
@@ -100,9 +104,9 @@ targets:
   spoon_over_pad_before_place:
     kind: pose
     position:
-    - 0.43
-    - -0.06
-    - 0.9
+    - 0.455
+    - -0.035
+    - 0.89
     quaternion_xyzw: *id002
 program:
   kind: sequence

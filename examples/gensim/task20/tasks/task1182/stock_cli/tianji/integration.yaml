@@ -288,7 +288,13 @@ runtime_services:
       - *id011
       - *id012
       - *id013
-      pose: *id014
+      pose:
+        kind: scene_entity
+        entity_id: bowl_001
+        relative_pose:
+          position: [-0.19996929168701172, 0.0500052273273468, 0.19521293401718143]
+          quaternion_xyzw: [-0.004887776751, -0.008017880649, -0.628695243877, 0.777595083288]
+        world_orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     - object_id: bowl_001
       target_id: step_02_bowl_above_tray
       pose:

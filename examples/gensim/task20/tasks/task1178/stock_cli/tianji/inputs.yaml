@@ -1,6 +1,6 @@
 environment:
   base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/environment.yaml
-  resolved_sha256: 1cd2106b60e3b111e9bb65dcdb6652a33d070c7c42ac6e86c0f3e9b7a8c8e0d6
+  resolved_sha256: 61fb018839645115970e6d88f16885d6834ecf1dcff887c4a0b0e72bdbd33357
   changes:
   - at: [env, dataset]
     value:
@@ -15,6 +15,9 @@ environment:
     value: 0.737826210978
   - at: [simulation, rigid_object, 4, init_local_pose, 2, 3]
     value: 0.737826210978
+  # Keep the tray's native support contacts live after release.
+  - at: [simulation, rigid_object, 3, attrs, rigid_props, sleep_threshold]
+    value: 0.0
 embodiment:
   base: task20-minute-park-20261128/cases/main-9a69af5a1/1178-tianji-cohort60-v3/embodiment.yaml
   resolved_sha256: e1a9a25c892ebf628c67b93f0aa223177cb7a64fd2704b7e89f916131be6b7b0
