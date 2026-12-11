@@ -34,10 +34,11 @@ from embodichain.extensions.models.policy.partymimic import (
     PartyMimicState,
     sparse5_window,
 )
-from .._reference import Reference, make_reference
-from .._scene import write_mjcf
 from embodichain.utils import configclass
-from ._scene_inputs import ROOT, CONTROL_DT, object_parts, smooth, table_geom
+from examples.learning.partymimic._reference import Reference, make_reference
+from examples.learning.partymimic._scene import write_mjcf
+
+from ._scene_inputs import CONTROL_DT, object_parts, smooth, table_geom
 
 ARMS = (
     "shoulder_pitch",
@@ -87,14 +88,14 @@ def add_stock_jaw(xml, wrist, h1_wrist, letter, offset):
 
 
 def assemble(
-    layout: dict, policy: PartyMimicPolicy, robot: Path, physics_dt: float
+    layout: dict, policy: PartyMimicPolicy, robot: Path, physics_dt: float, assets: Path
 ) -> tuple[str, str, Reference]:
     ref = make_reference("walk", robot, policy)
     with TemporaryDirectory(prefix="rp1-jaw-model-") as tmp:
         path = Path(tmp) / "robot.xml"
         write_mjcf(robot, path, "walk", ref, policy, payload_kg=0.0, hand_model="proxy")
         xml = ET.parse(path).getroot()
-    h1 = ET.parse(ROOT / "configs" / "grippers.xml").getroot()
+    h1 = ET.parse(assets / "configs" / "grippers.xml").getroot()
     options = xml.find("option")
     options.attrib.update(
         timestep=str(physics_dt),
@@ -134,8 +135,8 @@ def assemble(
     table_geom(world, "coffee", layout["layout"]["extra_tables"]["table2"])
     for key, box in layout["colliders"].items():
         table_geom(world, key, box)
-    object_parts(xml, world, layout, "object", "target")
-    object_parts(xml, world, layout, "receptacle", "container")
+    object_parts(xml, world, layout, "object", "target", assets)
+    object_parts(xml, world, layout, "receptacle", "container", assets)
     xml.set("model", "RP1_H1_Parallel_Jaw")
     render_xml = ET.tostring(xml, encoding="unicode")
     # Contact replay does not need color-only meshes. Link inertias are already explicit.
@@ -177,7 +178,13 @@ class Settings:
 
 class JawTask:
     def __init__(
-        self, case: str, s: Settings, layout: dict, actor_path: Path, robot: Path
+        self,
+        case: str,
+        s: Settings,
+        layout: dict,
+        actor_path: Path,
+        robot: Path,
+        assets: Path,
     ) -> None:
         self.case = case
         self.s = s
@@ -186,7 +193,7 @@ class JawTask:
                 raise ValueError(f"Unexpected PartyMimic actor at {actor_path}")
         self.policy = actor = PartyMimicPolicy.from_onnx(actor_path)
         self.layout = layout
-        self.xml, xml, self.ref = assemble(layout, actor, robot, s.physics_dt)
+        self.xml, xml, self.ref = assemble(layout, actor, robot, s.physics_dt, assets)
         self.model = m = mujoco.MjModel.from_xml_string(xml)
         self.data = d = mujoco.MjData(m)
         self.fk = mujoco.MjData(m)

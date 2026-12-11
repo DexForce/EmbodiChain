@@ -73,9 +73,6 @@ Cube corpus, adapts the published visual encoder to native camera observations,
 and evaluates the fixed queries in DexUni. It exports weights and optional MP4
 previews to caller-owned directories.
 
-The [RP1 room pick-and-place example](learning/partymimic/room_pick_place/README.md)
-reproduces four contact-driven pick, carry, and place tasks with parallel jaws.
-
 The [RP1 PartyMimic example](learning/partymimic/README.md) runs an official
 sparse5 ONNX export to carry a crate along level ground and onto a platform.
 It records the DexUni rollouts, payload welds, and foot contacts.
@@ -144,6 +141,8 @@ fixed table/cube inputs and executes the same binding/deployment workflow,
 preserving the measured pickup/placement verdict, graph frontend and wall time.
 The [RoboHome cup-on-tray example](gensim/robohome_pick_place/README.md) runs
 scene generation and native pick-and-place with the optional RoboHome provider.
+The [RP1 room pick-and-place example](gensim/rp1_room_pick_place/README.md)
+uses a prepared room to reproduce four contact-driven pick, carry, and place tasks.
 
 The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
 compares a stopped duration objective with autograd optimization of free path

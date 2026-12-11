@@ -25,10 +25,10 @@ from huggingface_hub import hf_hub_download
 
 from embodichain.data.dataset import _dataset_download_lock
 
-from .. import prepare
-from ._scene_inputs import ROOT
+from examples.learning.partymimic import prepare
 
 ASSETS = prepare._CACHE / "room_pick_place"
+MANIFEST = Path(__file__).with_name("asset_manifest.json")
 
 
 def control_assets() -> tuple[Path, Path]:
@@ -49,10 +49,11 @@ def control_assets() -> tuple[Path, Path]:
     return policy / f"{prepare._MODEL}.onnx", model / prepare._XML
 
 
-def visual_assets() -> Path:
-    """Extract the content-addressed render package into the shared cache."""
-    manifest = json.loads((ROOT / "configs/visual_assets.json").read_text())
-    digest = manifest.pop("sha256")
+def scene_assets(kind: str) -> Path:
+    """Download and extract the selected room bundle into the shared cache."""
+    manifest = json.loads(MANIFEST.read_text())
+    bundle = manifest[kind]
+    digest = bundle["sha256"]
     ASSETS.mkdir(parents=True, exist_ok=True)
     target = ASSETS / digest
     with _dataset_download_lock(str(ASSETS), digest):
@@ -60,16 +61,18 @@ def visual_assets() -> Path:
             return target
         source = Path(
             hf_hub_download(
-                **manifest,
+                repo_id=manifest["repo_id"],
+                revision=manifest["revision"],
+                filename=bundle["filename"],
                 repo_type="dataset",
                 token=False,
                 endpoint="https://huggingface.co",
             )
         )
         if prepare._sha256(source) != digest:
-            raise ValueError("Unexpected checksum for the RP1 visual bundle")
+            raise ValueError(f"Unexpected checksum for the RP1 {kind} bundle")
         with TemporaryDirectory(dir=ASSETS) as tmp:
-            staging = Path(tmp) / "visuals"
+            staging = Path(tmp) / "scene"
             with ZipFile(source) as archive:
                 archive.extractall(staging)
             staging.rename(target)

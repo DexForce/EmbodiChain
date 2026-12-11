@@ -22,13 +22,13 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ._scene_inputs import CASES, ROOT
+from ._scene_inputs import CASES
 
-EXAMPLE = "learning/partymimic/room_pick_place"
+EXAMPLE = "gensim/rp1_room_pick_place"
 
 
-def _layout(case: str) -> dict:
-    root = ROOT / "configs"
+def _layout(assets: Path, case: str) -> dict:
+    root = assets / "configs"
     room = json.loads((root / "room.json").read_text())
     settings = json.loads((root / f"{case}.json").read_text())
     return {**room, **settings, "layout": {**room["layout"], **settings["layout"]}}
@@ -45,16 +45,17 @@ def main() -> int:
     cases = (args.case,) if args.case else CASES
     if args.operation == "run":
         from ._carry import run
-        from ._resources import control_assets
+        from ._resources import control_assets, scene_assets
         from ._task import JawTask, Settings
 
         actor, robot = control_assets()
+        assets = scene_assets("physics")
         results = []
         for case in cases:
-            layout = _layout(case)
+            layout = _layout(assets, case)
             settings = Settings(**layout["pickup"])
             settings.validate()
-            task = JawTask(case, settings, layout, actor, robot)
+            task = JawTask(case, settings, layout, actor, robot, assets)
             options = argparse.Namespace(
                 **layout["transport"], out=output / "runs" / case
             )
@@ -63,12 +64,12 @@ def main() -> int:
 
     if args.case:
         from ._render import render
-        from ._resources import visual_assets
+        from ._resources import scene_assets
 
         render(
             output / "runs" / args.case,
-            _layout(args.case),
-            visual_assets(),
+            _layout(scene_assets("physics"), args.case),
+            scene_assets("visuals"),
             output / "clips" / f"{args.case}.mp4",
             960,
             540,

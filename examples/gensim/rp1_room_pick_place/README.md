@@ -7,6 +7,10 @@ The wrist controller tracks the grasp and release poses with IK, and both wrists
 carry the same simulated parallel jaws used by the H1 demo. The object stays
 free in MuJoCo and is held by the finger pads.
 
+The example starts from a prepared room reconstructed for the original demo.
+The [RoboHome cup-on-tray example](../robohome_pick_place/README.md) exercises
+live scene generation through the GenSim provider.
+
 | Case | Object | Receptacle |
 | --- | --- | --- |
 | `juice-basket` | Juice carton | Bread basket |
@@ -18,16 +22,16 @@ free in MuJoCo and is held by the finger pads.
 
 Use an EmbodiChain Python environment with Git and OpenUSD. The reference run
 used Python 3.12, MuJoCo 3.17.0, and ONNX Runtime 1.26.0. The existing
-[PartyMimic example](../README.md) documents the robot and controller sources.
-This example downloads the pinned RP1 model, torso visual, and ONNX actor on
-first use. Its per-case configs include the authored room geometry, grasp
-references extracted from the H1 runs, and the calibrated motion parameters.
-The compact collision meshes and parallel-jaw description ship with the
-example.
+[PartyMimic example](../../learning/partymimic/README.md) documents the robot and
+controller sources. On first use, this example downloads the pinned RP1 model,
+torso visual, and ONNX actor, plus the 45 KiB physics bundle with the room
+layout, collision meshes, parallel-jaw description, and per-case settings.
+The settings include grasp references extracted from the H1 runs and the
+calibrated motion parameters.
 
 ```sh
 python -m pip install mujoco==3.17.0 onnxruntime==1.26.0 usd-core
-embodichain run-example learning/partymimic/room_pick_place run \
+embodichain run-example gensim/rp1_room_pick_place run \
     --output outputs/rp1-room-demo
 ```
 
@@ -41,13 +45,15 @@ at least 0.90 seconds of verified post-release support.
 ## Render the four-panel video
 
 Use a DexSim environment with OfflineRT and DLSS Ray Reconstruction on an
-NVIDIA GPU, plus `ffmpeg` and `ffprobe`. The first render downloads the
-[288 MiB room and prop visual bundle](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/5e31b54dadc7dadb7a23fdc17a23f62d1969bf8d/examples/rp1-room-pick-place/v1)
-and checks the pinned SHA-256. The [asset credits](ASSET_CREDITS.md) identify
+NVIDIA GPU, plus `ffmpeg` and `ffprobe`. The first render also downloads the
+288 MiB visual bundle with the textured room and props. Both archives live in
+the [project dataset on Hugging Face](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/d6c8c068ea495682ec033faf39adcb5adbc3f4d1/examples/rp1-room-pick-place/v1).
+The [asset manifest](asset_manifest.json) pins their revision and SHA-256
+digests, which the scripts verify before extraction. The [asset credits](ASSET_CREDITS.md) identify
 the sources, licenses, and collision-mesh adaptations.
 
 ```sh
-embodichain run-example learning/partymimic/room_pick_place render \
+embodichain run-example gensim/rp1_room_pick_place render \
     --output outputs/rp1-room-demo
 ```
 

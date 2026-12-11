@@ -22,7 +22,6 @@ from xml.etree import ElementTree as ET
 import numpy as np
 
 CASES = ("juice-basket", "apple-bowl", "peaches-wood-tray", "mug-wire-basket")
-ROOT = Path(__file__).resolve().parent
 CONTROL_DT = 0.02
 
 
@@ -50,7 +49,14 @@ def table_geom(world, name, shape) -> None:
     )
 
 
-def object_parts(scene, world, case: dict, name: str, role: str):
+def object_parts(
+    scene: ET.Element,
+    world: ET.Element,
+    case: dict,
+    name: str,
+    role: str,
+    assets: Path,
+) -> ET.Element:
     cfg = case["custom_objects"][role]
     actor = case["layout"]["objects"][role]
     body = ET.SubElement(
@@ -68,7 +74,7 @@ def object_parts(scene, world, case: dict, name: str, role: str):
     for i, (mesh, weight) in enumerate(zip(cfg["colliders"], weights, strict=True)):
         part = f"{name}_{i}"
         ET.SubElement(
-            asset, "mesh", name=part, file=str((ROOT / mesh).resolve(strict=True))
+            asset, "mesh", name=part, file=str((assets / mesh).resolve(strict=True))
         )
         ET.SubElement(
             body,
