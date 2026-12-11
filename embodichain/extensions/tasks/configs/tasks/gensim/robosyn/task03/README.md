@@ -14,3 +14,15 @@ by this configuration.
 The [original liquid demo](https://github.com/DexForce/EmbodiChain/pull/1362)
 used a different runtime and measured received water. Those results do not
 qualify these selectors.
+
+## Shared-runtime cold run
+
+Tianji completed 9/9 segments and all five terminal conditions from reset on
+DexSim `0.6.0rc2` with the installed MuJoCo pair `3.15.0`, without historical
+grasp or collision caches. The 2410-frame main-camera recording was decoded
+and checked through the bottle tilt and vessel return. The bottle reached
+102.61 degrees from upright during the dry tilt.
+
+On Default physics, Franka lifted the cup by 79.45 mm, but stopped at the
+first segment because the cup tilted 22.38 degrees against the existing
+12-degree limit. This is not a completed dry demonstration.

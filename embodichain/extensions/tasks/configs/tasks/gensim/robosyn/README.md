@@ -37,7 +37,7 @@ robot=franka
 name=sample_loading
 revision=3f148904900af603206639ba398d81c572f22587
 archive="$state/$name.zip"
-cfg="$suite/task10/task.$robot.yaml"
+cfg="$suite/$(printf 'task%02d' "$task")/task.$robot.yaml"
 curl --fail --location --output "$archive" \
   "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/robosyn/$robot/$name.zip"
 python "$repo/examples/gensim/robosyn/prepare_assets.py" "$archive" \

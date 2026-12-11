@@ -18,7 +18,7 @@ and a measured alignment correction. Its stock pickup attachment monitor
 accounts for axial roll of the round model; the measured pickup axis, final
 guide geometry and floor placement remain independently checked.
 
-## Measured stock-CLI results
+## Original pinned-runtime results
 
 | Embodiment | Segments | Simulation seconds | Receiver-only lift (mm) | Final tilt (deg) | Floor gap (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +34,22 @@ rack had zero return drift. The maximum measured arm terminal error was
 at 25 Hz. This does not recreate
 the original native-substep bilateral contact or control-budget evidence.
 
+## Shared-runtime cold runs
+
+Both migrated selectors ran from reset at seed 0 with the shared Conda
+runtime: local EmbodiChain `d3e6b5a`, DexSim `0.6.0rc2`, and the installed
+MuJoCo pair `3.15.0`. Each case started with verified source assets and the
+official rendering resources, without a home seed, archived trajectory or
+collision cache. The main-camera videos were decoded and visually checked.
+
+| Embodiment | Segments | Final checks | Final tilt (deg) | Center error (mm) | Main-camera frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Franka | 20/20 | 6/6 | 5.015 | 4.604 | 923 |
+| Tianji | 24/24 | 6/6 | 3.736 | 4.653 | 794 |
+
+Franka uses a 5.1-degree demo-only limit after release. The 5-degree
+pre-release check and Tianji's limit are unchanged. Franka's 5.015-degree
+measurement is not a pass against the original 5-degree post-release rule.
+
 Use the [suite instructions](../README.md) with `task=10`,
-`name=sample_loading`, and `--renderer rt` for recording. The camera used
-eye `[1.05, 0.43, 1.56]`, target `[0.61, -0.03, 0.96]`, up `[0, 0, 1]`,
-and intrinsics `[930, 930, 480, 360]`.
+`name=sample_loading` and `--renderer rt` for the built-in main camera.
