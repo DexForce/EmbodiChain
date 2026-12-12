@@ -151,11 +151,45 @@ class AntipodalAffordance(Affordance):
     dictionary, so a grasp is validated on the shape the simulation builds.
     """
 
+    pick_object_to_eef: torch.Tensor | None = field(default=None, kw_only=True)
+    """Calibrated object-local end-effector pose for pickup and axis alignment."""
+
+    receive_object_to_eef: torch.Tensor | None = field(default=None, kw_only=True)
+    """Calibrated object-local pose for the receiving arm of a handover."""
+
     MAX_SURFACE_POINT_COUNT: ClassVar[int] = 1000
     """Maximum point-cloud size used for geometry-distribution analysis."""
 
     def __post_init__(self) -> None:
         """Validate optional target-local geometry without owning a generator."""
+        for name in ("pick_object_to_eef", "receive_object_to_eef"):
+            pose = getattr(self, name)
+            if pose is None:
+                continue
+            if (
+                not isinstance(pose, torch.Tensor)
+                or not pose.is_floating_point()
+                or pose.shape != (4, 4)
+                or not torch.isfinite(pose).all()
+            ):
+                raise ValueError(f"{name} must be a finite floating (4, 4) tensor.")
+            matrix = pose.to(dtype=torch.float64)
+            rotation = matrix[:3, :3]
+            identity = torch.eye(4, dtype=matrix.dtype, device=matrix.device)
+            if (
+                not torch.allclose(matrix[3], identity[3], atol=1.0e-6, rtol=0.0)
+                or not torch.allclose(
+                    rotation.T @ rotation, identity[:3, :3], atol=1.0e-6, rtol=0.0
+                )
+                or not torch.isclose(
+                    torch.linalg.det(rotation),
+                    matrix.new_tensor(1.0),
+                    atol=1.0e-6,
+                    rtol=0.0,
+                )
+            ):
+                raise ValueError(f"{name} must contain a proper SE(3) transform.")
+            setattr(self, name, pose.clone())
         if type(self.mesh_scope) is not str or self.mesh_scope not in (
             "object",
             "link",

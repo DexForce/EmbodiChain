@@ -561,6 +561,17 @@ def _decode_link(
     )
 
 
+def _decode_grasp_calibration(
+    config: Mapping[str, object], *, path: str
+) -> dict[str, tuple[float, ...]]:
+    """Decode explicitly declared rigid object-to-end-effector transforms."""
+    return {
+        name: _pose_matrix(config[name], path=f"{path}.{name}")
+        for name in ("pick_object_to_eef", "receive_object_to_eef")
+        if name in config
+    }
+
+
 def _decode_antipodal_grasp(
     value: object,
     *,
@@ -580,6 +591,8 @@ def _decode_antipodal_grasp(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "pick_object_to_eef",
+                "receive_object_to_eef",
             }
         ),
     )
@@ -636,6 +649,7 @@ def _decode_antipodal_grasp(
             if "internal_axis" in config
             else None
         ),
+        **_decode_grasp_calibration(config, path=path),
     )
 
 
@@ -656,6 +670,8 @@ def _decode_rigidized_articulation_antipodal_grasp(
                 "revision",
                 "aliases",
                 "relative_pose",
+                "pick_object_to_eef",
+                "receive_object_to_eef",
             }
         ),
     )
@@ -699,6 +715,7 @@ def _decode_rigidized_articulation_antipodal_grasp(
             if "relative_pose" in config
             else identity_pose
         ),
+        **_decode_grasp_calibration(config, path=path),
     )
 
 
@@ -796,6 +813,8 @@ def _decode_entity_affordance(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "pick_object_to_eef",
+                "receive_object_to_eef",
                 "grasp_link",
                 "object_target_pose",
                 "object_target_frame",
@@ -1099,11 +1118,13 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "hand_interp_steps",
                 "preserve_samples",
                 "preserve_velocity_samples",
+                "preserve_uncontrolled_joint_commands",
                 "preserve_cartesian_samples",
                 "hold_steps",
                 "release",
                 "release_at_target",
                 "arm_selection",
+                "maintain_source_grasp_command",
                 "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",
@@ -1431,12 +1452,22 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             value,
             path=path,
             required=frozenset({"kind"}),
-            optional=frozenset({"preserve_samples", "preserve_velocity_samples"}),
+            optional=frozenset(
+                {
+                    "preserve_samples",
+                    "preserve_velocity_samples",
+                    "preserve_uncontrolled_joint_commands",
+                }
+            ),
         )
         return MoveJointsOptions(
             preserve_samples=_boolean(config.get("preserve_samples", False), path=path),
             preserve_velocity_samples=_boolean(
                 config.get("preserve_velocity_samples", False), path=path
+            ),
+            preserve_uncontrolled_joint_commands=_boolean(
+                config.get("preserve_uncontrolled_joint_commands", False),
+                path=f"{path}.preserve_uncontrolled_joint_commands",
             ),
         )
     if kind == "move_end_effector":
@@ -1827,6 +1858,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "receive_approach_tolerance_deg",
                     "release_at_target",
                     "arm_selection",
+                    "maintain_source_grasp_command",
                     "pickup_prefer_least_joint_motion_within_pair",
                     "receive_prefer_least_joint_motion",
                     "receive_prefer_least_joint_motion_within_pair",
@@ -1880,6 +1912,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 path=f"{path}.arm_selection",
             )
         for name in (
+            "maintain_source_grasp_command",
             "pickup_prefer_least_joint_motion_within_pair",
             "receive_prefer_least_joint_motion",
             "receive_prefer_least_joint_motion_within_pair",

@@ -8720,13 +8720,20 @@ def test_handover_can_end_with_receiving_resource_holding_object(
 
 
 @pytest.mark.parametrize(
-    ("packed", "fallback"),
-    [(False, False), (True, False), ("sequential", False), (False, True)],
+    ("packed", "fallback", "maintain_grasp"),
+    [
+        (False, False, False),
+        (True, False, False),
+        ("sequential", False, False),
+        (False, True, False),
+        (False, False, True),
+    ],
 )
 def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     monkeypatch: pytest.MonkeyPatch,
     packed: bool | str,
     fallback: bool,
+    maintain_grasp: bool,
 ) -> None:
     """The receiver enters diagonally from its embodiment side."""
     generator = _dual_motion_generator()
@@ -8814,6 +8821,7 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
             receive_pick_object_part="center",
             pickup_approach_tolerance_deg=5,
             receive_approach_tolerance_deg=20,
+            maintain_source_grasp_command=maintain_grasp,
         ),
     )
     request = action.resolve_request(invocation)
@@ -8876,15 +8884,18 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     trajectory = _joint_trajectory(plan).positions
     transfer = plan.segment("transfer")
     release = plan.segment("handover_release")
+    source_hold = (
+        torch.ones_like(source_hand_qpos) if maintain_grasp else source_hand_qpos
+    )
     torch.testing.assert_close(
         trajectory[
             :, transfer.start : release.start, DUAL_ARM_DOF : DUAL_ARM_DOF + HAND_DOF
         ],
-        source_hand_qpos[:, None].expand(-1, release.start - transfer.start, -1),
+        source_hold[:, None].expand(-1, release.start - transfer.start, -1),
     )
     torch.testing.assert_close(
         trajectory[:, release.start, DUAL_ARM_DOF : DUAL_ARM_DOF + HAND_DOF],
-        source_hand_qpos,
+        source_hold,
     )
 
 
@@ -12069,6 +12080,40 @@ def test_move_joints_preserves_authored_samples_and_cadence() -> None:
     torch.testing.assert_close(_joint_command_positions(plan, "arm"), samples)
     assert _joint_trajectory(plan).duration.tolist() == pytest.approx(
         [3 * CONTROL_DT] * NUM_ENVS
+    )
+
+
+@pytest.mark.parametrize("preserve_commands", [False, True])
+def test_move_joints_controls_only_the_bound_part_when_preserving_commands(
+    preserve_commands: bool,
+) -> None:
+    action = _bind_action(_motion_generator(), MoveJoints())
+    context = _context()
+    measured = context.robot.qpos
+    measured[:, ARM_DOF:] = 0.02
+    last_command = measured.clone()
+    last_command[:, :ARM_DOF] = -0.014
+    last_command[:, ARM_DOF:] = 0.004
+    context = replace(context, robot=replace(context.robot, command_qpos=last_command))
+    target = torch.full((ARM_DOF,), 0.01)
+    invocation = replace(
+        _invocation(action, JointPositionGoal(target)),
+        skill_options=MoveJointsOptions(
+            preserve_uncontrolled_joint_commands=preserve_commands
+        ),
+    )
+
+    plan = _plan_action(action, invocation, context)
+
+    positions = _joint_trajectory(plan).positions
+    torch.testing.assert_close(positions[:, -1, :ARM_DOF], target.expand(NUM_ENVS, -1))
+    expected = last_command if preserve_commands else measured
+    torch.testing.assert_close(
+        positions[:, :, ARM_DOF:],
+        expected[:, None, ARM_DOF:].expand_as(positions[:, :, ARM_DOF:]),
+    )
+    torch.testing.assert_close(
+        last_command[:, :ARM_DOF], torch.full_like(last_command[:, :ARM_DOF], -0.014)
     )
 
 

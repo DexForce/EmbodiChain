@@ -166,6 +166,13 @@ class HandOverOptions(SkillOptions):
     followed by a later Place call without moving that workflow into Task Engine.
     """
 
+    maintain_source_grasp_command: bool = field(default=False, kw_only=True)
+    """Keep the configured grasp setpoint until releasing an existing hold.
+
+    Use this on position-controlled grippers that need a setpoint beyond
+    the contact-blocked position to maintain grip force.
+    """
+
     pickup_prefer_least_joint_motion_within_pair: bool = field(
         default=False, kw_only=True
     )
@@ -231,6 +238,7 @@ class HandOverOptions(SkillOptions):
         if type(self.release_at_target) is not bool:
             raise TypeError("release_at_target must be a bool.")
         for name in (
+            "maintain_source_grasp_command",
             "pickup_prefer_least_joint_motion_within_pair",
             "receive_prefer_least_joint_motion_within_pair",
         ):
@@ -834,6 +842,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             obj_longest_axis=receive_axis,
             is_positive_part=receive_positive,
             center_axis=receive_center_axis,
+            object_to_eef=affordance.receive_object_to_eef,
             arm=resources.second.arm,
             start_eef=destination_eef,
             tcp_tolerance_deg=options.receive_approach_tolerance_deg,
@@ -846,7 +855,10 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             least_motion_within_pair=options.receive_prefer_least_joint_motion_within_pair,
         )
         original_grasp = None
-        if "validated_cache" not in destination_sample.metadata:
+        if (
+            "validated_cache" not in destination_sample.metadata
+            and affordance.receive_object_to_eef is None
+        ):
             sampled_grasp = destination_sample.poses
             original_grasp = sampled_grasp
             if options.grasp_retract_distance:
@@ -1094,11 +1106,11 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         lengths["retreat"] = source_retreat.shape[1]
 
-        # An existing hold is already physically established.  Preserve the
-        # observed source-hand closure until the release phase instead of
-        # commanding a configured grasp setpoint that may be tighter than the
-        # contact-supported pose.
-        source_hand_qpos = context.last_qpos[:, list(resources.first.hand.joint_ids)]
+        source_hand_qpos = (
+            resources.first.hand_grasp_qpos
+            if options.maintain_source_grasp_command
+            else context.last_qpos[:, list(resources.first.hand.joint_ids)]
+        )
         destination_hand_qpos = context.last_qpos[
             :, list(resources.second.hand.joint_ids)
         ]
@@ -1453,6 +1465,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 hand_commands=(receive.hand_open_qpos, receive.hand_grasp_qpos),
                 obj_longest_axis=obj_longest_axis,
                 is_positive_part=~handover_is_positive_part,
+                object_to_eef=affordance.receive_object_to_eef,
                 arm=receive.arm,
                 start_eef=receive_start_eef,
                 tcp_tolerance_deg=options.receive_approach_tolerance_deg,
@@ -1468,7 +1481,10 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         receive_grasp_success = receive_sample.success
         receive_grasp = receive_sample.poses
-        if "validated_cache" not in receive_sample.metadata:
+        if (
+            "validated_cache" not in receive_sample.metadata
+            and affordance.receive_object_to_eef is None
+        ):
             receive_grasp = find_symmetric_nearest_xpos(
                 receive_grasp, receive_start_eef
             )
@@ -2283,6 +2299,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         obj_longest_axis: torch.Tensor | None,
         is_positive_part: torch.Tensor,
         center_axis: torch.Tensor | None = None,
+        object_to_eef: torch.Tensor | None = None,
         middle_gap: float = 0.20,
         arm: JointPositionTarget,
         start_eef: torch.Tensor,
@@ -2329,6 +2346,13 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             raise ValueError(
                 "HandOver is_positive_part must be a bool tensor with shape "
                 f"({self.num_envs},)."
+            )
+
+        if object_to_eef is not None:
+            return AffordanceSample(
+                success=torch.ones(self.num_envs, dtype=torch.bool, device=self.device),
+                poses=object_pose @ object_to_eef.to(object_pose),
+                metadata={"source": "calibrated"},
             )
 
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)

@@ -516,6 +516,24 @@ configured decoder derives those relations and normalizes the authoring
 hierarchy into the flat `SimulationSceneBinding` / `SceneRegistry` index.
 Scene-level affordance collections are not accepted.
 
+A configured `antipodal_grasp` can select a calibrated end-effector pose.
+`pick_object_to_eef` controls pickup and axis alignment, and
+`receive_object_to_eef` controls the receiving arm of a handover. Both
+transforms are relative to the rigid object's frame, or to the articulation
+root for a rigidized articulation. Use a 16-value row-major rigid transform,
+or a position in metres with an XYZW quaternion or rotation matrix.
+These fields choose the contact pose. The existing trajectory planner and live
+physical acquire, hold, and release verification still apply. For a
+position-controlled gripper that needs preload against the grasped object,
+set `maintain_source_grasp_command: true` in the `hand_over` skill options
+to retain the configured grasp command until the receiver acquires the object.
+For a joint move scoped to an arm, set
+`preserve_uncontrolled_joint_commands: true` in its `move_joints` options
+to keep the preceding position command of joints outside the motion resource.
+This keeps a gripper loaded while the arm moves. The arm still plans from its
+measured joints. If the observation has no preceding command, the uncontrolled
+joints hold their measured positions.
+
 Placement affordances default to composing `object_target_pose` in their parent's
 frame. Select `object_target_frame: world_axes` when a target should follow the
 parent's measured position while its offset and orientation stay in world axes.

@@ -367,6 +367,31 @@ class SimulationArticulationLinkBinding:
         _optional_identifier(self.semantic_type, field_name="semantic_type")
 
 
+def _validate_grasp_calibration(
+    binding: (
+        AntipodalGraspAffordanceBinding | RigidizedArticulationAntipodalGraspBinding
+    ),
+) -> None:
+    """Own rigid transforms on a scene grasp declaration."""
+    for name in ("pick_object_to_eef", "receive_object_to_eef"):
+        value = getattr(binding, name)
+        if value is not None:
+            object.__setattr__(binding, name, _pose_tuple(value, field_name=name))
+
+
+def _grasp_calibration(
+    binding: (
+        AntipodalGraspAffordanceBinding | RigidizedArticulationAntipodalGraspBinding
+    ),
+) -> dict[str, torch.Tensor]:
+    """Create the explicitly configured end-effector transforms."""
+    return {
+        name: _pose_tensor(value)
+        for name in ("pick_object_to_eef", "receive_object_to_eef")
+        if (value := getattr(binding, name)) is not None
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class AntipodalGraspAffordanceBinding:
     """Build one antipodal grasp affordance from a selected rigid-object mesh.
@@ -385,6 +410,12 @@ class AntipodalGraspAffordanceBinding:
     relative_pose: tuple[float, ...] = _IDENTITY_POSE
     mesh_env_id: int = 0
     internal_axis: tuple[float, float, float] | None = None
+    pick_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    receive_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
     def __post_init__(self) -> None:
         for field_name in ("entity_id", "object_id", "native_name", "revision"):
@@ -405,6 +436,7 @@ class AntipodalGraspAffordanceBinding:
             or self.mesh_env_id < 0
         ):
             raise ValueError("mesh_env_id must be a non-negative integer.")
+        _validate_grasp_calibration(self)
         if self.internal_axis is not None:
             axis = tuple(
                 _finite(value, field_name=f"internal_axis[{index}]")
@@ -438,6 +470,12 @@ class RigidizedArticulationAntipodalGraspBinding:
     revision: str
     aliases: tuple[str, ...] = ()
     relative_pose: tuple[float, ...] = _IDENTITY_POSE
+    pick_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    receive_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -458,6 +496,7 @@ class RigidizedArticulationAntipodalGraspBinding:
             "relative_pose",
             _pose_tuple(self.relative_pose, field_name="relative_pose"),
         )
+        _validate_grasp_calibration(self)
 
 
 def _validate_placement_binding(value: object) -> None:
@@ -800,6 +839,7 @@ def _antipodal_affordance(
             **kwargs.get("validation_attrs", {}),
             "collision": collision,
         }
+    kwargs.update(_grasp_calibration(binding))
     if binding.internal_axis is None:
         return AntipodalAffordance(**kwargs)
     return AxisAlignAffordance(
@@ -1289,16 +1329,19 @@ class SimulationSceneBinding:
                     aliases=binding.aliases,
                     parent=SceneObjectRef(binding.object_id),
                     native_name=binding.native_name,
-                    affordance=create_rigidized_articulation_antipodal_affordance(
-                        articulation,
-                        grasp_link=binding.grasp_link,
-                        locked_qpos=object_binding.locked_qpos,
-                        joint_position_tolerance=(
-                            object_binding.joint_position_tolerance
+                    affordance=replace(
+                        create_rigidized_articulation_antipodal_affordance(
+                            articulation,
+                            grasp_link=binding.grasp_link,
+                            locked_qpos=object_binding.locked_qpos,
+                            joint_position_tolerance=(
+                                object_binding.joint_position_tolerance
+                            ),
+                            link_transform_tolerance=(
+                                object_binding.link_transform_tolerance
+                            ),
                         ),
-                        link_transform_tolerance=(
-                            object_binding.link_transform_tolerance
-                        ),
+                        **_grasp_calibration(binding),
                     ),
                     affordance_capabilities=frozenset({GRASP_AFFORDANCE_CAPABILITY}),
                     affordance_revision=binding.revision,

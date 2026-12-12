@@ -21,6 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
+from dataclasses import replace
+
 import pytest
 import torch
 from dexsim.types import DriveType
@@ -501,6 +503,66 @@ def test_rigidized_articulation_binding_builds_from_native_articulation() -> Non
     assert simulation.articulation_lookups
     assert set(simulation.articulation_lookups) == {"cube_articulation"}
     assert simulation.rigid_object_lookups == []
+
+
+def test_configured_scene_decodes_calibrated_grasp_fields() -> None:
+    from embodichain.lab.task_program.integrations.configured import _decode_scene
+
+    binding = _decode_scene(
+        {
+            "registry_id": "fixture",
+            "rigid_objects": [
+                {
+                    "entity_id": "cube",
+                    "simulation_uid": "native_cube",
+                    "affordances": [
+                        {
+                            "kind": "antipodal_grasp",
+                            "entity_id": "top_grasp",
+                            "pick_object_to_eef": {
+                                "position": [0.0, 0.0, 0.03],
+                                "quaternion_xyzw": [1.0, 0.0, 0.0, 0.0],
+                            },
+                            "receive_object_to_eef": {
+                                "position": [0.01, 0.0, 0.0],
+                                "quaternion_xyzw": [0.0, 0.0, 0.0, 1.0],
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    (grasp,) = binding.antipodal_grasps
+    assert grasp.pick_object_to_eef[11] == pytest.approx(0.03)
+    assert grasp.receive_object_to_eef[3] == pytest.approx(0.01)
+
+
+def test_rigidized_grasp_binding_owns_calibrated_root_poses() -> None:
+    binding = _rigidized_scene_binding()
+    grasp = binding.rigidized_articulation_grasps[0]
+    pickup = torch.eye(4)
+    pickup[1, 3] = 0.026
+    receive = torch.eye(4)
+    receive[2, 3] = -0.041
+    configured = replace(
+        grasp,
+        pick_object_to_eef=tuple(pickup.flatten().tolist()),
+        receive_object_to_eef=tuple(receive.flatten().tolist()),
+    )
+    binding = replace(binding, rigidized_articulation_grasps=(configured,))
+
+    registry = binding.build(_RigidizedSimulation())  # type: ignore[arg-type]
+    affordance = registry.lookup(SceneAffordanceRef("rubiks_cube_grasp")).affordance
+
+    assert isinstance(affordance, AntipodalAffordance)
+    torch.testing.assert_close(affordance.pick_object_to_eef, pickup)
+    torch.testing.assert_close(affordance.receive_object_to_eef, receive)
+
+    invalid = receive.clone()
+    invalid[0, 0] = -1.0
+    with pytest.raises(ValueError, match="proper SE"):
+        replace(configured, receive_object_to_eef=tuple(invalid.flatten().tolist()))
 
 
 def test_rigidized_articulation_remains_a_placement_parent() -> None:

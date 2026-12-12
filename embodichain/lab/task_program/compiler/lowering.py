@@ -33,6 +33,7 @@ from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.affordance import (
     Affordance,
+    AntipodalAffordance,
 )
 from embodichain.lab.sim.atomic_skills import (
     SkillControlOverrides,
@@ -2091,6 +2092,14 @@ class SemanticCallCompiler:
             affordance=grasp_ref,
         )
         option_template = self._skill_option_template(analyzed, PickUpOptions)
+        affordance = semantics.affordance
+        if (
+            isinstance(affordance, AntipodalAffordance)
+            and affordance.pick_object_to_eef is not None
+        ):
+            option_template = replace(
+                option_template, fixed_object_to_eef=affordance.pick_object_to_eef
+            )
         downstream_targets: list[PoseGoalValue] = []
         for target in analyzed.downstream_object_targets:
             grounded_target = self._ground_object_target(target, context)

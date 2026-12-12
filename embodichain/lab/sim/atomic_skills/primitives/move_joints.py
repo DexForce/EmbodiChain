@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar, Protocol, runtime_checkable
 
 import torch
@@ -166,11 +166,16 @@ class MoveJointsOptions(SkillOptions):
     preserve_velocity_samples: bool = False
     """Retain explicit arrival velocities, including the ends of consecutive timed phases."""
 
+    preserve_uncontrolled_joint_commands: bool = field(default=False, kw_only=True)
+    """Keep the last position commands for joints outside the motion binding."""
+
     def __post_init__(self) -> None:
         if type(self.preserve_velocity_samples) is not bool:
             raise TypeError("preserve_velocity_samples must be a bool.")
         if type(self.preserve_samples) is not bool:
             raise TypeError("preserve_samples must be a bool.")
+        if type(self.preserve_uncontrolled_joint_commands) is not bool:
+            raise TypeError("preserve_uncontrolled_joint_commands must be a bool.")
 
 
 class MoveJoints(AtomicSkill[JointPositionGoal, MoveJointsOptions]):
@@ -276,9 +281,16 @@ class MoveJoints(AtomicSkill[JointPositionGoal, MoveJointsOptions]):
                     interpolation_dt=context.control_dt,
                 ),
             )
+        base_qpos = context.robot.qpos
+        if (
+            request.skill_options.preserve_uncontrolled_joint_commands
+            and context.robot.command_qpos is not None
+        ):
+            base_qpos = context.robot.command_qpos.clone()
+            base_qpos[:, joint_ids] = start_qpos
         success, trajectory = to_full_robot_trajectory(
             result,
-            base_qpos=context.robot.qpos,
+            base_qpos=base_qpos,
             joint_ids=joint_ids,
             env_ids=context.env_ids,
             control_dt=context.require_control_dt(),

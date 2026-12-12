@@ -2087,7 +2087,7 @@ def test_park_lowerer_and_config_keep_joint_values_in_the_profile() -> None:
         path="integration.runtime_services.registered_semantic_lowerers[0]",
     )
     options = _decode_skill_options(
-        {"kind": "move_joints"},
+        {"kind": "move_joints", "preserve_uncontrolled_joint_commands": True},
         path="policy.skill_options.simulation.park",
     )
 
@@ -2096,6 +2096,7 @@ def test_park_lowerer_and_config_keep_joint_values_in_the_profile() -> None:
     assert factory.call_id == "simulation.park"
     assert factory.target_descriptor == MoveJoints.descriptor()
     assert type(options) is MoveJointsOptions
+    assert options.preserve_uncontrolled_joint_commands
     with pytest.raises(ValueError, match="arguments must be empty"):
         lowerer.lower(
             RegisteredSemanticCall(
@@ -5760,9 +5761,19 @@ def test_contact_path_options_decode_and_keep_inactive_identity() -> None:
     ).cartesian_approach
     assert "grasp_retract_distance" not in _canonical_value(HandOverOptions())["fields"]
     assert _canonical_value(pick)["fields"]["cartesian_lift"] is True
+    source_hold = _decode_skill_options(
+        {"kind": "hand_over", "maintain_source_grasp_command": True}, path="options"
+    )
+    assert source_hold.maintain_source_grasp_command is True
+    default_handover = _canonical_value(HandOverOptions())["fields"]
+    assert "maintain_source_grasp_command" not in default_handover
+    assert _canonical_value(source_hold)["fields"] == default_handover | {
+        "maintain_source_grasp_command": True
+    }
     for declaration in (
         {"kind": "pick_up", "cartesian_lift": 1},
         {"kind": "hand_over", "grasp_retract_distance": -0.01},
+        {"kind": "hand_over", "maintain_source_grasp_command": 1},
     ):
         with pytest.raises((ValueError, TypeError)):
             _decode_skill_options(declaration, path="options")

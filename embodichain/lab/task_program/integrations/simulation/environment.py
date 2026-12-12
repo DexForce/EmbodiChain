@@ -48,6 +48,7 @@ from embodichain.lab.gym.envs.expert_trajectory import JointCommandMode
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     EntityState,
+    MoveJointsOptions,
     ObservedArticulationJointState,
     PlanningContext,
     RobotObservation,
@@ -1277,6 +1278,11 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             capture_root_pose=self._capture_root_pose,
             capture_command_targets=any(
                 preset.tracking_policy.boundary_reference_bridge
+                or any(
+                    isinstance(options, MoveJointsOptions)
+                    and options.preserve_uncontrolled_joint_commands
+                    for options in preset.skill_option_templates.values()
+                )
                 for preset in self._registration.catalog.robot_profile.presets.values()
             ),
             hold_qpos_source=(
