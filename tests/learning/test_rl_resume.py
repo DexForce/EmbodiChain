@@ -32,6 +32,7 @@ from embodichain.learning.rl.checkpoint import _atomic_write, _resolve_resume
 from embodichain.learning.rl.policies import ActorCritic
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.train import (
+    _checkpoint_context,
     _configure_checkpoints,
     _save_final_checkpoint,
     cli,
@@ -74,7 +75,6 @@ def _trainer(
         env,
         algo,
         buffer_size=4,
-        batch_size=8,
         writer=None,
         eval_freq=32,
         save_freq=32,
@@ -172,12 +172,12 @@ def test_environment_state_rejected_before_learning_state_changes(tmp_path, defe
     assert not restored.env.levels.any()
 
 
-def test_older_v2_reports_missing_environment_state(tmp_path):
+def test_stateless_checkpoint_warns_for_stateful_environment(tmp_path):
     source = _trainer(tmp_path / "source")
     source.train(16)
     payload = torch.load(source.save_checkpoint(), weights_only=True)
-    payload.pop("environment_state_by_rank")
-    path = tmp_path / "older-v2.pt"
+    assert payload["environment_state_by_rank"] == [None]
+    path = tmp_path / "stateless.pt"
     torch.save(payload, path)
     restored = _trainer(tmp_path / "restored")
     _attach_curriculum(restored, 0)
@@ -313,49 +313,21 @@ def test_pending_scheduler_restart_survives_checkpoint_round_trip(
     _assert_state_equal(direct.policy.state_dict(), again.policy.state_dict())
 
 
-def test_schema_v2_ppo_without_optional_auxiliary_coefficient_restores(
-    tmp_path,
-) -> None:
-    trainer = _trainer(tmp_path / "first")
-    trainer.train(16)
-    payload = torch.load(trainer.save_checkpoint(), weights_only=True)
-    assert payload["schema_version"] == 2
-    payload["metadata"]["algorithm_config"].pop("auxiliary_coef")
-    path = tmp_path / "without-coefficient.pt"
-    torch.save(payload, path)
-    restored = _trainer(tmp_path / "restored")
-    restored.load_checkpoint(path)
-    _assert_state_equal(trainer.policy.state_dict(), restored.policy.state_dict())
-    _assert_state_equal(trainer.algorithm.state_dict(), restored.algorithm.state_dict())
-    assert restored.global_step == trainer.global_step == 16
-    restored.train(32)
-    assert restored.global_step == 32
-
-
-def test_checkpoint_without_pending_restart_field_restores(tmp_path):
-    trainer = _trainer(
-        tmp_path / "first", scheduler=dict(name="linear", kwargs=dict(total_iters=4))
-    )
-    trainer.train(16)
-    path = trainer.save_checkpoint()
-    payload = torch.load(path, weights_only=True)
-    payload.pop("restart_schedule", None)
-    torch.save(payload, path)
-    restored = _trainer(tmp_path / "restored", scheduler=dict(name="linear"))
-    restored.load_checkpoint(path)
-    _assert_state_equal(trainer.algorithm.state_dict(), restored.algorithm.state_dict())
-    restored.train(48)
-    assert restored.algorithm._lr_scheduler_cfg.kwargs["total_iters"] == 4
-
-
 @pytest.mark.parametrize(
     "mutation,match",
     [
         (lambda c: c.update(schema_version=999), "schema version"),
         (lambda c: c.pop("rng_by_rank"), "required fields"),
+        (lambda c: c.pop("environment_state_by_rank"), "required fields"),
+        (lambda c: c.pop("restart_schedule"), "required fields"),
+        (lambda c: c.update(lr_scheduler_cfg=None), "scheduler configuration"),
         (lambda c: c["metadata"].update(environment="different"), "environment"),
         (
             lambda c: c["metadata"]["algorithm_config"].update(auxiliary_coef=0.5),
+            "auxiliary_coef",
+        ),
+        (
+            lambda c: c["metadata"]["algorithm_config"].pop("auxiliary_coef"),
             "auxiliary_coef",
         ),
         (lambda c: c.update(world_size=2), "world_size"),
@@ -681,7 +653,6 @@ def test_cli_and_public_trainer_checkpoints_interoperate(
             runtime.env,
             algo,
             buffer_size=4,
-            batch_size=8,
             writer=None,
             eval_freq=0,
             save_freq=0,
@@ -847,7 +818,148 @@ def test_cli_rejects_changed_environment_and_policy_semantics(tmp_path, monkeypa
             train_from_config(str(config_path), resume=first["latest_checkpoint_path"])
 
 
-def test_gym_resume_error_closes_runtime_without_process_exit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_checks_training_events_but_allows_evaluation_output_changes(
+    tmp_path, legacy
+):
+    """Enabled training events change the task even outside the Gym declaration."""
+    config = _config("ppo")
+    config["trainer"]["events"] = {
+        "train": {
+            "randomize": {"func": "randomize", "interval_step": 2},
+            "clamp": {"func": "clamp", "interval_step": 2},
+        },
+        "eval": {"video": {"func": "record_camera_data", "params": {}}},
+    }
+    gym_config = {"id": "EmbodiedEnv-v1"}
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source, config, "train.json", run, gym_config="gym.json", gym_data=gym_config
+    )
+    source.train(16)
+    path = source.save_checkpoint()
+    if legacy:
+        payload = torch.load(path, weights_only=True)
+        del payload["metadata"]["context"]["train_events"]
+        torch.save(payload, path)
+    restored = _trainer(tmp_path / "restored")
+    candidate = deepcopy(config)
+    candidate["trainer"]["events"]["eval"]["video"]["params"]["save_path"] = "new"
+    restored._checkpoint_context = _checkpoint_context(candidate, gym_config)
+    restored.load_checkpoint(path)
+    assert restored.global_step == source.global_step
+
+    changed_interval = deepcopy(config["trainer"]["events"]["train"])
+    changed_interval["randomize"]["interval_step"] = 3
+    reordered = dict(reversed(config["trainer"]["events"]["train"].items()))
+    for events in ({}, changed_interval, reordered):
+        incompatible = _trainer(tmp_path / "incompatible")
+        candidate["trainer"]["events"]["train"] = events
+        incompatible._checkpoint_context = _checkpoint_context(candidate, gym_config)
+        before = deepcopy(incompatible.policy.state_dict())
+        with pytest.raises(ValueError, match="train_events"):
+            incompatible.load_checkpoint(path)
+        _assert_state_equal(before, incompatible.policy.state_dict())
+
+
+@pytest.mark.parametrize("suffix,eventful", [(".json", True), (".yaml", False)])
+def test_legacy_native_checkpoint_migrates_history_and_then_restores_portably(
+    tmp_path, suffix, eventful
+):
+    config = _config("ppo")
+    if eventful:
+        config["trainer"]["events"] = {
+            "train": {"randomize": {"func": "randomize", "interval_step": 2}}
+        }
+    gym_config = {"id": "EmbodiedEnv-v1"}
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source,
+        config,
+        f"train{suffix}",
+        run,
+        gym_config=f"gym{suffix}",
+        gym_data=gym_config,
+    )
+    source.train(16)
+    path = source.save_checkpoint()
+    payload = torch.load(path, weights_only=True)
+    del payload["metadata"]["context"]["train_events"]
+    torch.save(payload, path)
+    source.train(32)
+    manifest = RunManifest.load(run)
+    assert Path(path) not in manifest.checkpoints.values()
+
+    restored = _trainer(tmp_path / "restored")
+    restored._checkpoint_context = _checkpoint_context(config, gym_config)
+    restored.load_checkpoint(path)
+    assert restored.global_step == 16
+    _assert_state_equal(payload["policy"], restored.policy.state_dict())
+    migrated = restored.save_checkpoint()
+    migrated_payload = torch.load(migrated, weights_only=True)
+    assert migrated_payload["metadata"]["context"]["train_events"] == (
+        config["trainer"].get("events", {}).get("train", {})
+    )
+
+    for snapshot in manifest.configs.values():
+        snapshot.unlink()
+    (run / "run-manifest.json").unlink()
+    portable = _trainer(tmp_path / "portable")
+    portable._checkpoint_context = _checkpoint_context(config, gym_config)
+    portable.load_checkpoint(migrated)
+    assert portable.global_step == restored.global_step
+    _assert_state_equal(restored.policy.state_dict(), portable.policy.state_dict())
+
+
+@pytest.mark.parametrize("failure", ["manifest", "train", "context", "gym"])
+def test_legacy_native_checkpoint_requires_matching_source_before_mutation(
+    tmp_path, failure
+):
+    config = _config("ppo")
+    config["trainer"]["events"] = {
+        "train": {"randomize": {"func": "randomize", "interval_step": 2}}
+    }
+    gym_config = {"id": "EmbodiedEnv-v1"}
+    run = tmp_path / "source"
+    source = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        source, config, "train.json", run, gym_config="gym.json", gym_data=gym_config
+    )
+    source.train(16)
+    path = source.save_checkpoint()
+    payload = torch.load(path, weights_only=True)
+    del payload["metadata"]["context"]["train_events"]
+    torch.save(payload, path)
+    manifest = RunManifest.load(run)
+    if failure == "manifest":
+        (run / "run-manifest.json").unlink()
+    elif failure == "train":
+        manifest.configs["train"].unlink()
+    elif failure == "context":
+        changed = deepcopy(config)
+        changed["policy"]["actor"]["network_cfg"]["activation"] = "relu"
+        manifest.configs["train"].write_text(json.dumps(changed))
+    else:
+        manifest.configs["gym"].write_text(json.dumps({"id": "DifferentEnv-v1"}))
+
+    # An empty current declaration cannot establish that the legacy run had no
+    # events: it must not bypass missing-source validation.
+    config["trainer"]["events"]["train"] = {}
+    restored = _trainer(tmp_path / "restored")
+    restored._checkpoint_context = _checkpoint_context(config, gym_config)
+    before = deepcopy(restored.policy.state_dict())
+    with pytest.raises(ValueError, match="Legacy native v2.*source run"):
+        restored.load_checkpoint(path)
+    _assert_state_equal(before, restored.policy.state_dict())
+    assert restored.global_step == 0
+
+
+@pytest.mark.parametrize("failure_stage", ["algorithm", "resume"])
+def test_gym_setup_or_resume_error_closes_runtime_without_process_exit(
+    tmp_path, monkeypatch, failure_stage
+):
     from types import SimpleNamespace
     from unittest.mock import Mock
     import embodichain.learning.rl.train as training
@@ -880,7 +992,14 @@ def test_gym_resume_error_closes_runtime_without_process_exit(tmp_path, monkeypa
     def incompatible(self, path, **kwargs):
         raise ValueError("incompatible resume configuration")
 
-    monkeypatch.setattr(Trainer, "load_checkpoint", incompatible)
+    if failure_stage == "algorithm":
+        monkeypatch.setattr(
+            training,
+            "build_algo",
+            Mock(side_effect=ValueError("incompatible resume configuration")),
+        )
+    else:
+        monkeypatch.setattr(Trainer, "load_checkpoint", incompatible)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="incompatible resume"):
         train_from_config(str(config_path), resume=source)
@@ -889,6 +1008,7 @@ def test_gym_resume_error_closes_runtime_without_process_exit(tmp_path, monkeypa
 
 def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     import embodichain.learning.rl.train as training
+    from embodichain.lab.gym.utils import registration
     from embodichain.lab.sim.sim_manager import SimulationManager
 
     calls = []
@@ -896,8 +1016,8 @@ def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     def incompatible(*args, **kwargs):
         raise ValueError("incompatible resume configuration")
 
-    monkeypatch.setattr(training, "discover_task_packages", lambda: None)
-    monkeypatch.setattr(training, "execute_init_hooks", lambda: None)
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
     monkeypatch.setattr(training, "train_from_config", incompatible)
     monkeypatch.setattr(
         SimulationManager, "flush_cleanup_queue", lambda: calls.append("cleanup")
@@ -907,8 +1027,9 @@ def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     assert calls == ["cleanup"]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 def test_componentized_gym_snapshot_reloads_after_source_components_are_removed(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, legacy
 ):
     from embodichain.lab.gym.utils.gym_utils import (
         config_to_cfg,
@@ -981,6 +1102,10 @@ def test_componentized_gym_snapshot_reloads_after_source_components_are_removed(
     )
     trainer.train(16)
     checkpoint = trainer.save_checkpoint()
+    if legacy:
+        payload = torch.load(checkpoint, weights_only=True)
+        del payload["metadata"]["context"]["train_events"]
+        torch.save(payload, checkpoint)
     environment.unlink()
     embodiment.unlink()
     deployment.unlink()
@@ -1162,3 +1287,125 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
     assert actual.robot.uid == expected.robot.uid
     assert "embodiment" in frozen
     assert raw == original
+
+
+def test_checkpoint_resume_ignores_non_semantic_episode_context_in_info(tmp_path):
+    """Toggling or adding env.episode_context_in_info must keep checkpoints resumable."""
+    run = tmp_path / "run"
+    run.mkdir()
+    pre_pr_gym = {"id": "FlatLocomotion-v1", "env": {"num_envs": 4}}
+    trainer = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        trainer,
+        _config("ppo"),
+        "train.yaml",
+        run,
+        gym_config="env.yaml",
+        gym_data=pre_pr_gym,
+    )
+    trainer.train(16)
+    ckpt = trainer.save_checkpoint()
+
+    for toggle in (False, True):
+        updated_gym = {
+            "id": "FlatLocomotion-v1",
+            "env": {"num_envs": 4, "episode_context_in_info": toggle},
+        }
+        restored = _trainer(tmp_path / f"resume_{toggle}" / "checkpoints")
+        _configure_checkpoints(
+            restored,
+            _config("ppo"),
+            "train.yaml",
+            tmp_path / f"resume_{toggle}",
+            gym_config="env.yaml",
+            gym_data=updated_gym,
+        )
+        restored.load_checkpoint(ckpt)
+        assert restored.global_step == 16
+        assert (
+            "episode_context_in_info" not in restored._checkpoint_context["gym"]["env"]
+        )
+
+    # Also verify componentized / resource-exported runs whose frozen snapshot
+    # differs from the source declaration and contains episode_context_in_info.
+    from types import SimpleNamespace
+    from embodichain.lab.gym.envs.managers.cfg import FunctorCfg
+
+    def _export_snapshot_ext(_env, frozen_cfg, config_dir):
+        (config_dir / "snapshot-ext.json").write_text('{"ok": true}')
+        exported = deepcopy(frozen_cfg)
+        exported.setdefault("env", {})["extensions"] = {
+            "snapshot_ext": {"fpath": "snapshot-ext.json"}
+        }
+        return exported
+
+    comp_run = tmp_path / "comp_run"
+    comp_run.mkdir()
+    from embodichain.utils.config_paths import resolve_config_path
+
+    comp_root_path = (
+        Path(__file__).resolve().parents[2]
+        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+    )
+    comp_raw = yaml.safe_load(comp_root_path.read_text())
+    env_comp_file = resolve_config_path(
+        comp_raw["environment"]["component"], base_dir=comp_root_path.parent
+    )
+    env_comp = yaml.safe_load(env_comp_file.read_text())
+    env_comp.setdefault("env", {})["episode_context_in_info"] = False
+    selected_env_comp = comp_run / "environment.yaml"
+    selected_env_comp.write_text(yaml.safe_dump(env_comp))
+    comp_raw = {
+        "id": "FlatLocomotion-v1",
+        "environment": {"component": str(selected_env_comp)},
+    }
+
+    comp_trainer = _trainer(comp_run / "checkpoints")
+    comp_trainer.env.cfg = SimpleNamespace(
+        resource_export=FunctorCfg(func=_export_snapshot_ext)
+    )
+    _configure_checkpoints(
+        comp_trainer,
+        _config("ppo"),
+        comp_run / "train.yaml",
+        comp_run,
+        gym_config=comp_root_path,
+        gym_data=comp_raw,
+    )
+    comp_trainer.train(16)
+    comp_ckpt = comp_trainer.save_checkpoint()
+    manifest = RunManifest.load(comp_run)
+    frozen_snapshot = yaml.safe_load(manifest.configs["gym"].read_text())
+    assert frozen_snapshot["env"]["episode_context_in_info"] is False
+    assert "extensions" in frozen_snapshot["env"]
+
+    for snapshot_toggle in (False, True):
+        candidate_snapshot = deepcopy(frozen_snapshot)
+        candidate_snapshot["env"]["episode_context_in_info"] = snapshot_toggle
+        snap_restored = _trainer(
+            tmp_path / f"snap_resume_{snapshot_toggle}" / "checkpoints"
+        )
+        _configure_checkpoints(
+            snap_restored,
+            _config("ppo"),
+            manifest.configs["train"],
+            tmp_path / f"snap_resume_{snapshot_toggle}",
+            gym_config=manifest.configs["gym"],
+            gym_data=candidate_snapshot,
+        )
+        snap_restored.load_checkpoint(comp_ckpt)
+        assert snap_restored.global_step == 16
+
+    tampered_snapshot = deepcopy(frozen_snapshot)
+    tampered_snapshot["env"]["extensions"]["snapshot_ext"]["fpath"] = "tampered.json"
+    bad_restored = _trainer(tmp_path / "snap_tampered" / "checkpoints")
+    _configure_checkpoints(
+        bad_restored,
+        _config("ppo"),
+        manifest.configs["train"],
+        tmp_path / "snap_tampered",
+        gym_config=manifest.configs["gym"],
+        gym_data=tampered_snapshot,
+    )
+    with pytest.raises(ValueError, match="Incompatible checkpoint configuration"):
+        bad_restored.load_checkpoint(comp_ckpt)

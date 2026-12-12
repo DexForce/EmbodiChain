@@ -640,7 +640,7 @@ class MotionGenerator:
         if sample_count is not None and sample_count < 2:
             raise ValueError("sample_count must be at least 2.")
         planner_type = getattr(getattr(self.planner, "cfg", None), "planner_type", None)
-        if planner_type == "neural" and (
+        if (planner_type == "neural" or isinstance(self.planner, NeuralPlanner)) and (
             velocity_limit is not None or acceleration_limit is not None
         ):
             resolved = (

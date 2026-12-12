@@ -399,27 +399,50 @@ def test_reset_root_and_joint_pose_writes_preserve_physics_state(
             )
 
         new_qpos = torch.tensor([[0.6], [0.7]], device=sim.device)
-        expected_qpos[selected_rows] = new_qpos[selected_rows]
-        art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
-        assert_state()
+        for clear_dynamics in (False, True):
+            expected_qpos[selected_rows] = new_qpos[selected_rows]
+            art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
+            assert_state()
 
-        # Binary fractions stay exact when arena offsets are added/subtracted.
-        root_pose[selected_rows, :3] = torch.tensor(
-            [0.25, -0.125, 1.5], device=sim.device
-        )
-        if device == "cuda:0" and env_ids is not None:
-            _write_root_pose_with_pending_gpu_selection(
-                art, root_pose[selected_rows], env_ids, monkeypatch
+            # Binary fractions stay exact when arena offsets are added/subtracted.
+            root_pose[selected_rows, :3] = torch.tensor(
+                [0.25, -0.125, 1.5], device=sim.device
             )
-        else:
-            art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
-        assert_state()
+            if device == "cuda:0" and env_ids is not None:
+                _write_root_pose_with_pending_gpu_selection(
+                    art, root_pose[selected_rows], env_ids, monkeypatch
+                )
+            else:
+                art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
+            assert_state()
 
-        art.reset(env_ids=env_ids)
-        expected_qpos[selected_rows] = initial_angle
-        expected_qvel[selected_rows] = 0.0
-        root_pose[selected_rows] = initial_root[selected_rows]
-        assert_state()
+            # Distinct commands make reset's hold targets and clearing observable.
+            changed_target_qpos = torch.tensor([[-0.7], [-0.9]], device=sim.device)
+            changed_target_qvel = torch.tensor([[0.4], [0.6]], device=sim.device)
+            changed_qf = torch.tensor([[0.5], [0.7]], device=sim.device)
+            art.set_qpos(changed_target_qpos, target=True)
+            art.set_qvel(changed_target_qvel, target=True)
+            art.set_qf(changed_qf)
+            expected_target_qpos = changed_target_qpos.clone()
+            expected_target_qvel = changed_target_qvel.clone()
+            expected_qf = changed_qf.clone()
+
+            art.reset(env_ids=env_ids, clear_dynamics=clear_dynamics)
+            expected_qpos[selected_rows] = initial_angle
+            expected_target_qpos[selected_rows] = initial_angle
+            root_pose[selected_rows] = initial_root[selected_rows]
+            if clear_dynamics:
+                expected_qvel[selected_rows] = 0.0
+                expected_target_qvel[selected_rows] = 0.0
+                expected_qf[selected_rows] = 0.0
+            torch.testing.assert_close(
+                art.get_qpos(target=True), expected_target_qpos, rtol=0, atol=1e-7
+            )
+            torch.testing.assert_close(
+                art.get_qvel(target=True), expected_target_qvel, rtol=0, atol=1e-7
+            )
+            torch.testing.assert_close(art.get_qf(), expected_qf, rtol=0, atol=1e-7)
+            assert_state()
     finally:
         # Let conftest drain cleanup after this frame releases native facades.
         sim.destroy(exit_process=False)

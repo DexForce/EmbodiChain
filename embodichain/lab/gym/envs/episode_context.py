@@ -76,17 +76,26 @@ class EpisodeContext:
                 return scoped_ids, scoped_rows
         return None
 
-    def _ids_and_rows(
+    def _ids(
         self, env_ids: Sequence[int] | torch.Tensor | slice | None
-    ) -> tuple[torch.Tensor, tuple[int, ...]]:
+    ) -> torch.Tensor:
+        return self._resolve_ids(env_ids, include_rows=False)[0]
+
+    def _resolve_ids(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | slice | None,
+        *,
+        include_rows: bool,
+    ) -> tuple[torch.Tensor, tuple[int, ...] | None]:
+        """Own a selection, reusing any required host read for its validation."""
         self._assert_thread()
         scoped = self._lookup_scoped_ids(env_ids)
         if scoped is not None:
-            return scoped
+            return scoped[0], scoped[1] if include_rows else None
         if env_ids is None:
             return (
                 torch.arange(self._count, device=self._device),
-                tuple(range(self._count)),
+                tuple(range(self._count)) if include_rows else None,
             )
         if isinstance(env_ids, slice):
             env_ids = list(range(self._count))[env_ids]
@@ -95,59 +104,44 @@ class EpisodeContext:
                 raise ValueError(
                     "Environment IDs must be a one-dimensional integer selection."
                 )
-            ids = env_ids.to(device=self._device, dtype=torch.long).clone()
-            count = int(ids.numel())
-            if count == 0:
-                return ids, ()
-            if count <= 4096:
-                # Single readback validates uniqueness, bounds, and produces host rows.
-                values = ids.tolist()
-                if (
-                    len(set(values)) != count
-                    or min(values) < 0
-                    or max(values) >= self._count
+            # CPU inputs already have host rows: validate an owned CPU snapshot
+            # before uploading it. Device inputs keep one owned device copy.
+            copy_device = (
+                env_ids.device if env_ids.device.type == "cpu" else self._device
+            )
+            ids = env_ids.to(device=copy_device, dtype=torch.long, copy=True)
+            if ids.device.type == "cpu" and not include_rows:
+                # Keep large CPU selections tensor-only when no host rows are
+                # needed. This validation does not synchronize a device.
+                if len(torch.unique(ids)) != len(ids) or bool(
+                    ((ids < 0) | (ids >= self._count)).any()
                 ):
                     raise ValueError("Environment IDs must be unique valid rows.")
-                return ids, tuple(values)
-            if len(torch.unique(ids)) != count or bool(
-                ((ids < 0) | (ids >= self._count)).any()
+                return ids.to(self._device), None
+            # One host read validates both uniqueness and bounds, without GPU
+            # sorting or scalar reductions that each synchronize the stream.
+            rows = ids.cpu().tolist()
+            if len(set(rows)) != len(rows) or (
+                rows and (min(rows) < 0 or max(rows) >= self._count)
             ):
                 raise ValueError("Environment IDs must be unique valid rows.")
-            return ids, tuple(ids.cpu().tolist())
-        values = list(env_ids)
-        if any(type(value) is not int for value in values):
+            return ids.to(self._device), tuple(rows) if include_rows else None
+        rows = list(env_ids)
+        if any(type(value) is not int for value in rows):
             raise ValueError("Environment IDs must be integers.")
-        if len(set(values)) != len(values) or (
-            values and (min(values) < 0 or max(values) >= self._count)
+        if len(set(rows)) != len(rows) or (
+            rows and (min(rows) < 0 or max(rows) >= self._count)
         ):
             raise ValueError("Environment IDs must be unique valid rows.")
-        return torch.tensor(values, device=self._device, dtype=torch.long), tuple(
-            values
-        )
+        ids = torch.tensor(rows, device=self._device, dtype=torch.long)
+        return ids, tuple(rows) if include_rows else None
 
-    def _ids(
+    def _ids_and_rows(
         self, env_ids: Sequence[int] | torch.Tensor | slice | None
-    ) -> torch.Tensor:
-        self._assert_thread()
-        scoped = self._lookup_scoped_ids(env_ids)
-        if scoped is not None:
-            return scoped[0]
-        if env_ids is None:
-            return torch.arange(self._count, device=self._device)
-        if (
-            isinstance(env_ids, torch.Tensor)
-            and env_ids.ndim == 1
-            and env_ids.dtype in (torch.int32, torch.int64)
-            and env_ids.numel() > 4096
-        ):
-            ids = env_ids.to(device=self._device, dtype=torch.long).clone()
-            if len(torch.unique(ids)) != len(ids) or bool(
-                ((ids < 0) | (ids >= self._count)).any()
-            ):
-                raise ValueError("Environment IDs must be unique valid rows.")
-            return ids
-        ids, _ = self._ids_and_rows(env_ids)
-        return ids
+    ) -> tuple[torch.Tensor, tuple[int, ...]]:
+        ids, rows = self._resolve_ids(env_ids, include_rows=True)
+        assert rows is not None
+        return ids, rows
 
     def _rows(
         self, env_ids: Sequence[int] | torch.Tensor | slice | None
@@ -229,27 +223,31 @@ class EpisodeContext:
             Owned row dictionaries suitable for info, episode sidecars and
             asynchronous persistence. Their eligibility does not prove task success.
         """
-        ids = self._ids(env_ids)
-        initialized, recordable = self._row_flags(ids)
-        rows, initialized_flags, recordable_flags = torch.stack(
-            (ids, initialized, recordable)
-        ).tolist()
+        ids, rows = self._ids_and_rows(env_ids)
+        if (
+            getattr(self.filter_recordable, "__func__", None)
+            is EpisodeContext.filter_recordable
+        ):
+            initialized, recordable = self._row_flags(ids)
+            states = torch.stack((initialized, recordable), dim=-1).cpu().tolist()
+        else:
+            recordable_rows = set(self.filter_recordable(rows).cpu().tolist())
+            initialized = self._initialized.cpu().tolist()
+            states = [(initialized[row], row in recordable_rows) for row in rows]
         return [
             {
                 "schema_version": 1,
                 "env_id": row,
                 "episode": self._episodes[row],
-                "initialized": bool(is_initialized),
-                "recordable": bool(is_recordable),
+                "initialized": row_initialized,
+                "recordable": row_recordable,
                 "pending_sources": sorted(
                     name for name, rows in self._active.items() if row in rows
                 ),
                 "rejections": deepcopy(self._reasons[row]),
                 "sources": deepcopy(self._sources[row]),
             }
-            for row, is_initialized, is_recordable in zip(
-                rows, initialized_flags, recordable_flags, strict=True
-            )
+            for row, (row_initialized, row_recordable) in zip(rows, states, strict=True)
         ]
 
     @contextmanager

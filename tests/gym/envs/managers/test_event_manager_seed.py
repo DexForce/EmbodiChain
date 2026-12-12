@@ -240,6 +240,137 @@ def test_string_class_functor_is_tracked_for_seeded_reset() -> None:
     assert len(manager._mode_class_functor_cfgs["reset"]) == 1
 
 
+@pytest.mark.parametrize("config_object", [False, True])
+def test_added_events_preserve_existing_instances_schedules_and_rng(
+    config_object: bool,
+) -> None:
+    """Adding an independent stream must not rewind a partially due event."""
+    cfg = {
+        "target": EventCfg(
+            func=_RandomClassFunctor,
+            mode="interval",
+            interval_step=2,
+            params={"label": "target"},
+        )
+    }
+    env = _StubEnv(42)
+    reference_env = _StubEnv(42)
+    manager = EventManager(SimpleNamespace(**cfg) if config_object else cfg, env)
+    reference = EventManager(cfg, reference_env)
+    original = manager.get_functor_cfg("target").func
+    manager.apply("interval")
+    reference.apply("interval")
+    added = EventCfg(func=_RandomClassFunctor, mode="reset", params={"label": "added"})
+    before_rng = torch.get_rng_state().clone()
+    manager.add_events({"added": added})
+    added.params["label"] = "changed by caller"
+
+    assert manager.get_functor_cfg("target").func is original
+    assert len(env.initialization_samples) == 2
+    assert added.func is _RandomClassFunctor
+    assert torch.equal(torch.get_rng_state(), before_rng)
+    for _ in range(3):
+        manager.apply("interval")
+        reference.apply("interval")
+    manager.apply("reset", torch.tensor([0, 1]))
+    assert env.samples["target"] == reference_env.samples["target"]
+    assert len(env.samples["target"]) == 2
+    assert len(env.samples["added"]) == 1
+
+
+@pytest.mark.parametrize("existing", [None, "active"])
+def test_add_events_rejects_collisions_before_constructing_any_term(existing) -> None:
+    env = _StubEnv(5)
+    cfg = EventCfg(func=_RandomClassFunctor, params={"label": "target"})
+    manager = EventManager({"reserved": cfg if existing else None}, env)
+    initialized = len(env.initialization_samples)
+    with pytest.raises(ValueError, match="reserved"):
+        manager.add_events({"new": cfg, "reserved": cfg})
+    assert len(env.initialization_samples) == initialized
+    assert "new" not in manager.cfg
+
+
+def test_add_events_to_empty_manager_keeps_owned_declarations() -> None:
+    env = _StubEnv(10)
+    manager = EventManager(None, env)
+    manager.add_events(None)
+    manager.add_events({})
+    manager.add_events(
+        SimpleNamespace(
+            target=EventCfg(
+                func=_mixed_rng_event,
+                mode="interval",
+                interval_step=1,
+                params={"label": "target"},
+            )
+        )
+    )
+    manager.apply("interval")
+    assert len(env.samples["target"]) == 1
+
+
+@pytest.mark.parametrize("added_mode", ["reset", "interval"])
+def test_reset_callback_additions_wait_for_next_reset(added_mode: str) -> None:
+    env = _StubEnv(10)
+    calls = []
+
+    class LateEvent(Functor):
+        def __call__(self, env, env_ids):
+            calls.append(f"{self.name}:call")
+
+        def reset(self, env_ids=None):
+            calls.append("late")
+
+    class InstallingEvent(LateEvent):
+        def reset(self, env_ids=None):
+            calls.append("install")
+            if len(calls) == 1:
+                manager.add_events({"late": EventCfg(func=LateEvent, mode=added_mode)})
+
+    manager = EventManager(
+        {"install": EventCfg(func=InstallingEvent, mode="reset")}, env
+    )
+    manager.reset([0])
+    assert calls == ["install"]
+    manager.apply("reset", [0])
+    assert calls == ["install", "install:call"]
+    manager.reset([0])
+    assert calls == ["install", "install:call", "install", "late"]
+    manager.apply("reset", [0])
+    assert calls == ["install", "install:call", "install", "late", "install:call"] + (
+        ["late:call"] if added_mode == "reset" else []
+    )
+
+
+@pytest.mark.parametrize("mode", ["reset", "interval"])
+def test_apply_callback_additions_start_on_later_dispatch(mode: str) -> None:
+    env = _StubEnv(10)
+    calls = []
+
+    def late(env, env_ids):
+        calls.append("late")
+
+    def install(env, env_ids):
+        calls.append("install")
+        if len(calls) == 1:
+            manager.add_events(
+                {"late": EventCfg(func=late, mode=mode, interval_step=2)}
+            )
+
+    manager = EventManager(
+        {"install": EventCfg(func=install, mode=mode, interval_step=1)}, env
+    )
+    manager.apply(mode)
+    assert calls == ["install"]
+    manager.apply(mode)
+    if mode == "interval":
+        assert calls == ["install", "install"]
+        manager.apply(mode)
+        assert calls == ["install", "install", "install", "late"]
+    else:
+        assert calls == ["install", "install", "late"]
+
+
 @pytest.mark.gpu
 def test_cuda_event_stream_replays_and_restores_device_rng() -> None:
     """The simulation-device generator is scoped and restored on CUDA."""
@@ -258,3 +389,43 @@ def test_cuda_event_stream_replays_and_restores_device_rng() -> None:
 
     torch.testing.assert_close(actual_after_event, expected_after_event)
     assert env_a.samples["target"] == env_b.samples["target"]
+
+
+def test_event_manager_clears_reset_dispatch_count_without_reset_events_or_on_failure() -> (
+    None
+):
+    """Out-of-band reset event registration must not be skipped by a stale latch."""
+    from types import SimpleNamespace
+    from embodichain.lab.gym.envs.managers.cfg import EventCfg
+    from embodichain.lab.gym.envs.managers.event_manager import EventManager
+    from embodichain.lab.gym.envs.managers import Functor
+
+    env = SimpleNamespace(num_envs=2, device=torch.device("cpu"))
+    manager = EventManager({}, env)
+    manager.reset()
+    assert manager._reset_dispatch_count is None
+
+    calls: list[object] = []
+    manager.add_events(
+        {"late_reset": EventCfg(func=lambda e, ids: calls.append(ids), mode="reset")}
+    )
+    manager.apply("reset", env_ids=[0])
+    assert calls == [[0]]
+
+    class FailingFunctor(Functor):
+        def __init__(self, cfg, env):
+            super().__init__(cfg, env)
+
+        def reset(self, env_ids=None):
+            raise RuntimeError("boom")
+
+        def __call__(self, env, env_ids):
+            pass
+
+    failing_manager = EventManager(
+        {"fail_term": EventCfg(func=FailingFunctor, mode="interval", interval_step=1)},
+        env,
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        failing_manager.reset()
+    assert failing_manager._reset_dispatch_count is None

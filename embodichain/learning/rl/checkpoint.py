@@ -96,11 +96,104 @@ def _type_name(value: Any) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
 
+def _raw_gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
+    encoded = json.dumps(_plain(config), separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
     """Identify the exact serializable Gym declaration recorded in a run."""
     # Manager term order is semantic, particularly for policy action columns.
-    encoded = json.dumps(_plain(config), separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    normalized = (
+        _normalize_gym_identity(config) if isinstance(config, Mapping) else config
+    )
+    return _raw_gym_snapshot_fingerprint(normalized)
+
+
+def _matches_gym_snapshot(snapshot_hash: str | None, config: Mapping[str, Any]) -> bool:
+    if snapshot_hash is None or not isinstance(config, Mapping):
+        return False
+    return snapshot_hash in {
+        _gym_snapshot_fingerprint(config),
+        _raw_gym_snapshot_fingerprint(config),
+    }
+
+
+def _normalize_gym_identity(gym_data: Mapping[str, Any]) -> dict[str, Any]:
+    """Strip non-semantic runtime provenance toggles from Gym checkpoint identity."""
+    normalized = dict(gym_data)
+    env_block = normalized.get("env")
+    if isinstance(env_block, Mapping) and "episode_context_in_info" in env_block:
+        env_copy = dict(env_block)
+        env_copy.pop("episode_context_in_info", None)
+        normalized["env"] = env_copy
+    return normalized
+
+
+def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
+    """Record stable CLI declarations, including an explicitly empty event set."""
+    policy = dict(cfg_data["policy"])
+    policy.pop("initial_log_std", None)
+    trainer = cfg_data["trainer"]
+    result = {"policy": policy, "learning_env": trainer.get("learning_env")}
+    if gym_data is not None:
+        result["gym"] = (
+            _normalize_gym_identity(gym_data)
+            if isinstance(gym_data, Mapping)
+            else gym_data
+        )
+        # Raw declarations are stable across runs; resolved recorder output
+        # directories and instantiated functors are runtime-owned state.
+        result["train_events"] = trainer.get("events", {}).get("train", {})
+    result["best_eval_metric"] = trainer.get("best_eval_metric", "eval/avg_reward")
+    result["best_eval_mode"] = trainer.get("best_eval_mode", "max")
+    return result
+
+
+def _legacy_training_context(
+    path: str | Path, saved: Mapping[str, Any], snapshot_hash: str | None
+) -> dict[str, Any]:
+    """Recover omitted v2 event declarations from the checkpoint's source run."""
+    from embodichain.learning.rl.policy_evaluation.manifest import (
+        RUN_MANIFEST_NAME,
+        RunManifest,
+    )
+    from embodichain.utils.utility import load_config
+
+    path = Path(path).expanduser().resolve()
+    source = next(
+        (root for root in path.parents if (root / RUN_MANIFEST_NAME).is_file()), None
+    )
+    message = (
+        "Legacy native v2 checkpoint lacks metadata.context.train_events; "
+        "resume requires its source run manifest and matching train/Gym snapshots. "
+        "Keep the checkpoint inside its original run for this one-time migration."
+    )
+    if source is None:
+        raise ValueError(message)
+    try:
+        # Historical checkpoints belong to this run too; latest/best are
+        # selectors, not an exhaustive inventory of valid checkpoint files.
+        manifest = RunManifest.load(source, check_files=False)
+        config = load_config(manifest.configs["train"])
+        gym = load_config(manifest.configs["gym"])
+        recovered = _plain(_checkpoint_context(config, gym))
+        events = recovered.pop("train_events")
+        if not isinstance(events, Mapping):
+            raise ValueError("Source training events must be a mapping.")
+        saved_normalized = dict(saved)
+        if isinstance(saved_normalized.get("gym"), Mapping):
+            saved_normalized["gym"] = _normalize_gym_identity(saved_normalized["gym"])
+        if _matches_gym_snapshot(snapshot_hash, gym):
+            recovered["gym"] = saved_normalized["gym"]
+        differences = _differences(saved_normalized, recovered, "metadata.context")
+        if differences:
+            raise ValueError(
+                "Source snapshots differ from checkpoint: " + ", ".join(differences)
+            )
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"{message} {error}") from error
+    return {**saved, "train_events": events}
 
 
 def _space_layout(space: Any) -> Any:
@@ -257,6 +350,11 @@ def _metadata(trainer: Any) -> dict[str, Any]:
 def _differences(saved: Any, current: Any, path: str = "metadata") -> list[str]:
     if isinstance(saved, Mapping) and isinstance(current, Mapping):
         differences = []
+        # EventManager executes declarations in insertion order. Keep the
+        # existing mapping format so earlier checkpoints retain that evidence;
+        # ordinary configuration mappings still compare independently of order.
+        if path == "metadata.context.train_events" and list(saved) != list(current):
+            differences.append(f"{path}.order")
         for key in sorted(saved.keys() | current.keys()):
             child = f"{path}.{key}"
             if key not in saved or key not in current:
@@ -282,7 +380,9 @@ def _sync_errors(error: Exception | None, distributed: bool) -> None:
         raise RuntimeError("Checkpoint operation failed: " + "; ".join(failures))
 
 
-def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
+def _validate(
+    trainer: Any, payload: Any, scheduler: str, path: str | Path
+) -> list[str]:
     if scheduler not in {"restore", "restart"}:
         raise ValueError("resume_scheduler must be 'restore' or 'restart'.")
     if not isinstance(payload, Mapping):
@@ -298,11 +398,13 @@ def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
         "metadata",
         "rng_by_rank",
         "normalizer_by_rank",
+        "environment_state_by_rank",
         "world_size",
         "best_eval_value",
         "best_checkpoint",
         "lr_scheduler",
         "lr_scheduler_cfg",
+        "restart_schedule",
     }
     if hasattr(trainer, "_rollout_index"):
         required.add("rollout_index")
@@ -326,13 +428,38 @@ def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
             "Checkpoint metadata.context must contain the current configuration mapping."
         )
     saved_context = saved_metadata["context"]
+    if isinstance(saved_context, Mapping) and isinstance(
+        saved_context.get("gym"), Mapping
+    ):
+        saved_context = {
+            **saved_context,
+            "gym": _normalize_gym_identity(saved_context["gym"]),
+        }
+        saved_metadata["context"] = saved_context
+    if isinstance(current_context, Mapping) and isinstance(
+        current_context.get("gym"), Mapping
+    ):
+        current_context = {
+            **current_context,
+            "gym": _normalize_gym_identity(current_context["gym"]),
+        }
+        current_metadata["context"] = current_context
+    if (
+        "gym" in saved_context
+        and "gym" in current_context
+        and "train_events" not in saved_context
+    ):
+        # Old native v2 files omitted both nonempty and empty declarations.
+        # Never infer which case applied from the current run's configuration.
+        saved_context = _legacy_training_context(path, saved_context, snapshot_hash)
+        saved_metadata["context"] = saved_context
     if (
         snapshot_hash is not None
         and isinstance(saved_context, Mapping)
         and "gym" in saved_context
         and isinstance(current_context, Mapping)
         and "gym" in current_context
-        and snapshot_hash == _gym_snapshot_fingerprint(current_context["gym"])
+        and _matches_gym_snapshot(snapshot_hash, current_context["gym"])
     ):
         # Accept only the snapshot actually recorded for this checkpoint;
         # all remaining environment/training checks retain their identity.
@@ -346,17 +473,6 @@ def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
         unavailable.append("shared CLI configuration context")
         saved_metadata.pop("context")
         current_metadata.pop("context")
-    from .algo.ppo import PPO
-
-    if isinstance(trainer.algorithm, PPO) and isinstance(
-        saved_metadata.get("algorithm_config"), Mapping
-    ):
-        # An omitted optional coefficient has zero-loss semantics in schema v2.
-        # Explicit values still participate in the strict configuration check.
-        saved_metadata["algorithm_config"] = {
-            "auxiliary_coef": 0.0,
-            **saved_metadata["algorithm_config"],
-        }
     differences = _differences(saved_metadata, current_metadata)
     if differences:
         raise ValueError(
@@ -389,17 +505,15 @@ def _validate(trainer: Any, payload: Any, scheduler: str) -> list[str]:
     normalizers = payload["normalizer_by_rank"][rank]
     expected = _policy_normalizers(policy)
     _validate_state_layout(expected, normalizers, "rank normalizer")
-    environment_states = payload.get("environment_state_by_rank")
-    environment_state = None
-    if environment_states is not None:
-        if (
-            not isinstance(environment_states, list)
-            or len(environment_states) != world_size
-        ):
-            raise ValueError(
-                "Checkpoint environment state must contain one entry per rank."
-            )
-        environment_state = environment_states[rank]
+    environment_states = payload["environment_state_by_rank"]
+    if (
+        not isinstance(environment_states, list)
+        or len(environment_states) != world_size
+    ):
+        raise ValueError(
+            "Checkpoint environment state must contain one entry per rank."
+        )
+    environment_state = environment_states[rank]
     if environment_state is not None:
         validate = getattr(trainer.env, "validate_training_state", None)
         load = getattr(trainer.env, "load_training_state", None)
@@ -516,7 +630,7 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
     error = None
     try:
         payload = torch.load(path, map_location="cpu", weights_only=True)
-        unavailable = _validate(trainer, payload, scheduler)
+        unavailable = _validate(trainer, payload, scheduler, path)
     except Exception as exc:
         error = exc
     _sync_errors(error, distributed)
@@ -526,14 +640,13 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
         policy.load_state_dict(payload["policy"])
         trainer.algorithm._load_state_dict(payload, resume_scheduler=scheduler)
         rank = getattr(trainer, "rank", 0)
-        if "normalizer_by_rank" in payload:
-            policy.load_state_dict(payload["normalizer_by_rank"][rank], strict=False)
+        policy.load_state_dict(payload["normalizer_by_rank"][rank], strict=False)
         normalizer = getattr(trainer, "observation_normalizer", None)
         if normalizer is not None:
             normalizer.load_state_dict(payload["observation_normalizer"])
         trainer.global_step = int(payload["global_step"])
         trainer.num_updates = int(payload["num_updates"])
-        trainer.best_eval_value = payload.get("best_eval_value")
+        trainer.best_eval_value = payload["best_eval_value"]
         trainer.best_checkpoint_path = None
         trainer.latest_checkpoint_path = str(path)
         trainer._last_saved_update = None
@@ -541,9 +654,14 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
         original = payload["metadata"].get("context") or {}
         if context is not None and "gym" in context and "gym" in original:
             # Retain the source identity across successive snapshot-based resumes.
-            context["gym"] = deepcopy(original["gym"])
-        environment_states = payload.get("environment_state_by_rank")
-        if environment_states is not None and environment_states[rank] is not None:
+            restored_gym = deepcopy(original["gym"])
+            context["gym"] = (
+                _normalize_gym_identity(restored_gym)
+                if isinstance(restored_gym, Mapping)
+                else restored_gym
+            )
+        environment_states = payload["environment_state_by_rank"]
+        if environment_states[rank] is not None:
             trainer.env.load_training_state(environment_states[rank])
         if hasattr(trainer.collector, "obs_td"):
             trainer.collector.obs_td = trainer.collector._reset_env()
@@ -559,14 +677,13 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
         error = exc
     _sync_errors(error, distributed)
     error = None
-    if "rng_by_rank" in payload:
-        try:
-            _restore_rng(
-                payload["rng_by_rank"][getattr(trainer, "rank", 0)],
-                trainer.algorithm.device,
-            )
-        except Exception as exc:
-            error = exc
+    try:
+        _restore_rng(
+            payload["rng_by_rank"][getattr(trainer, "rank", 0)],
+            trainer.algorithm.device,
+        )
+    except Exception as exc:
+        error = exc
     _sync_errors(error, distributed)
     if unavailable and getattr(trainer, "rank", 0) == 0:
         warnings.warn(

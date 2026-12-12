@@ -282,12 +282,11 @@ def _build_training(
                 env,
                 algo,
                 cfg.horizon,
-                cfg.num_envs * cfg.horizon // cfg.ppo_minibatches,
-                None,
-                0,
-                0,
-                str(directory),
-                f"{robot}_{algorithm}",
+                writer=None,
+                eval_freq=0,
+                save_freq=0,
+                checkpoint_dir=str(directory),
+                exp_name=f"{robot}_{algorithm}",
                 use_wandb=False,
             )
         return env, trainer, bank

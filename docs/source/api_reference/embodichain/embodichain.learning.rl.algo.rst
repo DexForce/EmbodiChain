@@ -35,6 +35,7 @@ policy, while :func:`compute_gae` provides generalized advantage estimation.
       build_algo
       get_registered_algo_names
       compute_gae
+      clipped_policy_loss
       differentiable_lambda_returns
       complete_discounted_return
       segmented_discounted_return
