@@ -35,7 +35,7 @@ from embodichain.lab.gym.envs.managers.actions import (
 from action_test_utils import make_action_env
 
 
-def make_manager() -> ActionManager:
+def make_manager(normalized_bounds: list[list[float]] | None = None) -> ActionManager:
     """Build a two-joint default-position manager."""
     env = make_action_env(
         num_envs=2,
@@ -49,6 +49,7 @@ def make_manager() -> ActionManager:
             "joint_names": ["a", "b"],
             "scale": [0.5, 2.0],
             "clip": 1.0,
+            "normalized_bounds": normalized_bounds,
         },
     )
     return ActionManager({"joint_position": cfg}, env)
@@ -70,6 +71,22 @@ def test_joint_mapping_works_without_task_specific_attributes() -> None:
         term.raw_actions,
         torch.tensor([[1.0, -1.0], [0.0, 0.0]]),
     )
+
+
+def test_normalized_bounds_intersect_clip_and_limit_applied_targets() -> None:
+    manager = make_manager([[-2.0, -0.25], [0.1, 0.75]])
+    term = manager.get_term("joint_position")
+
+    manager.process_action(torch.tensor([[-5.0, 2.0], [4.0, -3.0]]))
+
+    torch.testing.assert_close(
+        term.raw_actions, torch.tensor([[-1.0, 0.75], [0.1, -0.25]])
+    )
+    torch.testing.assert_close(
+        term.processed_actions, torch.tensor([[-0.3, 1.1], [0.25, -0.9]])
+    )
+    np.testing.assert_allclose(term.action_space.low, [-1.0, -0.25])
+    np.testing.assert_allclose(term.action_space.high, [0.1, 0.75])
 
 
 def test_manager_selective_reset_clears_action_history_only_in_selected_rows() -> None:

@@ -103,6 +103,7 @@ class DynamicsSimulation:
         requires_grad: bool = False,
         physics_profile: str = "native",
         use_cuda_graph: bool = True,
+        friction_mapping: Mapping[str, Any] | None = None,
     ) -> None:
         import dexsim
         from dexsim.engine.newton_physics import ProviderNewtonSolverCfg
@@ -123,7 +124,11 @@ class DynamicsSimulation:
                 "update_mass_matrix_interval": num_substeps,
             }
         )
-        friction = reference_friction(robot, physics_profile, configured)
+        friction = (
+            reference_friction(robot, physics_profile, configured)
+            if friction_mapping is None
+            else dict(friction_mapping)
+        )
         neural = configured.get("solver_type") == "nerd"
         if neural:
             if num_substeps != 1:

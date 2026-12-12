@@ -1,0 +1,18 @@
+{
+  "qualification": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/qualification-unbounded-142.json",
+  "qualification_independent_seed": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/qualification-unbounded-417.json",
+  "dynamics_checkpoint": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/model.pt",
+  "dynamics_checkpoint_sha256": "c40be3843a36c006f6385371ebee740d0f4e158f5b8a434656cf92b8c87a5941",
+  "training_seeds": [
+    42,
+    43,
+    44
+  ],
+  "environments": 4096,
+  "steps_per_update": 24,
+  "warmup_updates": 3,
+  "measured_updates": 497,
+  "episode_context_in_info": false,
+  "evaluation_episodes_per_run": 256,
+  "evaluation_worlds": 64
+}

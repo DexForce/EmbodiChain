@@ -1,0 +1,176 @@
+{
+  "robot": "anymal_c",
+  "embodichain_physics_sha256": "18f3547474013986cdee7cb5ee513a28fe51ff2a2672b5fe63f7f19927fbbfcd",
+  "teacher_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/configs-unbounded/ppo.dexuni.yaml",
+  "source_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/ppo.yaml",
+  "source_policies": [
+    "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+    "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt"
+  ],
+  "checkpoint": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/model.pt",
+  "worlds": 512,
+  "rounds": 16,
+  "seed": 820,
+  "post_failure_frames": 6,
+  "runtime": {
+    "python": "3.12.16",
+    "device": "cuda:0",
+    "hardware": "NVIDIA RTX PRO 5000 72GB Blackwell",
+    "cuda": "12.8",
+    "versions": {
+      "embodichain": "0.3.3",
+      "dexsim-engine": "0.7.0rc1",
+      "newton": "1.8.0",
+      "newton-neural": "0.2.0.dev0",
+      "warp-lang": "1.17.0",
+      "torch": "2.11.0+cu128",
+      "mujoco-warp": "3.17.0"
+    }
+  },
+  "sampled": [
+    {
+      "seed": 820,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 475,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 22032,
+      "learned_state_branch_valid_frames": 15827,
+      "pre_failure_branch_valid_frames": 9869
+    },
+    {
+      "seed": 821,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 418,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25128,
+      "learned_state_branch_valid_frames": 15997,
+      "pre_failure_branch_valid_frames": 9993
+    },
+    {
+      "seed": 822,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 477,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 21818,
+      "learned_state_branch_valid_frames": 15899,
+      "pre_failure_branch_valid_frames": 9864
+    },
+    {
+      "seed": 823,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 406,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25767,
+      "learned_state_branch_valid_frames": 16117,
+      "pre_failure_branch_valid_frames": 10055
+    },
+    {
+      "seed": 824,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 472,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 22243,
+      "learned_state_branch_valid_frames": 15914,
+      "pre_failure_branch_valid_frames": 9864
+    },
+    {
+      "seed": 825,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 407,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25442,
+      "learned_state_branch_valid_frames": 16042,
+      "pre_failure_branch_valid_frames": 10004
+    },
+    {
+      "seed": 826,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 477,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 21717,
+      "learned_state_branch_valid_frames": 15760,
+      "pre_failure_branch_valid_frames": 9854
+    },
+    {
+      "seed": 827,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 420,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25380,
+      "learned_state_branch_valid_frames": 15996,
+      "pre_failure_branch_valid_frames": 9997
+    },
+    {
+      "seed": 828,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 473,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 21781,
+      "learned_state_branch_valid_frames": 15784,
+      "pre_failure_branch_valid_frames": 9851
+    },
+    {
+      "seed": 829,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 410,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25904,
+      "learned_state_branch_valid_frames": 16136,
+      "pre_failure_branch_valid_frames": 10025
+    },
+    {
+      "seed": 830,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 473,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 22072,
+      "learned_state_branch_valid_frames": 15779,
+      "pre_failure_branch_valid_frames": 9838
+    },
+    {
+      "seed": 831,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 401,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25513,
+      "learned_state_branch_valid_frames": 15998,
+      "pre_failure_branch_valid_frames": 10027
+    },
+    {
+      "seed": 832,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 470,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 21543,
+      "learned_state_branch_valid_frames": 15897,
+      "pre_failure_branch_valid_frames": 9857
+    },
+    {
+      "seed": 833,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 413,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 25621,
+      "learned_state_branch_valid_frames": 16134,
+      "pre_failure_branch_valid_frames": 10026
+    },
+    {
+      "seed": 834,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/model.pt",
+      "failed_dexuni": 469,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 22073,
+      "learned_state_branch_valid_frames": 15665,
+      "pre_failure_branch_valid_frames": 9854
+    },
+    {
+      "seed": 835,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed43/model.pt",
+      "failed_dexuni": 411,
+      "alignment_max_error": 0.0,
+      "reset_replay_valid_frames": 26072,
+      "learned_state_branch_valid_frames": 16133,
+      "pre_failure_branch_valid_frames": 10029
+    }
+  ]
+}

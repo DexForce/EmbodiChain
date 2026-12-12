@@ -522,6 +522,7 @@ def test_environment_action_clipping_defaults_and_overrides(
         _scale=torch.tensor(params["scale"]),
         position_bias=torch.zeros(1, 1),
         _clip=params["clip"],
+        _normalized_bounds=None,
     )
     term._store_raw = MethodType(DefaultJointPositionAction._store_raw, term)
     DefaultJointPositionAction.process_actions(term, torch.tensor([[2.0]]))

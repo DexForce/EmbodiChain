@@ -38,7 +38,11 @@ __all__ = [
 
 @dataclass
 class ANYmalCState:
-    """Physical tensors consumed by the ANYmal-C flat velocity task."""
+    """Physical tensors consumed by the ANYmal-C flat velocity task.
+
+    The geometry-only experiment supplies ``illegal_contact_by_body`` and
+    leaves the force and torque measurements unset.
+    """
 
     base_lin_vel_b: torch.Tensor
     base_ang_vel_b: torch.Tensor
@@ -47,7 +51,7 @@ class ANYmalCState:
     joint_pos: torch.Tensor
     joint_vel: torch.Tensor
     joint_acc: torch.Tensor
-    joint_torque: torch.Tensor
+    joint_torque: torch.Tensor | None
     action: torch.Tensor
     last_action: torch.Tensor
     episode_step: torch.Tensor
@@ -55,7 +59,8 @@ class ANYmalCState:
     foot_air_time: torch.Tensor
     last_foot_air_time: torch.Tensor
     first_foot_contact: torch.Tensor
-    illegal_contact_force_by_body: torch.Tensor
+    illegal_contact_force_by_body: torch.Tensor | None
+    illegal_contact_by_body: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -139,16 +144,19 @@ def _reward_terms(
         dim=-1
     )
     yaw_error = torch.square(state.command[:, 2] - state.base_ang_vel_b[:, 2])
-    contact_threshold = float(rewards["undesired_contacts"]["threshold"])
-    thigh_contacts = (
-        state.illegal_contact_force_by_body[:, 1:] > contact_threshold
-    ).to(state.joint_pos.dtype)
+    if state.illegal_contact_by_body is None:
+        assert state.illegal_contact_force_by_body is not None
+        thigh_contacts = state.illegal_contact_force_by_body[:, 1:] > float(
+            rewards["undesired_contacts"]["threshold"]
+        )
+    else:
+        thigh_contacts = state.illegal_contact_by_body[:, 1:]
     moving = torch.linalg.vector_norm(state.command[:, :2], dim=-1) > 0.1
     air_time = (
         (state.last_foot_air_time - float(rewards["feet_air_time"]["threshold"]))
         * state.first_foot_contact
     ).sum(dim=-1) * moving
-    return {
+    terms = {
         "track_lin_vel_xy_exp": torch.exp(
             -linear_error / float(rewards["track_lin_vel_xy_exp"]["std_squared"])
         ),
@@ -157,15 +165,20 @@ def _reward_terms(
         ),
         "lin_vel_z_l2": torch.square(state.base_lin_vel_b[:, 2]),
         "ang_vel_xy_l2": torch.square(state.base_ang_vel_b[:, :2]).sum(dim=-1),
-        "dof_torques_l2": torch.square(state.joint_torque).sum(dim=-1),
+        "dof_torques_l2": (
+            torch.square(state.joint_torque).sum(dim=-1)
+            if state.joint_torque is not None
+            else None
+        ),
         "dof_acc_l2": torch.square(state.joint_acc).sum(dim=-1),
         "action_rate_l2": torch.square(state.action - state.last_action).sum(dim=-1),
         "feet_air_time": air_time,
-        "undesired_contacts": thigh_contacts.sum(dim=-1),
+        "undesired_contacts": thigh_contacts.to(state.joint_pos.dtype).sum(dim=-1),
         "flat_orientation_l2": torch.square(state.projected_gravity_b[:, :2]).sum(
             dim=-1
         ),
     }
+    return {name: value for name, value in terms.items() if value is not None}
 
 
 def compute_rewards(
@@ -213,9 +226,13 @@ def compute_termination(
         & torch.isfinite(state.base_lin_vel_b).all(dim=-1)
         & torch.isfinite(state.base_ang_vel_b).all(dim=-1)
     )
-    base_contact = state.illegal_contact_force_by_body[:, 0] > float(
-        config.data["terminations"]["base_contact"]["threshold"]
-    )
+    if state.illegal_contact_by_body is None:
+        assert state.illegal_contact_force_by_body is not None
+        base_contact = state.illegal_contact_force_by_body[:, 0] > float(
+            config.data["terminations"]["base_contact"]["threshold"]
+        )
+    else:
+        base_contact = state.illegal_contact_by_body[:, 0]
     terminated = ~finite | base_contact
     truncated = state.episode_step >= config.max_episode_steps
     return terminated, truncated

@@ -770,7 +770,31 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             )
         )
 
-    def _common_state(self) -> dict[str, torch.Tensor]:
+    def _contact_and_effort_state(self) -> dict[str, torch.Tensor | None]:
+        foot_force = self._foot_contacts.peak_force
+        illegal_force_by_body = self._illegal_contacts.peak_force.norm(dim=-1)
+        state: dict[str, torch.Tensor | None] = {
+            "foot_contact": self._foot_contacts.found,
+            "foot_force_w": foot_force,
+            "foot_air_time": self._foot_contacts.current_air_time,
+            "last_foot_air_time": self._foot_contacts.last_air_time,
+            "first_foot_contact": self._foot_contacts.first_contact.to(
+                foot_force.dtype
+            ),
+            "illegal_contact_force": (
+                illegal_force_by_body.amax(dim=-1)
+                if illegal_force_by_body.shape[-1]
+                else torch.zeros(self.num_envs, device=self.device)
+            ),
+            "illegal_contact_force_by_body": illegal_force_by_body,
+        }
+        if "joint_torque" in self._state_fields:
+            state["joint_torque"] = self.robot.get_qf()[:, self.policy_joint_ids]
+        if "self_collision_count" in self._state_fields:
+            state["self_collision_count"] = self._self_contacts.contact_count
+        return state
+
+    def _common_state(self) -> dict[str, torch.Tensor | None]:
         state = self.robot.body_data.fetch_state()
         root_pose = state["root_pose"]
         root_quaternion = root_pose[:, 3:7]
@@ -788,10 +812,6 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         foot_velocity = selected_velocity[:, :, :3] + torch.cross(
             selected_velocity[:, :, 3:], world_offset, dim=-1
         )
-        foot_contact = self._foot_contacts.found
-        foot_force = self._foot_contacts.peak_force
-        illegal_force_by_body = self._illegal_contacts.peak_force.norm(dim=-1)
-        first_foot_contact = self._foot_contacts.first_contact.to(foot_force.dtype)
         limits = self.robot.body_data.qpos_limits[0, self.policy_joint_ids]
         limit_factor = float(
             self.velocity_task_config.data["robot"].get(
@@ -810,7 +830,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
                 orientation_velocity,
                 self._imu_offset,
             )
-        common = {
+        common: dict[str, torch.Tensor | None] = {
             "base_lin_vel_b": base_lin_vel_b,
             "base_ang_vel_b": base_ang_vel_b,
             "reward_base_lin_vel_b": self._filtered_base_lin_vel_b,
@@ -833,20 +853,9 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             "foot_quat_w": selected_pose[:, :, 3:7],
             "foot_height": foot_position[:, :, 2],
             "foot_vel_w": foot_velocity,
-            "foot_contact": foot_contact,
-            "foot_force_w": foot_force,
-            "foot_air_time": self._foot_contacts.current_air_time,
-            "last_foot_air_time": self._foot_contacts.last_air_time,
-            "first_foot_contact": first_foot_contact,
             "soft_joint_lower": (midpoint - half_range).unsqueeze(0),
             "soft_joint_upper": (midpoint + half_range).unsqueeze(0),
             "reward_body_ang_vel_w": orientation_velocity[:, 3:],
-            "illegal_contact_force": (
-                illegal_force_by_body.amax(dim=-1)
-                if illegal_force_by_body.shape[-1]
-                else torch.zeros(self.num_envs, device=self.device)
-            ),
-            "illegal_contact_force_by_body": illegal_force_by_body,
             "orientation_projected_gravity_b": quat_apply_inverse(
                 orientation_pose[:, 3:7], gravity_w
             ),
@@ -854,17 +863,14 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             "foot_swing_height_cost": self._foot_swing_height_cost,
         }
 
-        if "joint_torque" in self._state_fields:
-            common["joint_torque"] = self.robot.get_qf()[:, self.policy_joint_ids]
+        common.update(self._contact_and_effort_state())
         if "angular_momentum_w" in self._state_fields:
             common["angular_momentum_w"] = self._orbital_angular_momentum(
                 link_pose[:, :, :3], link_velocity[:, :, :3]
             )
-        if "self_collision_count" in self._state_fields:
-            common["self_collision_count"] = self._self_contacts.contact_count
         return common
 
-    def _make_task_state(self, common: dict[str, torch.Tensor]) -> Any:
+    def _make_task_state(self, common: dict[str, torch.Tensor | None]) -> Any:
         values: dict[str, Any] = {}
         for field in fields(self.state_type):
             if field.name in common:

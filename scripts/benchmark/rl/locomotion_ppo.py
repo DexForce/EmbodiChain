@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Measure G1 EmbodiChain PPO rollout and optimizer throughput on CUDA."""
+"""Measure EmbodiChain locomotion rollout and PPO optimizer throughput on CUDA."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ __all__ = ["main"]
 BACKENDS = {
     "default": "Dexsim Default CUDA",
     "newton": "Dexsim Newton CUDA",
+    "newton_neural": "Newton Neural CUDA",
 }
 TASK_DIR = (
     Path(__file__).resolve().parents[3]
@@ -39,15 +40,29 @@ TASK_DIR = (
 )
 
 
-def _load_config(task_dir: Path, backend: str, envs: int | None, steps: int) -> dict:
+def _load_config(
+    task_dir: Path,
+    backend: str,
+    envs: int | None,
+    steps: int,
+    *,
+    path: Path | None = None,
+) -> dict:
     import yaml
 
     suffix = ".newton" if backend == "newton" else ""
-    config = yaml.safe_load((task_dir / f"agents/ppo{suffix}.yaml").read_text())
+    config_path = path or task_dir / f"agents/ppo{suffix}.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    if path is None:
+        gym_config = task_dir / f"env{suffix}.yaml"
+    else:
+        gym_config = Path(config["trainer"]["gym_config"]).expanduser()
+        if not gym_config.is_absolute() and (path.parent / gym_config).is_file():
+            gym_config = path.parent / gym_config
     if envs is None:
         envs = int(config["trainer"]["num_envs"])
     config["trainer"].update(
-        gym_config=str((task_dir / f"env{suffix}.yaml").resolve()),
+        gym_config=str(gym_config.resolve()),
         num_envs=envs,
         buffer_size=steps,
     )
@@ -75,7 +90,7 @@ def _build_trainer(runtime: Any, config: dict, output: Path) -> Any:
         eval_freq=0,
         save_freq=0,
         checkpoint_dir=str(output),
-        exp_name="g1-ppo-benchmark",
+        exp_name=config["trainer"]["exp_name"],
         use_wandb=False,
     )
 
@@ -84,12 +99,21 @@ def _check_backend(env: Any, name: str) -> Any:
     import torch
 
     sim = env.unwrapped.sim
-    if sim.physics.name != name or torch.device(sim.device).type != "cuda":
+    physics = "default" if name == "default" else "newton"
+    if sim.physics.name != physics or torch.device(sim.device).type != "cuda":
         raise RuntimeError("Requested CUDA physics backend is not active")
-    if name == "newton":
+    if physics == "newton":
         from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
         backend = get_newton_backend(sim._world)
+        if name == "newton_neural":
+            from newton_neural.solvers import SolverNeRD
+
+            if sim.physics.solver_type != name or not isinstance(
+                backend.solver, SolverNeRD
+            ):
+                raise RuntimeError("The configured scene is not using SolverNeRD")
+            return backend
         solver = backend.mujoco_solver
         if (
             solver is None
@@ -167,7 +191,7 @@ def _write_report(output: Path, result: dict) -> None:
         return "n/a" if value is None else f"{value:.3f}"
 
     lines = [
-        "# G1 EmbodiChain PPO",
+        f"# {result.get('env_id', 'EmbodiChain')} PPO",
         "",
         f"{label}; {result['num_envs']} environments × {result['steps']} steps; "
         f"{result['warmup']} warmup + {result['measured_updates']} measured updates.",
@@ -248,10 +272,13 @@ def _run(args: argparse.Namespace, result: dict) -> None:
     set_random_seed(args.seed, device)
     discover_task_packages()
     execute_init_hooks()
-    config = _load_config(args.task_dir, args.backend, args.envs, args.steps)
+    config = _load_config(
+        args.task_dir, args.backend, args.envs, args.steps, path=args.config
+    )
+    config["trainer"]["seed"] = args.seed
     env_config = yaml.safe_load(Path(config["trainer"]["gym_config"]).read_text())
     env_config["num_envs"] = args.envs
-    if args.backend == "newton":
+    if args.backend == "newton" and args.config is None:
         solver_cfg = env_config["physics_config"]["solver_cfg"]
         solver_options = (
             solver_cfg.setdefault("mujoco_options", {})
@@ -261,25 +288,40 @@ def _run(args: argparse.Namespace, result: dict) -> None:
         solver_options["iterations"] = args.solver_iterations
     env_path = args.output / "env.yaml"
     env_path.write_text(yaml.safe_dump(env_config, sort_keys=False))
-    config["trainer"]["gym_config"] = str(env_path.resolve())
+    if args.config is None:
+        config["trainer"]["gym_config"] = str(env_path.resolve())
+    (args.output / "ppo.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     result["configuration"] = {
         "policy": config["policy"],
         "algorithm": config["algorithm"],
         "physics": env_config["physics_config"],
     }
+    result["env_id"] = env_config["id"]
     result["runtime"] = {
         "dexsim_commit": getattr(dexsim, "__commit_id__", None),
         "torch": torch.__version__,
         "cuda": torch.version.cuda,
         "gpu": torch.cuda.get_device_name(device),
+        "gpu_uuid": str(torch.cuda.get_device_properties(device).uuid),
         "cpu_threads": torch.get_num_threads(),
         "packages": {
             name: importlib.metadata.version(name)
             for name in ("newton", "warp-lang", "mujoco-warp")
         },
     }
+    if args.backend == "newton_neural":
+        result["runtime"]["packages"]["newton-neural"] = importlib.metadata.version(
+            "newton-neural"
+        )
     resources = ProcessResources(str(torch.cuda.get_device_properties(device).uuid))
     runtime = None
+    profiler = None
+    if args.profile:
+        from embodichain.lab.gym.utils.profiler import EnvProfilerCfg
+
+        profiler = EnvProfilerCfg(
+            sync_cuda=True, output_path=str(args.output / "profile.json")
+        )
     try:
         resources.sample("before_create")
         runtime, result["create_runtime"] = _measure(
@@ -292,6 +334,7 @@ def _run(args: argparse.Namespace, result: dict) -> None:
                 gpu_id=0,
                 seed=args.seed,
                 config_dir=args.task_dir,
+                profiler=profiler,
             )
         )
         backend = _check_backend(runtime.env, args.backend)
@@ -303,7 +346,11 @@ def _run(args: argparse.Namespace, result: dict) -> None:
             if index == args.warmup:
                 before = [p.detach().clone() for p in runtime.policy.parameters()]
                 resources.sample("after_warmup")
-                if backend is not None and backend.cuda_graph_status != "captured":
+                if (
+                    args.backend == "newton"
+                    and backend.cfg.use_cuda_graph
+                    and backend.cuda_graph_status != "captured"
+                ):
                     raise RuntimeError(
                         "Newton CUDA graph was not captured during warmup"
                     )
@@ -318,19 +365,29 @@ def _run(args: argparse.Namespace, result: dict) -> None:
             trainer.num_updates += 1
             if not all(math.isfinite(float(value)) for value in losses.values()):
                 raise RuntimeError("Nonfinite PPO loss")
-            if backend is not None and bool(
+            if args.backend == "newton" and bool(
                 backend.mujoco_solver.mjw_data.overflow.numpy().any()
             ):
                 raise RuntimeError("MJWarp capacity or solver iteration limit reached")
+            done = batch["done"][:, : args.steps]
+            done_rows, done_frames = torch.stack(
+                (done.sum(), done.any(dim=0).sum())
+            ).tolist()
             result["updates"].append(
                 {
                     "warmup": warming,
                     "rollout": rollout,
                     "ppo_update": update,
+                    "done_rows": done_rows,
+                    "done_frames": done_frames,
                     "losses": {k: float(v) for k, v in losses.items()},
                 }
             )
             resources.sample("warmup" if warming else f"measured_{index}")
+            if (index + 1) % 50 == 0:
+                print(
+                    f"PPO update {index + 1}/{args.warmup + args.updates}", flush=True
+                )
         delta = max(
             float((old - new.detach()).abs().max())
             for old, new in zip(before, runtime.policy.parameters())
@@ -343,6 +400,12 @@ def _run(args: argparse.Namespace, result: dict) -> None:
             )
         ):
             raise RuntimeError("PPO did not produce finite parameter updates")
+        contacts = getattr(runtime.env.unwrapped, "_ground_contacts", None)
+        if contacts is not None:
+            result["ground_contact_peak"] = int(contacts.peak_count)
+            result["ground_contact_capacity"] = contacts.capacity
+            if result["ground_contact_peak"] >= contacts.capacity:
+                raise RuntimeError("The ground contact query saturated during PPO")
         result["parameter_max_abs_delta"] = delta
         trainer.save_checkpoint(str(args.output / "model.pt"))
     finally:
@@ -357,6 +420,14 @@ def main() -> None:
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--task-dir", type=Path, default=TASK_DIR)
+    parser.add_argument(
+        "--config", type=Path, help="Explicit PPO config for a matched experiment"
+    )
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="Write a synchronized environment profile in a separate profiling run",
+    )
     parser.add_argument(
         "--envs",
         type=int,
@@ -375,10 +446,12 @@ def main() -> None:
         help="Newton solver iteration limit",
     )
     args = parser.parse_args()
+    if args.backend == "newton_neural" and args.config is None:
+        parser.error("--backend newton_neural requires --config")
     if args.envs is None:
-        args.envs = _load_config(args.task_dir, args.backend, None, args.steps)[
-            "trainer"
-        ]["num_envs"]
+        args.envs = _load_config(
+            args.task_dir, args.backend, None, args.steps, path=args.config
+        )["trainer"]["num_envs"]
     if (
         min(
             args.envs,
@@ -393,7 +466,10 @@ def main() -> None:
         parser.error("Workload sizes and CPU thread count must be positive")
     args.output.mkdir(parents=True, exist_ok=False)
     result = {
-        "protocol": "g1-embodichain-ppo",
+        "protocol": (
+            "embodichain-gym-ppo" if args.config is not None else "g1-embodichain-ppo"
+        ),
+        "profiling": args.profile,
         "backend": args.backend,
         "num_envs": args.envs,
         "steps": args.steps,

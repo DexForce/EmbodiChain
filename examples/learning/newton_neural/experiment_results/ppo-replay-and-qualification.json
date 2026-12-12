@@ -1,0 +1,298 @@
+{
+  "controlled_replay": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/sustained-controlled-replay.json",
+  "controlled_replay_results": {
+    "42": {
+      "windows": 674,
+      "contact_switches": 299,
+      "half_rate": {
+        "normalized_state_mae": 4.8496928215026855,
+        "relative_reduction": 0.024518478824980594
+      },
+      "teacher_combination": {
+        "normalized_state_mae": 4.5662455558776855,
+        "relative_reduction": 0.08153189802935434
+      },
+      "raw_dexuni_contacts": {
+        "normalized_state_mae": 4.825353145599365,
+        "relative_reduction": 0.0294142330405478
+      },
+      "raw_dexuni_state": {
+        "normalized_state_mae": 1.4138294458389282,
+        "relative_reduction": 0.7156181743317804
+      },
+      "raw_normalized_state_mae": 4.971588611602783
+    },
+    "43": {
+      "windows": 591,
+      "contact_switches": 289,
+      "half_rate": {
+        "normalized_state_mae": 4.295264720916748,
+        "relative_reduction": 0.04127525243118346
+      },
+      "teacher_combination": {
+        "normalized_state_mae": 4.009220123291016,
+        "relative_reduction": 0.10512184920010681
+      },
+      "raw_dexuni_contacts": {
+        "normalized_state_mae": 4.405230522155762,
+        "relative_reduction": 0.016730331015589184
+      },
+      "raw_dexuni_state": {
+        "normalized_state_mae": 1.3299814462661743,
+        "relative_reduction": 0.7031414338367943
+      },
+      "raw_normalized_state_mae": 4.480185508728027
+    }
+  },
+  "recording": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/ppo-dexuni/record.json",
+  "valid_frames": {
+    "reset_replay_valid_frames": 380106,
+    "learned_state_branch_valid_frames": 255078,
+    "pre_failure_branch_valid_frames": 159007
+  },
+  "qualification_results": [
+    {
+      "candidate": "ppo-transfer",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/baseline-qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": true,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0137430289901441,
+        "yaw_rate_error": 1.0979151823210211
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.0
+      },
+      "ppo_failure_rate_absolute_gap": 0.890625,
+      "ppo_row_failure_disagreement": 0.890625,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.18730266585422575,
+        "yaw_rate_error": 0.10512148248759783
+      }
+    },
+    {
+      "candidate": "joint-near-pair",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/joint-near-pair/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.014048103050842,
+        "yaw_rate_error": 1.1117956946488685
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.8125
+      },
+      "ppo_failure_rate_absolute_gap": 0.078125,
+      "ppo_row_failure_disagreement": 0.140625,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.737199350528081,
+        "yaw_rate_error": 0.7327620438342952
+      }
+    },
+    {
+      "candidate": "joint-recovery",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/joint-recovery/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0373475072860516,
+        "yaw_rate_error": 1.2456367295125716
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": true,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.921875
+      },
+      "ppo_failure_rate_absolute_gap": 0.03125,
+      "ppo_row_failure_disagreement": 0.09375,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7912284553389322,
+        "yaw_rate_error": 0.7671630986211956
+      }
+    },
+    {
+      "candidate": "mixed-expanded-normalization",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/mixed-expanded-normalization/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0673797337054585,
+        "yaw_rate_error": 1.42312207588631
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": true,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.90625
+      },
+      "ppo_failure_rate_absolute_gap": 0.015625,
+      "ppo_row_failure_disagreement": 0.078125,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.799493072001753,
+        "yaw_rate_error": 0.7478381125168977
+      }
+    },
+    {
+      "candidate": "mixed-ppo-focused-u4000",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/mixed-ppo-focused-u4000/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.016251866171476,
+        "yaw_rate_error": 1.1130405388592217
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.8125
+      },
+      "ppo_failure_rate_absolute_gap": 0.078125,
+      "ppo_row_failure_disagreement": 0.140625,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7627527796527918,
+        "yaw_rate_error": 0.7619884851884281
+      }
+    },
+    {
+      "candidate": "mixed-preserved-u3000",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/mixed-preserved-u3000/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.016300856454184,
+        "yaw_rate_error": 1.115790213926114
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.71875
+      },
+      "ppo_failure_rate_absolute_gap": 0.171875,
+      "ppo_row_failure_disagreement": 0.203125,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.6549453644518066,
+        "yaw_rate_error": 0.5657103783486717
+      }
+    },
+    {
+      "candidate": "near-pair-best-ppo",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/near-pair-best-ppo/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0122134376869234,
+        "yaw_rate_error": 1.111427677923528
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.78125
+      },
+      "ppo_failure_rate_absolute_gap": 0.109375,
+      "ppo_row_failure_disagreement": 0.171875,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7614764544270792,
+        "yaw_rate_error": 0.7211947896337999
+      }
+    },
+    {
+      "candidate": "ppo-focused-best-ppo",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/ppo-focused-best-ppo/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0450254553581255,
+        "yaw_rate_error": 1.7522827921469064
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.78125
+      },
+      "ppo_failure_rate_absolute_gap": 0.109375,
+      "ppo_row_failure_disagreement": 0.203125,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7893153876791431,
+        "yaw_rate_error": 0.7102571923854759
+      }
+    },
+    {
+      "candidate": "recover-h48",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/recover-h48/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0433124964579057,
+        "yaw_rate_error": 1.3216759897686698
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": true,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.921875
+      },
+      "ppo_failure_rate_absolute_gap": 0.03125,
+      "ppo_row_failure_disagreement": 0.0625,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.8056486632599922,
+        "yaw_rate_error": 0.7806656722984828
+      }
+    },
+    {
+      "candidate": "recover-h64",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/recover-h64/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.0355400300749644,
+        "yaw_rate_error": 1.2820548636990532
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": true,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.921875
+      },
+      "ppo_failure_rate_absolute_gap": 0.03125,
+      "ppo_row_failure_disagreement": 0.0625,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7920118068323433,
+        "yaw_rate_error": 0.7846627542325881
+      }
+    },
+    {
+      "candidate": "recover-near-pair-u0100",
+      "report": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/recover-near-pair-u0100/qualification.json",
+      "qualified": false,
+      "teacher_same_action_passed": false,
+      "teacher_error_ratios": {
+        "linear_velocity_error": 1.017257208514911,
+        "yaw_rate_error": 1.129920654058861
+      },
+      "teacher_cross_evaluation_passed": true,
+      "ppo_same_action_passed": false,
+      "ppo_failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.8125
+      },
+      "ppo_failure_rate_absolute_gap": 0.078125,
+      "ppo_row_failure_disagreement": 0.109375,
+      "ppo_error_ratios": {
+        "linear_velocity_error": 0.7544382306418193,
+        "yaw_rate_error": 0.7574372983111455
+      }
+    }
+  ],
+  "full_ppo_comparison": null
+}
