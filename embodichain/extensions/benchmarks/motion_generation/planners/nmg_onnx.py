@@ -14,19 +14,17 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""NMG ONNX benchmark adapter."""
+"""Bundle-backed NMG benchmark adapter; the registered method key stays stable."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from copy import deepcopy
 from functools import cached_property
-from pathlib import Path
 
-import torch
-
-from embodichain.extensions.models.policy._nmg_observation import (
-    _OnnxObservationDimensions,
-)
-from embodichain.extensions.models.policy.nmg import _create_ort_session
+from embodichain.neural_planning import NeuralModelSpec
+from embodichain.planner_registry import create_neural_provider
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg,
     MotionGenOptions,
@@ -49,15 +47,14 @@ __all__ = ["NmgOnnxAdapter"]
 
 
 class NmgOnnxAdapter(PlannerAdapter):
-    """Run a standalone NMG ONNX policy through :class:`NeuralPlanner`."""
+    """Run an explicitly configured NMG provider through NeuralPlanner.
+
+    The historical ``nmg_onnx`` adapter key preserves benchmark method identity;
+    ``provider_config.format`` explicitly selects weights, PT2 or ONNX.
+    """
 
     configuration_features = frozenset(
-        {
-            "policy_frame_from_world_by_control_part",
-            "batch_control_parts",
-            "onnx_cuda_use_tf32",
-            "preserve_waypoint_arrivals",
-        }
+        {"provider_config", "named_scene_bindings", "multi_part", "arrival_retiming"}
     )
 
     capabilities = frozenset(
@@ -94,100 +91,107 @@ class NmgOnnxAdapter(PlannerAdapter):
     def _retiming_constraints(self) -> dict[str, object]:
         """Use the shared suite budgets and strictest effective Robot caps."""
         limits = self.resolve_motion_limits(require_timing=True)
-        velocity = limits["velocity"]
-        dimensions, _ = self._onnx_preflight
-        if dimensions is not None and len(velocity) != dimensions.num_controlled_joints:
+        return {"velocity": limits["velocity"], "acceleration": limits["acceleration"]}
+
+    def _provider_values(self) -> dict[str, object]:
+        """Copy explicit provider configuration; benchmark timing owns its limits."""
+        allowed = {"provider", "provider_config", "retime", "model_revision"}
+        unknown = set(self.spec.config) - allowed
+        if unknown:
             raise ValueError(
-                "NMG ONNX policy uses "
-                f"{dimensions.num_controlled_joints} joints but control part "
-                f"{self.context.control_part!r} has {len(velocity)}."
+                f"Unsupported NMG benchmark configuration: {sorted(unknown)}"
             )
-        return {"velocity": velocity, "acceleration": limits["acceleration"]}
+        values = self.spec.config.get("provider_config")
+        if not isinstance(values, dict) or not values.get("bundle_path"):
+            raise ValueError(
+                "NMG requires provider_config.bundle_path or --nmg-bundle-path."
+            )
+        values = deepcopy(values)
+        trajectory = values.setdefault("trajectory", {})
+        if not isinstance(trajectory, dict):
+            raise TypeError("provider_config.trajectory must be a mapping")
+        if trajectory.get("constraints") is not None:
+            raise ValueError(
+                "Configure benchmark motion limits in protocol and select retime=true."
+            )
+        return values
+
+    @cached_property
+    def _provider_preflight(self) -> tuple[NeuralModelSpec | None, str | None]:
+        """Validate the bundle/backend and read public capabilities before timing."""
+        provider = None
+        try:
+            provider = create_neural_provider(
+                str(self.spec.config.get("provider", "nmg")),
+                self._provider_values(),
+                device=self.context.device,
+            )
+            if not isinstance(provider.model_spec, NeuralModelSpec):
+                raise TypeError("Neural provider must publish NeuralModelSpec")
+            return provider.model_spec, None
+        except Exception as exc:
+            return None, f"NMG provider unavailable: {exc}"
+        finally:
+            if provider is not None:
+                provider.close()
 
     def _resolved_model_revision(self) -> str:
-        """Use an explicit revision or derive one from the runtime ONNX path."""
+        """Record the verified manifest identity unless the caller supplies a label."""
         configured = self.spec.config.get("model_revision")
         if configured:
             return str(configured)
-        model_path = self.spec.config.get("onnx_model_path")
-        if model_path:
-            return Path(str(model_path)).expanduser().stem
-        return super()._resolved_model_revision()
-
-    @cached_property
-    def _onnx_preflight(self) -> tuple[_OnnxObservationDimensions | None, str | None]:
-        """Read model dimensions once before case selection and timed construction."""
-        model_path = self.spec.config.get("onnx_model_path")
-        if not model_path:
-            return None, "NMG requires config.onnx_model_path or --nmg-onnx-path."
-        path = Path(str(model_path)).expanduser()
-        if not path.is_file():
-            return None, f"NMG ONNX policy does not exist: {path}."
-        if path.suffix.lower() != ".onnx":
-            return None, f"NMG requires a standalone .onnx policy, got {path}."
-        try:
-            session = _create_ort_session(
-                str(path),
-                device=self.context.device,
-                providers=self.spec.config.get("onnx_providers"),
-                cuda_use_tf32=self.spec.config.get("onnx_cuda_use_tf32"),
-                intra_op_threads=1,
-            )
-            metadata = session.get_modelmeta().custom_metadata_map
-            return _OnnxObservationDimensions.from_metadata(metadata), None
-        except Exception as exc:
-            return None, f"Could not read NMG ONNX policy metadata from {path}: {exc}"
+        model, _ = self._provider_preflight
+        return (
+            model.identity if model is not None else super()._resolved_model_revision()
+        )
 
     def availability(self) -> tuple[bool, str | None]:
-        """Require a readable policy and validate any legacy dimension assertions."""
-        dimensions, reason = self._onnx_preflight
-        if dimensions is None:
-            return False, reason
-        joints = self.spec.config.get("num_arm_joints")
-        waypoints = self.spec.config.get("num_waypoints")
-        try:
-            dimensions.check_expectations(
-                num_arm_joints=int(joints) if joints is not None else None,
-                num_waypoints=int(waypoints) if waypoints is not None else None,
-            )
-        except (TypeError, ValueError, OverflowError) as exc:
-            return False, str(exc)
-        return True, None
+        """Require a valid bundle and installed provider; never fall back to v1."""
+        model, reason = self._provider_preflight
+        return model is not None, reason
 
     def supports_case(self, case: BenchmarkCase) -> tuple[bool, str | None]:
-        """Reject constraints incompatible with policy capacity or TCP mapping."""
+        """Check complete task capacity and declared physical target modalities."""
         supported, reason = super().supports_case(case)
         if not supported:
             return supported, reason
-        dimensions, _ = self._onnx_preflight
-        capacity = (
-            dimensions.num_waypoints
-            if dimensions is not None
-            else self.spec.config.get("num_waypoints")
-        )
-        if capacity is not None and case.num_waypoints > int(capacity):
+        model, _ = self._provider_preflight
+        if model is None:
+            provider_cfg = self.spec.config.get("provider_config")
+            task_cfg = (
+                provider_cfg.get("task_config")
+                if isinstance(provider_cfg, Mapping)
+                else None
+            ) or self.spec.config.get("task")
+            goal_cap = (
+                task_cfg.get("goal_capacity") if isinstance(task_cfg, Mapping) else None
+            )
+            if isinstance(goal_cap, int) and case.num_waypoints > goal_cap:
+                return False, (
+                    f"NMG task config supports at most {goal_cap} waypoints; "
+                    f"case has {case.num_waypoints} and was not truncated or split."
+                )
+            return True, None
+        if case.num_waypoints > model.goal_capacity:
+            return False, (
+                f"NMG provider supports at most {model.goal_capacity} waypoints; "
+                f"case has {case.num_waypoints} and was not truncated or split."
+            )
+        modalities = case.case_parameters.get("constraint_modalities")
+        if modalities is None:
+            mode = case.case_parameters.get(
+                "motion_validity", "ordered_cartesian_waypoints"
+            )
+            modalities = ("joint",) if mode == "ordered_joint_waypoints" else ("pose",)
+        unsupported = set(modalities) - set(model.modalities)
+        if unsupported:
             return (
                 False,
-                f"NMG policy supports at most {capacity} waypoints; case has "
-                + f"{case.num_waypoints} and was not truncated or split.",
+                f"NMG provider does not support modalities {sorted(unsupported)}.",
             )
-        modalities = case.case_parameters.get("constraint_modalities", ())
-        tcp_transform = self.spec.config.get("runtime_tcp_from_policy_tcp")
-        if "position" in modalities and tcp_transform is not None:
-            offset = torch.as_tensor(tcp_transform, dtype=torch.float32)[:3, 3]
-            if bool(torch.any(offset.abs() > 1.0e-8)):
-                return (
-                    False,
-                    "NMG position-only constraints require the runtime and policy "
-                    "TCP origins to coincide.",
-                )
+        # Position-only TCP conversion depends on the live Robot's named frames;
+        # NeuralPlanner validates it during scene routing, without guessed poses.
         return True, None
-
-    def _case_max_steps(self, case: BenchmarkCase) -> int:
-        """Match NMG's training/evaluation budget of 30 steps per waypoint."""
-        steps_per_waypoint = int(self.spec.config.get("steps_per_waypoint", 30))
-        configured_max = int(self.spec.config.get("max_steps", 150))
-        return min(configured_max, int(case.num_waypoints) * steps_per_waypoint)
 
     @property
     def motion_policy_planner(self) -> str:
@@ -195,41 +199,25 @@ class NmgOnnxAdapter(PlannerAdapter):
         return "neural"
 
     def build(self) -> None:
-        """Construct the ONNX-backed MotionGenerator."""
+        """Construct the registered provider facade with suite-owned timing limits."""
         available, reason = self.availability()
         if not available:
             raise RuntimeError(reason)
         self.resolve_motion_limits(require_timing=self.retime)
-        values = self.spec.config
-        model_path = str(Path(str(values["onnx_model_path"])).expanduser())
-        providers = values.get("onnx_providers")
-        planner_cfg = NeuralPlannerCfg(
-            robot_uid=self.context.robot.uid,
-            onnx_model_path=model_path,
-            control_part=self.context.control_part,
-            batch_control_parts=bool(values.get("batch_control_parts", False)),
-            max_steps=int(values.get("max_steps", 150)),
-            action_scale=float(values.get("action_scale", 0.2)),
-            joint_periodic_features=bool(values.get("joint_periodic_features", False)),
-            use_relative_obs=bool(values.get("use_relative_obs", True)),
-            canonicalize_quat_obs=bool(values.get("canonicalize_quat_obs", True)),
-            intermediate_orientation=bool(values.get("intermediate_orientation", True)),
-            pos_eps=float(values.get("pos_eps", 0.01)),
-            rot_eps=float(values.get("rot_eps", 0.1)),
-            joint_eps=float(values.get("joint_eps", 0.01)),
-            onnx_providers=list(providers) if providers is not None else None,
-            onnx_cuda_use_tf32=values.get("onnx_cuda_use_tf32"),
-            policy_frame_from_world=values.get("policy_frame_from_world"),
-            policy_frame_from_world_by_control_part=values.get(
-                "policy_frame_from_world_by_control_part"
-            ),
-            runtime_tcp_from_policy_tcp=values.get("runtime_tcp_from_policy_tcp"),
-            dt=float(values.get("dt", 0.01)),
-            constraints=self._retiming_constraints() if self.retime else None,
-            preserve_waypoint_arrivals=values.get("preserve_waypoint_arrivals", False),
+        values = self._provider_values()
+        if self.retime:
+            values["trajectory"]["constraints"] = self._retiming_constraints()
+        self.motion_generator = MotionGenerator(
+            MotionGenCfg(
+                planner_cfg=NeuralPlannerCfg(
+                    robot_uid=self.context.robot.uid,
+                    provider=str(self.spec.config.get("provider", "nmg")),
+                    provider_config=values,
+                )
+            )
         )
-        self.motion_generator = MotionGenerator(MotionGenCfg(planner_cfg=planner_cfg))
-        self.fixed_batch_size = self.motion_generator.planner._policy.fixed_batch_size
+        model = self.motion_generator.planner.model_spec
+        self.fixed_batch_size = model.fixed_batch_size
 
     def atomic_plan_options(
         self, *, control_dt: float | None = None
@@ -291,9 +279,7 @@ class NmgOnnxAdapter(PlannerAdapter):
             MotionGenOptions(
                 start_qpos=case.start_qpos,
                 control_part=self.context.control_part,
-                plan_opts=NeuralPlanOptions(
-                    max_steps=self._case_max_steps(case), waypoint_modalities=modalities
-                ),
+                plan_opts=NeuralPlanOptions(waypoint_modalities=modalities),
             ),
         )
 

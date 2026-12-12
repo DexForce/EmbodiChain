@@ -14,168 +14,207 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Simulation feedback and an authored joint disturbance for the NMG demo."""
+"""Measured simulation feedback through NMG's public online runtime."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 
+from embodichain.utils.math import matrix_from_quat, quat_from_matrix
+
 if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
-    from embodichain.lab.sim.motion.planners import NeuralPlanner, PlanState
+    from embodichain.lab.sim.objects import Robot
+    from embodichain.lab.sim.motion.planners import PlanState
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
-
 
 MAX_STEPS_PER_TARGET = 120
 FINAL_HOLD_SECONDS = 0.5
 _PERTURBATION_WAYPOINT = 1
 _PERTURB_AFTER_STEPS = 4
 _PERTURBATION_RAD = -0.55
-_ARRIVAL_HOLD_STEPS = 3
 
 
 @torch.no_grad()
 def play_closed_loop(
     sim: SimulationManager,
-    planner: NeuralPlanner,
+    robot: Robot,
+    bundle_path: Path,
+    format: str,
     target_states: list[PlanState],
     modalities: list[str],
     joint_ids: Sequence[int],
     control_dt: float,
     markers: TrajectoryMarkers | None,
 ) -> dict[str, object]:
-    """Drive the arm from measured joint positions and record strict arrivals."""
-    robot = planner.robot
+    """Apply public runtime commands, acknowledge measurements, and record events.
+
+    This single-arm example maps the supplied bundle's named physical frames.
+    The runtime owns goal indices, deadlines, previous actions and acceptance.
+    Raw online commands have no trajectory-retiming guarantee.
+    """
+    from nmg.configuration import TaskConfig
+    from nmg.contracts import GoalSequence, KinematicState
+    from nmg.deployment import ModelBundle, NeuralMotionGenerator
+
+    bundle = ModelBundle.load(bundle_path)
+    control = bundle.control
+    scene_names = tuple(robot.joint_names[index] for index in joint_ids)
+    solver = robot.get_solver("arm")
+    if scene_names != control.joint_names or solver.end_link_name != control.tcp_link:
+        raise ValueError(
+            "Online demo requires bundle joint order and TCP link to match this arm."
+        )
+    device = robot.device
+
+    def offset_pose(values):
+        value = torch.tensor(values, device=device, dtype=torch.float32)
+        matrix = torch.eye(4, device=device)
+        matrix[:3, :3] = matrix_from_quat(value[3:])
+        matrix[:3, 3] = value[:3]
+        return matrix
+
+    reference_from_world = torch.linalg.inv(
+        robot.get_link_pose(control.policy_reference_link, to_matrix=True)
+        @ offset_pose(control.policy_reference_offset)
+    )
+    runtime_from_policy = torch.linalg.inv(
+        torch.as_tensor(solver.get_tcp(), device=device, dtype=torch.float32)
+    ) @ offset_pose(control.tcp_offset)
+    if "position" in modalities and bool(
+        (runtime_from_policy[:3, 3].abs() > 1e-8).any()
+    ):
+        raise ValueError(
+            "Position-only targets cannot determine a translated model TCP without orientation."
+        )
+
+    def observe():
+        q = robot.get_qpos(name="arm").clone()
+        world_pose = robot.compute_fk(qpos=q, name="arm", to_matrix=True)
+        pose = reference_from_world @ world_pose @ runtime_from_policy
+        return (
+            KinematicState(q, pose[:, :3, 3], quat_from_matrix(pose[:, :3, :3])),
+            world_pose,
+        )
+
+    count = len(target_states)
+    xyz = torch.zeros(1, count, 3, device=device)
+    quat = torch.zeros(1, count, 4, device=device)
+    quat[..., 3] = 1
+    joints = torch.zeros(1, count, len(joint_ids), device=device)
+    mask = torch.zeros(1, count, 3, dtype=torch.bool, device=device)
+    for slot, (target, kind) in enumerate(zip(target_states, modalities, strict=True)):
+        if kind == "joint":
+            joints[:, slot] = target.qpos
+            mask[:, slot, 2] = True
+        else:
+            pose = reference_from_world @ target.xpos @ runtime_from_policy
+            xyz[:, slot], quat[:, slot] = pose[:, :3, 3], quat_from_matrix(
+                pose[:, :3, :3]
+            )
+            mask[:, slot, 0] = kind in ("position", "pose")
+            mask[:, slot, 1] = kind in ("orientation", "pose")
+    goals = GoalSequence(
+        xyz,
+        quat,
+        joints,
+        mask[..., 0],
+        mask[..., 1],
+        mask[..., 2],
+        torch.tensor([count], device=device),
+    )
+    runtime = NeuralMotionGenerator.from_bundle(
+        bundle,
+        format=format,
+        device=device,
+        task_config=TaskConfig(
+            goal_capacity=max(12, count), steps_per_goal=MAX_STEPS_PER_TARGET
+        ),
+    )
     physics_dt = sim.sim_config.physics_dt
     substeps = round(control_dt / physics_dt)
     started = sim.simulation_time
-
-    # Reuse the planner's encoded targets and acceptance test. Each policy step
-    # receives a new measurement from the simulator and carries the last action.
-    (
-        positions,
-        orientations,
-        joints,
-        valid_mask,
-        position_mask,
-        orientation_mask,
-        joint_mask,
-        target_count,
-    ) = planner._parse_waypoints(target_states, modalities, control_part="arm")
-    targets = (positions, orientations, joints)
-    constraint_masks = (position_mask, orientation_mask, joint_mask)
     lower, upper = robot.get_qpos_limits(name="arm").unbind(-1)
-    max_delta = robot.get_qvel_limits(name="arm").clamp(max=1.2) * control_dt
-    action_scale = float(planner.cfg.action_scale)
-    qpos = robot.get_qpos(name="arm")
-    pose = planner._fk_matrix(qpos, "arm")
-    last_action = torch.zeros_like(qpos)
-    zero_qvel = torch.zeros_like(qpos)
-    robot.set_qvel(zero_qvel, joint_ids=joint_ids)
-    active = torch.zeros(1, dtype=torch.long, device=qpos.device)
-
-    arrivals: list[dict[str, object]] = []
-    disturbance: dict[str, object] | None = None
-    feedback_steps = 0
-    injected_after_step = 0
-    for slot in range(target_count):
-        active.fill_(slot)
-        if markers is not None:
-            markers.show_targets(slot, active=slot)
-        settled_steps = 0
-        policy_pose = planner._policy_pose_xyzw(pose, "arm")
-        for step in range(MAX_STEPS_PER_TARGET):
-            if slot == _PERTURBATION_WAYPOINT and step == _PERTURB_AFTER_STEPS:
-                before_joint = float(qpos[0, 0])
-                before_tip = pose[0, :3, 3].clone()
-                displaced = qpos.clone()
+    arrivals, disturbance = [], None
+    feedback_steps, injected_after_step = 0, 0
+    try:
+        state, world_pose = observe()
+        runtime.start_request(goals, state)
+        command = runtime.step(state)
+        for _ in range(MAX_STEPS_PER_TARGET * count):
+            if not bool(command.task_state.alive[0]):
+                break
+            slot = int(command.task_state.active_goal_index[0])
+            if markers is not None:
+                markers.show_targets(slot, active=slot)
+            robot.set_qpos(command.joint_target, joint_ids=joint_ids)
+            sim.update(physics_dt, substeps)
+            feedback_steps += 1
+            state, world_pose = observe()
+            if (
+                disturbance is None
+                and slot == _PERTURBATION_WAYPOINT
+                and feedback_steps >= _PERTURB_AFTER_STEPS
+            ):
+                before_tip = world_pose[0, :3, 3].clone()
+                displaced = state.joint_position.clone()
                 displaced[:, 0] += _PERTURBATION_RAD
                 displaced.clamp_(lower, upper)
+                zeros = torch.zeros_like(displaced)
                 robot.set_state(
                     joint_ids=joint_ids,
                     qpos=displaced,
-                    qvel=zero_qvel,
+                    qvel=zeros,
                     target_qpos=displaced,
-                    target_qvel=zero_qvel,
+                    target_qvel=zeros,
                 )
-                qpos = robot.get_qpos(name="arm")
-                pose = planner._fk_matrix(qpos, "arm")
-                after_tip = pose[0, :3, 3]
+                after_state, world_pose = observe()
                 disturbance = {
                     "waypoint": slot,
                     "time_s": sim.simulation_time - started,
-                    "joint": robot.control_parts["arm"][0],
-                    "joint_delta_rad": float(qpos[0, 0]) - before_joint,
-                    "tcp_displacement_m": float((after_tip - before_tip).norm()),
+                    "joint": scene_names[0],
+                    "joint_delta_rad": float(
+                        displaced[0, 0] - state.joint_position[0, 0]
+                    ),
+                    "tcp_displacement_m": float(
+                        (world_pose[0, :3, 3] - before_tip).norm()
+                    ),
                     "recovered": False,
                 }
+                state = after_state
                 injected_after_step = feedback_steps
                 if markers is not None:
-                    markers.show_perturbation(before_tip, after_tip)
-                # Give the recording one frame of the displaced state. Replace
-                # the drive's old setpoint so it cannot pull the arm back.
-                sim.update(physics_dt, substeps)
-                qpos = robot.get_qpos(name="arm")
-                pose = planner._fk_matrix(qpos, "arm")
-                policy_pose = planner._policy_pose_xyzw(pose, "arm")
-                settled_steps = 0
-
-            obs = planner._build_obs(
-                qpos,
-                policy_pose,
-                *targets,
-                valid_mask,
-                *constraint_masks,
-                active,
-                last_action,
-            )
-            last_action = planner._policy(obs.to(dtype=torch.float32)).clamp(-1.0, 1.0)
-            delta = (last_action * action_scale).clamp(-max_delta, max_delta)
-            robot.set_qpos((qpos + delta).clamp(lower, upper), joint_ids=joint_ids)
-            sim.update(physics_dt, substeps)
-            feedback_steps += 1
-
-            qpos = robot.get_qpos(name="arm")
-            pose = planner._fk_matrix(qpos, "arm")
-            policy_pose = planner._policy_pose_xyzw(pose, "arm")
+                    markers.show_perturbation(before_tip, world_pose[0, :3, 3])
+            command = runtime.step(state, acknowledged_command_id=command.command_id)
             if markers is not None:
-                markers.record_tcp(pose[0, :3, 3])
-            reached = bool(
-                planner._is_active_reached(
-                    qpos, policy_pose, *targets, *constraint_masks, active
-                )[0]
-            )
-            settled_steps = settled_steps + 1 if reached else 0
-            if settled_steps < _ARRIVAL_HOLD_STEPS:
-                continue
-            if slot == _PERTURBATION_WAYPOINT and disturbance is None:
-                continue
-            arrivals.append(
-                {
-                    "waypoint": slot,
-                    "modality": modalities[slot],
-                    "feedback_steps": step + 1,
-                    "time_s": sim.simulation_time - started,
-                }
-            )
-            if slot == _PERTURBATION_WAYPOINT:
-                assert disturbance is not None
-                disturbance["recovered"] = True
-                disturbance["recovery_steps"] = feedback_steps - injected_after_step
-            if markers is not None:
-                markers.show_targets(slot + 1)
-            break
-        else:
-            break
-
-    completed = len(arrivals) == target_count
-    if completed:
-        robot.set_qpos(qpos, joint_ids=joint_ids)
-        for _ in range(round(FINAL_HOLD_SECONDS / physics_dt)):
-            sim.update(step=1)
+                markers.record_tcp(world_pose[0, :3, 3])
+            if bool(command.reached[0]):
+                reached = int(command.goal_index_before[0])
+                arrivals.append(
+                    {
+                        "waypoint": reached,
+                        "modality": modalities[reached],
+                        "feedback_steps": feedback_steps,
+                        "time_s": sim.simulation_time - started,
+                    }
+                )
+                if disturbance is not None and reached == disturbance["waypoint"]:
+                    disturbance.update(
+                        recovered=True,
+                        recovery_steps=feedback_steps - injected_after_step,
+                    )
+                if markers is not None:
+                    markers.show_targets(reached + 1)
+        completed = int(runtime.task_state.reached_count[0]) == count
+        if completed:
+            robot.set_qpos(command.joint_target, joint_ids=joint_ids)
+            sim.update(step=round(FINAL_HOLD_SECONDS / physics_dt))
+    finally:
+        runtime.close()
     return {
         "simulation_playback": "completed" if completed else "failed",
         "playback_duration_s": sim.simulation_time - started,

@@ -1,100 +1,91 @@
 # NeuralPlanner
 
-````{admonition} Experimental
-:class: warning
+`NeuralPlanner` is a scene facade for explicitly registered neural planning
+providers. It routes named control parts, physical target poses and joint order,
+then converts provider output to `PlanResult`. A provider owns model loading,
+features and closed-loop task progression. The optional NMG provider uses the
+same runtime for deployment and differentiable training task semantics.
 
-`NeuralPlanner` is an **experimental** feature. The API, ONNX model contract,
-and default parameters may change without a deprecation cycle.
-````
-
-`NeuralPlanner` uses a standalone NMG ONNX policy to plan an ordered sequence of joint
-and Cartesian constraints through `MotionGenerator`. The published Franka FR3
-and PiPER V100 policies include observation normalization. See the
-[NMG model guide](../../../../resources/models/policy/nmg.md) for runnable demos, supported
-configurations, weight downloads and single-step inference and differentiation.
-
-## Configuration
-
-Install the runtime and select a compatible ONNX policy before constructing the planner.
-
-```bash
-pip install -e '.[policy-deploy]'
-```
-
-The shared `policy-deploy` extra installs `onnxruntime-gpu`. See
-[policy deployment installation](../../../../quick_start/install.md#optional-policy-deployment-policy-deploy)
-for package indexes, CUDA requirements, and migration from the former `nmg` extra.
+## Configure an explicit provider
 
 ```python
+from nmg.integrations.embodichain import register_provider
 from embodichain.lab.sim.motion.motion_generator import (
-    MotionGenCfg,
-    MotionGenOptions,
-    MotionGenerator,
+    MotionGenCfg, MotionGenOptions, MotionGenerator,
 )
-from embodichain.lab.sim.motion.planners import MoveType, NeuralPlannerCfg, PlanState
-from embodichain.lab.sim.motion.planners.neural_planner import NeuralPlanOptions
-
-# This configuration uses the released Franka FR3 model and its matching embodiment.
-onnx_model_path = "/path/to/v1/franka.onnx"
-
-motion_generator = MotionGenerator(
-    cfg=MotionGenCfg(
-        planner_cfg=NeuralPlannerCfg(
-            robot_uid=robot.uid,
-            onnx_model_path=onnx_model_path,
-            control_part="arm",
-            num_arm_joints=7,
-            num_waypoints=12,
-        )
-    )
+from embodichain.lab.sim.motion.planners import (
+    NeuralPlannerCfg, NeuralPlanOptions, PlanState,
 )
 
-result = motion_generator.generate(
-    target_states=[
-        PlanState(move_type=MoveType.EEF_MOVE, xpos=waypoint)
-        for waypoint in waypoints
-    ],
-    options=MotionGenOptions(
-        plan_opts=NeuralPlanOptions(
-            control_part="arm",
-            start_qpos=start_qpos,
+register_provider()
+generator = MotionGenerator(MotionGenCfg(planner_cfg=NeuralPlannerCfg(
+    robot_uid=robot.uid,
+    sim_instance_id=sim.instance_id,
+    provider="nmg",
+    provider_config={
+        "bundle_path": "/path/to/nmg-bundle",
+        "format": "weights",
+        "task_config": {"goal_capacity": 12, "steps_per_goal": 30},
+        "trajectory": {"dt": 0.01},
+    },
+)))
+try:
+    result = generator.generate(
+        [PlanState.from_qpos(goal_qpos)],
+        MotionGenOptions(
+            control_part="arm", start_qpos=start_qpos,
+            plan_opts=NeuralPlanOptions(waypoint_modalities=["joint"]),
         ),
-    ),
-)
+    )
+finally:
+    generator.planner.close()
 ```
 
-## Example
+The supplied bundle must match the robot's physical joint limits and frames.
+No default model is downloaded. Select `pt2` or `onnx` explicitly when that
+artifact exists; ONNX requires a compatible ORT installation. See the
+[NMG guide](../../../../resources/models/policy/nmg.md). Missing providers and
+invalid bundles fail rather than invoking another planner.
+
+`planner.model_spec` exposes complete goal capacity, visible window capacity,
+modalities, joint names and batch limits. Complete target sequences are never
+truncated to the visible window. `provider_config.bindings` supplies explicit
+scene joint/reference/TCP names when an assembled robot differs from the model.
+The live scene supplies world-frame transforms. A position-only target cannot
+specify a translated model TCP without the missing orientation; ambiguous
+mappings reject at the request boundary.
+
+`planner.scene_transforms("arm")` returns owned policy-from-world transforms
+for the selected scene rows and a runtime-TCP-from-policy-TCP transform. This
+uses the same name, limit and frame validation as planning. A solver TCP and
+model TCP may name different links only when their relative transform follows
+fixed joints in the assembled robot URDF; a moving relative link is rejected.
+
+## Timing and synchronized parts
+
+Without constraints, policy-step timestamps are nominal. Add velocity and
+acceleration limits to `NeuralPlanOptions.constraints` or the provider's
+`trajectory.constraints` to select arrival-preserving retiming. Robot speed
+caps remain authoritative. Durations and padding retain their ordinary
+`PlanResult` contracts.
+
+`MotionGenerator.generate_multi_part()` routes independent named parts through
+the facade's packed multi-part capability with singleton groups, independent
+goal counts, and per-part retiming (falling back to sequential per-part calls
+when ``batch_size_range`` cannot fit the packed batch). Calling
+``plan_multi_part(..., synchronize_waypoints=True)`` explicitly opts into
+synchronized dual-arm goal boundaries and a single combined joint-space retiming
+clock. Collision avoidance and shared-payload constraints are not added by this
+synchronization.
+
+`policy_waypoint_indices` indexes each part's first raw arrival;
+`policy_completion_indices` indexes the shared raw completion boundary.
+`waypoint_indices` indexes the returned trajectory events (individual arrivals
+for independent plans and shared completion boundaries for synchronized plans,
+including after retiming). Raw indices refer to `policy_rollout_positions`, whose valid lengths
+include the initial point. Keep these coordinate systems distinct when reporting
+completion steps or resampling.
 
 ```bash
-embodichain run-example sim/motion/planners/nmg/franka --headless --device cpu
+embodichain run-example sim/motion/planners/neural_planner --bundle-path /path/to/nmg-bundle --format weights --headless
 ```
-
-The NMG exporter produces a dynamic-batch ONNX policy, so one graph can serve
-single-env and env-batched rollout. If the runtime robot base frame or TCP differs
-from training, configure `policy_frame_from_world` and
-`runtime_tcp_from_policy_tcp` as explicit homogeneous transforms. The conversion is
-
-```text
-policy_T_policy_tcp = policy_T_world
-                    @ world_T_runtime_tcp
-                    @ runtime_tcp_T_policy_tcp
-```
-
-Pose targets and FK observations inside `NeuralPlanner` use EmbodiChain's
-`xyz + xyzw` convention. `quat_from_matrix()` already returns `xyzw`; no
-additional quaternion reordering is required before the ONNX observation is
-assembled. Conversions to `wxyz` belong only at an explicitly documented
-external-library boundary.
-
-## Synchronized dual-arm planning
-
-Set `batch_control_parts=True` and supply each arm's policy frame via
-`policy_frame_from_world_by_control_part`. Call
-`NeuralPlanner.plan_multi_part(targets, options, synchronize_waypoints=True)`
-with two disjoint control groups and equally many goals in each group. Enable
-retiming with planner-wide or per-request `constraints`.
-
-The shared policy receives `2 * B` observations per rollout step. Each
-environment advances after both arms reach their current targets. The returned
-plans share the time grid, output arrival indices, and success mask. See the
-[dual Franka examples](../../../../resources/models/policy/nmg.md#dual-franka).

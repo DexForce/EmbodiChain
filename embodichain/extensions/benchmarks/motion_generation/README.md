@@ -235,7 +235,7 @@ select their IDs and supply a robot-compatible ONNX policy:
 embodichain benchmark motion-generation \
   --suite motion_panda_free_space_smoke \
   --algorithms curobo toppra ik_interpolate nmg nmg_retimed \
-  --nmg-onnx-path /path/to/policy.onnx
+  --nmg-bundle-path /path/to/bundle --nmg-format onnx
 ```
 
 A model path alone does not enable an algorithm. The paired NMG entries share
@@ -268,15 +268,23 @@ each arm segment; the skill owns sequencing, synchronization and gripper command
 This is task-level coordination with a shared single-arm policy for NMG.
 CoordinatedPickment remains a separate scenario-owned IK workload.
 
-Both NMG rows use the same 12-slot exported Franka policy. Their explicit
-`policy_frame_from_world_by_control_part` maps each arm's poses into the policy's
-training base. The runtime maps both goals and FK observations, including the
-retimed arrival check; an unmapped arm raises an error. The fixture TCP-to-policy
-mapping accounts for the PGI tool offset and Panda hand rotation. These transforms
-are tied to the declared mounts and TCPs: changing either requires updating the
-mapping and checking FK against the policy robot. Native cuRobo creates a backend
-for each named arm and locks all non-controlled joints; this does not establish
-coupled collision avoidance between simultaneously moving arms.
+Both NMG rows require the same explicitly supplied model bundle. The
+historical `nmg_onnx` adapter key is retained; `provider_config.format` selects
+weights, PT2 or ONNX. There is no default checkpoint. Missing providers and
+invalid bundles are reported as unavailable backends, without a legacy fallback.
+`provider_config.bindings` names each arm's scene joints in model order, its
+reference link and TCP link. The bundle owns physical offsets and action scales;
+world/reference transforms are obtained from the live scene. Complete task
+capacity is distinct from the model's visible window. Target sequences are never
+truncated to the model window.
+
+The provider owns synchronized goal progression; the generic planner routes
+named parts and records packed scene-row identities. Retimed requests use one
+combined joint-space time law and shared completion indices. Individual raw
+arrivals remain separate from shared completion. No fixed world-frame matrix or
+v1 observation layout is configured by the benchmark. Native cuRobo creates a
+backend for each named arm and locks all non-controlled joints; this does not
+establish coupled collision avoidance between simultaneously moving arms.
 
 These suites contain one nominal case at seed 11 and keep geometry, timing,
 execution and physical success separate. Input preparation freezes both arm

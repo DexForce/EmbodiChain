@@ -289,8 +289,8 @@ def test_franka_pose_batch_uses_the_same_policy_frames_as_its_robot_assembly():
     assert smoke.robot.to_dict() == pose_batch.robot.to_dict()
     reference = next(spec for spec in smoke.planners if spec.id == "nmg")
     candidate = next(spec for spec in pose_batch.planners if spec.id == "nmg")
-    for key in ("policy_frame_from_world", "runtime_tcp_from_policy_tcp"):
-        assert candidate.config[key] == reference.config[key]
+    assert candidate.config["provider"] == reference.config["provider"] == "nmg"
+    assert candidate.config["provider_config"] == reference.config["provider_config"]
 
 
 @pytest.mark.parametrize(
@@ -303,7 +303,9 @@ def test_packaged_franka_atomic_suites_bind_robotiq_geometry_and_policy_tcp(suit
     from embodichain.extensions.benchmarks.motion_generation.registry import (
         create_robot_provider,
     )
-    from embodichain.extensions.benchmarks.motion_generation import robots as _robots
+    from embodichain.extensions.benchmarks.motion_generation import (
+        robots as _robots,
+    )  # noqa: F401
 
     suite = load_suite(suite_path)
     dual = suite.robot.provider == "dual_arm"
@@ -324,27 +326,20 @@ def test_packaged_franka_atomic_suites_bind_robotiq_geometry_and_policy_tcp(suit
             assert len(gripper["grasp_qpos"]) == 6
             assert len(gripper["finger_links"]) == 2
             assert all("finger_pad" in link for link in gripper["finger_links"])
-    # The exported Franka policy observes its original flange-relative TCP:
-    # a -45 degree rotation about Z and a 0.1034 m translation along Z.
-    s = 2**-0.5
-    flange_from_policy = torch.tensor(
-        [
-            [s, s, 0.0, 0.0],
-            [-s, s, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.1034],
-            [0.0, 0.0, 0.0, 1.0],
-        ]
-    )
     for planner in suite.planners:
-        mapping = planner.config.get("runtime_tcp_from_policy_tcp")
-        if mapping is not None:
-            for solver in cfg.solver_cfg.values():
-                torch.testing.assert_close(
-                    torch.tensor(solver.tcp) @ torch.tensor(mapping), flange_from_policy
-                )
+        if planner.adapter != "nmg_onnx":
+            continue
+        assert "runtime_tcp_from_policy_tcp" not in planner.config
+        provider = planner.config["provider_config"]
+        assert provider["bundle_path"] is None
+        if dual:
+            for part, binding in provider["bindings"].items():
+                assert binding["joint_names"] == cfg.control_parts[part]
+                assert binding["tcp_link"] == cfg.solver_cfg[part].end_link_name
+                assert binding["reference_link"] == cfg.solver_cfg[part].root_link_name
 
 
-def test_component_ur5_policy_tcp_is_inverse_of_the_component_solver_tcp():
+def test_component_ur5_leaves_policy_tcp_to_explicit_bundle_metadata():
     from embodichain.extensions.benchmarks.motion_generation.embodiments import (
         resolve_embodiment,
     )
@@ -358,12 +353,14 @@ def test_component_ur5_policy_tcp_is_inverse_of_the_component_solver_tcp():
     from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
 
     prepare_robot_grippers(cfg)
-    runtime_tcp = torch.tensor(cfg.solver_cfg["arm"].tcp)
     candidate = next(spec for spec in suite.planners if spec.id == "nmg")
-    policy_tcp = torch.tensor(candidate.config["runtime_tcp_from_policy_tcp"])
-    torch.testing.assert_close(runtime_tcp @ policy_tcp, torch.eye(4))
-    assert {"num_arm_joints", "num_waypoints"}.isdisjoint(candidate.config)
-    assert candidate.enabled is False
+    assert cfg.solver_cfg["arm"].end_link_name == "ee_link"
+    assert candidate.config["provider_config"]["bundle_path"] is None
+    assert {
+        "num_arm_joints",
+        "num_waypoints",
+        "runtime_tcp_from_policy_tcp",
+    }.isdisjoint(candidate.config)
 
 
 def test_ur5_randomized_declares_a_shared_budget_for_optional_timed_planners():

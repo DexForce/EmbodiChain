@@ -101,9 +101,15 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
         help="NMG internal waypoint rotation threshold in radians.",
     )
     parser.add_argument(
-        "--nmg-onnx-path",
+        "--nmg-bundle-path",
         default=None,
-        help="Path to the standalone NMG ONNX policy.",
+        help="Path to a self-contained NMG model bundle directory or manifest.",
+    )
+    parser.add_argument(
+        "--nmg-format",
+        choices=("weights", "pt2", "onnx"),
+        default=None,
+        help="Artifact format inside the selected NMG bundle.",
     )
     parser.add_argument(
         "--output-root", default="outputs/benchmarks", help="Artifact root directory."
@@ -193,7 +199,8 @@ def _apply_overrides(
     rotation_threshold_rad: float | None = None,
     nmg_pos_eps: float | None = None,
     nmg_rot_eps: float | None = None,
-    nmg_onnx_path: str | None = None,
+    nmg_bundle_path: str | None = None,
+    nmg_format: str | None = None,
 ) -> None:
     """Apply explicit CLI/programmatic overrides to a loaded suite."""
     free_space_overrides = {
@@ -233,12 +240,16 @@ def _apply_overrides(
     # paired rows must also keep identical tolerances, or the comparison would
     # measure a tolerance difference alongside the timing one.
     for nmg in (spec for spec in suite.planners if spec.adapter == "nmg_onnx"):
+        provider = nmg.config.setdefault("provider_config", {})
+        task = provider.setdefault("task_config", {})
         if nmg_pos_eps is not None:
-            nmg.config["pos_eps"] = nmg_pos_eps
+            task["position_tolerance_m"] = nmg_pos_eps
         if nmg_rot_eps is not None:
-            nmg.config["rot_eps"] = nmg_rot_eps
-        if nmg_onnx_path is not None:
-            nmg.config["onnx_model_path"] = str(Path(nmg_onnx_path))
+            task["orientation_tolerance_rad"] = nmg_rot_eps
+        if nmg_bundle_path is not None:
+            provider["bundle_path"] = str(Path(nmg_bundle_path))
+        if nmg_format is not None:
+            provider["format"] = nmg_format
     suite.validate_benchmark()
 
 
@@ -246,8 +257,9 @@ def run_all_benchmarks(
     num_waypoints_list: list[int] | None = None,
     sim_device: str = "auto",
     headless: bool = True,
-    nmg_onnx_path: str | None = None,
+    nmg_bundle_path: str | None = None,
     *,
+    nmg_format: str | None = None,
     suite_name: str = "motion_panda_free_space_smoke",
     algorithms: list[str] | None = None,
     extra_baselines: list[str] | None = None,
@@ -285,7 +297,8 @@ def run_all_benchmarks(
         rotation_threshold_rad=rotation_threshold_rad,
         nmg_pos_eps=nmg_pos_eps,
         nmg_rot_eps=nmg_rot_eps,
-        nmg_onnx_path=nmg_onnx_path,
+        nmg_bundle_path=nmg_bundle_path,
+        nmg_format=nmg_format,
     )
     specs = _resolve_planners(suite, algorithms, list(extra_baselines or []))
     return run_benchmark(
@@ -304,7 +317,8 @@ def run_from_args(args: argparse.Namespace) -> BenchmarkRunResult:
         num_waypoints_list=args.num_waypoints,
         sim_device=args.device,
         headless=args.headless,
-        nmg_onnx_path=args.nmg_onnx_path,
+        nmg_bundle_path=args.nmg_bundle_path,
+        nmg_format=args.nmg_format,
         suite_name=args.suite,
         algorithms=args.algorithms,
         extra_baselines=args.extra_baselines,

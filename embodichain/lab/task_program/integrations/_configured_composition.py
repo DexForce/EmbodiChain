@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
 from embodichain.utils.config_paths import resolve_config_path
+from embodichain.planner_registry import planner_type_names
 from embodichain.utils.utility import load_config
 
 from .composition import (
@@ -39,7 +40,6 @@ from .composition import (
 from ._program_overrides import _ProgramComponentOverrides
 from .configured import (
     _ConfiguredTaskProgramAdapterFactory,
-    _ConfiguredTaskProgramIntegration,
     _decode_configured_task_program_integration,
     _decode_motion_policy,
     _decode_recovery_policy,
@@ -81,7 +81,6 @@ _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
         "force_refresh",
     }
 )
-_PLANNER_TYPES = frozenset({"curobo", "neural", "toppra", "trapezoidal"})
 _EXECUTION_POLICY_OVERRIDE_FIELDS = {
     "motion": frozenset(
         {
@@ -146,9 +145,9 @@ def _decode_planner_config(value: object, *, path: str) -> dict[str, object]:
         optional=frozenset({"config"}),
     )
     planner_type = _identifier(config["type"], path=f"{path}.type")
-    if planner_type not in _PLANNER_TYPES:
+    if planner_type not in planner_type_names():
         raise ValueError(
-            f"{path}.type must be one of {sorted(_PLANNER_TYPES)}, "
+            f"{path}.type must be one of {sorted(planner_type_names())}, "
             f"got {planner_type!r}."
         )
     options = config.get("config", {})

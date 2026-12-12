@@ -123,9 +123,42 @@ Batched, backend-independent reductions of explicit contact actors into opposing
 embodichain.compute.kinematics
 ------------------------------
 
+Fixed-root pose FK consumes the full independent movable-joint order and returns
+selected root-relative frames as ``(..., F, 7)`` xyz/xyzw tensors. Construction
+reads URDF geometry without loading mesh files, dynamics or a simulation scene.
+``BatchedPoseFK`` supports first-order joint-coordinate gradients; its Warp
+implementation propagates poses only. ``auto`` selects Torch on CPU and Warp on
+CUDA; Warp accepts float32, while Torch also accepts float64.
+
+Ordinary calls return owned results that remain stable across later calls.
+``FKWorkspace`` reserves rollout capacity: differentiable calls occupy distinct
+slots until backward and context exit. Complete backward inside the context;
+an exception abandons its graph. A no-grad workspace cycles through two slots,
+so copy borrowed outputs before reuse or persistence. CUDA forward, backward
+and consumers use one stream per context; reuse in a later context waits for
+the previous stream. Concurrent rollouts require separate workspaces.
+
 URDF gravity feedforward evaluates encoder coordinates in an explicit root frame.
 
 .. currentmodule:: embodichain.compute.kinematics
+
+.. autosummary::
+
+   KinematicModel
+   FrameSelection
+   BatchedPoseFK
+   FKWorkspace
+
+.. autoclass:: KinematicModel
+   :members: from_urdf, from_urdf_file
+
+.. autoclass:: FrameSelection
+
+.. autoclass:: BatchedPoseFK
+   :members: __call__
+
+.. autoclass:: FKWorkspace
+   :members: rollout
 
 .. autoclass:: URDFGravityCompensation
    :members: torques
@@ -154,6 +187,25 @@ no simulation objects. Failure means the bounded search did not produce a path.
 .. autosummary::
 
    resolve_seeded_ik_path
+
+
+embodichain.compute.kinematics.pose_fk
+--------------------------------------
+
+The implementation module exposes the same scene-independent FK contracts as
+``embodichain.compute.kinematics``. Mimic, floating-root and multi-coordinate
+joints are rejected; fixed, revolute, continuous and prismatic joints are
+supported. Fixed frame attachments and explicit full joint order remain
+independent of an application's controlled-joint selection.
+
+.. currentmodule:: embodichain.compute.kinematics.pose_fk
+
+.. autosummary::
+
+   KinematicModel
+   FrameSelection
+   BatchedPoseFK
+   FKWorkspace
 
 
 embodichain.compute.rewards
@@ -462,6 +514,39 @@ Filesystem resource snapshots retain relative mesh, material and texture referen
 .. currentmodule:: embodichain.data.resources
 
 .. autofunction:: snapshot_urdf_resources
+
+
+embodichain.data.robot_asset
+----------------------------
+
+Assemble complete URDF trees and explicitly fixed attachments using XML only.
+Resources retain their references without loading meshes; source files are
+unchanged. ``RobotAssetSpec`` records source hashes, joint identities, resource
+references, baked coordinates and the resulting XML hash. Native link/joint
+names are preserved and attachment collisions fail explicitly.
+
+``load_robot_asset`` retains original mimic relations unless fixed coordinates
+are supplied. ``freeze_robot_asset`` derives fixed mimic followers from their
+fixed leaders, validates limits and rejects any remaining dynamic or cyclic
+mimic dependency. It preserves the full geometry tree when baking coordinates;
+application control order, TCP selection and scene placement remain separate.
+
+.. currentmodule:: embodichain.data.robot_asset
+
+.. autosummary::
+
+   FixedAttachment
+   RobotAssetSpec
+   load_robot_asset
+   freeze_robot_asset
+
+.. autoclass:: FixedAttachment
+
+.. autoclass:: RobotAssetSpec
+
+.. autofunction:: load_robot_asset
+
+.. autofunction:: freeze_robot_asset
 
 
 embodichain.data_pipeline
@@ -4218,6 +4303,81 @@ embodichain.lab.sim.motion.planners.curobo.curobo_yaml
    visualize_curobo_robot_collision_model
    visualize_curobo_world_collision_model
 
+embodichain.neural_planning
+---------------------------
+
+.. currentmodule:: embodichain.neural_planning
+
+Physical tensor contracts for registered neural planning providers. Requests
+carry explicit scene-row identities, synchronized groups and injected FK;
+providers own model semantics and task progression. Model capabilities
+separate complete goal capacity from visible window capacity and expose batch
+limits. Scene bindings name joints and links, while trajectory options select
+nominal sampling or arrival-preserving retiming.
+
+.. autosummary::
+
+   NeuralModelSpec
+   NeuralSceneBinding
+   NeuralTrajectoryOptions
+   NeuralPlanRequest
+   NeuralPlanOutput
+   NeuralPlanningProvider
+
+.. autoclass:: NeuralModelSpec
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralSceneBinding
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralTrajectoryOptions
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanRequest
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanOutput
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanningProvider
+   :members:
+   :exclude-members: __init__
+
+embodichain.planner_registry
+----------------------------
+
+.. currentmodule:: embodichain.planner_registry
+
+The shared, simulator-free factory registry serves MotionGenerator, Task Program
+and optional neural providers. A missing provider raises an actionable error;
+registration does not supply a model or a legacy artifact fallback.
+
+.. autosummary::
+
+   register_planner_type
+   planner_type_names
+   resolve_planner_type
+   register_neural_provider
+   create_neural_provider
+   neural_provider_names
+
+.. autofunction:: register_planner_type
+
+.. autofunction:: planner_type_names
+
+.. autofunction:: resolve_planner_type
+
+.. autofunction:: register_neural_provider
+
+.. autofunction:: create_neural_provider
+
+.. autofunction:: neural_provider_names
+
 embodichain.lab.sim.motion.planners.neural_planner
 --------------------------------------------------
 
@@ -5075,6 +5235,66 @@ embodichain.lab.visualization.scene_exporter
    SceneExporter
    mesh_geometry_id
    safe_path_component
+
+embodichain.learning.inference
+------------------------------
+
+Execute a validated ONNX or torch.export graph with named tensor inputs and
+outputs. ``TensorSignature`` declares exact names, dtypes and shapes, including
+shared symbolic dimensions. The executor validates these against the artifact
+and each call; it owns no robot, normalization or task-manifest semantics.
+
+Outputs own storage and remain valid across later calls. ONNX inference does
+not provide autograd; PT2 execution preserves Torch's graph for supported
+operators. ``GraphCapabilities`` exposes the selected device, signatures' names,
+batch restrictions and gradient/ownership behavior. CUDA ONNX binds its compute
+stream at construction and establishes dependencies with each caller's current
+stream. Inputs must already be ready on that caller stream. Because ``.pt2``
+loading relies on ``torch.export.load`` (which may invoke Python ``pickle``
+deserialization), only trusted ``.pt2`` artifacts should be executed and
+``expected_sha256`` can verify in-memory bytes before deserialization.
+
+.. currentmodule:: embodichain.learning.inference
+
+.. autosummary::
+
+   TensorGraphExecutor
+   GraphCapabilities
+   TensorSignature
+   TensorSpec
+
+.. autoclass:: TensorGraphExecutor
+   :members:
+
+.. autoclass:: GraphCapabilities
+   :members:
+
+.. autoclass:: TensorSignature
+
+.. autoclass:: TensorSpec
+
+
+embodichain.learning.inference.executor
+---------------------------------------
+
+.. currentmodule:: embodichain.learning.inference.executor
+
+.. autosummary::
+
+   TensorGraphExecutor
+
+
+embodichain.learning.inference.types
+------------------------------------
+
+.. currentmodule:: embodichain.learning.inference.types
+
+.. autosummary::
+
+   TensorSpec
+   TensorSignature
+   GraphCapabilities
+
 
 embodichain.learning.rl.algo.apg
 --------------------------------

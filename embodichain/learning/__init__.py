@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Learning layers, shared models and reinforcement-learning systems.
+"""Learning layers, tensor graph inference, models and training systems.
 
 Subpackages load on demand so standalone layers do not import RL or simulation.
 """
@@ -24,7 +24,7 @@ from __future__ import annotations
 from importlib import import_module
 from types import ModuleType
 
-__all__ = ["layers", "models", "rl", "sl", "dynamics"]
+__all__ = ["layers", "models", "rl", "sl", "dynamics", "inference"]
 
 
 def __getattr__(name: str) -> ModuleType:

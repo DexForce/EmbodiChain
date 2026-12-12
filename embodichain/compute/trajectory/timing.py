@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import torch
 
@@ -42,35 +43,99 @@ def _validate_timing(positions: torch.Tensor, dt: torch.Tensor) -> None:
         raise ValueError("A zero time interval cannot change position.")
 
 
-def differentiate_positions(positions: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
-    """Estimate reference velocities using nonuniform three-point differences.
+def differentiate_positions(
+    positions: torch.Tensor,
+    dt: torch.Tensor,
+    *,
+    path_lengths: torch.Tensor | None = None,
+    order: Literal[1, 2] = 1,
+) -> torch.Tensor:
+    """Estimate derivatives using nonuniform three-point differences.
 
     Interior points use a time-weighted average of neighboring slopes;
     endpoints use one-sided differences. A zero-duration duplicate contributes
     no slope: use the other side if present, otherwise return zero. This
     handles rectangular padding without inventing a small time interval.
+    Second derivatives use the local quadratic interpolant; each endpoint uses
+    the nearest three valid samples' curvature. Fewer than three samples, or a
+    stencil containing a zero-duration interval, yields zero acceleration.
     This numerical operation does not impose rest boundaries or motion limits.
 
     Args:
         positions: Joint samples of shape ``(B, N, D)``.
         dt: Arrival intervals of shape ``(B, N)``. The first interval is an
             arrival offset and does not participate in differentiation.
+        path_lengths: Optional integer valid-prefix lengths ``(B,)`` in ``[0,N]``.
+            Excluded positions/intervals may be arbitrary, including nonfinite
+            padding. Derivatives outside each prefix are zero.
+        order: One for velocity (position units/second), two for acceleration
+            (position units/second squared). For joint radians these are rad/s
+            and rad/s², respectively.
 
     Returns:
-        Velocities with the positions' shape, floating dtype and device.
+        Derivatives with the positions' shape, floating dtype and device.
 
     Raises:
         ValueError: For malformed/nonfinite inputs, negative intervals, or
             position changes at identical timestamps.
     """
+    if type(order) is not int or order not in (1, 2):
+        raise ValueError("order must be 1 or 2.")
+    if positions.ndim != 3 or not positions.is_floating_point():
+        raise ValueError("positions must be floating point with shape (B, N, D).")
+    batch, count, dimensions = positions.shape
+    if path_lengths is None:
+        lengths = torch.full((batch,), count, dtype=torch.long, device=positions.device)
+    else:
+        if (
+            path_lengths.shape != (batch,)
+            or path_lengths.device != positions.device
+            or path_lengths.dtype not in (torch.int32, torch.int64)
+        ):
+            raise ValueError("path_lengths must be integer (B,) on the path device.")
+        lengths = path_lengths.to(torch.long)
+        if bool(((lengths < 0) | (lengths > count)).any()):
+            raise ValueError("path_lengths must be between zero and N.")
+    samples = torch.arange(count, device=positions.device)[None]
+    valid_samples = samples < lengths[:, None]
+    if path_lengths is not None:
+        if dt.shape != (batch, count) or dt.device != positions.device:
+            raise ValueError("dt must match positions batch, samples, and device.")
+        if count:
+            terminal = positions.gather(
+                1, (lengths - 1).clamp_min(0)[:, None, None].expand(-1, 1, dimensions)
+            )
+            terminal = torch.where((lengths > 0)[:, None, None], terminal, 0)
+            positions = torch.where(valid_samples[..., None], positions, terminal)
+        dt = torch.where(valid_samples, dt, 0)
     _validate_timing(positions, dt)
-    velocity = torch.zeros_like(positions)
-    if positions.shape[1] < 2:
-        return velocity
+    if count < 2:
+        return torch.zeros_like(positions)
     h = dt[:, 1:].to(positions.dtype)
     valid = h > 0
     safe_h = torch.where(valid, h, torch.ones_like(h))
     slopes = positions.diff(dim=1) / safe_h.unsqueeze(-1)
+    if order == 2:
+        if count < 3:
+            return torch.zeros_like(positions)
+        total = h[:, :-1] + h[:, 1:]
+        curvature = (
+            2
+            * (slopes[:, 1:] - slopes[:, :-1])
+            / torch.where(total > 0, total, torch.ones_like(total))[..., None]
+        )
+        curvature = torch.where((valid[:, :-1] & valid[:, 1:])[..., None], curvature, 0)
+        acceleration = torch.cat((curvature[:, :1], curvature, curvature[:, -1:]), 1)
+        terminal = curvature.gather(
+            1, (lengths - 3).clamp_min(0)[:, None, None].expand(-1, 1, dimensions)
+        )
+        acceleration = torch.where(
+            (samples == lengths[:, None] - 1)[..., None], terminal, acceleration
+        )
+        return torch.where(
+            (valid_samples & (lengths >= 3)[:, None])[..., None], acceleration, 0
+        )
+    velocity = torch.zeros_like(positions)
     velocity[:, 0] = slopes[:, 0]
     velocity[:, -1] = slopes[:, -1]
     if positions.shape[1] > 2:
@@ -82,7 +147,7 @@ def differentiate_positions(positions: torch.Tensor, dt: torch.Tensor) -> torch.
         ) / torch.where(total > 0, total, torch.ones_like(total)).unsqueeze(-1)
         one_sided = slopes[:, :-1] + slopes[:, 1:]
         velocity[:, 1:-1] = torch.where(both.unsqueeze(-1), weighted, one_sided)
-    return velocity
+    return torch.where(valid_samples[..., None], velocity, 0)
 
 
 def resample_in_time(

@@ -170,7 +170,10 @@ def test_retimed_nmg_atomic_policy_receives_the_suite_acceleration_budget() -> N
     )
     planner = object.__new__(NeuralPlanner)
     planner.robot = adapter.context.robot
-    planner.cfg = NeuralPlannerCfg(constraints=adapter._retiming_constraints())
+    planner.cfg = NeuralPlannerCfg(provider="fixture", provider_config={})
+    planner.provider = SimpleNamespace(
+        trajectory_options=SimpleNamespace(constraints=adapter._retiming_constraints())
+    )
     generator = object.__new__(MotionGenerator)
     generator.planner = planner
     resolved = generator.resolve_plan_options(
@@ -180,8 +183,7 @@ def test_retimed_nmg_atomic_policy_receives_the_suite_acceleration_budget() -> N
         acceleration_limit=motion_options.acceleration_limit,
     )
 
-    limits = planner._retiming_constraints(resolved, "arm", dof=2, batch_size=1)
-    assert limits["acceleration"].tolist() == [8.0, 6.0]
+    assert resolved.constraints["acceleration"] == [8.0, 6.0]
 
 
 def test_curobo_maps_control_order_to_active_joint_order() -> None:

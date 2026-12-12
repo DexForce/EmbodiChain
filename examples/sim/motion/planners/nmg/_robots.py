@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Robot assemblies and TCPs matched to the published NMG v1 policies."""
+"""Authored robot assemblies; the supplied bundle must match their joints and links."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def make_robot_cfg(robot: str) -> RobotCfg:
     if robot == "franka":
         cfg = FrankaCfg.from_dict({"arm_model": "fr3"})
         hand = resolve_gripper_defaults("RobotiqArg2F140")
-        cfg.urdf_cfg.fname = "nmg_example_franka_v1"
+        cfg.urdf_cfg.fname = "nmg_example_franka"
         cfg.urdf_cfg.add_component("hand", get_data_path(hand["fpath"]), np.eye(4))
         cfg.control_parts["eef"] = list(hand["control_parts"]["eef"])
         cfg.init_qpos = list(cfg.init_qpos) + list(hand["init_qpos"])
@@ -106,7 +106,7 @@ def make_dual_franka_cfg() -> RobotCfg:
     mounts = resolve_mounts({"preset": "mirrored_rz", "separation": 0.92, "rz": 0.15})
     cfg = build_dual_arm_cfg(base, mounts)
     cfg.uid = "nmg_dual_franka"
-    cfg.urdf_cfg.fname = "nmg_example_dual_franka_v1"
+    cfg.urdf_cfg.fname = "nmg_example_dual_franka"
     hand = base.urdf_cfg.components["hand"]
     for side in ("left", "right"):
         cfg.urdf_cfg.add_component(

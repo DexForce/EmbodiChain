@@ -92,8 +92,7 @@ The frontend fetches the `architecture.json` served beside its HTML entry and
 validates it against `../architecture.schema.json`. Vite serves and bundles
 `../generated/architecture.json` for standalone development; Sphinx builds supply
 the freshly generated JSON through `ARCHITECTURE_DATA_PATH`. Loading and invalid
-data have explicit states. The current snapshot has 113 unique
-nodes and 226 unique edges; views share nodes and relationships. Its `revision`
+data have explicit states. Views share nodes and relationships; the snapshot's `revision`
 identifies the committed source being described, independently of the frontend
 implementation commit.
 

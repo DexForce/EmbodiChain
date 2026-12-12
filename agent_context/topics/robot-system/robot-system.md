@@ -9,6 +9,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 |---|---|
 | Runtime control parts, FK/IK adaptation, joint ordering | `embodichain/lab/sim/objects/robot.py` → `Robot` |
 | Encoder-only URDF gravity feedforward | `embodichain/compute/kinematics/gravity.py` → `URDFGravityCompensation` |
+| XML-only asset assembly and frozen-joint provenance | `embodichain/data/robot_asset.py` → [asset geometry](../data-assets/data-assets.md#robot-asset-geometry) |
 | Pure parallel-jaw defaults, mounted/existing bindings and standalone hand configs | `embodichain/robot_registry.py` → `resolve_gripper_defaults`; `embodichain/lab/gym/utils/_gripper_composition.py`; `embodichain/lab/sim/cfg/gripper.py` |
 | Explicit hand geometry capture and lazy paired grasp ownership | `embodichain/lab/sim/utility/grasp_geometry.py` |
 | Config decoding, construction hooks, backend alternatives | `embodichain/lab/sim/cfg/robot.py` → `RobotCfg`, `RobotPresetCfg` |
