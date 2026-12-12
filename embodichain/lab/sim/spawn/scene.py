@@ -693,6 +693,33 @@ class SpawnScene:
             if binding is not None:
                 binding.sync()
 
+    def gaussian_render_targets(
+        self, uid: str, env_id: int
+    ) -> list[tuple[Any, tuple[str, ...], Any]]:
+        """Resolve a render-only root to native USD or configured Gaussian visuals."""
+        declaration = self._assets[uid]
+        if declaration.kind != "visual_object" or not 0 <= env_id < len(
+            self.arena_names
+        ):
+            raise ValueError(f"Expected a visual object in environment {env_id}: {uid}")
+        owner = declaration.facade
+        binding = getattr(owner, "_visual_binding", None)
+        if binding is not None:
+            return binding.gaussian_render_targets(env_id)
+        ids = tuple(
+            str(element["id"])
+            for element in owner.get_visual_elements()
+            if element["representation"] == "gaussian_splat"
+        )
+        if not ids or len(set(ids)) != len(ids):
+            raise ValueError(f"Expected unique Gaussian visual IDs on {uid}")
+        handles = self.handles(uid)
+        if env_id >= len(handles):
+            raise ValueError(
+                f"No materialized visual root {uid} in environment {env_id}"
+            )
+        return [(handles[env_id], ids, None)]
+
     def _gaussian_capture_state(self) -> dict[str, object]:
         """Snapshot instance parameters without copying source point arrays."""
         state = {}

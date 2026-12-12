@@ -29,6 +29,7 @@ __all__ = [
     "devices",
     "task_program",
     "gym",
+    "gs_world",
     "sim",
     "visualization",
 ]

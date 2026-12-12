@@ -184,6 +184,8 @@ from embodichain.utils.math import (
 )
 
 if TYPE_CHECKING:
+    from embodichain.lab.gs_world.gaussian import GaussianRenderer
+    from embodichain.lab.gs_world.gaussian_types import GaussianTarget
     from dexsim.spawn import GeometryDesc, NewtonCollisionDesc
     from dexsim.engine import PhysicsScene
     from dexsim.engine.newton_physics import (
@@ -3682,6 +3684,43 @@ class SimulationManager:
         if was_materialized:
             self.prepare()
         return visual
+
+    def create_gaussian_renderer(
+        self,
+        targets: Sequence[GaussianTarget] = (),
+        *,
+        state_mode: Literal["live", "snapshot"] = "live",
+    ) -> GaussianRenderer:
+        """Bind render-only visual roots after prepare, or use cameras alone.
+
+        Use GaussianViews for per-call environment routing. Rebind after
+        replacing Gaussian visuals or changing their fixed relationships.
+
+        Args:
+            targets: Ordered logical roots. Leave empty for camera-only capture.
+            state_mode: "live" reads published values on every render. "snapshot"
+                freezes Gaussian instance poses, visibility and gains at creation.
+
+        Returns:
+            A Gaussian renderer bound to the prepared Scene.
+        """
+        from embodichain.lab.gs_world.gaussian import GaussianRenderer
+
+        scene = self.spawn_result
+        if scene is None:
+            raise RuntimeError("Call prepare() before creating a Gaussian renderer")
+        if not callable(getattr(scene, "bind_gaussian_capture", None)):
+            raise RuntimeError(
+                "Install DexSim with Scene.bind_gaussian_capture support"
+            )
+        if state_mode not in ("live", "snapshot"):
+            raise ValueError("state_mode must be live or snapshot")
+        roots = tuple(targets)
+        if len(set(roots)) != len(roots):
+            raise ValueError("Duplicate Gaussian root")
+        self._ensure_render_state()
+        renderer = GaussianRenderer._from_spawn(scene, self._spawn_scene, roots)
+        return renderer.snapshot() if state_mode == "snapshot" else renderer
 
     def get_visual_object(self, uid: str) -> VisualObject | None:
         """Find a registered render-only object.
