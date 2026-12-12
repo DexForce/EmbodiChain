@@ -5,7 +5,8 @@ Choose the workflow by its environment/data contract and checkpoint format.
 
 | Workflow | Training owner | Start here |
 | --- | --- | --- |
-| Native RL with PPO, GRPO or differentiable APG | EmbodiChain RL | {doc}`/overview/rl/index` |
+| Native model-free RL with PPO or GRPO | EmbodiChain RL | {doc}`/overview/rl/model_free` |
+| Policy optimization through a differentiable model | EmbodiChain APG | {doc}`/overview/rl/model_based` |
 | External RL workers consuming EmbodiChain Gym tasks | RLinf | {doc}`rlinf` |
 | Visual imitation learning with official ACT | LeRobot 0.6.1 | {doc}`lerobot` |
 | Model-owned supervised objectives such as dynamics learning | EmbodiChain SL | {doc}`/overview/learning/supervised_learning` |

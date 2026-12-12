@@ -74,10 +74,11 @@ def test_anymal_c_profile_builds_and_runs_torchscript(tmp_path, monkeypatch):
         Path(__file__).resolve().parents[4] / "examples/learning/policy_evaluation"
     )
     monkeypatch.syspath_prepend(str(example_root))
-    from anymal_c.profile import (
+    from anymal_c import register
+
+    from embodichain.extensions.models.policy.anymal_c import (
         AnymalCVelocityAdapter,
     )
-    from anymal_c import register
 
     checkpoint = tmp_path / "mjw_anymal.pt"
     traced = torch.jit.trace(_CommandPolicy().eval(), torch.zeros((1, 48)))

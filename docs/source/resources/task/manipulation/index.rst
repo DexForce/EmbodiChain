@@ -2,9 +2,8 @@ Manipulation Tasks
 ==================
 
 The manipulation domain combines RL environments, Task Program expert
-demonstrations, and environment-only tasks. Tasks directly under
-``manipulation/`` are listed here; object and tableware tasks are grouped on a
-separate child page.
+demonstrations, and environment-only tasks. This page lists the tasks directly
+under ``manipulation/``. The child pages cover tableware and dexterous tasks.
 
 .. list-table::
    :header-rows: 1
@@ -52,3 +51,4 @@ under ``envs/``.
    :maxdepth: 1
 
    tableware
+   dexterous

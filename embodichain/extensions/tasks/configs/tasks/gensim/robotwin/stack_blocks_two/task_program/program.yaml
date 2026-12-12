@@ -1,0 +1,69 @@
+program_id: robotwin_stack_blocks_two
+instruction: 'There are two cubes on the table: a red cube on the left side and a green cube on the right side,
+  a little closer to the robot. First, use the left arm to pick up the red cube and place it on the table in the
+  middle. Then use the right arm to pick up the green cube and place it on top of the red cube that was just placed
+  in the middle. Release each cube after placing it, so that the green cube stands on the red cube at the end.'
+targets: {}
+program:
+- segment: pick_red_cube
+  steps:
+    pick:
+      object: red_cube_1
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: red_cube_1
+      minimum_lift: 0.03
+- segment: place_red_cube_in_middle
+  steps:
+  - place:
+      object: red_cube_1
+      'on': table_surface_1
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: red_cube_1
+  validators:
+  - object_relative_position:
+      object: red_cube_1
+      reference: table_surface_1
+      position_offset: [0.0, -0.13, 0.05]
+      position_tolerance: [0.03, 0.03, 0.02]
+- segment: pick_green_cube
+  steps:
+    pick:
+      object: green_cube_1
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: green_cube_1
+      minimum_lift: 0.03
+- segment: place_green_cube_on_red_cube
+  steps:
+  - place:
+      object: green_cube_1
+      'on': red_cube_1
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: green_cube_1
+  validators:
+  - object_near_relative_target:
+      object: green_cube_1
+      reference: red_cube_1
+      displacement: [0.0, 0.0, 0.05]
+      position_tolerance: 0.015

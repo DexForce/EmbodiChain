@@ -1,0 +1,2278 @@
+{
+  "scene": "dexshop3",
+  "source": "resources/3DGS/XGRID/dexshop3.ply (3DGS PLY, 1,713,180 gaussians)",
+  "note": "32 meaningful interior camera viewports for the dexshop3 3DGS scene, exported from the live Blender 5.3 viewport camera.",
+  "coordinate_system": {
+    "up_axis": "+Z",
+    "handedness": "right-handed",
+    "units": "metres",
+    "frame": "Blender world space of the loaded point-cloud object 'dexshop3' (object transform = identity)"
+  },
+  "camera_model": {
+    "type": "perspective pinhole (Blender camera)",
+    "looks_along": "local -Z",
+    "local_up": "+Y",
+    "lens_mm": 50.0,
+    "sensor_width_mm": 36.0,
+    "quaternion_order": "wxyz (Blender mathutils.Quaternion order)",
+    "euler_order": "XYZ (if needed)",
+    "clip_start_m": 0.01,
+    "clip_end_m": 1000.0
+  },
+  "image_resolution": [
+    1280,
+    754
+  ],
+  "view_count": 32,
+  "cameras": [
+    {
+      "index": 1,
+      "name": "cafe_wide_curtain",
+      "position": [
+        -4.3,
+        -0.8,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        1.3569,
+        4.8569,
+        -0.53
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_01_cafe_wide_curtain.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          2.474874
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -3.606245
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        92.72,
+        49.82
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 2,
+      "name": "cafe_room_north",
+      "position": [
+        -3.8,
+        -2.05,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.696363853,
+        0.696363853,
+        -0.122790003,
+        -0.122790003
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -1.0638,
+        5.4675,
+        -0.53
+      ],
+      "yaw_deg": 20,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_02_cafe_room_north.png",
+      "view_matrix": [
+        [
+          0.93969,
+          -0.342026,
+          0.0,
+          2.86967
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.342026,
+          -0.93969,
+          -0.0,
+          -3.226065
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.342026,
+        0.93969,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        90.65,
+        51.98
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 3,
+      "name": "cafe_south_wall",
+      "position": [
+        -2.0,
+        -4.0,
+        -0.47
+      ],
+      "rotation_quaternion": [
+        0.707106781,
+        0.707106781,
+        -0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -2.0,
+        4.0,
+        -0.47
+      ],
+      "yaw_deg": 0,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_03_cafe_south_wall.png",
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.47
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.025,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        96.22,
+        51.71
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 4,
+      "name": "cafe_room_center",
+      "position": [
+        -2.4,
+        -2.6,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.707106781,
+        0.707106781,
+        -0.0,
+        0.0
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -2.4,
+        5.4,
+        -0.53
+      ],
+      "yaw_deg": 0,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_04_cafe_room_center.png",
+      "view_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          2.4
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.0,
+          -1.0,
+          -0.0,
+          -2.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.0,
+        1.0,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.595,
+      "render_mean_std": [
+        89.91,
+        52.54
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 5,
+      "name": "cafe_counter_seat",
+      "position": [
+        -3.2,
+        -2.5,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        2.4569,
+        3.1569,
+        -0.53
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_05_cafe_counter_seat.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          0.494975
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -4.030509
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        107.41,
+        53.11
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 6,
+      "name": "cafe_plant_corner",
+      "position": [
+        -0.8,
+        0.6,
+        -0.38
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        0.653281482,
+        0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -6.4569,
+        -5.0569,
+        -0.38
+      ],
+      "yaw_deg": 225,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_06_cafe_plant_corner.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          0.707107,
+          0.0,
+          -0.989949
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.38
+        ],
+        [
+          0.707107,
+          0.707107,
+          -0.0,
+          0.141421
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.925,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        105.42,
+        43.76
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 7,
+      "name": "cafe_tv_side",
+      "position": [
+        -3.2,
+        -2.5,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        0.27059805,
+        0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -8.8569,
+        3.1569,
+        -0.53
+      ],
+      "yaw_deg": 315,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_07_cafe_tv_side.png",
+      "view_matrix": [
+        [
+          0.707107,
+          0.707107,
+          -0.0,
+          4.030509
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          0.707107,
+          -0.707107,
+          -0.0,
+          0.494975
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        89.56,
+        46.91
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 8,
+      "name": "cafe_oversight",
+      "position": [
+        -4.4,
+        -4.3,
+        -0.43
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        1.2569,
+        1.3569,
+        -0.43
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_08_cafe_oversight.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          0.070711
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.43
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -6.151829
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.98,
+      "height_above_floor_m": 1.55,
+      "render_mean_std": [
+        104.41,
+        54.52
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 9,
+      "name": "cafe_overview_west",
+      "position": [
+        -5.0,
+        -1.6,
+        -0.38
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        3.0,
+        -1.6,
+        -0.38
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_09_cafe_overview_west.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -1.6
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.38
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -5.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.925,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        128.03,
+        41.67
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 10,
+      "name": "cafe_counter_west",
+      "position": [
+        -3.2,
+        -2.95,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.8,
+        -2.95,
+        -0.53
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_10_cafe_counter_west.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -2.95
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -3.2
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.595,
+      "render_mean_std": [
+        141.84,
+        38.84
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 11,
+      "name": "cashier_wide_A",
+      "position": [
+        -4.3,
+        -0.8,
+        -0.41
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        3.7,
+        -0.8,
+        -0.41
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_11_cashier_wide_A.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -0.8
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.41
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -4.3
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.665,
+      "render_mean_std": [
+        128.1,
+        43.88
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 12,
+      "name": "cashier_shelf_robot",
+      "position": [
+        -3.8,
+        -2.05,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.405577959,
+        0.405577959,
+        -0.579229246,
+        -0.579229246
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        3.7175,
+        -4.7862,
+        -0.53
+      ],
+      "yaw_deg": 110,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_12_cashier_shelf_robot.png",
+      "view_matrix": [
+        [
+          -0.342026,
+          -0.93969,
+          0.0,
+          -3.226065
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.93969,
+          0.342026,
+          -0.0,
+          -2.86967
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.93969,
+        -0.342026,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        138.69,
+        39.22
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 13,
+      "name": "cashier_front",
+      "position": [
+        -2.4,
+        -2.6,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        5.6,
+        -2.6,
+        -0.53
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_13_cashier_front.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -2.6
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -2.4
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.595,
+      "render_mean_std": [
+        149.02,
+        35.08
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 14,
+      "name": "cashier_staff_side",
+      "position": [
+        -1.55,
+        -1.45,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        0.27059805,
+        0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -7.2069,
+        4.2069,
+        -0.53
+      ],
+      "yaw_deg": 315,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_14_cashier_staff_side.png",
+      "view_matrix": [
+        [
+          0.707107,
+          0.707107,
+          -0.0,
+          2.12132
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          0.707107,
+          -0.707107,
+          -0.0,
+          0.070711
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        76.58,
+        49.48
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 15,
+      "name": "cashier_sign_view",
+      "position": [
+        -0.8,
+        0.6,
+        -0.38
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        -0.653281482,
+        -0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.8569,
+        -5.0569,
+        -0.38
+      ],
+      "yaw_deg": 135,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_15_cashier_sign_view.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.707107,
+          0.0,
+          -0.141421
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.38
+        ],
+        [
+          -0.707107,
+          0.707107,
+          -0.0,
+          -0.989949
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.925,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        150.25,
+        41.57
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 16,
+      "name": "cashier_across_hall",
+      "position": [
+        -3.65,
+        0.35,
+        -0.43
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        -0.653281482,
+        -0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        2.0069,
+        -5.3069,
+        -0.43
+      ],
+      "yaw_deg": 135,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_16_cashier_across_hall.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.707107,
+          0.0,
+          -2.333452
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.43
+        ],
+        [
+          -0.707107,
+          0.707107,
+          -0.0,
+          -2.828427
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.975,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        134.39,
+        38.93
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 17,
+      "name": "cashier_from_north",
+      "position": [
+        -2.6,
+        3.2,
+        -0.33
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        -0.653281482,
+        -0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        3.0569,
+        -2.4569,
+        -0.33
+      ],
+      "yaw_deg": 135,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_17_cashier_from_north.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.707107,
+          0.0,
+          0.424264
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.33
+        ],
+        [
+          -0.707107,
+          0.707107,
+          -0.0,
+          -4.101219
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.875,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        120.04,
+        47.53
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 18,
+      "name": "retail_shelf_wall",
+      "position": [
+        1.0,
+        -1.45,
+        -0.57
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.0,
+        -1.45,
+        -0.57
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_18_retail_shelf_wall.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -1.45
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.57
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        140.23,
+        41.15
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 19,
+      "name": "retail_hanging_goods",
+      "position": [
+        2.6,
+        -1.4,
+        -0.62
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        10.6,
+        -1.4,
+        -0.62
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_19_retail_hanging_goods.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -1.4
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.62
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          2.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.175,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        135.16,
+        44.43
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 20,
+      "name": "retail_shelf_fridge",
+      "position": [
+        1.5,
+        -2.0,
+        -0.57
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.5,
+        -2.0,
+        -0.57
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_20_retail_shelf_fridge.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -2.0
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.57
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          1.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        138.43,
+        43.24
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 21,
+      "name": "retail_shelf_detail",
+      "position": [
+        1.45,
+        -2.5,
+        -0.57
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.1069,
+        3.1569,
+        -0.57
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_21_retail_shelf_detail.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          -2.793072
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.57
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -0.742462
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        134.89,
+        45.21
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 22,
+      "name": "retail_shelf_fridge2",
+      "position": [
+        1.45,
+        -2.5,
+        -0.57
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.45,
+        -2.5,
+        -0.57
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_22_retail_shelf_fridge2.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -2.5
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.57
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          1.45
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        139.04,
+        43.03
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 23,
+      "name": "retail_aisle_robot",
+      "position": [
+        -1.55,
+        -1.45,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        -0.653281482,
+        -0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.1069,
+        -7.1069,
+        -0.53
+      ],
+      "yaw_deg": 135,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_23_retail_aisle_robot.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.707107,
+          0.0,
+          -2.12132
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.707107,
+          0.707107,
+          -0.0,
+          -0.070711
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.075,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        144.39,
+        40.15
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 24,
+      "name": "retail_aisle_corridor",
+      "position": [
+        -1.0,
+        -2.5,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.0,
+        -2.5,
+        -0.53
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_24_retail_aisle_corridor.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -2.5
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.595,
+      "render_mean_std": [
+        149.2,
+        33.67
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 25,
+      "name": "retail_corridor_glasswall",
+      "position": [
+        -1.0,
+        -2.5,
+        -0.53
+      ],
+      "rotation_quaternion": [
+        0.27059805,
+        0.27059805,
+        -0.653281482,
+        -0.653281482
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.6569,
+        -8.1569,
+        -0.53
+      ],
+      "yaw_deg": 135.0,
+      "pitch_deg": 0.0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_25_retail_corridor_glasswall.png",
+      "view_matrix": [
+        [
+          -0.707107,
+          -0.707107,
+          0.0,
+          -2.474874
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.53
+        ],
+        [
+          -0.707107,
+          0.707107,
+          -0.0,
+          1.06066
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        -0.707107,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.595,
+      "render_mean_std": [
+        142.13,
+        37.27
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 26,
+      "name": "retail_colorful_wall",
+      "position": [
+        2.2,
+        -2.4,
+        -0.68
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        7.8569,
+        3.2569,
+        -0.68
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_26_retail_colorful_wall.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          -3.252691
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.68
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -0.141421
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.225,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        127.89,
+        43.54
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 27,
+      "name": "retail_to_hall",
+      "position": [
+        2.2,
+        -2.4,
+        -0.68
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -5.8,
+        -2.4,
+        -0.68
+      ],
+      "yaw_deg": 270,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_27_retail_to_hall.png",
+      "view_matrix": [
+        [
+          0.0,
+          1.0,
+          -0.0,
+          2.4
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.68
+        ],
+        [
+          1.0,
+          -0.0,
+          -0.0,
+          -2.2
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.225,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        118.27,
+        52.81
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 28,
+      "name": "retail_shelf_side",
+      "position": [
+        1.6,
+        -1.0,
+        -0.57
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        9.6,
+        -1.0,
+        -0.57
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_28_retail_shelf_side.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -1.0
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.57
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          1.6
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.125,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        139.81,
+        40.16
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 29,
+      "name": "retail_checker_ceiling",
+      "position": [
+        -1.32,
+        -0.68,
+        -0.62
+      ],
+      "rotation_quaternion": [
+        0.281956963,
+        0.281956963,
+        -0.648459922,
+        -0.648459922
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        4.5308,
+        -6.136,
+        -0.62
+      ],
+      "yaw_deg": 133,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_29_retail_checker_ceiling.png",
+      "view_matrix": [
+        [
+          -0.682001,
+          -0.731351,
+          0.0,
+          -1.39756
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.62
+        ],
+        [
+          -0.731351,
+          0.682001,
+          -0.0,
+          -0.501623
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.731351,
+        -0.682001,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.175,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        149.6,
+        39.67
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 30,
+      "name": "cashier_from_far_north",
+      "position": [
+        -2.6,
+        3.2,
+        -0.33
+      ],
+      "rotation_quaternion": [
+        0.0,
+        0.0,
+        0.707106781,
+        0.707106781
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        -2.6,
+        -4.8,
+        -0.33
+      ],
+      "yaw_deg": 180,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_30_cashier_from_far_north.png",
+      "view_matrix": [
+        [
+          -1.0,
+          0.0,
+          0.0,
+          -2.6
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.33
+        ],
+        [
+          -0.0,
+          1.0,
+          -0.0,
+          -3.2
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.0,
+        -1.0,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -1.875,
+      "height_above_floor_m": 1.545,
+      "render_mean_std": [
+        120.83,
+        43.67
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 31,
+      "name": "corridor_shelf_desk",
+      "position": [
+        -2.0,
+        -4.0,
+        -0.47
+      ],
+      "rotation_quaternion": [
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        6.0,
+        -4.0,
+        -0.47
+      ],
+      "yaw_deg": 90,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_31_corridor_shelf_desk.png",
+      "view_matrix": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -4.0
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.47
+        ],
+        [
+          -1.0,
+          -0.0,
+          -0.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.025,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        148.67,
+        31.32
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    },
+    {
+      "index": 32,
+      "name": "retail_shelf_warm",
+      "position": [
+        0.5,
+        -3.0,
+        -0.62
+      ],
+      "rotation_quaternion": [
+        0.653281482,
+        0.653281482,
+        -0.27059805,
+        -0.27059805
+      ],
+      "quaternion_order": "wxyz",
+      "look_at": [
+        6.1569,
+        2.6569,
+        -0.62
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 0,
+      "lens_mm": 50.0,
+      "sensor_width_mm": 36.0,
+      "image_resolution": [
+        1280,
+        754
+      ],
+      "image": "views/view_32_retail_shelf_warm.png",
+      "view_matrix": [
+        [
+          0.707107,
+          -0.707107,
+          0.0,
+          -2.474874
+        ],
+        [
+          -0.0,
+          0.0,
+          1.0,
+          0.62
+        ],
+        [
+          -0.707107,
+          -0.707107,
+          -0.0,
+          -1.767767
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "check_forward": [
+        0.707107,
+        0.707107,
+        -0.0
+      ],
+      "check_quat_matrix_max_err": 0.0,
+      "floor_z_m": -2.175,
+      "height_above_floor_m": 1.555,
+      "render_mean_std": [
+        136.57,
+        45.01
+      ],
+      "clip_start": 0.01,
+      "clip_end": 1000.0
+    }
+  ],
+  "created_with": "Blender 5.3.0 Alpha (MCP scene3d viewport camera); exported camera poses = viewport camera eye + orientation",
+  "height_above_floor": "eye height above the locally reconstructed floor plane (3DGS floor has ~0.3 m gentle drift across the scene)",
+  "validation": {
+    "method": "every pose was rendered from the live Blender viewport at 1280x754 and visually inspected; all 32 frames contain restaurant/shop geometry, none is black, none is inside a wall or outside the captured scene",
+    "round_trip": "camera #15 was rebuilt purely from its JSON position+quaternion (q rotated local -Z gives the look direction); the resulting Blender capture is bit-identical (sha256 5b4b2d8f...) to the exported view_15 PNG",
+    "rendered_views": "views/view_01...view_32",
+    "contact_sheet": "contact_sheet_32.png",
+    "top_down_map": "camera_positions_map.png"
+  }
+}

@@ -1,0 +1,13 @@
+id: GenSimRoboTwinHandoverBlock-DualARX5-v1
+environment:
+  component: envs/default.yaml
+task_program:
+  program: task_program/program.yaml
+  integration: task_program/integration.yaml
+  execution_policy: ../../../../components/execution_policies/dual_arx5_robotwin_motion_gen.yaml
+embodiment:
+  component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+  overrides:
+    init_qpos: [0.2844, -0.0241, 2.6317, 2.6497, 1.6361, 2.3747, 2.2203, 1.3682, 2.1312, -2.0877, -1.1683, 1.0256,
+      0.044, 0.044, 0.044, 0.044]
+seed: 0

@@ -60,6 +60,7 @@ from embodichain.lab.sim.common import BatchEntity
 from embodichain.lab.sim.cfg.source import _asset_file_path
 from embodichain.lab.sim.objects.backends import SceneArticulationView
 from embodichain.lab.sim.objects.backends.articulation_drive import (
+    _validate_newton_drive_selection,
     apply_joint_drive,
     read_drive_properties,
 )
@@ -455,6 +456,14 @@ class ArticulationData:
             ``(x, y, z, qx, qy, qz, qw)`` order.
         """
         return self.articulation_view.fetch_link_pose(self._body_link_pose)
+
+    @property
+    def body_link_lin_vel(self) -> torch.Tensor:
+        """Read world linear velocities with shape (num_instances, num_links, 3)."""
+        fetch = getattr(self.articulation_view, "fetch_link_linear_velocity", None)
+        if fetch is None:
+            return self.body_link_vel[..., :3]
+        return fetch(self._body_link_lin_vel)
 
     @property
     def body_link_vel(self) -> torch.Tensor:
@@ -933,6 +942,31 @@ class Articulation(BatchEntity):
 
     def _initialize_spawn_bound_extension(self) -> None:
         """Initialize subclass state after the Scene batch becomes available."""
+
+    def bind_existing(
+        self,
+        result: Scene,
+        entities: Sequence[SpawnedArticulation],
+    ) -> None:
+        """Bind this facade to articulations another owner already finalized.
+
+        Use it for a World that no ``SimulationManager`` owns, such as a DexSim
+        Runtime session. Unlike :meth:`bind_spawn`, none of the configuration's
+        spawn-time settings (drives, root properties, initial joint state,
+        mimic compliance, materials) are applied: the articulations keep the
+        state their owner gave them. ``cfg`` supplies control parts and
+        solvers; when it names no asset file (configurations assembled at spawn
+        time), the URDF the owner loaded is used for kinematics.
+
+        Args:
+            result: Finalized Scene that owns ``entities``.
+            entities: Articulation handles, one per instance.
+        """
+        if _asset_file_path(self.cfg) is None:
+            self.cfg.fpath = entities[0].desc.urdf_path
+        self._initialize_spawn_declaration(len(entities))
+        self.attach_spawn_handles(entities)
+        self._initialize_spawn_bound(result)
 
     def bind_spawn(
         self,
@@ -1891,6 +1925,9 @@ class Articulation(BatchEntity):
     ) -> None:
         """Set joint velocity limits for selected environments and joints.
 
+        Live velocity limits require support from the active solver. Current
+        DexSim MuJoCo solvers reject these edits.
+
         Args:
             qvel_limits: Joint velocity limits with shape (num_envs, num_joints).
                 When a single environment is selected, a (num_joints,) tensor is also accepted.
@@ -2055,6 +2092,13 @@ class Articulation(BatchEntity):
             clear_dynamics=clear_dynamics,
             **fields,
         )
+        interpolated_targets = getattr(self, "_interpolated_targets", None)
+        if interpolated_targets is not None and "target_qpos" in fields:
+            interpolated_targets.set(
+                local_env_ids,
+                [self.joint_names[index] for index in local_joint_ids],
+                fields["target_qpos"],
+            )
         for name, velocity in (("target_qpos", False), ("target_qvel", True)):
             if name in fields:
                 self._stabilize_newton_mimic_target_write(
@@ -2604,6 +2648,11 @@ class Articulation(BatchEntity):
             target_mode: Portable target mode: ``none``, ``position``,
                 ``velocity``, ``position_velocity``, ``effort``, or integer
                 value 0 through 4.
+
+        Raises:
+            NotImplementedError: The active solver rejects a live drive edit.
+                For MuJoCo actuator layout changes, set the target mode in
+                :class:`JointDrivePropertiesCfg` before building the scene.
         """
         local_env_ids = self._all_indices if env_ids is None else env_ids
         local_joint_ids = np.arange(self.dof) if joint_ids is None else joint_ids
@@ -2631,10 +2680,21 @@ class Articulation(BatchEntity):
                 "target_mode='none' or 'effort'."
             )
 
+        is_newton = self.is_spawn_bound and self.body_data.is_newton_backend
+        if is_newton and len(local_env_ids) > 1:
+            _validate_newton_drive_selection(
+                (self._entities[env_idx] for env_idx in local_env_ids),
+                local_joint_ids,
+                target_mode_value,
+                effort_limit=max_effort,
+                velocity_limit=max_velocity,
+                friction=friction,
+                armature=armature,
+            )
         for i, env_idx in enumerate(local_env_ids):
             apply_joint_drive(
                 self._entities[env_idx],
-                is_newton=self.is_spawn_bound and self.body_data.is_newton_backend,
+                is_newton=is_newton,
                 joint_ids=local_joint_ids,
                 row_index=i,
                 resolved_drive_type=resolved_drive_type,

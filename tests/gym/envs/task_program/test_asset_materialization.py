@@ -187,10 +187,10 @@ def deployment(tmp_path: Path):
     return template / "task.yaml", requirements, resolved
 
 
-@pytest.mark.parametrize("with_policy_overrides", (False, True))
+@pytest.mark.parametrize("with_overrides", (False, True))
 @pytest.mark.parametrize("uid_mode", ("omitted", "same", "different"))
 def test_materialized_deployment_uses_production_loader_and_fresh_geometry(
-    deployment, tmp_path, with_policy_overrides, uid_mode
+    deployment, tmp_path, with_overrides, uid_mode
 ):
     source, requirements, resolved = deployment
     uid = "native_cube" if uid_mode == "different" else "cube"
@@ -206,8 +206,20 @@ def test_materialized_deployment_uses_production_loader_and_fresh_geometry(
     env = yaml.safe_load(env_path.read_text())
     env["simulation"]["rigid_object"][0]["uid"] = uid
     _write(env_path, env)
-    if with_policy_overrides:
+    if with_overrides:
+        program_path = source.parent / "program.yaml"
+        program = yaml.safe_load(program_path.read_text())
+        program["program"]["items"][0]["validators"] = [
+            {"kind": "object_lifted", "object": "cube", "minimum_lift": 0.03}
+        ]
+        _write(program_path, program)
         task = yaml.safe_load(source.read_text())
+        task["task_program"]["program"] = {
+            "component": "program.yaml",
+            "overrides": {
+                "validators": {"pick": {"object_lifted": {"minimum_lift": 0.04}}}
+            },
+        }
         task["task_program"]["integration"] = {
             "component": "integration.yaml",
             "overrides": {
@@ -236,11 +248,14 @@ def test_materialized_deployment_uses_production_loader_and_fresh_geometry(
     assert source.read_bytes() == original
     policy = yaml.safe_load((result.deployment_path.parent / "policy.yaml").read_text())
     assert config["task_program"]["execution_policy"] == "policy.yaml"
-    assert policy["motion"]["sample_count"] == (73 if with_policy_overrides else 40)
+    assert policy["motion"]["sample_count"] == (73 if with_overrides else 40)
     assert policy["motion"]["strategy"] == "ik_interp"
-    if with_policy_overrides:
+    if with_overrides:
         assert policy["motion"]["velocity_limit"] == 0.15
         assert policy["recovery"]["skill_timeout"] == 111.0
+        program_path = result.deployment_path.parent / config["task_program"]["program"]
+        program = yaml.safe_load(program_path.read_text())
+        assert program["program"]["items"][0]["validators"][0]["minimum_lift"] == 0.04
     assert config["physics"] == "default"
     assert config["rigid_object"][0]["uid"] == uid
     assert config["id"] != yaml.safe_load(source.read_text())["id"]
@@ -250,7 +265,7 @@ def test_materialized_deployment_uses_production_loader_and_fresh_geometry(
         (result.deployment_path.parent / "integration.yaml").read_text()
     )
     assert integration["scene_binding"]["rigid_objects"][0]["entity_id"] == "cube"
-    if with_policy_overrides:
+    if with_overrides:
         assert integration["profile"]["skill_options"]["pick"]["lift_height"] == 0.08
     target = integration["scene_binding"]["rigid_objects"][1]["affordances"][0]
     assert target["object_target_pose"][11] == pytest.approx(0.10)
@@ -648,6 +663,30 @@ def _local_backdrop(source, folder):
     )
     _write(env_path, env)
     return mesh
+
+
+def test_materialized_tcp_symmetry_reaches_generator_and_changes_identity(
+    deployment, tmp_path
+):
+    from embodichain.lab.gym.utils.registration import get_env_spec
+
+    source, requirements, resolved = deployment
+    task = yaml.safe_load(source.read_text())
+    identities = []
+    for mode in ("none", "z_roll_180"):
+        task["task_program"]["tcp_symmetry"] = mode
+        _write(source, task)
+        result = materialize_asset_deployment(
+            source, requirements, resolved, output_dir=tmp_path / mode
+        )
+        config = yaml.safe_load(result.deployment_path.read_text())
+        config_to_cfg(config, source_path=result.deployment_path)
+        factory = get_env_spec(
+            config["id"]
+        ).task_program_adapter_factory.delegate._grasp_pose_generator_factories["eef"]
+        assert factory().validated_labels.tcp_symmetry == mode
+        identities.append(config["id"])
+    assert identities[0] != identities[1]
 
 
 def test_local_resource_content_changes_the_deployment_identity(deployment, tmp_path):

@@ -1,0 +1,64 @@
+integration_id: robotwin_place_can_basket_v1
+program_id: robotwin_place_can_basket
+requires:
+  scene_contract: robotwin_place_can_basket
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_can_basket
+  registry_id: robotwin_place_can_basket
+  rigid_objects:
+  - entity_id: work_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: basket
+    simulation_uid: obj_110_basket
+    dynamics: dynamic
+    semantic_type: basket
+    affordances:
+    - entity_id: inside__basket__soda_can
+      kind: container
+      native_name: near_half
+      is_default: true
+      object_target_pose: [-0.028109513, -0.001939968, -0.999602967, -0.064838, 8.0017e-05, 0.999998109, -0.001942985,
+        0.085005907, 0.999604847, -0.000134601, -0.028109304, -0.008003457, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: soda_can
+    simulation_uid: obj_071_can
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: can_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.06
+      lift_height: 0.1
+      prefer_least_joint_motion: true
+      fixed_object_to_eef:
+        position: [0.0, 0.075, 0.0]
+        rotation_matrix: [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]]
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+      approach_lift_height: 0.13
+      lift_height: 0.1
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

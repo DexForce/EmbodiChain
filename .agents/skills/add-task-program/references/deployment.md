@@ -50,11 +50,10 @@ reference remains supported. Do not add policy inheritance or arbitrary merges.
 - An environment component is Task Program independent and may also serve a
   handwritten or RL deployment.
 - A physical scene component contains no Task Program metadata.
-- Embodiment robot installation `overrides` are limited to `uid`, `init_pos`,
-  `init_rot`, `init_qpos`, and bounded calibration of existing drive gains and
-  hand `open`/`grasp` commands. A separate UID-keyed `camera_overrides` may change
-  only declared ordinary cameras' intrinsics/extrinsics; sensor membership,
-  type, parent, resolution and outputs remain component-owned. See the
+- Use the closed `embodiment.overrides` mapping for deployment-specific robot
+  installation, tool attachments, and calibration. A separate UID-keyed
+  `camera_overrides` changes intrinsics and extrinsics on declared ordinary
+  cameras. See the
   [calibration contract](../../../../agent_context/topics/env-framework/configuration.md#reusable-gym-deployment-components).
 
 ## Multiple embodiments

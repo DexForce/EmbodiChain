@@ -30,12 +30,6 @@ under the area it improves.
 | --- | --- |
 | 🔬 | Advance high-accuracy simulation, differentiable dynamics, and neural physical models for end-to-end AI integration. |
 
-### Sensors
-
-| Status | Planned capability |
-| --- | --- |
-| 🚧 | Support third-party sensor packages with public lifecycle and sampling contracts, and add reference sensors such as encoders and IMUs. ([#835](https://github.com/DexForce/EmbodiChain/issues/835), [#1174](https://github.com/DexForce/EmbodiChain/issues/1174)) |
-
 ## Data Pipeline
 
 | Status | Planned capability |

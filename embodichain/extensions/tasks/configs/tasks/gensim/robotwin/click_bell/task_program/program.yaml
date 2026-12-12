@@ -1,0 +1,18 @@
+program_id: robotwin_click_bell
+instruction: There is a silver service bell with a black base on the right side of the table, close to the robot.
+  The bell is a single rigid object; its button is the top center of the bell. Use the right arm only. Move the
+  gripper above the top center of the bell, press down on it, then lift the gripper away. Do not grasp, push or
+  move the bell.
+targets: {}
+program:
+  segment: press_bell
+  steps:
+    registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: press_bell_top
+      resources:
+        primary: right
+  validators:
+  - condition:
+      ref: fingertip_pressed_part

@@ -60,16 +60,18 @@ def set_projective_uv(self: RenderBody, proj_direct: np.ndarray | None = None) -
     if not is_success:
         return
 
-    # set uv mapping for each mesh
+    set_uv_mapping = self.set_uv_mapping
+    legacy_layout = "Set the UV mapping for render body." in (
+        set_uv_mapping.__doc__ or ""
+    )
     start_idx = 0
     for i in range(n_mesh):
         mesh_vert_uvs = vert_uvs[start_idx : start_idx + n_vert_list[i], :]
-        # The native binding converts the argument to column-major Eigen storage,
-        # then reads that storage as interleaved (u, v) pairs. Repack each mesh
-        # separately so the native buffer contains the generated coordinates.
-        native_uvs = np.asarray(mesh_vert_uvs, dtype=np.float32).ravel(order="C")
-        native_uvs = native_uvs.reshape(mesh_vert_uvs.shape, order="F")
-        self.set_uv_mapping(uvs=native_uvs, mesh_id=i)
+        native_uvs = np.ascontiguousarray(mesh_vert_uvs, dtype=np.float32)
+        if legacy_layout:
+            # Older bindings interpreted column-major matrix storage as UV pairs.
+            native_uvs = native_uvs.ravel().reshape(mesh_vert_uvs.shape, order="F")
+        set_uv_mapping(uvs=native_uvs, mesh_id=i)
         start_idx += n_vert_list[i]
 
 

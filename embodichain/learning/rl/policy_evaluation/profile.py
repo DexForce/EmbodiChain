@@ -29,6 +29,7 @@ __all__ = [
     "MotionProfile",
     "MotionProfileRequest",
     "build_motion_profile",
+    "motion_profile_names",
     "register_motion_profile",
 ]
 
@@ -98,6 +99,11 @@ def register_motion_profile(name: str, provider: MotionProfileProvider) -> None:
     if name in _PROVIDERS:
         raise ValueError(f"Motion profile is already registered: {name}")
     _PROVIDERS[name] = provider
+
+
+def motion_profile_names() -> tuple[str, ...]:
+    """Return the registered Motion Profile names, sorted."""
+    return tuple(sorted(_PROVIDERS))
 
 
 def build_motion_profile(

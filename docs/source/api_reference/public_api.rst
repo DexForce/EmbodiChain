@@ -234,11 +234,26 @@ EmbodiChain data cache.
 
    CoordinatedPlacementAndPickment
    DeformableDemoData
+   DexUniMpmDemoAssets
+   DexUniAttachmentFixtures
+   DexUniMpmTaskTools
    MultiW1Data
    RubiksCube
    ScoopIceNewEnv
    TabletopFourBases
    Real2SimCarton
+
+``DexUniMpmDemoAssets`` downloads OpenUSD scenes and material points for the
+bread-cutting, sand-collapse and chute-fill demos. Resolve
+``DexUniMpmDemoAssets/manifest.json`` with
+:func:`embodichain.data.get_data_path` to locate each scene and its runtime inputs
+in the standard asset cache.
+
+.. autoclass:: DexUniMpmTaskTools
+
+.. autoclass:: DexUniAttachmentFixtures
+
+.. autoclass:: DexUniMpmDemoAssets
 
 ``Real2SimCarton`` downloads a checksum-pinned original DROID episode, manual
 annotations, two motion-prototype sources and estimated physical proxies. Its
@@ -559,6 +574,24 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicPolicy
    PartyMimicState
    sparse5_window
+
+embodichain.extensions.models.policy.anymal_c
+---------------------------------------------
+
+ANYmal-C velocity Policy Adapter for the public TorchScript locomotion policy.
+The example Motion Profile in ``examples/learning/policy_evaluation/anymal_c``
+builds its Policy Spec and names this adapter.
+
+.. currentmodule:: embodichain.extensions.models.policy.anymal_c
+
+.. autosummary::
+
+   AnymalCVelocityAdapter
+   DEFAULT_POSITION
+   JOINT_NAMES
+
+.. autodata:: DEFAULT_POSITION
+.. autodata:: JOINT_NAMES
 
 .. _simready_asset_api:
 
@@ -3455,6 +3488,19 @@ Sample and validate grasp candidates, checkpoint trials and save their evidence.
 .. autosummary::
 
    label_grasps
+
+embodichain.lab.sim.affordance.grasp.visualization
+--------------------------------------------------
+
+Replay a deployment's cached grasps in one multi-camera validation batch per hand and target.
+
+.. automodule:: embodichain.lab.sim.affordance.grasp.visualization
+   :members: visualize_grasp_labels
+
+.. autosummary::
+   :nosignatures:
+
+   visualize_grasp_labels
 
 embodichain.lab.sim.affordance.interactions
 -------------------------------------------
@@ -6914,6 +6960,7 @@ embodichain.extensions.robots
 .. autosummary::
    :nosignatures:
 
+   AgilexNeroCfg
    FrankaPandaHandCfg
    DHPGI14080Cfg
    CobotMagicV100GripperCfg
@@ -6921,6 +6968,10 @@ embodichain.extensions.robots
    TianjiMarvinGripperCfg
    RobotiqArg2F85Cfg
    RobotiqArg2F140Cfg
+
+.. autoclass:: AgilexNeroCfg
+   :members: from_dict, build_pk_serial_chain
+   :show-inheritance:
 
 .. autoclass:: FrankaPandaHandCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
@@ -6963,6 +7014,39 @@ embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
 .. autoclass:: CobotMagicV100GripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
+
+embodichain.extensions.robots.agilex.nero.assets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.assets
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNero
+
+.. autoclass:: AgilexNero
+   :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero.cfg
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.cfg
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.pika.cfg
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -7084,6 +7168,18 @@ embodichain.lab.sim.cfg parallel-jaw facade
 .. autoclass:: ParallelJawGripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :no-index:
+
+GenSim task assets
+------------------
+
+The RoboTwin tabletop tasks resolve their generated meshes, room and lighting
+from one downloadable bundle.
+
+.. autosummary::
+
+   embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
+.. autoclass:: embodichain.data.assets.task_assets.GenSimRoboTwinAssets
 
 Fluid task interfaces
 ---------------------
@@ -7375,6 +7471,8 @@ Terrain scan
    RayDepthCamera
    RayDepthCameraCfg
 
+
+.. _official-sensor-presets:
 
 Official sensor presets
 -----------------------

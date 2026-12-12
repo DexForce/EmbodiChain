@@ -1,0 +1,22 @@
+mdl 1.6;
+
+import ::df::*;
+import ::math::*;
+import ::scene::*;
+
+// Adapted from try3rdParty3DGS/GardenSHDiffuse.mdl. SH0 is approximate albedo.
+// This is constant albedo-scaled fill, not a traced indirect-lighting path.
+export material GardenSHDiffuse(float ambient = 0.0f) = let {
+    float3 dc = scene::data_lookup_float3(
+        "radiance:sphericalHarmonicsCoefficients_0", float3(0));
+    color albedo = color(math::clamp(
+        dc * 0.2820947918f + float3(0.5f), 0.0f, 1.0f));
+    // A diffuse EDF emits radiance M / PI for radiant exitance M.
+    material_emission fill = material_emission(
+        emission: df::diffuse_edf(),
+        intensity: albedo * (ambient * math::PI),
+        mode: intensity_radiant_exitance);
+} in material(
+    surface: material_surface(
+        scattering: df::diffuse_reflection_bsdf(tint: albedo), emission: fill)
+);

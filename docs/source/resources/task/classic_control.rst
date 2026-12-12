@@ -36,3 +36,16 @@ Gym configuration file.
 
    embodichain run-task \
        --gym_config embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/env.yaml
+
+Humanoid Run
+------------
+
+``HumanoidRun-v1`` has 17 actions and 63 features for each of the actor and
+critic. The task clips efforts to ``[-0.4, 0.4]`` before applying per-joint
+motor gears. The benchmark's progress potential divides distance by the
+physics timestep. Episodes run for up to 900 control steps at 60 Hz.
+The asset includes tiny positive inertias on auxiliary links.
+
+Use ``humanoid/agents/ppo.yaml`` for the default implementation and
+``humanoid/agents/ppo.newton.yaml`` for Newton. See :doc:`/tutorial/rl`
+for launching and restoring an agent recipe.

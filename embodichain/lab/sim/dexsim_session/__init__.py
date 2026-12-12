@@ -14,7 +14,11 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Read robot state in a borrowed DexSim Runtime session."""
+"""Read robot state in, and attach controllers to, a borrowed DexSim session.
+
+``run`` (robot state) stays the package entry point. Controllers attach through
+the submodules, e.g. ``Session.invoke("embodichain.lab.sim.dexsim_session.policies", ...)``.
+"""
 
 from __future__ import annotations
 
