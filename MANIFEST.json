@@ -1,0 +1,76 @@
+{
+  "source_tree": "outputs/newton_neural",
+  "archives": [
+    {
+      "archive": "archives/anymal-initial.tar.zst",
+      "size_bytes": 190144908,
+      "sha256": "abea122193603e53573259419a33f59e61c74e16fa08af6990a3eb3df4c7e47f",
+      "entries": 357,
+      "unpacked_file_bytes": 1154546822
+    },
+    {
+      "archive": "archives/anymal-ppo-trajectories.tar.zst",
+      "size_bytes": 307486556,
+      "sha256": "c6c1fa2efd8fe98fc0abf5ad521ecc5a5fa117e420461ca85461cd0252726f4b",
+      "entries": 459,
+      "unpacked_file_bytes": 4032759030
+    },
+    {
+      "archive": "archives/anymal-ppo-transfer-runs.tar.zst",
+      "size_bytes": 725517337,
+      "sha256": "0185cc8ffc19164aa9557ed62eb9e8ecd49003ed64f8d769287ebb80e5e12520",
+      "entries": 106,
+      "unpacked_file_bytes": 784842261
+    },
+    {
+      "archive": "archives/anymal-teacher-resampling.tar.zst",
+      "size_bytes": 602429302,
+      "sha256": "1201ef3120c7bdd757d99810cfaa025354d20b54191789bd0e4e53a8b4fb7235",
+      "entries": 598,
+      "unpacked_file_bytes": 5495521209
+    },
+    {
+      "archive": "archives/anymal-yaw-runs.tar.zst",
+      "size_bytes": 688277335,
+      "sha256": "34a91713c7e80a2327085394ba243fdf31ec4d77b26183bcb8883a1bc2a207b5",
+      "entries": 289,
+      "unpacked_file_bytes": 766106693
+    },
+    {
+      "archive": "archives/anymal-yaw-trajectories.tar.zst",
+      "size_bytes": 579533632,
+      "sha256": "cd1115ce79af6883cafa86698c43e1fd9a73042969e41adb7d1a3ee2f19b8462",
+      "entries": 450,
+      "unpacked_file_bytes": 7417170098
+    },
+    {
+      "archive": "archives/reference-tasks.tar.zst",
+      "size_bytes": 160733317,
+      "sha256": "1eedc5ba8f6fe98da388972442bd0780b368919fd21cd5838d793616279a4ee6",
+      "entries": 68,
+      "unpacked_file_bytes": 410993533
+    }
+  ],
+  "legacy_references": [
+    {
+      "path": "outputs/newton_neural/legacy/ant/weights.pt",
+      "sha256": "af9d78e3c084b5556eec7ac4fbda118894bdae7038bc8bbb63a68641246eecf5",
+      "source": "https://huggingface.co/DexForceAI/embodichain_model/resolve/78e581526570069410bf269b38c0c52c800b24a7/neural_dynamics/nerd/ant/v1/weights.pt",
+      "reason": "Published NeRD baseline weights"
+    },
+    {
+      "path": "outputs/newton_neural/legacy/cartpole/weights.pt",
+      "sha256": "f0a245e2fe5a556fdc0a58b0c9b97e6fff27b8b37b96c3f4a6e4d9d60e6c610d",
+      "source": "https://huggingface.co/DexForceAI/embodichain_model/resolve/78e581526570069410bf269b38c0c52c800b24a7/neural_dynamics/nerd/cartpole/v1/weights.pt",
+      "reason": "Published NeRD baseline weights"
+    }
+  ],
+  "archive_rewrites": {
+    "repository_root": "@EMBODICHAIN_ROOT@",
+    "runtime_overlay": "@RUNTIME_OVERLAY@",
+    "diagnostic_workdir": "@DIAGNOSTIC_WORKDIR@",
+    "conda_root": "@CONDA_ROOT@",
+    "cache_root": "@CACHE_ROOT@",
+    "gpu_identifiers": "Stable aliases preserving paired GPU identity in report text"
+  }
+}
