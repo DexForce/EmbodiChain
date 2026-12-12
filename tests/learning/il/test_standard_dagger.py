@@ -33,6 +33,7 @@ from embodichain.learning.il import (
     TorchPolicyAdapter,
 )
 from embodichain.learning.sl import SupervisedLearner, LossResult
+from embodichain.learning.il.phases import DaggerPhaseCfg, DaggerPhaseController
 
 
 class VectorEnv:
@@ -91,7 +92,7 @@ class Regression:
         return LossResult(loss, weight=len(batch.targets))
 
 
-def make_trainer(root, *, failure=False):
+def make_trainer(root, *, failure=False, phased=False, collection_round_offset=0):
     torch.manual_seed(81)
     model = torch.nn.Sequential(
         torch.nn.Linear(1, 8),
@@ -109,6 +110,7 @@ def make_trainer(root, *, failure=False):
         batch_size=8,
         seed=19,
         beta=BetaScheduleCfg(rampdown_rounds=2),
+        collection_round_offset=collection_round_offset,
     )
     data = DaggerDataset(
         root / "data",
@@ -116,6 +118,12 @@ def make_trainer(root, *, failure=False):
         shard_bytes=2048,
         cache_bytes=1024,
     )
+    phase = None
+    if phased:
+        phase = DaggerPhaseController(
+            DaggerPhaseCfg(total_updates=12, warmup_updates=4, beta_rampdown_updates=4)
+        )
+        phase.finish_bootstrap()
     return DaggerTrainer(
         cfg,
         DaggerCollector(VectorEnv(), max_episode_steps=4),
@@ -123,6 +131,7 @@ def make_trainer(root, *, failure=False):
         learner,
         data,
         root / "run",
+        phase_controller=phase,
     )
 
 
@@ -173,12 +182,18 @@ def test_missing_expert_stops_before_physical_step():
     assert env.ticks.tolist() == [0, 0]
 
 
-@pytest.mark.parametrize("cache_bytes", [0, 256])
+@pytest.mark.parametrize(
+    "cache_bytes,codec", [(0, "plain"), (256, "plain"), (256, "gzip")]
+)
 def test_complete_history_survives_cache_eviction_and_view_freezing(
-    tmp_path, cache_bytes
+    tmp_path, cache_bytes, codec
 ):
     data = DaggerDataset(
-        tmp_path, schema={"actions": "delta"}, shard_bytes=256, cache_bytes=cache_bytes
+        tmp_path,
+        schema={"actions": "delta"},
+        shard_bytes=256,
+        cache_bytes=cache_bytes,
+        codec=codec,
     )
     for r in DaggerCollector(VectorEnv(), max_episode_steps=4).collect(
         Constant(), Expert(), CollectionRequest(0, 0, 2, 0, 0)
@@ -199,15 +214,21 @@ def test_complete_history_survives_cache_eviction_and_view_freezing(
     assert data.view().size == 5 and data.store.resident_bytes == 0
 
 
-def test_resume_matches_uninterrupted_dropout_optimizer_and_dataset(tmp_path):
-    full = make_trainer(tmp_path / "full")
+@pytest.mark.parametrize("phased", [False, True])
+def test_resume_matches_uninterrupted_dropout_optimizer_and_dataset(tmp_path, phased):
+    full = make_trainer(tmp_path / "full", phased=phased)
     full.run()
-    split = make_trainer(tmp_path / "split")
+    split = make_trainer(tmp_path / "split", phased=phased)
     split.run(stop_after=1)
-    resumed = make_trainer(tmp_path / "split")
+    resumed = make_trainer(tmp_path / "split", phased=phased)
     resumed.resume(tmp_path / "split/run/last.pt")
     resumed.run()
     assert resumed.history == full.history
+    if phased:
+        assert [row["beta"] for row in full.history] == [1.0, 0.5, 0.0]
+        assert (
+            resumed.phase_controller.state_dict() == full.phase_controller.state_dict()
+        )
     assert resumed.dataset.view().size == full.dataset.view().size
     for k, v in full.learner.model.state_dict().items():
         torch.testing.assert_close(
@@ -378,3 +399,50 @@ def test_expert_reset_observes_the_new_physical_state():
         )
     )
     assert sum(int(r["terminated"].sum()) for r in records) == 4
+
+
+def test_bootstrap_round_offset_preserves_identity_and_round_recovery(tmp_path):
+    trainer = make_trainer(tmp_path / "offset", collection_round_offset=1)
+    DaggerCollector(VectorEnv(), max_episode_steps=4).collect_into(
+        Constant(), Expert(), CollectionRequest(0, 0, 2, 1.0, 71), trainer.dataset
+    )
+    assert trainer.dataset.view().index["round_index"].unique().tolist() == [0]
+    trainer.run(stop_after=1)
+    checkpoint = tmp_path / "offset/run/last.pt"
+    stored = torch.load(checkpoint, weights_only=True)
+    assert stored["contract"]["cfg"]["collection_round_offset"] == 1
+    restored = make_trainer(tmp_path / "offset", collection_round_offset=1)
+    restored.resume(checkpoint)
+    restored.run()
+    view = restored.dataset.view()
+    assert view.index["round_index"].unique().tolist() == [0, 1, 2, 3]
+    for collection_round, policy_version in ((1, 0), (2, 1), (3, 2)):
+        mask = view.index["round_index"] == collection_round
+        assert view.index["policy_version"][mask].unique().tolist() == [policy_version]
+    changed = make_trainer(tmp_path / "offset", collection_round_offset=2)
+    with pytest.raises(ValueError, match="recipe"):
+        changed.resume(checkpoint)
+    assert changed.learner.num_updates == 0
+
+
+def test_recent_history_sampler_mixes_latest_episodes():
+    from embodichain.learning.il.trainer import _RecentHistorySampler
+
+    class _FakeView:
+        def __init__(self):
+            # 12 episodes, 10 rows each: rounds 0..11, episode_id 0..11
+            r = torch.repeat_interleave(torch.arange(12, dtype=torch.long), 10)
+            self.index = {"round_index": r, "episode_id": r.clone()}
+            self.size = len(r)
+
+    view = _FakeView()
+    sampler = _RecentHistorySampler(recent_fraction=0.5, recent_episodes=2)
+    gen = torch.Generator(device="cpu").manual_seed(7)
+    idx = sampler.sample(view, 32, gen)
+    assert idx.shape == (32,)
+    # First 16 indices must come exclusively from the newest 2 episodes (rows 100..119)
+    assert bool((idx[:16] >= 100).all())
+    # Default fraction=0 preserves full range sampling
+    zero = _RecentHistorySampler(recent_fraction=0.0, recent_episodes=2)
+    idx_all = zero.sample(view, 64, gen)
+    assert bool((idx_all < 100).any())

@@ -20,18 +20,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import copy
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, Literal
 import torch
 
 from ._tensor_tree import _map, _leaves, _bytes
 from .tensor_cache import TensorCache, TensorCacheCfg
 
 __all__ = ["TensorShardStore"]
+
+_ARCHIVE_OVERHEAD_BYTES = 1 << 20
 
 
 def _json(value: Any) -> bytes:
@@ -73,9 +77,13 @@ class TensorShardStore:
         root: Directory for shards and content-addressed manifests.
         cache_bytes: Maximum cached tensor bytes; zero disables caching.
         shard_bytes: Maximum tensor payload per shard, including a single row.
+        codec: Plain Torch archives or opt-in lossless gzip level one. Codec
+            identity is recorded per shard; readers accept both and legacy refs.
 
     Reads return owned tensors. Working memory includes the bounded cache, one
-    loaded shard and the requested batch. Caller-owned staging is additional.
+    loaded shard and the requested batch. Compressed cache misses additionally
+    decode one archive bounded by shard_bytes plus 1 MiB of serialization metadata.
+    Caller-owned staging is additional.
     Trusted local Torch archives are loaded with weights_only=True.
     """
 
@@ -85,18 +93,21 @@ class TensorShardStore:
         *,
         cache_bytes: int = 256 << 20,
         shard_bytes: int = 64 << 20,
+        codec: Literal["plain", "gzip"] = "plain",
     ) -> None:
         if (
             type(cache_bytes) is not int
             or cache_bytes < 0
             or type(shard_bytes) is not int
             or shard_bytes < 1
+            or codec not in ("plain", "gzip")
         ):
             raise ValueError(
                 "Specify a nonnegative cache and positive shard byte budget"
             )
         self.root = Path(root).resolve()
         self.cache_bytes, self.shard_bytes = cache_bytes, shard_bytes
+        self.codec = codec
         self._cache = TensorCache(TensorCacheCfg(max_bytes=cache_bytes, eviction="lru"))
 
     def write(
@@ -143,9 +154,25 @@ class TensorShardStore:
             directory = self.root / "shards"
             directory.mkdir(parents=True, exist_ok=True)
             fd, name = tempfile.mkstemp(prefix=".pending-", dir=directory)
+            archive_bytes: int | None = None
             try:
                 with os.fdopen(fd, "wb") as stream:
-                    torch.save(owned, stream)
+                    if self.codec == "gzip":
+                        with gzip.GzipFile(
+                            filename="",
+                            fileobj=stream,
+                            mode="wb",
+                            compresslevel=1,
+                            mtime=0,
+                        ) as encoded:
+                            torch.save(owned, encoded)
+                            archive_bytes = encoded.tell()
+                        if archive_bytes > self.shard_bytes + _ARCHIVE_OVERHEAD_BYTES:
+                            raise ValueError(
+                                "Tensor archive serialization overhead exceeds the decoding limit"
+                            )
+                    else:
+                        torch.save(owned, stream)
                     stream.flush()
                     os.fsync(stream.fileno())
                 digest = _hash(Path(name))
@@ -157,16 +184,21 @@ class TensorShardStore:
                     os.close(fd)
             finally:
                 Path(name).unlink(missing_ok=True)
-            refs.append(
-                dict(
-                    sha256=digest,
-                    rows=len(_leaves(owned)[0]),
-                    tensor_bytes=_bytes(owned),
-                    layout=layout,
-                    metadata=meta,
-                    index={key: owned[key].tolist() for key in index_fields},
-                )
+            reference = dict(
+                sha256=digest,
+                rows=len(_leaves(owned)[0]),
+                tensor_bytes=_bytes(owned),
+                layout=layout,
+                metadata=meta,
+                index={key: owned[key].tolist() for key in index_fields},
             )
+            if self.codec == "gzip":
+                reference.update(
+                    codec="gzip",
+                    archive_bytes=archive_bytes,
+                    stored_bytes=(directory / f"{digest}.pt").stat().st_size,
+                )
+            refs.append(reference)
         return tuple(copy.deepcopy(refs))
 
     @staticmethod
@@ -195,9 +227,23 @@ class TensorShardStore:
             raise ValueError("Invalid tensor shard dimensions")
         if ref["tensor_bytes"] > self.shard_bytes:
             raise ValueError("Shard exceeds the working-set limit")
+        codec = ref.get("codec", "plain")
+        if codec not in ("plain", "gzip"):
+            raise ValueError("Unsupported tensor shard codec")
+        if codec == "gzip" and (
+            type(ref.get("archive_bytes")) is not int
+            or not 0
+            < ref["archive_bytes"]
+            <= self.shard_bytes + _ARCHIVE_OVERHEAD_BYTES
+            or type(ref.get("stored_bytes")) is not int
+            or ref["stored_bytes"] < 1
+        ):
+            raise ValueError("Invalid compressed tensor archive byte bounds")
         path = self.root / "shards" / f"{ref['sha256']}.pt"
         if not path.is_file() or (verify and _hash(path) != ref["sha256"]):
             raise ValueError("Missing or changed tensor shard")
+        if codec == "gzip" and path.stat().st_size != ref["stored_bytes"]:
+            raise ValueError("Missing or changed compressed tensor shard")
         return path
 
     def commit(self, references: Sequence[Mapping[str, Any]]) -> str:
@@ -268,7 +314,18 @@ class TensorShardStore:
         if not cached:
             if _hash(path) != key:
                 raise ValueError("Tensor shard content changed")
-            data = torch.load(path, map_location="cpu", weights_only=True)
+            if reference.get("codec", "plain") == "gzip":
+                with gzip.open(path, "rb") as stream:
+                    raw = stream.read(reference["archive_bytes"] + 1)
+                if len(raw) != reference["archive_bytes"]:
+                    raise ValueError(
+                        "Decoded tensor archive exceeds or differs from its byte bound"
+                    )
+                data = torch.load(
+                    io.BytesIO(raw), map_location="cpu", weights_only=True
+                )
+            else:
+                data = torch.load(path, map_location="cpu", weights_only=True)
         if (
             self._layout(data) != reference["layout"]
             or any(len(t) != reference["rows"] for t in _leaves(data))

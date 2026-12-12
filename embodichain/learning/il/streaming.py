@@ -27,6 +27,7 @@ import torch
 from torch import nn
 from embodichain.utils import configclass
 from embodichain.learning.sl import SupervisedLearner
+from embodichain.learning.sl.types import SupervisedTrainingState
 from embodichain.data_pipeline.datasets.tensor_shards import _atomic_write
 from .types import (
     BetaScheduleCfg,
@@ -36,7 +37,14 @@ from .types import (
     TorchPolicyAdapter,
 )
 from .experiments import CoverageReleaseCfg, CoverageReleaseLedger, StageReplayPolicy
-from .trainer import _rng_state, _restore_rng
+from .phases import DaggerPhaseController
+from .trainer import (
+    _RecentHistorySampler,
+    _rng_state,
+    _restore_rng,
+    _training_states,
+    _state_types,
+)
 
 __all__ = ["StreamingDaggerCfg", "StreamingDaggerTrainer"]
 
@@ -52,6 +60,10 @@ class StreamingDaggerCfg:
         batch_size: Anchors per update.
         seed: Collection and sampling RNG root.
         beta: Expert execution schedule over collecting snapshots.
+        drain_pending_on_completion: Finish and durably archive the already
+            requested producer group before the final checkpoint. It earns no
+            optimizer credit and starts no additional snapshot. This opt-in
+            requires coverage retention to be disabled.
     """
 
     total_updates: int = MISSING
@@ -59,6 +71,9 @@ class StreamingDaggerCfg:
     batch_size: int = 32
     seed: int = 0
     beta: BetaScheduleCfg = BetaScheduleCfg()
+    drain_pending_on_completion: bool = False
+    recent_fraction: float = 0.0
+    recent_episodes: int = 10
 
 
 class StreamingDaggerTrainer:
@@ -74,6 +89,9 @@ class StreamingDaggerTrainer:
         replay_policy: Optional stage-directed experiment; defaults to uniform.
         coverage: Optional effective-coverage retention experiment.
         calibrate: Optional independent stage calibration at snapshot boundaries.
+        training_states: Optional successful-update/checkpoint participants.
+        phase_controller: Optional fixed-update activation and beta controller,
+            automatically registered under ``dagger_phase``.
 
     A native collecting snapshot is replaced only between groups. Excess policy
     age causes a bounded wait, not unbounded updates on increasingly stale data.
@@ -94,6 +112,8 @@ class StreamingDaggerTrainer:
         calibrate: (
             Callable[[PolicyAdapter], Mapping[int, tuple[int, int]]] | None
         ) = None,
+        training_states: Mapping[str, SupervisedTrainingState] | None = None,
+        phase_controller: DaggerPhaseController | None = None,
     ) -> None:
         cfg.validate()
         if any(
@@ -103,7 +123,17 @@ class StreamingDaggerTrainer:
             raise ValueError("Streaming update and batch budgets must be positive")
         if type(cfg.seed) is not int or cfg.seed < 0:
             raise ValueError("Streaming seed must be nonnegative")
+        if type(cfg.drain_pending_on_completion) is not bool:
+            raise ValueError("Completion drain must be a Boolean declaration")
         cfg.beta.value(0)
+        if (
+            cfg.drain_pending_on_completion
+            and coverage is not None
+            and coverage.enabled
+        ):
+            raise ValueError(
+                "Completion drain requires coverage retention to be disabled"
+            )
         if (
             coverage is not None
             and coverage.enabled
@@ -122,6 +152,21 @@ class StreamingDaggerTrainer:
         )
         self.output = Path(output)
         self.policy_factory, self.calibrate = policy_factory, calibrate
+        self.training_states = _training_states(training_states, phase_controller)
+        self.phase_controller = phase_controller
+        if phase_controller is not None and (
+            phase_controller.successful_updates != learner.num_updates
+        ):
+            raise ValueError("Phase and learner successful-update counts differ")
+        if phase_controller is not None and (
+            learner.num_updates + cfg.total_updates > phase_controller.cfg.total_updates
+        ):
+            raise ValueError(
+                "Streaming budget exceeds the phase controller update budget"
+            )
+        self._recent_sampler = _RecentHistorySampler(
+            cfg.recent_fraction, cfg.recent_episodes
+        )
         self.replay = replay_policy or StageReplayPolicy()
         self.coverage = (
             CoverageReleaseLedger(coverage)
@@ -146,6 +191,7 @@ class StreamingDaggerTrainer:
         pending: set[int] = set()
         releases = []
         metrics: dict[str, Any] = {}
+        collecting_phase: str | None = None
 
         def snapshot() -> PolicyAdapter:
             return self.policy_factory(
@@ -153,7 +199,7 @@ class StreamingDaggerTrainer:
             )
 
         def publish() -> None:
-            nonlocal version, schedule_round, boundary
+            nonlocal version, schedule_round, boundary, collecting_phase
             rng = _rng_state()
             try:
                 policy = snapshot()
@@ -163,11 +209,18 @@ class StreamingDaggerTrainer:
                     version,
                     version,
                     self.backend.num_envs,
-                    self.cfg.beta.value(schedule_round),
+                    (
+                        self.cfg.beta.value(schedule_round)
+                        if self.phase_controller is None
+                        else self.phase_controller.beta_for_collection(schedule_round)
+                    ),
                     self.cfg.seed + 1009 * schedule_round,
                     self.replay.collection_probabilities(view),
                 )
                 self.backend.begin(policy, self.expert, request)
+                if self.phase_controller is not None:
+                    self.phase_controller.record_policy_version(request.policy_version)
+                    collecting_phase = self.phase_controller.state_dict()["phase"]
             finally:
                 _restore_rng(rng)
             version += 1
@@ -212,6 +265,11 @@ class StreamingDaggerTrainer:
                 if (
                     self.learner.num_updates - boundary
                     >= self.cfg.max_updates_per_snapshot
+                    or (
+                        self.phase_controller is not None
+                        and collecting_phase
+                        != self.phase_controller.state_dict()["phase"]
+                    )
                 ):
                     if not self.backend.complete:
                         receipt = self.backend.poll(wait=True)
@@ -230,12 +288,19 @@ class StreamingDaggerTrainer:
                         )
                 candidate = torch.Generator(device="cpu")
                 candidate.set_state(sampler.get_state())
-                indices = self.replay.sample_indices(
-                    view, self.cfg.batch_size, candidate
-                )
+                if not self.replay.cfg.enabled and self.cfg.recent_fraction > 0.0:
+                    indices = self._recent_sampler.sample(
+                        view, self.cfg.batch_size, candidate
+                    )
+                else:
+                    indices = self.replay.sample_indices(
+                        view, self.cfg.batch_size, candidate
+                    )
                 record = view.read(indices)
                 batch = view.encoder(record)
                 metrics = self.learner.update(batch.to(device))
+                for component in self.training_states.values():
+                    component.on_update(self.learner)
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
                 sampler.set_state(candidate.get_state())
@@ -247,6 +312,18 @@ class StreamingDaggerTrainer:
                         update=self.learner.num_updates,
                     )
             release_ready()
+            completion_drain = dict(generations=[], samples_added=0)
+            if self.cfg.drain_pending_on_completion:
+                previous_size = view.size
+                while not self.backend.complete:
+                    receipt = self.backend.poll(wait=True)
+                    if receipt is None:
+                        raise RuntimeError(
+                            "The pending completion group could not be archived"
+                        )
+                    ingest(receipt)
+                    completion_drain["generations"].append(receipt["generation"])
+                completion_drain["samples_added"] = view.size - previous_size
             state = dict(
                 kind="streaming-dagger-warm-start-v1",
                 learner=self.learner.state_dict(),
@@ -262,6 +339,14 @@ class StreamingDaggerTrainer:
                 releases=releases,
                 resident_generations=sorted(pending),
             )
+            if self.cfg.drain_pending_on_completion:
+                state["completion_drain"] = completion_drain
+            if self.training_states:
+                state["training_state_types"] = _state_types(self.training_states)
+                state["training_states"] = {
+                    name: component.state_dict()
+                    for name, component in self.training_states.items()
+                }
             path = self.output / "streaming.pt"
             _atomic_write(path, lambda f: torch.save(state, f))
             return dict(
@@ -271,6 +356,11 @@ class StreamingDaggerTrainer:
                 releases=releases,
                 checkpoint=str(path),
                 metrics=metrics,
+                **(
+                    {"completion_drain": completion_drain}
+                    if self.cfg.drain_pending_on_completion
+                    else {}
+                ),
             )
         finally:
             self.backend.close()

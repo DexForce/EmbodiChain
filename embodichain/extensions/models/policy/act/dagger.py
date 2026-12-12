@@ -148,7 +148,36 @@ class ACTDaggerObjective:
 
     Model configuration and network architecture stay with LeRobot ACT. Padding
     contributes neither a reconstruction error nor a reconstruction denominator.
+
+    Args:
+        stage_weights: Optional mapping from integer ``stage_id`` metadata to
+            positive loss weights. When omitted (default), uses the exact native
+            LeRobot uniform masked L1 loss. When provided, averages masked L1
+            per anchor within each present stage and combines stages by weight,
+            renormalizing over stages present in the batch.
     """
+
+    def __init__(self, stage_weights: Mapping[int, float] | None = None) -> None:
+        if stage_weights is None:
+            self.stage_weights: dict[int, float] | None = None
+            return
+        if not isinstance(stage_weights, Mapping) or not stage_weights:
+            raise ValueError("stage_weights must be a nonempty mapping when provided")
+        parsed: dict[int, float] = {}
+        for key, value in stage_weights.items():
+            if (
+                type(key) is not int
+                or key < 0
+                or not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not torch.isfinite(torch.tensor(float(value)))
+                or float(value) <= 0.0
+            ):
+                raise ValueError(
+                    "stage_weights requires nonnegative integer stages and positive finite weights"
+                )
+            parsed[key] = float(value)
+        self.stage_weights = parsed
 
     def compute_loss(self, model: nn.Module, batch: SupervisedBatch) -> LossResult:
         """Run the native ACT model and normalize over valid action elements.
@@ -175,7 +204,56 @@ class ACTDaggerObjective:
         target = torch.where(valid[..., None], target, 0)
         inputs = dict(batch.inputs)
         inputs.update(action=target, action_is_pad=~valid)
-        loss, metrics = model(inputs)
+        if self.stage_weights is None:
+            loss, metrics = model(inputs)
+            return LossResult(loss, metrics, weight=int(valid.sum()))
+
+        stages = batch.metadata.get("stage_id")
+        if (
+            not isinstance(stages, torch.Tensor)
+            or stages.ndim != 1
+            or stages.shape[0] != target.shape[0]
+            or stages.is_floating_point()
+            or stages.dtype == torch.bool
+        ):
+            raise ValueError(
+                "Stage-weighted ACT loss requires 1D integer stage_id metadata"
+            )
+        stages = stages.to(device=target.device, dtype=torch.long)
+        from lerobot.utils.constants import OBS_IMAGES
+
+        if getattr(model.config, "image_features", None):
+            inputs[OBS_IMAGES] = [inputs[key] for key in model.config.image_features]
+        actions_hat, (mu_hat, log_sigma_x2_hat) = model.model(inputs)
+        abs_err = (actions_hat - target).abs()
+        row_valid = valid.sum(1)
+        per_anchor = (abs_err * valid[..., None]).sum((1, 2)) / (
+            row_valid * target.shape[-1]
+        ).clamp_min(1)
+        parts: list[torch.Tensor] = []
+        weights: list[float] = []
+        for stage, weight in self.stage_weights.items():
+            mask = (stages == stage) & (row_valid > 0)
+            if mask.any():
+                parts.append(per_anchor[mask].mean() * weight)
+                weights.append(weight)
+        if weights:
+            l1_loss = sum(parts) / sum(weights)
+        else:
+            l1_loss = (abs_err * valid[..., None]).sum() / (
+                valid.sum() * target.shape[-1]
+            ).clamp_min(1)
+        metrics = {"l1_loss": float(l1_loss.detach().item())}
+        if getattr(model.config, "use_vae", False) and log_sigma_x2_hat is not None:
+            mean_kld = (
+                (-0.5 * (1 + log_sigma_x2_hat - mu_hat.pow(2) - log_sigma_x2_hat.exp()))
+                .sum(-1)
+                .mean()
+            )
+            metrics["kld_loss"] = float(mean_kld.detach().item())
+            loss = l1_loss + mean_kld * model.config.kl_weight
+        else:
+            loss = l1_loss
         return LossResult(loss, metrics, weight=int(valid.sum()))
 
 

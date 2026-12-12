@@ -1373,7 +1373,14 @@ class TaskProgramDemoBridge:
                 if call.bound.preset.tracking_policy.in_flight is None:
                     reasons.add("no_in_flight_feedback")
                 if isinstance(call.call, RegisteredSemanticCall):
-                    reasons.add("registered_call_feedback_unqualified")
+                    lowerer = self._runtime.compiler.registered_lowerers.get(
+                        call.call.call_id
+                    )
+                    if (
+                        getattr(lowerer, "_qualified_feedback_contract", None)
+                        != "observed_cartesian.current_state_receipts@1"
+                    ):
+                        reasons.add("registered_call_feedback_unqualified")
         return tuple(sorted(reasons))
 
     def enable_control_feedback(self, *, allow_student: bool = False) -> None:

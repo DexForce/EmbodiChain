@@ -21,8 +21,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 import torch
+from tensordict import TensorDict
 
 from embodichain.data_pipeline.datasets import TensorCache, TensorCacheCfg
+from embodichain.data_pipeline.datasets.tensor_shards import TensorShardStore
 
 
 @pytest.mark.parametrize(
@@ -84,3 +86,62 @@ def test_disabled_cache_and_row_bounds():
     with ThreadPoolExecutor(max_workers=1) as worker:
         with pytest.raises(RuntimeError, match="creating process/thread"):
             worker.submit(cache.read, "x").result()
+
+
+@pytest.mark.parametrize("storage", ["cache", "gzip-shard"])
+def test_native_tensordict_observations_preserve_keys_lanes_and_owned_snapshots(
+    tmp_path, storage
+):
+    source = TensorDict(
+        {
+            "robot": {"qpos": torch.arange(12, dtype=torch.float32).reshape(3, 4)},
+            "sensor": {
+                "front": {
+                    "color": torch.arange(36, dtype=torch.uint8).reshape(3, 2, 2, 3)
+                }
+            },
+        },
+        batch_size=[3],
+    )
+    # Three lanes: four float32 joints plus twelve RGB uint8 values each.
+    payload_bytes = 84
+    if storage == "cache":
+        cache = TensorCache(TensorCacheCfg(max_bytes=payload_bytes))
+        assert cache.put("native-observation", source)
+        assert cache.entries()[0].rows == 3
+        assert cache.resident_bytes == payload_bytes
+        read = lambda indices: cache.read("native-observation", indices)
+    else:
+        store = TensorShardStore(
+            tmp_path, shard_bytes=payload_bytes, cache_bytes=0, codec="gzip"
+        )
+        references = store.write(source, metadata={"observation": "native-nested"})
+        assert len(references) == 1
+        assert references[0]["rows"] == 3
+        assert references[0]["tensor_bytes"] == payload_bytes
+        read = lambda indices: store.read(references[0], indices)
+    source["robot", "qpos"].fill_(999)
+    source["sensor", "front", "color"].zero_()
+    indices = torch.tensor([2, 0, 2])
+    actual = read(indices)
+    assert set(actual.keys()) == {"robot", "sensor"}
+    assert set(actual["sensor"].keys()) == {"front"}
+    expected_joints = torch.tensor(
+        [[8.0, 9.0, 10.0, 11.0], [0.0, 1.0, 2.0, 3.0], [8.0, 9.0, 10.0, 11.0]]
+    )
+    expected_rgb = (
+        torch.cat((torch.arange(24, 36), torch.arange(12), torch.arange(24, 36)))
+        .to(torch.uint8)
+        .reshape(3, 2, 2, 3)
+    )
+    torch.testing.assert_close(actual["robot"]["qpos"], expected_joints, rtol=0, atol=0)
+    torch.testing.assert_close(
+        actual["sensor"]["front"]["color"], expected_rgb, rtol=0, atol=0
+    )
+    actual["robot"]["qpos"].zero_()
+    actual["sensor"]["front"]["color"].zero_()
+    fresh = read(indices)
+    torch.testing.assert_close(fresh["robot"]["qpos"], expected_joints, rtol=0, atol=0)
+    torch.testing.assert_close(
+        fresh["sensor"]["front"]["color"], expected_rgb, rtol=0, atol=0
+    )

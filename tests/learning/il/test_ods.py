@@ -45,6 +45,7 @@ from embodichain.learning.il.ods import (
     fill_dagger_group,
 )
 from test_standard_dagger import VectorEnv, Expert, make_trainer
+from embodichain.learning.il.phases import DaggerPhaseCfg, DaggerPhaseController
 
 
 class WorkerEnv(VectorEnv):
@@ -297,3 +298,88 @@ def test_streaming_variant_uses_coverage_and_closes_its_worker(
     assert state["kind"] == "streaming-dagger-warm-start-v1"
     assert state["expert_id"] == Expert.expert_id
     assert state["coverage"]["target_anchors"] == 32
+
+
+def test_streaming_refreshes_at_update_activation_before_snapshot_age_bound(
+    tmp_path, backend_factory
+):
+    trainer = make_trainer(tmp_path / "learner")
+    backend = backend_factory(trainer.dataset, nonlinear=True)
+    phase = DaggerPhaseController(
+        DaggerPhaseCfg(
+            total_updates=5, warmup_updates=2, beta_kind="constant", beta_start=0.0
+        )
+    )
+    phase.finish_bootstrap()
+    stream = StreamingDaggerTrainer(
+        StreamingDaggerCfg(total_updates=5, max_updates_per_snapshot=10, batch_size=4),
+        backend,
+        Expert(),
+        trainer.learner,
+        tmp_path / "stream-phase",
+        phase_controller=phase,
+    )
+    result = stream.run()
+    snapshots = [
+        json.loads(line)
+        for line in (tmp_path / "snapshots/events.jsonl").read_text().splitlines()
+        if json.loads(line)["event"] == "snapshot"
+    ]
+    assert [event["policy_version"] for event in snapshots] == [0, 1]
+    view = trainer.dataset.view()
+    records = view.read(torch.arange(view.size))
+    assert records["control_source"][records["policy_version"] == 0].all()
+    assert not records["control_source"][records["policy_version"] == 1].any()
+    assert result["snapshots"] == 2
+    state = torch.load(result["checkpoint"], weights_only=True)
+    assert state["training_states"]["dagger_phase"]["successful_updates"] == 5
+    assert phase.state_dict()["policy_version"] == 1
+    assert backend.engine is None
+
+
+@pytest.mark.parametrize("drain", [False, True])
+def test_completion_drain_archives_last_requested_group_without_extra_updates(
+    tmp_path, backend_factory, monkeypatch, drain
+):
+    trainer = make_trainer(tmp_path / "learner")
+    DaggerCollector(VectorEnv(), max_episode_steps=4).collect_into(
+        TorchPolicyAdapter(copy.deepcopy(trainer.learner.model)),
+        Expert(),
+        CollectionRequest(0, 0, 2, 1.0, 71),
+        trainer.dataset,
+    )
+    bootstrap_size = trainer.dataset.view().size
+    backend = backend_factory(trainer.dataset, nonlinear=True)
+    original_poll, original_ack = backend.poll, backend.acknowledge
+    acknowledgements = []
+
+    def delayed_poll(*, wait=False):
+        return original_poll(wait=True) if wait else None
+
+    def acknowledge(generation):
+        original_ack(generation)
+        acknowledgements.append(generation)
+
+    monkeypatch.setattr(backend, "poll", delayed_poll)
+    monkeypatch.setattr(backend, "acknowledge", acknowledge)
+    stream = StreamingDaggerTrainer(
+        StreamingDaggerCfg(
+            total_updates=3,
+            max_updates_per_snapshot=10,
+            batch_size=4,
+            drain_pending_on_completion=drain,
+        ),
+        backend,
+        Expert(),
+        trainer.learner,
+        tmp_path / "stream-drain",
+    )
+    result = stream.run()
+    assert result["updates"] == trainer.learner.num_updates == 3
+    assert result["snapshots"] == 1
+    assert result["samples"] == bootstrap_size + (5 if drain else 0)
+    assert acknowledgements == ([1] if drain else [])
+    state = torch.load(result["checkpoint"], weights_only=True)
+    if drain:
+        assert state["completion_drain"] == {"generations": [1], "samples_added": 5}
+    assert backend.engine is None

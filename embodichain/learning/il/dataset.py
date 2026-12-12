@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 import torch
 
 from embodichain.data_pipeline.datasets.tensor_shards import (
@@ -175,6 +175,8 @@ class DaggerDataset:
         shard_bytes: Maximum tensor shard and staging payload.
         encoder: Explicit conversion to a supervised batch.
         encoder_id: Versioned encoding contract, saved in every shard manifest.
+        codec: Plain or opt-in lossless gzip shard storage. Compression changes
+            storage only; it never changes historical sample eligibility.
     """
 
     def __init__(
@@ -186,11 +188,12 @@ class DaggerDataset:
         shard_bytes: int = 64 << 20,
         encoder: Callable[[Mapping[str, Any]], SupervisedBatch] = single_step_batch,
         encoder_id: str = "dagger-step-v1",
+        codec: Literal["plain", "gzip"] = "plain",
     ) -> None:
         if not encoder_id or not schema:
             raise ValueError("Dataset requires an explicit schema and encoder identity")
         self.store = TensorShardStore(
-            root, cache_bytes=cache_bytes, shard_bytes=shard_bytes
+            root, cache_bytes=cache_bytes, shard_bytes=shard_bytes, codec=codec
         )
         self.schema, self.encoder, self.encoder_id = (
             json.loads(json.dumps(dict(schema), sort_keys=True, allow_nan=False)),

@@ -38,15 +38,21 @@ from embodichain.data_pipeline.datasets.tensor_shards import _map
 from embodichain.learning.il import DaggerDataset
 
 
-def records(count: int, side: int) -> dict[str, Any]:
+def records(count: int, side: int, rgb: torch.Tensor | None = None) -> dict[str, Any]:
     """Build deterministic RGB records with an independent row identity oracle."""
     rng = torch.Generator().manual_seed(73)
+    if rgb is None:
+        rgb = torch.randint(
+            256, (count, 2, side, side, 3), dtype=torch.uint8, generator=rng
+        )
+    elif (
+        rgb.dtype != torch.uint8
+        or rgb.device.type != "cpu"
+        or rgb.shape != (count, 2, side, side, 3)
+    ):
+        raise ValueError("RGB source must be CPU uint8 [rows,2,side,side,3]")
     return dict(
-        obs={
-            "rgb": torch.randint(
-                256, (count, 2, side, side, 3), dtype=torch.uint8, generator=rng
-            )
-        },
+        obs={"rgb": rgb},
         targets=torch.ones(count, 1, 2),
         label_valid=torch.ones(count, 1, dtype=torch.bool),
         executed=torch.ones(count, 2),
@@ -89,14 +95,23 @@ def run_all_benchmarks(args: argparse.Namespace) -> None:
     torch.set_num_threads(2)
     rows = []
     setup = []
+    source_rgb = (
+        None
+        if args.rgb_source is None
+        else torch.load(args.rgb_source, map_location="cpu", weights_only=True)["rgb"]
+    )
+    codec = args.codec
     with tempfile.TemporaryDirectory(prefix="dagger-shards-") as directory:
         for count in args.rows:
-            data = records(count, args.side)
+            data = records(
+                count, args.side, None if source_rgb is None else source_rgb[:count]
+            )
             dataset = DaggerDataset(
                 Path(directory) / str(count),
                 schema={"action": "constant", "camera_side": args.side},
                 cache_bytes=args.cache_mib << 20,
-                shard_bytes=1 << 20,
+                shard_bytes=args.shard_mib << 20,
+                codec=codec,
             )
             started = time.perf_counter()
             dataset.append(data)
@@ -110,7 +125,7 @@ def run_all_benchmarks(args: argparse.Namespace) -> None:
                 expected = _map(data, lambda t: t[indices])
                 operations = {
                     "resident": lambda: _map(data, lambda t: t[indices]),
-                    "sharded": lambda: view.read(indices),
+                    f"sharded-{codec}": lambda: view.read(indices),
                 }
                 for name, operation in operations.items():
                     actual = operation()
@@ -131,7 +146,7 @@ def run_all_benchmarks(args: argparse.Namespace) -> None:
                             rss=rss,
                             cache=(
                                 dataset.store.resident_bytes / 1024**2
-                                if name == "sharded"
+                                if name.startswith("sharded")
                                 else 0
                             ),
                             success=1.0,
@@ -144,7 +159,8 @@ def run_all_benchmarks(args: argparse.Namespace) -> None:
         f"Host: {platform.platform()}; CPU: {platform.processor() or platform.machine()}",
         f"Python {platform.python_version()}; Torch {torch.__version__}; CPU threads: 2",
         f"uint8 dual RGB {args.side}×{args.side}; warmup: 5; repeats: {args.repeats}; seed: 73",
-        f"Cache limit: {args.cache_mib} MiB; shard limit: 1 MiB; setup seconds: {setup}",
+        f"Cache limit: {args.cache_mib} MiB; shard limit: {args.shard_mib} MiB; codec: {codec}; setup seconds: {setup}",
+        f"RGB source: {args.rgb_source or 'seeded random synthetic pixels'}",
         "",
         "Time includes CPU tensor gathering, copying and any shard reads/hash checks. "
         "Reference inputs stay resident for both measurements. Reported cache bytes exclude "
@@ -196,13 +212,26 @@ if __name__ == "__main__":
     parser.add_argument("--batch-sizes", nargs="+", type=int, default=[1, 32])
     parser.add_argument("--side", type=int, default=64)
     parser.add_argument("--cache-mib", type=int, default=8)
+    parser.add_argument("--shard-mib", type=int, default=1)
+    parser.add_argument("--codec", choices=("plain", "gzip"), default="plain")
+    parser.add_argument(
+        "--rgb-source",
+        type=Path,
+        help="Trusted Torch archive containing CPU uint8 rgb[N,2,H,W,3]",
+    )
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument(
         "--output", type=Path, default=Path("outputs/benchmarks/dagger-shards.md")
     )
     arguments = parser.parse_args()
     if (
-        min(*arguments.rows, *arguments.batch_sizes, arguments.side, arguments.repeats)
+        min(
+            *arguments.rows,
+            *arguments.batch_sizes,
+            arguments.side,
+            arguments.repeats,
+            arguments.shard_mib,
+        )
         < 1
         or arguments.cache_mib < 0
     ):

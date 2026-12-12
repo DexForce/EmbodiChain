@@ -26,8 +26,12 @@ import torch
 def _map(tree: Any, fn: Callable[[torch.Tensor], torch.Tensor]) -> Any:
     if isinstance(tree, torch.Tensor):
         return fn(tree)
-    if isinstance(tree, Mapping) and tree and all(isinstance(k, str) for k in tree):
-        return {k: _map(v, fn) for k, v in sorted(tree.items())}
+    if isinstance(tree, Mapping):
+        keys = tree.keys()
+        # TensorDict forbids truth conversion and iterates over batch rows.
+        # Mapping traversal must explicitly use its key view instead.
+        if len(keys) and all(isinstance(key, str) for key in keys):
+            return {key: _map(tree[key], fn) for key in sorted(keys)}
     raise TypeError("Expected tensors and nonempty string-key mappings")
 
 

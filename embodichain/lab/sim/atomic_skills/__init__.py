@@ -189,6 +189,10 @@ from .tracking import (
     WholeBodyPoseTrackingState,
 )
 from .primitives import (
+    ObservedCartesianControl,
+    ObservedCartesianGoal,
+    ResolvedCartesianFeedback,
+    CartesianFeedbackSource,
     AssembleGoal,
     AxisAlign,
     AxisAlignGoal,
@@ -291,6 +295,10 @@ from .state import (
 )
 
 __all__ = [
+    "ObservedCartesianControl",
+    "ObservedCartesianGoal",
+    "ResolvedCartesianFeedback",
+    "CartesianFeedbackSource",
     "DemoSkillObservation",
     "DemoSkillEvidenceProvider",
     "DemoSkillMonitor",

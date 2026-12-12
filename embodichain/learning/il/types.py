@@ -87,6 +87,9 @@ class DaggerCfg:
         batch_size: Uniform labelled anchors per update.
         seed: Independent collection and sampling RNG root.
         beta: Expert execution schedule.
+        collection_round_offset: First collection identity, allowing a common
+            bootstrap corpus to occupy earlier round namespaces. Policy versions
+            and committed training-round counts still start at zero.
     """
 
     rounds: int = MISSING
@@ -95,6 +98,9 @@ class DaggerCfg:
     batch_size: int = 256
     seed: int = 0
     beta: BetaScheduleCfg = BetaScheduleCfg()
+    collection_round_offset: int = 0
+    recent_fraction: float = 0.0
+    recent_episodes: int = 10
 
 
 @dataclass(frozen=True)

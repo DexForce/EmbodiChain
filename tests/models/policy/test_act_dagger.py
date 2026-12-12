@@ -109,6 +109,36 @@ def test_step_inference_never_ensembles_unsupervised_future_outputs():
         ACTDaggerPolicy(model, lambda x: {"x": x}, query_period=2)
 
 
+@pytest.mark.parametrize(
+    "inference_device",
+    ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)],
+)
+def test_action_decoder_owns_native_controller_device_and_dtype(inference_device):
+    if inference_device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA inference device is unavailable")
+
+    class DeviceModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.register_buffer("offset", torch.tensor(0.25, device=inference_device))
+            self.config = SimpleNamespace(chunk_size=1, temporal_ensemble_coeff=None)
+
+        def predict_action_chunk(self, batch):
+            assert batch["x"].device == self.offset.device
+            return batch["x"][:, None, :] + self.offset
+
+    policy = ACTDaggerPolicy(
+        DeviceModel(),
+        lambda obs: {"x": obs.to(inference_device)},
+        action_decoder=lambda chunk: chunk.to(device="cpu", dtype=torch.float64),
+    )
+    actual = policy.act(torch.tensor([[2.0], [3.0]]), torch.tensor([0, 1]))
+    assert actual.device.type == "cpu" and actual.dtype == torch.float64
+    torch.testing.assert_close(
+        actual, torch.tensor([[2.25], [3.25]], dtype=torch.float64)
+    )
+
+
 @pytest.mark.skipif(
     version("lerobot") != "0.6.1", reason="Native ACT requires LeRobot 0.6.1"
 )
@@ -170,3 +200,52 @@ def test_native_act_objective_masks_padding_and_updates_real_network(visual, use
     result = learner.update(batch)
     assert result["num_updates"] == 1
     assert any(not torch.equal(before[k], v) for k, v in model.state_dict().items())
+
+
+def test_act_dagger_objective_stage_weights_balances_stages_and_renormalizes():
+    from embodichain.learning.sl import SupervisedBatch
+
+    class _Cfg:
+        chunk_size = 1
+        use_vae = False
+        kl_weight = 1.0
+        image_features = {}
+
+    class _Inner(torch.nn.Module):
+        def forward(self, inputs):
+            # Predict zeros so abs_err == |target|
+            return torch.zeros_like(inputs["action"]), (None, None)
+
+    class _Model(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.config = _Cfg()
+            self.model = _Inner()
+
+        def forward(self, inputs):
+            pred, _ = self.model(inputs)
+            valid = ~inputs["action_is_pad"][..., None]
+            err = (pred - inputs["action"]).abs() * valid
+            loss = err.sum() / (valid.sum() * err.shape[-1]).clamp_min(1)
+            return loss, {"l1_loss": float(loss.item())}
+
+    model = _Model()
+    # 1 anchor of stage 0 (err=2.0), 3 anchors of stage 2 (err=0.2)
+    targets = torch.tensor([[[2.0, 2.0]], [[0.2, 0.2]], [[0.2, 0.2]], [[0.2, 0.2]]])
+    valid = torch.ones((4, 1), dtype=torch.bool)
+    stages = torch.tensor([0, 2, 2, 2], dtype=torch.long)
+    batch = SupervisedBatch(
+        inputs={"observation.state": torch.zeros((4, 2))},
+        targets=targets,
+        masks={"valid": valid},
+        metadata={"stage_id": stages},
+    )
+
+    uniform = ACTDaggerObjective().compute_loss(model, batch)
+    assert abs(float(uniform.loss.item()) - 0.65) < 1e-6
+
+    weighted = ACTDaggerObjective({0: 0.5, 1: 0.375, 2: 0.125}).compute_loss(
+        model, batch
+    )
+    # Stage 1 missing -> renormalize {0: 0.5, 2: 0.125} => (0.5*2.0 + 0.125*0.2) / 0.625 = 1.64
+    assert abs(float(weighted.loss.item()) - 1.64) < 1e-6

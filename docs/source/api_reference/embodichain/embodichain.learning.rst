@@ -45,6 +45,8 @@ first unavailable label or segment change.
    DaggerDataView
    single_step_batch
    DaggerTrainer
+   DaggerPhaseCfg
+   DaggerPhaseController
    StageReplayCfg
    StageReplayPolicy
    CoverageReleaseCfg
@@ -74,6 +76,16 @@ older checkpoints require a fresh destination if newer output already exists.
    :members:
 
 .. automodule:: embodichain.learning.il.trainer
+   :members:
+
+``DaggerPhaseController`` keeps bootstrap and BC warm-up at expert-only execution.
+Activation and subsequent beta decay depend on committed optimizer updates,
+independently of collection rounds or attempted updates. Its checkpoint records
+configuration, phase, activation reason and collecting-policy version. Both
+round and streaming trainers accept it as an optional training-state participant;
+restoring that state does not restore an in-flight environment or producer.
+
+.. automodule:: embodichain.learning.il.phases
    :members:
 
 Optional ODS collection archives complete groups before acknowledging reuse.

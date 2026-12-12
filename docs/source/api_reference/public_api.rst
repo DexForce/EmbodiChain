@@ -5528,6 +5528,39 @@ joint-position action variants.
 .. autosummary::
 
 
+embodichain.extensions.tasks.manipulation.stack_cube
+----------------------------------------------------
+
+Physical measurements and manager functors for the dual-camera Panda two-cube
+scene. The baseline predicate retains its original height and finger-sign
+conventions; strict stability additionally checks intended layer heights and
+object speeds. Consecutive-control history belongs to ``StackCubeCompletion``.
+``StackCubeReset`` accepts frozen scene requests, including a finite reset queue;
+exhaustion raises instead of silently sampling a replacement scene.
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.stack_cube
+
+.. autosummary::
+
+   stack_cube_metrics
+   StackCubeCompletion
+   StackCubeReset
+   StackCubeReward
+   stack_cube_state
+
+.. autofunction:: stack_cube_metrics
+
+.. autoclass:: StackCubeCompletion
+   :members:
+
+.. autoclass:: StackCubeReset
+   :members:
+
+.. autoclass:: StackCubeReward
+   :members:
+
+.. autofunction:: stack_cube_state
+
 embodichain.extensions.tasks.manipulation.tableware.blocks_ranking_size
 -----------------------------------------------------------------------
 
