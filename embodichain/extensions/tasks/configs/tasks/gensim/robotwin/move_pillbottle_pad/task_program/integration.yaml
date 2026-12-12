@@ -1,0 +1,57 @@
+integration_id: robotwin_move_pillbottle_pad_v1
+program_id: robotwin_move_pillbottle_pad
+requires:
+  scene_contract: robotwin_move_pillbottle_pad
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_move_pillbottle_pad
+  registry_id: robotwin_move_pillbottle_pad
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: blue_pad
+    simulation_uid: obj_box
+    dynamics: static
+    semantic_type: pad
+    affordances:
+    - entity_id: blue_pad_surface
+      kind: support_surface
+      native_name: blue_pad_surface
+      is_default: true
+      object_target_pose: [7.0e-06, -0.003445, 0.999994, 0.000156, 0.999986, 0.005238, 1.1e-05, 5.4e-05, -0.005238,
+        0.99998, 0.003445, 0.004239, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: pill_bottle
+    simulation_uid: obj_080_pillbottle
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: pill_bottle_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.06
+      approach_direction: [0.0, 0.7071, -0.7071]
+      approach_alignment_max_angle: 0.35
+      pick_object_part: top
+      prefer_least_joint_motion: false
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.45
+        attached_translation_threshold: 0.04
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

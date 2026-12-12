@@ -505,15 +505,17 @@ def scoop_ice(sim: SimulationManager, robot: Robot, scoop: RigidObject) -> None:
 
     lift_pose = scoop_pose.clone()
     lift_pose[:, 2, 3] += 0.35
-    targets = [lift_pose]
+    targets = [(lift_pose, 0)]
     # Container local -X points toward the approach side; local -Y crosses the bin.
     # The bowl extends along scoop -Y, 19 cm beyond the grasp origin.
-    for position, pitch in [
-        ((-0.24, -0.15, 0.19), 0.0),
-        ((-0.16, -0.15, 0.09), 30.0),
-        ((-0.10, -0.15, -0.06), 30.0),
-        ((-0.03, -0.15, -0.11), -10.0),
-        ((-0.03, -0.15, 0.19), -10.0),
+    for position, pitch, settle_steps in [
+        ((-0.24, -0.15, 0.19), 0.0, 0),
+        ((-0.16, -0.15, 0.09), 30.0, 0),
+        ((-0.10, -0.15, -0.06), 30.0, 0),
+        ((-0.03, -0.15, -0.11), -10.0, 0),
+        # Hold the curl below the rim so the ice settles before the lift.
+        ((-0.03, -0.15, -0.11), -16.0, 80),
+        ((-0.03, -0.15, 0.19), -16.0, 0),
     ]:
         relative = torch.eye(4, dtype=torch.float32, device=sim.device)
         relative[:3, :3] = torch.as_tensor(
@@ -523,9 +525,9 @@ def scoop_ice(sim: SimulationManager, robot: Robot, scoop: RigidObject) -> None:
             device=sim.device,
         )
         relative[:3, 3] = torch.as_tensor(position, device=sim.device)
-        targets.append(container_pose @ relative)
+        targets.append((container_pose @ relative, settle_steps))
 
-    for target in targets:
+    for target, settle_steps in targets:
         # Contact with the pile can shift the friction grasp. Measure the tool
         # again before each phase so the lift preserves the bowl's curl.
         tcp_pose = robot.compute_fk(qpos, name="arm", to_matrix=True)
@@ -535,6 +537,8 @@ def scoop_ice(sim: SimulationManager, robot: Robot, scoop: RigidObject) -> None:
         for alpha in torch.linspace(0.0, 1.0, 100, device=sim.device):
             robot.set_qpos(qpos + alpha * (end_qpos - qpos), joint_ids=arm_ids)
             sim.update(step=4)
+        if settle_steps:
+            sim.update(step=settle_steps)
         qpos = robot.get_qpos()[:, arm_ids]
     sim.update(step=100)
 

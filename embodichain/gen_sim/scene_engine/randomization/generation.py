@@ -153,6 +153,8 @@ def randomize_scene(
     _validate_backend(backend=cfg.backend, device=cfg.device, batch_size=cfg.batch_size)
     _validate_scopes(cfg.randomize_groups, cfg.intra_group, cfg.backend)
     baseline = prepare_scene_baseline(cfg, rebuild=rebuild)
+    if not baseline.data["groups"]:
+        raise ValueError("Scene randomization requires at least one table group.")
     if cfg.intra_group is not None and cfg.intra_group.targets:
         from ._intra import _randomize_intra
 
@@ -291,8 +293,8 @@ def _runtime_entities(
                 collision.acd_method = "vhacd"
             runtime["shape"]["collision"] = collision.to_dict()
         entity = RigidObjectCfg.from_dict(runtime)
-        # from_dict infers extrinsic xyz. Portable exports and SceneFragment
-        # use intrinsic XYZ, so supply the authoritative rigid matrix explicitly.
+        # The entry's rigid matrix is authoritative; init_rot keeps its
+        # intrinsic X-Y-Z angles.
         _set_pose(entity, _entry_pose(entry))
         entity.init_rot = tuple(entry.get("init_rot", (0.0, 0.0, 0.0)))
         entities.append(entity)

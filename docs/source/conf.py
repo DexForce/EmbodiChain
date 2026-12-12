@@ -55,6 +55,7 @@ with open(os.path.join(os.path.dirname(__file__), "..", "..", "VERSION")) as f:
 
 extensions = [
     "architecture_sphinx",
+    "task_catalog_sphinx",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
@@ -118,6 +119,14 @@ html_baseurl = ""
 
 # Keep published URLs working after documentation reorganizations.
 doc_redirects = {
+    "features/neural_dynamics": "resources/models/neural_dynamics/index",
+    "resources/models/policy_models": "resources/models/policy/index",
+    "resources/models/nmg": "resources/models/policy/nmg",
+    "features/neural_dynamics/nerd": "resources/models/neural_dynamics/nerd",
+    "features/neural_dynamics/rwm": "resources/models/neural_dynamics/rwm",
+    "features/neural_dynamics/lewm": "resources/models/neural_dynamics/lewm",
+    "features/neural_dynamics/rigidformer": "resources/models/neural_dynamics/rigidformer",
+    "features/neural_dynamics/worldparticle": "resources/models/neural_dynamics/worldparticle",
     "features/interaction/index": "overview/sim/visualization/index",
     "features/interaction/window": "overview/sim/visualization/window",
     "features/interaction/gizmo": "overview/sim/visualization/gizmo",
@@ -140,6 +149,41 @@ doc_redirects = {
     "resources/robot/tianji_marvin": "resources/robot/tianji/marvin",
     "resources/robot/ur_robot": "resources/robot/universal_robots/ur_robot",
     "resources/robot/aloha_mini": "resources/robot/alohamini/aloha_mini",
+    "overview/rl/algorithm": "overview/rl/model_free#rl-model-free-algorithms",
+    "overview/rl/config": "tutorial/rl#rl-training-config",
+    "overview/rl/train_script": "tutorial/rl#rl-training-launch",
+    "overview/rl/multi_gpu": "tutorial/rl#rl-training-multi-gpu",
+    "overview/rl/buffer": "api_reference/embodichain/embodichain.learning.rl.buffer#rollout-layout",
+    "overview/rl/models": "api_reference/embodichain/embodichain.learning.rl.policies#policy-and-component-api",
+    "overview/rl/trainer": "api_reference/embodichain/embodichain.learning.rl.utils#trainer-utilities",
+    "overview/rl/locomotion": "resources/task/locomotion/velocity",
+    "overview/rl/dexterous": "resources/task/manipulation/dexterous",
+}
+doc_redirect_anchors = {
+    "overview/rl/algorithm": {
+        "apg": "overview/rl/model_based#rl-apg-variants",
+        "apg-actor-critic": "overview/rl/model_based#rl-apg-variants",
+        "differentiable-rollout-modes": "overview/rl/model_based#rl-apg-variants",
+        "basealgorithm": "api_reference/embodichain/embodichain.learning.rl.algo",
+        "config-classes": "api_reference/embodichain/embodichain.learning.rl.algo",
+        "code-example": "api_reference/embodichain/embodichain.learning.rl.algo",
+        "extension-notes": "api_reference/embodichain/embodichain.learning.rl.algo",
+    },
+    "overview/rl/config": {
+        "ppo-training-options": "api_reference/embodichain/embodichain.learning.rl.algo#ppo-training-options",
+    },
+    "overview/rl/train_script": {
+        "argument-parsing": "guides/cli#train-rl",
+    },
+    "overview/rl/models": {
+        "mlp": "api_reference/embodichain/embodichain.learning.models",
+    },
+    "overview/rl/trainer": {
+        "differentiabletrainer": "api_reference/embodichain/embodichain.learning.rl#differentiable-trainer",
+    },
+    "overview/rl/locomotion": {
+        "locomotion-rl-tasks": "resources/task/locomotion/velocity",
+    },
 }
 html_additional_pages = {
     old_docname: "doc_redirect.html" for old_docname in doc_redirects
@@ -152,6 +196,7 @@ html_context = {
     "github_version": "main",
     "doc_path": "docs/source",
     "doc_redirects": doc_redirects,
+    "doc_redirect_anchors": doc_redirect_anchors,
 }
 
 html_theme_options = {

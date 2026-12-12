@@ -13,9 +13,11 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Explicit hand geometry capture and lazy paired grasp ownership | `embodichain/lab/sim/utility/grasp_geometry.py` |
 | Config decoding, construction hooks, backend alternatives | `embodichain/lab/sim/cfg/robot.py` → `RobotCfg`, `RobotPresetCfg` |
 | Available robot configs and variants | `embodichain/extensions/robots/_catalog.py`; `embodichain/extensions/robots/__init__.py` owns lazy exports |
+| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md#arm-variants) |
 | YAM dual-arm defaults and source-aligned FK/IK | `embodichain/extensions/robots/i2rt/yam/cfg.py` → [model and asset usage](../../../docs/source/resources/robot/i2rt/yam.md) |
 | JSON-backed locomotion assets, standing poses, drives and reference frames | `embodichain/extensions/robots/locomotion_profiles.py` reads each vendor/model's `profile.json`; model packages own `cfg.py` and `assets.py` |
 | RoboParty RPO, RP1 variants and standalone RP Hand | `embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
+| X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/index.rst) |
 | Shared Gym/CLI/dual-arm selection | `embodichain/robot_registry.py` → `list_robot_cfgs`, `resolve_robot_cfg` |
 | Robot listing CLI | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
@@ -26,7 +28,15 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Composed robot frames and joint-name mapping | `embodichain/lab/sim/robots/dual_arm.py` |
 | Shared articulation state and drive properties | `embodichain/lab/sim/objects/articulation.py`, `embodichain/lab/sim/cfg/articulation.py` |
 
-## Reading a robot in an existing DexSim World
+## MCP discovery and live robot state
+
+`embodichain mcp --catalog` serves the installed robot presets and packaged
+task deployments without starting a World. It uses the same discovery sources
+as the CLI. Add `--session ID` to expose the selected World's manifest and
+robot state on the same stdio connection. Catalog result schemas carry
+`schema_version`; capability listings reflect the protocol registrations for
+that connection. The live manifest reads lifecycle status from the existing
+DexSim host. See the [MCP catalog example](../../../examples/mcp/README.md).
 
 Install the same EmbodiChain version in the DexSim host and the stdio server
 environment, with the `mcp` extra on the server. Use `embodichain mcp --session ID`
@@ -40,6 +50,33 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 `embodichain/lab/sim/dexsim_session/robot_state.py` resolves current DOF spans
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
+
+The same package supplies DexSim `ControlHub` controllers for one session robot
+each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`
+(`AtomicSkillAdapter`) plans move, PickUp and Place Atomic Skills per command and
+plays them on the control grid (objects are session rigid bodies observed by
+path; grasps are fixed object-relative or explicit, not mesh-sampled), and `act.py` (`ACTAdapter`) runs a native ACT directory on a
+session camera posed like an EmbodiChain `Camera` sensor. Session robots bind
+through `Articulation.bind_existing` (no spawn configuration applied) and reach
+planners through `MotionGenerator(robot=...)`, which sets
+`base_planner.planner_robot` for planner construction; Warp is initialized
+explicitly because no SimulationManager exists. No adapter is registered with
+DexSim (`pyproject.toml` declares no `dexsim.policy_adapters` or Motion Profile
+entry points): `capabilities.py` loads a project's capability YAML (adapter
+`module:Class` or Policy Spec file, roles, timing, models/resources, config,
+named commands) and expands it into `ControlHub.attach` / `command`, binding
+`$role` strings to Scene paths, resolving a `place` `support` into the held
+object's target pose and packing `fields` commands. Examples live in
+`examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
+files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
+adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
+`docs/source/guides/dexsim_session_controllers.md`; tests:
+`tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
+
+`rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
+`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
+stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+run in the adapter. See `examples/learning/partymimic/README.md`.
 
 ## Configuration resolution
 

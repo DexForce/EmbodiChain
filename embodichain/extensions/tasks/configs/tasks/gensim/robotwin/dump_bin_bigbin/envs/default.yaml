@@ -1,0 +1,291 @@
+environment_id: robotwin_dump_bin_bigbin
+physics: default
+max_episode_steps: 3000
+num_envs: 1
+arena_space: 5.0
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+max_episodes: 1
+enable_ground_plane: false
+env:
+  sim_steps_per_control: 10
+simulation:
+  light:
+    direct: []
+    indirect:
+      env_map: GenSimRoboTwinAssets/lighting/brown_photostudio_02_4k.hdr
+      emission_light:
+        color: [1.0, 1.0, 1.0]
+        intensity: 480.0
+  visual_object:
+  - uid: room
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/room/room.obj
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 0.0]
+  background:
+  - uid: table
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [1.2, 0.7, 0.05]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.3, 0, 0.715]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_0
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.25, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_1
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.25, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_2
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.85, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_3
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.85, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: room_floor
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    render_enabled: false
+    shape:
+      shape_type: Cube
+      size: [4.615, 4.225, 0.046]
+    init_pos: [0.0, 0.364, -0.023]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: obj_011_dustbin
+    body_type: static
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/dump_bin_bigbin/obj_011_dustbin/obj_011_dustbin.obj
+      collision:
+        approximation: triangle_mesh
+    init_local_pose: [[0.0, 0.0, 1.0, -0.449999988], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0,
+        1.0]]
+    attrs:
+      mass_props:
+        mass: 0.05
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.300000012
+        dynamic_friction: 0.300000012
+        restitution: 0.100000001
+  - uid: obj_011_dustbin_liner
+    body_type: static
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/dump_bin_bigbin/obj_011_dustbin/liner.obj
+      collision:
+        approximation: convex_hull
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.05
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.300000012
+        dynamic_friction: 0.300000012
+        restitution: 0.100000001
+  rigid_object:
+  - uid: obj_063_tabletrashbin
+    body_type: dynamic
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/dump_bin_bigbin/obj_063_tabletrashbin/obj_063_tabletrashbin.obj
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: coacd
+    init_local_pose: [[0.574337059, -0.000668293, 0.818618651, -0.074665263], [0.818618921, 0.000558026, -0.574336792,
+        -0.155771032], [-7.2985e-05, 0.999999621, 0.000867573, 0.741222143], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.300000012
+        dynamic_friction: 0.300000012
+        restitution: 0.100000001
+  - uid: obj_garbage
+    body_type: dynamic
+    shape:
+      shape_type: Sphere
+      radius: 0.008
+      visual_material:
+        base_color: [1.0, 0.0, 0.0, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_local_pose: [[0.546534509, -0.837411746, -0.006449629, -0.085431866], [0.837403764, 0.546428699, 0.013061878,
+        -0.143027559], [-0.007413908, -0.012539711, 0.999893889, 0.757192969], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.0001
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_garbage_2
+    body_type: dynamic
+    shape:
+      shape_type: Sphere
+      radius: 0.008
+      visual_material:
+        base_color: [1.0, 0.0, 0.0, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_local_pose: [[-0.055156281, -0.577611619, -0.814446194, -0.071050957], [0.834883207, 0.420718329, -0.354917059,
+        -0.135750756], [0.547656659, -0.699543355, 0.459032982, 0.757199168], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.0001
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_garbage_3
+    body_type: dynamic
+    shape:
+      shape_type: Sphere
+      radius: 0.008
+      visual_material:
+        base_color: [1.0, 0.0, 0.0, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_local_pose: [[0.777947391, -0.414610961, -0.472118213, -0.073288947], [0.627291999, 0.555650768, 0.545671121,
+        -0.153706923], [0.03609162, -0.720659402, 0.692349204, 0.757248044], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.0001
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_garbage_4
+    body_type: dynamic
+    shape:
+      shape_type: Sphere
+      radius: 0.008
+      visual_material:
+        base_color: [1.0, 0.0, 0.0, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_local_pose: [[0.591960784, 0.529994758, 0.607196827, -0.080281019], [0.076380922, 0.713095697, -0.69689345,
+        -0.168077767], [-0.80233932, 0.458911847, 0.3816432, 0.758008003], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.0001
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_garbage_5
+    body_type: dynamic
+    shape:
+      shape_type: Sphere
+      radius: 0.008
+      visual_material:
+        base_color: [1.0, 0.0, 0.0, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_local_pose: [[0.976600698, -0.032773456, -0.212548765, -0.07579039], [-0.20253827, -0.472482519, -0.857752015,
+        -0.144243404], [-0.072314078, 0.880730475, -0.468064637, 0.769903898], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.0001
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0

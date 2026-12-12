@@ -1,0 +1,39 @@
+program_id: scoop_sand
+instruction: Use three scoop passes to collect sand from the worktop into the receiving tray.
+targets: {}
+program:
+  repeat:
+    count: 3
+    body:
+    - segment: enter_sand
+      steps:
+        kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: enter_sand
+    - segment: lift_scoop
+      steps:
+        kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: lift_scoop
+    - segment: transfer_and_unload
+      steps:
+        kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: transfer_and_unload
+    - segment: settle_sand
+      steps:
+        kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: settle_sand

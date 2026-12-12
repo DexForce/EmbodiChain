@@ -1,0 +1,74 @@
+integration_id: robotwin_place_cans_plasticbox_v1
+program_id: robotwin_place_cans_plasticbox
+requires:
+  scene_contract: robotwin_place_cans_plasticbox
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_cans_plasticbox
+  registry_id: robotwin_place_cans_plasticbox
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: box
+    simulation_uid: obj_062_plasticbox
+    dynamics: dynamic
+    semantic_type: plastic_box
+    affordances:
+    - entity_id: inside__far_half_of_box__brown_can
+      kind: container
+      native_name: far_half
+      is_default: true
+      object_target_pose: [1.0, 1.1e-05, -1.1e-05, 0.041832, -1.1e-05, 1.0, -0.000619, 0.017307, 1.1e-05, 0.000619,
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: inside__near_half_of_box__white_can
+      kind: container
+      native_name: near_half
+      object_target_pose: [1.0, -3.9e-05, -9.8e-05, -0.041168, 3.9e-05, 1.0, -0.000849, 0.017311, 9.8e-05, 0.000849,
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: brown_can
+    simulation_uid: obj_071_can
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: brown_can_grasp
+      kind: antipodal_grasp
+  - entity_id: white_can
+    simulation_uid: obj_071_can_2
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: white_can_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pick_object_part: top
+      pre_grasp_distance: 0.08
+      lift_height: 0.12
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

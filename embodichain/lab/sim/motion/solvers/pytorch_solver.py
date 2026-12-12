@@ -21,6 +21,7 @@ import torch
 
 from typing import Union, Tuple, TYPE_CHECKING
 from copy import deepcopy
+from dataclasses import field
 
 from embodichain.utils import configclass, logger
 from embodichain.utils.math import inv_transform
@@ -96,6 +97,21 @@ class PytorchSolverCfg(SolverCfg):
     returns the best-conditioned posture instead of the first/nearest one.
     """
 
+    ik_wrap_to_seed: bool = field(default=False, kw_only=True)
+    """Compare IK candidates at the whole-turn equivalent angles nearest the seed.
+
+    Candidates are folded into ``[-pi, pi]`` before the ``"nearest"`` comparison. On a
+    joint whose limits allow more than one turn, a candidate that differs from the seed by
+    a small motion across ``+-pi`` then looks almost a full turn away, and a different IK
+    branch (for example a wrist flip with several joints each moving about ``pi``) can be
+    selected for nearly the same pose. When enabled, each candidate is shifted by whole
+    turns to the equivalent angle nearest the seed (nearest the previous waypoint in
+    continuous path selection) before the distance is measured, and that equivalent is
+    returned (see :meth:`BaseSolver.nearest_periodic_equivalents`). Prismatic joints, joints
+    whose limit range is at most one turn and shifts that would leave the limits are
+    unchanged. ``False`` (default) keeps the folded comparison. Keyword-only.
+    """
+
     enable_seed_selection: bool = False
     """Retrieve multi-start seeds from a precomputed FK database.
 
@@ -162,6 +178,9 @@ def ensure_pose_shape(func):
 
 
 class PytorchSolver(BaseSolver):
+    _wrap_to_seed: bool = False
+    """Set from ``PytorchSolverCfg.ik_wrap_to_seed``."""
+
     def __init__(
         self,
         cfg: PytorchSolverCfg,
@@ -198,6 +217,7 @@ class PytorchSolver(BaseSolver):
                 f"got {cfg.ik_solution_selection!r}."
             )
         self._solution_selection = cfg.ik_solution_selection
+        self._wrap_to_seed = bool(cfg.ik_wrap_to_seed)
 
         # Get agent joint limits.
         self.lim = torch.tensor(
@@ -397,6 +417,9 @@ class PytorchSolver(BaseSolver):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         r"""Maps a batch of joint positions to fit within joint limits and computes the distance to the seed position.
 
+        Only revolute joints are shifted by whole turns; prismatic joints keep their
+        value and are only checked against their limits.
+
         Args:
             qpos (torch.Tensor): Batch of candidate joint positions, shape (N, dof).
         Returns:
@@ -405,8 +428,11 @@ class PytorchSolver(BaseSolver):
                 - torch.Tensor: qpos that roughly mapped into joint limit, shape (N, dof).
         """
         two_pi = 2.0 * torch.pi
+        turn = torch.where(
+            self.get_periodic_joint_mask().to(qpos.device), two_pi, 0.0
+        ).to(qpos.dtype)
         k = torch.ceil((self.lower_qpos_limits - qpos) / two_pi)
-        qpos_mapped = qpos + k * two_pi
+        qpos_mapped = qpos + k * turn
         is_within_limits = (qpos_mapped >= self.lower_qpos_limits) & (
             qpos_mapped <= self.upper_qpos_limits
         )
@@ -415,7 +441,7 @@ class PytorchSolver(BaseSolver):
         k_zero = torch.ceil(
             (-torch.pi - qpos) / two_pi
         )  # [-pi, pi] is the valid range near zero
-        qpos_mapped_near_zero = qpos + k_zero * two_pi
+        qpos_mapped_near_zero = qpos + k_zero * turn
         is_within_limits_near_zero = (
             qpos_mapped_near_zero >= self.lower_qpos_limits
         ) & (qpos_mapped_near_zero <= self.upper_qpos_limits)
@@ -424,6 +450,24 @@ class PytorchSolver(BaseSolver):
         ]
 
         return is_within_limits.all(dim=1), qpos_mapped
+
+    def _wrap_candidates_to_reference(
+        self, candidates: torch.Tensor, reference: torch.Tensor
+    ) -> torch.Tensor:
+        """Shift IK candidates by whole turns to the equivalent angles nearest a reference posture.
+
+        Used when ``ik_wrap_to_seed`` is enabled (see :class:`PytorchSolverCfg`).
+
+        Args:
+            candidates: Candidate joint positions ``(..., dof)``.
+            reference: Reference joint positions broadcastable to ``candidates``.
+
+        Returns:
+            Candidates with the same end-effector poses, shifted by whole turns per joint.
+        """
+        if not self._wrap_to_seed:
+            return candidates
+        return self.nearest_periodic_equivalents(candidates, reference)
 
     @ensure_pose_shape
     def get_ik(
@@ -567,6 +611,7 @@ class PytorchSolver(BaseSolver):
             return all_is_success.any(dim=1), best_qpos[:, None, :]
 
         qpos_seed_repeat = qpos_seed.unsqueeze(1).repeat(1, self._num_samples, 1)
+        all_results = self._wrap_candidates_to_reference(all_results, qpos_seed_repeat)
         weighed_diff = self.ik_nearest_weight * (all_results - qpos_seed_repeat)
         qpos_seed_dis = torch.norm(weighed_diff, dim=2)
         # Tricky: mask out invalid solutions by setting distance to inf, so they won't be selected as closest
@@ -611,7 +656,9 @@ class PytorchSolver(BaseSolver):
         path_qpos: list[torch.Tensor] = []
 
         for sample_index in range(sample_count):
-            sample_candidates = candidates[:, sample_index]
+            sample_candidates = self._wrap_candidates_to_reference(
+                candidates[:, sample_index], previous[:, None]
+            )
             sample_valid = valid_candidates[:, sample_index] & torch.isfinite(
                 sample_candidates
             ).all(dim=-1)

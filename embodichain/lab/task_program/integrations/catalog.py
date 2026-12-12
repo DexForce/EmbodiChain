@@ -27,14 +27,16 @@ import math
 from _thread import LockType
 from threading import Lock
 from types import MappingProxyType
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, TYPE_CHECKING, cast
 import torch
 
 from embodichain.lab.evaluation import CompiledEvaluation
 from embodichain.lab.evaluation._recording import _is_segment_start_field
 from embodichain.lab.gym.envs.settling import DynamicSettleMonitorCfg
-from embodichain.lab.sim.atomic_skills import (
+from embodichain.lab.sim.affordance import (
     Affordance,
+)
+from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     EndpointTrackingFeedbackAddress,
     GRASP_CAPABILITY,
@@ -157,7 +159,14 @@ class IntegrationFingerprintMismatch(RuntimeError):
 def _qualified_name(value: type[object] | object) -> str:
     """Return a stable fully-qualified type name."""
     value_type = value if isinstance(value, type) else type(value)
-    return f"{value_type.__module__}.{value_type.__qualname__}"
+    module = value_type.__module__
+    if module == "embodichain.lab.sim.affordance.interactions":
+        # Published registration fingerprints use the original affordance type IDs.
+        from embodichain.lab.sim.atomic_skills import affordance as legacy
+
+        if getattr(legacy, value_type.__qualname__, None) is value_type:
+            module = legacy.__name__
+    return f"{module}.{value_type.__qualname__}"
 
 
 def _canonical_value(value: object) -> object:
@@ -264,8 +273,11 @@ def _canonical_value(value: object) -> object:
 
         if type(value) is SimulationSceneBinding and not value.cables:
             metadata.pop("cables")
-        if type(value) is MoveJointsOptions and not value.preserve_samples:
-            metadata.pop("preserve_samples")
+        if type(value) is MoveJointsOptions:
+            if not value.preserve_samples:
+                metadata.pop("preserve_samples")
+            if not value.preserve_velocity_samples:
+                metadata.pop("preserve_velocity_samples")
         if (
             type(value) is MoveEndEffectorOptions
             and not value.preserve_cartesian_samples
@@ -277,12 +289,33 @@ def _canonical_value(value: object) -> object:
             metadata.pop("initial_lift_height")
         if isinstance(value, PickUpOptions) and value.cartesian_lift is False:
             metadata.pop("cartesian_lift")
+        if isinstance(value, PickUpOptions) and not value.prefer_least_joint_motion:
+            metadata.pop("prefer_least_joint_motion")
+        if (
+            isinstance(value, PickUpOptions)
+            and not value.prefer_least_joint_motion_within_pair
+        ):
+            metadata.pop("prefer_least_joint_motion_within_pair")
+        if isinstance(value, PickUpOptions) and value.least_motion_candidates == 32:
+            metadata.pop("least_motion_candidates")
+        if isinstance(value, PickUpOptions) and not value.joint_motion_weights:
+            metadata.pop("joint_motion_weights")
         if isinstance(value, HandOverOptions) and value.grasp_retract_distance == 0.0:
             metadata.pop("grasp_retract_distance")
+        if isinstance(value, HandOverOptions):
+            for name in (
+                "pickup_prefer_least_joint_motion_within_pair",
+                "receive_prefer_least_joint_motion",
+                "receive_prefer_least_joint_motion_within_pair",
+            ):
+                if not metadata[name]:
+                    metadata.pop(name)
         if isinstance(value, PlaceOptions) and value.cartesian_approach is False:
             metadata.pop("cartesian_approach")
         if isinstance(value, PlaceOptions) and value.release_settle_duration == 0.0:
             metadata.pop("release_settle_duration")
+        if isinstance(value, PlaceOptions) and value.approach_lift_height is None:
+            metadata.pop("approach_lift_height")
         if isinstance(value, SlideOptions) and value.push_approach_offset is None:
             metadata.pop("push_approach_offset")
         return {"type": _qualified_name(value), "fields": metadata}
@@ -1733,6 +1766,10 @@ class SimulationTaskProgramRegistration:
     """Rule references whose instantaneous predicates gate final acceptance."""
     evaluation_process_refs: tuple[str, ...] = field(default=(), kw_only=True)
     """Deployment-owned instantaneous process constraints checked per control step."""
+    episode_measurement: _EpisodeMeasurementPlan | None = field(
+        default=None, kw_only=True
+    )
+    """Optional physical measurement declaration identified by evaluation channel bindings."""
     catalog: TaskProgramIntegrationCatalog = field(init=False)
     _parallel_safety_validator_history: list[ParallelCommandSafetyValidator] = field(
         init=False,
@@ -2340,6 +2377,9 @@ class SimulationTaskProgramRegistration:
                 "Live robot skill profile differs from the registered declaration."
             )
 
+
+if TYPE_CHECKING:
+    from ._configured_measurements import _EpisodeMeasurementPlan
 
 __all__ = [
     "TaskProgramIntegrationCatalog",

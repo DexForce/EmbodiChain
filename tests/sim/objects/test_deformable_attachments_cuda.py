@@ -1,0 +1,313 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Exercise physical attachment loads, ordered seams and per-arena commands."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import (
+    ArticulationCfg,
+    DeformableAttachmentCfg,
+    MassPropertiesCfg,
+    NewtonCollisionPropertiesCfg,
+    NewtonJointDrivePropertiesCfg,
+    NewtonPhysicsCfg,
+    ParticleCurveDriveCfg,
+    ParticleSeamReleaseCfg,
+    RenderCfg,
+    RigidBodyPhysicsCfg,
+    RigidObjectCfg,
+    SurfaceDeformableObjectCfg,
+    TriangleSurfaceModelCfg,
+    TetrahedralModelCfg,
+    VolumeDeformableObjectCfg,
+)
+from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
+
+pytestmark = [pytest.mark.gpu, pytest.mark.subprocess_sim]
+
+
+def _simulate(graph: bool, solver: dict) -> SimulationManager:
+    return SimulationManager(
+        SimulationManagerCfg(
+            num_envs=2,
+            arena_space=2.0,
+            headless=True,
+            enable_entity_gizmo=False,
+            robot_ik_gizmo=None,
+            enable_ground_plane=False,
+            render_cfg=RenderCfg(renderer="no-render"),
+            physics_cfg=NewtonPhysicsCfg(
+                device="cuda:0",
+                gravity=(0.0, 0.0, 0.0),
+                physics_dt=0.001,
+                num_substeps=1,
+                use_cuda_graph=graph,
+                collision_cfg=None,
+                solver_cfg={
+                    "solver_type": "dexuni",
+                    "vbd_options": {"iterations": 12},
+                    **solver,
+                },
+            ),
+        )
+    )
+
+
+def _check_mount(graph: bool, joint_file: Path, feedback: float) -> None:
+    sim = _simulate(
+        graph,
+        {
+            "mujoco_articulation_paths": [f"arena_{i}/carriage" for i in range(2)],
+            "coupling": "two_way",
+            "coupling_options": {"proxy_relaxation": feedback},
+        },
+    )
+    try:
+        carriage = sim.add_articulation(
+            ArticulationCfg(
+                uid="carriage",
+                fpath=str(joint_file),
+                init_qpos=[0.1],
+                build_pk_chain=False,
+                asset_physics_mode="overlay",
+                joint_drive_props=NewtonJointDrivePropertiesCfg(
+                    target_mode="none", passive_damping=0.0, stiffness=0.0, damping=0.0
+                ),
+            )
+        )
+        points = np.array([[0.04, 0.02, 0.0], [0.06, 0.02, 0.0], [0.04, 0.04, 0.0]])
+        cloth = sim.add_deformable_object(
+            SurfaceDeformableObjectCfg(
+                uid="cloth",
+                particle_radius=0.001,
+                model=TriangleSurfaceModelCfg(
+                    shape=MeshCfg(vertices=points, triangles=[[0, 1, 2]]),
+                    particle_masses=0.01,
+                    particle_selections={"mount": [1, 0]},
+                ),
+            )
+        )
+        soft_points = np.array(
+            [
+                [-0.04, 0.02, 0.0],
+                [-0.06, 0.02, 0.0],
+                [-0.04, 0.04, 0.0],
+                [-0.04, 0.02, 0.02],
+            ]
+        )
+        soft = sim.add_deformable_object(
+            VolumeDeformableObjectCfg(
+                uid="pad",
+                particle_radius=0.001,
+                model=TetrahedralModelCfg(
+                    shape=MeshCfg(vertices=soft_points),
+                    tetrahedra=[[0, 2, 1, 3]],
+                    particle_masses=0.01,
+                    particle_selections={"mount": [0, 1]},
+                ),
+            )
+        )
+        for obj in (cloth, soft):
+            sim.add_deformable_attachment(
+                DeformableAttachmentCfg(
+                    uid=obj.uid + "_mount",
+                    source=obj.uid,
+                    target="carriage",
+                    link_name="slider",
+                    particles="mount",
+                    stiffness=200.0,
+                    damping=0.1,
+                )
+            )
+        sim.prepare()
+        np.testing.assert_array_equal(cloth.get_particle_selection("mount"), [1, 0])
+        np.testing.assert_array_equal(soft.get_particle_selection("mount"), [0, 1])
+        initial = cloth.data.nodal_state_w.clone()
+        q0 = carriage.get_qpos().clone()
+        torch.testing.assert_close(q0, torch.full_like(q0, 0.1), rtol=0, atol=1e-7)
+        sim.update(step=3)
+        torch.testing.assert_close(
+            cloth.data.nodal_pos_w, initial[:, :, :3], rtol=0, atol=2e-6
+        )
+        motion = initial.clone()
+        motion[:, :, 4] = 0.2
+        cloth.set_nodal_state(motion)
+        sim.update(step=16)
+        if feedback:
+            assert torch.all(carriage.get_qpos() > 0.10001)
+            assert torch.all(carriage.get_qvel() > 0.001)
+        else:
+            torch.testing.assert_close(carriage.get_qpos(), q0, rtol=0, atol=1e-7)
+        peer = cloth.data.nodal_state_w[1].clone()
+        peer_joint = carriage.get_qpos()[1].clone()
+        clock = sim.simulation_time
+        sim.reset_objects_state([0])
+        assert sim.simulation_time == clock
+        torch.testing.assert_close(
+            cloth.data.nodal_state_w[0], initial[0], rtol=0, atol=1e-7
+        )
+        torch.testing.assert_close(cloth.data.nodal_state_w[1], peer, rtol=0, atol=0)
+        torch.testing.assert_close(carriage.get_qpos()[1], peer_joint, rtol=0, atol=0)
+        torch.testing.assert_close(carriage.get_qpos()[0], q0[0], rtol=0, atol=1e-7)
+        if graph:
+            sim.update(step=2)
+            assert sim.physics.cuda_graph_status == "captured"
+    finally:
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
+
+
+def _check_controls(graph: bool) -> None:
+    sim = _simulate(graph, {"mujoco_articulations": ()})
+    try:
+        points = [
+            [0, 0, 0.4],
+            [0.02, 0, 0.4],
+            [0, 0.02, 0.4],
+            [0.03, 0, 0.4],
+            [0.05, 0, 0.4],
+            [0.03, 0.02, 0.4],
+        ]
+        cloth = sim.add_deformable_object(
+            SurfaceDeformableObjectCfg(
+                uid="fabric",
+                particle_radius=0.0001,
+                model=TriangleSurfaceModelCfg(
+                    shape=MeshCfg(vertices=points, triangles=[[0, 1, 2], [3, 4, 5]]),
+                    particle_masses=0.02,
+                    particle_selections={
+                        "lip": [1, 2],
+                        "opposite": [3, 5],
+                        "rail": [0, 1],
+                    },
+                ),
+            )
+        )
+        slider = sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="slider",
+                body_type="dynamic",
+                init_pos=(0, 0.002, 0.4),
+                shape=CubeCfg(size=[0.001] * 3),
+                attrs=RigidBodyPhysicsCfg(
+                    mass_props=MassPropertiesCfg(mass=0.03, inertia=[0.001] * 3),
+                    collision_props=NewtonCollisionPropertiesCfg(
+                        has_particle_collision=False
+                    ),
+                ),
+            )
+        )
+        sim.add_deformable_attachment(
+            DeformableAttachmentCfg(
+                uid="zip",
+                source="fabric",
+                target="fabric",
+                particles="lip",
+                target_particles="opposite",
+                stiffness=400.0,
+                damping=0.1,
+            )
+        )
+        release = sim.add_deformable_control(
+            ParticleSeamReleaseCfg(uid="open", attachment="zip")
+        )
+        drive = sim.add_deformable_control(
+            ParticleCurveDriveCfg(
+                uid="pull",
+                source="fabric",
+                target="slider",
+                particle_curves=["rail"],
+                body_points=[[0, 0, 0]],
+                stiffness=5.0,
+                damping=0.0,
+            )
+        )
+        sim.prepare()
+        initial = cloth.data.nodal_state_w.clone()
+        start = slider.get_local_pose().clone()
+        sim.get_deformable_controls("open", [0])[0].set_progress(0.5)
+        drive[0].set_progress(0.8)
+        drive[1].set_progress(0.3)
+        sim.update(step=9)
+        assert slider.get_local_pose()[0, 0] > start[0, 0] + 1e-5
+        assert cloth.data.nodal_vel_w[0, :, 0].sum() < 0.0
+        assert [c.progress for c in release] == [0.5, 0.0]
+        peer = cloth.data.nodal_state_w[1].clone()
+        peer_pose = slider.get_local_pose()[1].clone()
+        release[1].set_progress(1.0)
+        sim.reset_objects_state([0])
+        assert [c.progress for c in release] == [0.0, 1.0]
+        assert [c.progress for c in drive] == [0.0, 0.3]
+        torch.testing.assert_close(
+            cloth.data.nodal_state_w[0], initial[0], rtol=0, atol=1e-7
+        )
+        torch.testing.assert_close(cloth.data.nodal_state_w[1], peer, rtol=0, atol=0)
+        torch.testing.assert_close(
+            slider.get_local_pose()[1], peer_pose, rtol=0, atol=0
+        )
+        sim.update(step=3)
+        assert torch.any(cloth.data.nodal_state_w[1] != peer)
+        if graph:
+            assert sim.physics.cuda_graph_status == "captured"
+    finally:
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
+
+
+@pytest.mark.parametrize("case", ["mount", "controls"])
+@pytest.mark.parametrize("graph", [False, True])
+def test_deformable_connections(case: str, graph: bool, tmp_path: Path) -> None:
+    import dexsim.spawn as spawn
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is required for DexUni deformable connections.")
+    if not hasattr(spawn, "AttachmentDesc"):
+        pytest.skip("This DexSim SDK predates deformable attachments.")
+    joint_file = tmp_path / "carriage.urdf"
+    joint_file.write_text(
+        """<robot name="carriage"><link name="base"/>
+<link name="slider"><inertial><mass value="0.4"/><inertia ixx=".002" iyy=".002" izz=".002" ixy="0" ixz="0" iyz="0"/></inertial>
+<collision><origin xyz="0 0 -1"/><geometry><sphere radius=".001"/></geometry></collision></link>
+<joint name="slide" type="prismatic"><parent link="base"/><child link="slider"/>
+<axis xyz="0 1 0"/><limit lower="-.5" upper=".5" effort="5" velocity="2"/></joint></robot>""",
+        encoding="utf-8",
+    )
+    child = subprocess.run(
+        [sys.executable, __file__, case, str(int(graph)), str(joint_file)],
+        capture_output=True,
+        text=True,
+        timeout=280,
+    )
+    assert child.returncode == 0, child.stdout + child.stderr
+
+
+if __name__ == "__main__":
+    graph = bool(int(sys.argv[2]))
+    if sys.argv[1] == "controls":
+        _check_controls(graph)
+    else:
+        for feedback in (0.0, 1.0):
+            _check_mount(graph, Path(sys.argv[3]), feedback)

@@ -24,6 +24,11 @@ use `--input`, `--output`, `--scene`, `--prompt`, and hyphenated option names.
 The new scene operation is named `expand`; the legacy top-level command remains
 `scene-randomization`.
 
+For `scene generate`, optionally pass `--task-spec task_spec_v1.json` for the
+same input image. Matched objects use the TaskSpec IDs and articulation flags.
+Generation can also reconstruct a full table from a visible tabletop when
+analysis classifies the table as incomplete.
+
 Scene editing modifies the selected workspace in place. Task planning requires a
 fresh output directory and ends with an unbound semantic graph and offline HTML
 viewer. Its output alone does not construct a robot or execute a task.
@@ -37,6 +42,51 @@ default prim `/Asset`, its USD/texture dependency closure, `asset.json`, and
 packager validates the JSON schema, byte digests and cross-object references.
 Its processed-USD packaging support is required; an export failure fails the
 operation while retaining the editable workspace for diagnosis.
+
+### Relocate and reopen a Scene Engine package
+
+A package with an editable graph contains `scene_export/scene_config.json`,
+`scene_export/scene_graph.json`, and the referenced GLB, USDC and dependency
+files. `asset.json` uses the AssetRevision schema snapshot recorded in
+[#1158](https://github.com/DexForce/EmbodiChain/issues/1158). Its schema ID is
+`urn:dexsim:databank:asset-schema:2.0-draft` and its SHA-256 is
+`493eb3c1e4c0649d9e95ada8ff851c01f3e1667cb5f75b1223379243f7299a03`.
+
+| Field | Scene Engine mapping |
+| --- | --- |
+| `scene_layout` | Configured scene ID and a content-derived layout revision. Each object contributes its UID and runtime pose in the metre, Z-up stage frame with an xyzw quaternion. Source-local scale is reordered when the asset is Y-up. |
+| `scene_layout.instances[].asset_ref` | A package-local UUID derived from the primary artifact digest, a revision digest covering the runtime file, editable proxy and dependencies, and the SHA-256 of the primary GLB or USDC. |
+| `semantics` | Category labels and descriptions from the scene objects. Support and planar relations, tabletop regions and pose descriptions come from the editable graph. The v1 graph has no source-evidence field, so `origin` is `unknown`. |
+| `extensions["embodichain:scene_export"]` | Version 1 maps instance IDs to original UIDs and inventoried representations. It identifies the v1 config and graph used to reopen the scene. Generated IDs that fall outside Dextrove's stable-ID syntax have deterministic aliases. |
+
+Asset references resolve within the package through the extension. The v1
+config carries edit-specific values such as the GLB proxy pose for an
+articulation. The ZIP's world placement stays in the runtime USD. Instance
+usage is `unspecified` until foreground or background intent and binding IDs
+are available.
+
+Copy only the ZIP to a new workspace. The editor and rigid scene expansion
+restore `scene_export/` after checking the SDK inventory and agreement between
+the manifest and the editable config and graph. Existing v1 workspaces are
+read directly. Older USD-only packages remain compatible with simulation
+import. Editing an older package requires the original editable workspace.
+
+```bash
+mkdir -p outputs/restored
+cp outputs/scene/scene_package.zip outputs/restored/
+embodichain gensim scene edit --scene outputs/restored --prompt "Move the cup to the left"
+# Expand a rigid scene using your existing layout policy file.
+embodichain gensim scene expand --scene outputs/restored --config layouts.yaml
+```
+
+Use the shared USD preview after exporting or editing the scene.
+
+```bash
+embodichain preview-scene --usd-file outputs/restored/scene_usd/scene.usda \
+  --headless --renderer hybrid --screenshot outputs/restored/preview.png
+```
+
+### USD package scope
 
 The AssetRevision describes packaging provenance. A scene with multiple
 independent bodies is not automatically one rigidbody or articulation:
@@ -55,6 +105,82 @@ Model implementations and serving frameworks remain operator-selected; see the
 [deployment and BYOS guide](services/DEPLOYMENT.md) and the versioned
 [HTTP protocol](services/spec/v1/README.md).
 
+### Generate one rigid mesh
+
+Supply one PNG or JPEG image and a single-channel binary mask aligned to the
+image at its original pixel dimensions. Both paths must name regular files.
+8-bit and 16-bit grayscale masks use 0 for background and 1 or 255 for object
+pixels. The mask must contain foreground.
+
+```bash
+embodichain asset-engine generate-mesh \
+  --image image.png --mask object-mask.png --output-root outputs/mesh-001
+```
+
+The command uses the configured `geometry_reconstruction` capability. Set
+`EMBODICHAIN_MODEL_SERVICES_CONFIG` to a model-service configuration file, or
+use the existing discovery and environment settings in the
+[GenSim service guide](services/README.md).
+
+Choose a new output directory. The command waits for the provider's GLB,
+validates it, and calls DexSim's `convert_asset` to create a USD asset. It
+prints the paths to `usd/asset.usda`, `run_manifest.json`, and
+`service_calls.json`. Keep the `usd/` directory together when moving the
+asset so that its relative dependencies resolve.
+
+The USD preserves the GLB's Y-up coordinates and metre units. DexSim authors
+a static, approximate bounding-box collider. The manifest records the provider's
+placement pose and scale separately from the USD geometry, along with input
+paths and SHA-256 hashes, service selection, and the available `request_id`.
+Both standalone commands record filenames containing non-UTF-8 bytes as
+percent-encoded `file:` URIs.
+
+Invalid inputs and existing destinations fail before service contact. A
+generation or conversion failure exits nonzero and retains diagnostics in the
+new run directory. The USD is published after successful validation and conversion.
+
+### Generate one articulated asset
+
+Use `--prompt` for a nonblank description of the object and its movable parts.
+The optional `--image` takes a PNG or JPEG reference image. Pass a fresh
+directory to `--output-root` for each run.
+
+```bash
+embodichain asset-engine generate-articulation \
+  --prompt "A wooden cabinet with a hinged door and a vertical handle" \
+  --output-root outputs/articulation-text-001
+
+python -m embodichain asset-engine generate-articulation \
+  --prompt "A desk lamp with a swiveling base and an adjustable head" \
+  --image lamp.png --output-root outputs/articulation-image-001
+```
+
+The command uses the existing `articulated_generation` role through GenSim
+service discovery. Configure the role through
+`EMBODICHAIN_MODEL_SERVICES_CONFIG` or the existing environment settings.
+See the [articulation service deployment guide](services/DEPLOYMENT.md).
+
+The command waits for the provider and publishes `asset.usdc` after validating
+it as a self-contained articulated asset. It prints the asset path and the
+paths to `run_manifest.json`, `service_calls.json`, and `asset.request.json`
+when request evidence is available. The manifest records the prompt hash,
+the optional image path and hash, the selected service, and the provider's
+`request_id` when available. `service_calls.json` contains calls for this run.
+Use the request ID to identify the provider job when diagnosing a run.
+
+Invalid inputs and existing destinations fail before service contact. A service
+or validation failure exits nonzero and retains the run records and available
+request evidence. The final USDC is published only after successful validation.
+
+### Package a generated asset for DexTrove
+
+Add `--package` to either generation command to also publish
+`asset_package.zip` beside the run records. The manifest lists the ZIP in
+`outputs.package`. The DexSim packager supplies AssetRevision metadata in
+`asset.json`, the canonical `asset.usda` entry point, and its dependencies.
+Rigid mesh packages include the provider GLB at `source/original.glb`.
+Package reports record runtime readiness as unevaluated.
+
 ### Clean a tabletop reference frame
 
 `gensim image clean-robot` accepts a dual-arm head-camera RGB frame with the
@@ -72,14 +198,32 @@ and every decoded RGB pixel outside `robot-mask.png`. The camera support
 must resolve to an unambiguous bottom-edge component. An edit that leaves all
 detected robot pixels unchanged fails without publishing `input.png`.
 
-External whole-scene generators use the independent
-`embodichain.gensim_scene_providers` contract. Public operations in
-`embodichain.gen_sim.workflow` publish a Task Plan and scene requirements, retain
-durable provider job identities, validate a provider-neutral generated scene,
+[External whole-scene generators](../../docs/source/features/generative_sim/scene_providers.md)
+use the independent `embodichain.gensim_scene_providers` contract. Public
+operations in `embodichain.gen_sim.workflow` publish a Task Plan and scene
+requirements, retain durable provider job identities, validate a provider-neutral generated scene,
 publish a structured qualification report, and prepare an execution-ready
 deployment. The default remains the in-package Scene Engine; an external provider
 must be selected explicitly and never silently falls back. Simulation execution
 continues through the ordinary task runner.
+
+For an external provider, `scene_provider.profile` configures its installation and
+`scene_provider.options` supplies JSON request options (included in the request
+hash). Pin generation inputs by content. GenSim writes `scene_job_ref.json` on
+submission and polls queued/running jobs until completion or
+`scene_wait_timeout_s` (default 7200). A timeout leaves the provider job
+available for inspection, resumption or explicit cancellation. `--scene` also
+accepts a validated provider publication containing `generated_scene.json`.
+
+Set `prepare_grasps: true` to run the native affordance precomputation against
+the prepared deployment before execution. Inspect `grasp_preparation.log` for
+the number of physically validated candidates. An empty pool can still prevent
+execution.
+
+The optional [RoboHome provider](../../tools/robohome_provider/README.md)
+runs an externally installed generator. The
+[RoboHome cup-on-tray example](../../examples/gensim/robohome_pick_place/README.md)
+uses it for scene generation and native task execution.
 
 ## Generate, bind and execute
 
@@ -163,8 +307,21 @@ of planning, after verifying its artifacts and that it planned the same instruct
 and image; `planning_repairs` (default 1) bounds diagnostic re-planning;
 `source_calibration` names a JSON camera/tabletop calibration of the input image,
 which rescales and places each rigid object so its projection matches its image
-mask (scenes with articulations, or whose table does not stay world-axis aligned
-under the calibrated yaw, are rejected). The calibrated table is decomposed
+mask; an articulated asset keeps its generated size, at which its joints are
+authored, and its native root follows its proxy mesh, fitted on its scene-graph
+support: the table, or the calibrated top of a rigid object (another support, or
+a scene whose table does not stay world-axis aligned under the calibrated yaw, is
+rejected). A
+floor-supported object, which the image border often cuts off, stands on the
+ground plane and is rescaled and placed to match the sides of its mask's
+bounding box that the border leaves; when the border cuts more than one side,
+no placement in front of the camera reproduces those sides within 10%, or it
+has no mask, it keeps its generated size and its place beside the table edges.
+A rigid object whose generated heading cannot reproduce its mask's
+bounding box within 10% is turned about the vertical to the heading that
+overlaps the mask best; one that no heading matches keeps its generated heading
+and raises a warning. `reference_layout.json` records `heading_offset_deg` and
+`matches_mask` for every rigid tabletop object. The calibrated table is decomposed
 with V-HACD, so objects rest at the calibrated surface height;
 `room` adds a scene asset room (for example `WoodLab`) as a visual shell with its
 authored floor collider; `recording` streams every camera frame and per-step state

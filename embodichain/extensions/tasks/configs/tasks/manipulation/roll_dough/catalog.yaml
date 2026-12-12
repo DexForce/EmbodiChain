@@ -1,0 +1,8 @@
+task_key: roll_dough
+title: Roll Dough
+summary: Flatten a dough volume in two passes with a passive roller.
+tags: [material_point, manipulation]
+default_deployment: w1_v030
+deployments:
+  w1_v030:
+    config: task.w1_v030.yaml

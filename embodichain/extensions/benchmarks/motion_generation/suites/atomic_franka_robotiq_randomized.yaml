@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_randomized
-suite_version: atomic_franka_robotiq_randomized_v4
+suite_version: atomic_franka_robotiq_randomized_v5
 profile: coverage
 
 robot:
@@ -15,7 +15,6 @@ planners:
     enabled: false
     config:
       onnx_model_path: null
-      num_waypoints: 5
       steps_per_waypoint: 30
       max_steps: 150
       action_scale: 0.2

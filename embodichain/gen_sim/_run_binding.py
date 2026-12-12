@@ -32,8 +32,9 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-# Scene exports and ObjectBaseCfg read ``init_rot`` as extrinsic x-y-z degrees.
-_EULER = "xyz"
+# Scene exports write ``init_rot`` and ``proxy_init_rot`` as intrinsic X-Y-Z
+# degrees, the order rigid objects and articulations are posed in simulation.
+_EULER = "XYZ"
 _LIFT_POSITION_TOLERANCE_M = 0.01
 
 
@@ -283,6 +284,9 @@ def _physical_scene(export: Path, data: dict[str, Any], assets: Path) -> dict[st
                     raise ValueError(
                         "Generated articulation handoff requires fix_base=true"
                     )
+                # Use the exported native pose, as USD preview does.
+                if entry.get("init_local_pose") is not None:
+                    item["init_local_pose"] = deepcopy(entry["init_local_pose"])
                 path = _resolve_asset_path(
                     config_dir=export,
                     raw_path=sources[entry["uid"]]["path"],
@@ -395,6 +399,10 @@ def _physical_generated_scene(
             "asset_physics_mode": "preserve",
             "source_pose_mode": "preserve",
         }
+        # The SDK preserves the physical USD. The affordance labeler also
+        # needs the authored rigid parameters when building its validation scene.
+        if value["physics"].get("attrs"):
+            item["attrs"] = deepcopy(value["physics"]["attrs"])
         category = (
             "background"
             if value["physics"].get("body_type", value.get("body_type", "dynamic"))

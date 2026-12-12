@@ -1,0 +1,191 @@
+environment_id: robotwin_stack_blocks_three
+physics: default
+max_episode_steps: 3000
+num_envs: 1
+arena_space: 5.0
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+max_episodes: 1
+enable_ground_plane: false
+env:
+  sim_steps_per_control: 10
+simulation:
+  light:
+    direct: []
+    indirect:
+      env_map: GenSimRoboTwinAssets/lighting/brown_photostudio_02_4k.hdr
+      emission_light:
+        color: [1.0, 1.0, 1.0]
+        intensity: 480.0
+  visual_object:
+  - uid: room
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/room/room.obj
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 0.0]
+  background:
+  - uid: table
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [1.2, 0.7, 0.05]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0, 0, 0.715]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_0
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.55, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_1
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [-0.55, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_2
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.55, -0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: table_leg_3
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    shape:
+      shape_type: Cube
+      size: [0.05, 0.05, 0.69]
+      visual_material:
+        base_color: [0.5, 0.5, 0.5, 1.0]
+        roughness: 0.6
+        metallic: 0.0
+    init_pos: [0.55, 0.3, 0.345]
+    init_rot: [0.0, 0.0, 0.0]
+  - uid: room_floor
+    body_type: static
+    attrs:
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+    render_enabled: false
+    shape:
+      shape_type: Cube
+      size: [4.615, 4.225, 0.046]
+    init_pos: [0.0, 0.364, -0.023]
+    init_rot: [0.0, 0.0, 0.0]
+  rigid_object:
+  - uid: obj_box
+    body_type: dynamic
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/stack_blocks_three/obj_box/obj_box.obj
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: coacd
+    init_local_pose: [[0.997904617, 0.064702196, -3.1965e-05, -0.209673122], [-0.064702196, 0.997904618, -2.161e-06,
+        -0.053058568], [3.1758e-05, 4.225e-06, 0.999999999, 0.765000701], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_box_2
+    body_type: dynamic
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/stack_blocks_three/obj_box_2/obj_box_2.obj
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: coacd
+    init_local_pose: [[0.994044297, -0.108976757, -3.2392e-05, 0.138177007], [0.108976757, 0.994044298, -9.431e-06,
+        -0.024865892], [3.3227e-05, 5.845e-06, 0.999999999, 0.765000701], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0
+  - uid: obj_box_3
+    body_type: dynamic
+    shape:
+      shape_type: Mesh
+      fpath: GenSimRoboTwinAssets/stack_blocks_three/obj_box_3/obj_box_3.obj
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 16
+        acd_method: coacd
+    init_local_pose: [[0.802041381, -0.597268468, -2.2828e-05, 0.253176093], [0.597268468, 0.802041381, -2.4487e-05,
+        0.008608832], [3.2934e-05, 6.005e-06, 0.999999999, 0.765000761], [0.0, 0.0, 0.0, 1.0]]
+    attrs:
+      mass_props:
+        mass: 0.01
+      rigid_props:
+        min_position_iters: 10
+        min_velocity_iters: 1
+      material_props:
+        static_friction: 0.5
+        dynamic_friction: 0.5
+        restitution: 0.0

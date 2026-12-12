@@ -874,7 +874,7 @@ def test_gym_environment_builder_uses_standard_public_config_pipeline(
 
     def build(args: argparse.Namespace):
         calls.append(("build", args))
-        return env_cfg, {"id": "ExpertTask-v1"}, {}
+        return env_cfg, {"id": "ExpertTask-v1"}, {"max_episode_steps": 1800}
 
     monkeypatch.setattr(demo_success_module, "build_env_cfg_from_args", build)
     monkeypatch.setattr(
@@ -894,7 +894,7 @@ def test_gym_environment_builder_uses_standard_public_config_pipeline(
         "discover",
         "hooks",
         ("build", launcher_args),
-        ("make", {"id": "ExpertTask-v1", "cfg": env_cfg}),
+        ("make", {"id": "ExpertTask-v1", "cfg": env_cfg, "max_episode_steps": 1800}),
     ]
 
 

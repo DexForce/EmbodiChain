@@ -6,31 +6,20 @@ normalization, loss, temporal ensemble, optimizer updates and native checkpoints
 The example invokes `lerobot.scripts.lerobot_train` directly. The shared
 EmbodiChain SL trainer remains available for the dynamics model workflows.
 
-For live training, the grouped ODS example supports one GPU and two local DDP
-ranks. It uses 56×56 RGB, nine measured joint positions and elapsed control
-progress. It budgets 10 producer environments and 20 shared CPU slots, with a
-floor of 192 committed draws per trajectory before recycling.
-[Run the grouped example](GROUP_PUBLICATION.md#reproduce) or inspect the
-[RGB and joint-state pilot](GROUP_PUBLICATION.md#validation).
-
-The offline workflow below collects a dataset before training.
-
 ## Environment and control contract
 
-Use Python 3.12 with `lerobot[training]==0.6.1`, DexSim 0.5.1rc1 and the native
-camera renderer. The current Python 3.12 dependency profile uses torch 2.11.0+cu128,
-torchvision 0.26.0+cu128, TorchCodec 0.11.1 and TensorDict 0.15.3. Install the
-main package through the normal resolver using the project's private DexSim index.
-For an existing Python 3.12 checkout environment, select matching CUDA wheels:
+Use Python 3.12 with `lerobot[training]==0.6.1` and the native camera renderer.
+From the repository root, install the matching CUDA wheels, then install
+EmbodiChain with its simulator dependency.
 
 ```bash
-uv venv --python 3.12 /tmp/embodichain-act
+uv venv --seed --python 3.12 /tmp/embodichain-act
 source /tmp/embodichain-act/bin/activate
-uv pip install --torch-backend cu128 -e . \
+uv pip install --torch-backend cu128 \
   'torch==2.11.0+cu128' 'torchvision==0.26.0+cu128' \
-  'torchcodec==0.11.1' 'tensordict==0.15.3' \
-  --index-strategy unsafe-best-match \
-  --extra-index-url http://pyp.open3dv.site:2345/simple/
+  'torchcodec==0.11.1' 'tensordict==0.15.3'
+python -m pip install -e . --index-url https://pypi.org/simple \
+  --extra-index-url http://pyp.open3dv.site:2345/simple/ --trusted-host pyp.open3dv.site
 export CUDA_VISIBLE_DEVICES=0
 export OMP_NUM_THREADS=2
 export MKL_NUM_THREADS=2
@@ -174,6 +163,3 @@ reset and content checks without starting a simulator. GPU collection and
 learning acceptance require actual rendered rollouts.
 
 See the [LeRobot integration guide](../../../docs/source/guides/lerobot.md) for dependency profiles and the [framework comparison](../../../docs/source/guides/training_frameworks.md) for native training and RLinf alternatives.
-
-The [two-cube DAgger example](stack_cube/README.md) adds dual-view ACT
-training with online nominal demonstrations and expert takeover fragments.

@@ -130,10 +130,7 @@ def test_ground_configuration_changes_live_collision(backend: str, change: str) 
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-@pytest.mark.parametrize("operation", ["initialization", "reset", "pose"])
-def test_rigid_state_writes_do_not_advance_other_bodies(
-    device: str, operation: str
-) -> None:
+def test_rigid_state_writes_do_not_advance_other_bodies(device: str) -> None:
     """State writes take effect immediately and preserve unrelated motion."""
     sim = SimulationManager(
         SimulationManagerCfg(headless=True, device=device, num_envs=2)
@@ -171,22 +168,29 @@ def test_rigid_state_writes_do_not_advance_other_bodies(
         expected = target.body_state.clone()
         other_state = other.body_state.clone()
 
-        if operation == "initialization":
-            target._apply_initial_state()
-            expected[:, :3] = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
-            expected[:, 7:] = 0.0
-        elif operation == "reset":
-            target.reset(env_ids=[0])
-            expected[0, :3] = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
-            expected[0, 7:] = 0.0
-        else:
-            pose = moved_pose[:1].clone()
-            pose[:, :3] = torch.tensor([0.75, 0.125, 1.5], device=sim.device)
-            target.set_local_pose(pose, env_ids=[0])
-            expected[0, :7] = pose[0]
+        def assert_states() -> None:
+            torch.testing.assert_close(target.body_state, expected, rtol=0, atol=0)
+            torch.testing.assert_close(other.body_state, other_state, rtol=0, atol=0)
 
-        torch.testing.assert_close(target.body_state, expected, rtol=0, atol=0)
-        torch.testing.assert_close(other.body_state, other_state, rtol=0, atol=0)
+        pose = moved_pose[:1].clone()
+        pose[:, :3] = torch.tensor([0.75, 0.125, 1.5], device=sim.device)
+        target.set_local_pose(pose, env_ids=[0])
+        expected[0, :7] = pose[0]
+        assert_states()
+
+        initial_xyz = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
+        target.reset(env_ids=[0])
+        expected[0, :3] = initial_xyz
+        expected[0, 7:] = 0.0
+        assert_states()
+
+        # Disturb both rows again so initialization must restore each one.
+        target.set_local_pose(moved_pose)
+        target.set_velocity(lin_vel=velocity, ang_vel=velocity)
+        target._apply_initial_state()
+        expected[:, :3] = initial_xyz
+        expected[:, 7:] = 0.0
+        assert_states()
     finally:
         sim.destroy(exit_process=False)
         del target, other
@@ -272,14 +276,6 @@ class BaseRigidObjectTest:
         self.sim.prepare()
 
         self.sim.enable_physics(True)
-
-    def test_is_static(self):
-        """Test the is_static() method of duck, table, and chair objects."""
-        assert not self.duck.is_static, "Duck should be dynamic but is marked static"
-        assert self.table.is_static, "Table should be static but is marked dynamic"
-        assert (
-            not self.chair.is_static
-        ), "Chair should be kinematic but is marked static"
 
     def test_replicated_collision_shapes_are_isolated_by_environment(self):
         """Every rigid shape should use its replicated environment group."""
@@ -507,42 +503,6 @@ class BaseRigidObjectTest:
             duck_acc[:, 3:], duck_ang_acc
         ), "Last 3 columns of acc should match ang_acc"
 
-    def test_set_visual_material(self):
-        """Test that set_material correctly assigns the material to the duck."""
-
-        # Create blue material
-        blue_mat = self.sim.create_visual_material(
-            cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
-        )
-
-        # Set it to the duck
-        self.duck.set_visual_material(blue_mat)
-
-        # # # Get material instances
-        material_list = self.duck.get_visual_material_inst()
-
-        # # Check correctness
-        assert isinstance(material_list, list), "get_material() did not return a list"
-        assert (
-            len(material_list) == NUM_ARENAS
-        ), f"Expected {NUM_ARENAS} materials, got {len(material_list)}"
-        for mat_inst in material_list:
-            assert mat_inst.base_color == pytest.approx(
-                [0.0, 0.0, 1.0]
-            ), f"Material base color incorrect: {mat_inst.base_color}"
-
-    def test_add_cube(self):
-        cfg_dict = {
-            "uid": "cube",
-            "shape": {
-                "shape_type": "Cube",
-            },
-            "body_type": "dynamic",
-        }
-        cube: RigidObject = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg.from_dict(cfg_dict),
-        )
-
     def test_add_sphere(self):
         cfg_dict = {
             "uid": "sphere",
@@ -591,17 +551,17 @@ class BaseRigidObjectTest:
         self.table.set_physical_visible(visible=True)
         self.table.set_physical_visible(visible=False)
 
-    def test_body_data(self):
-        """Test the body_data property for dynamic objects."""
-        # Dynamic object should have body_data
+    def test_static_flag_and_body_data_by_body_type(self) -> None:
+        """Check the static flag and body data for dynamic, static and kinematic objects."""
+        assert not self.duck.is_static
         assert self.duck.body_data is not None, "Dynamic duck should have body_data"
         assert self.duck.body_data.mass.shape == (NUM_ARENAS,)
         assert self.duck.body_data.inertia.shape == (NUM_ARENAS, 3)
 
-        # Static object should return None with warning
+        assert self.table.is_static
         assert self.table.body_data is None, "Static table should not have body_data"
 
-        # Kinematic object should have body_data
+        assert not self.chair.is_static
         assert self.chair.body_data is not None, "Kinematic chair should have body_data"
 
     def test_default_physical_properties_remain_at_initialized_values(self):
@@ -925,6 +885,10 @@ class BaseRigidObjectTest:
         self.duck.set_visual_material(blue_mat)
 
         duck_materials = self.duck.get_visual_material_inst()
+        assert isinstance(duck_materials, list)
+        assert len(duck_materials) == NUM_ARENAS
+        for material in duck_materials:
+            assert material.base_color == pytest.approx([0.0, 0.0, 1.0])
 
         cfg_dict = {
             "uid": "test_cube",

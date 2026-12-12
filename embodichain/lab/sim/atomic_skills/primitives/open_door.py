@@ -35,7 +35,15 @@ from typing import ClassVar
 
 import torch
 
-from embodichain.lab.sim.atomic_skills.affordance import OpenDoorAffordance
+from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    grasp_commands,
+    offset_pose,
+    plan_grasp_trajectory,
+    pre_grasp_pose,
+    reachable_path,
+    sample_link_grasp,
+)
+from embodichain.lab.sim.affordance.interactions import OpenDoorAffordance
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -126,7 +134,7 @@ class OpenDoorOptions(SkillOptions):
     """Number of Cartesian keyframes along the handle's circular arc."""
 
     approach_distance: float = 0.1
-    """Pre-grasp distance opposite the automatically inferred approach axis."""
+    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
 
     retract_distance: float = 0.1
     """Post-release retreat distance opposite the rotated approach axis."""
@@ -201,7 +209,6 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         grasp_target = grasp.require_target(JointPositionTarget)
         control_part = motion_target.control_part
         arm_joint_ids = list(motion_target.joint_ids)
-        hand_joint_ids = list(grasp_target.joint_ids)
         start_arm_qpos = arm_qpos_from_state(context, arm_joint_ids)
 
         n_approach, n_reach, n_open, n_retract = self._motion_segment_lengths(
@@ -249,14 +256,8 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 diagnostics_message=message,
             )
 
-        hand_open_qpos = grasp.joint_positions(
-            OPEN_COMMAND,
-            num_envs=context.batch_size,
-            device=self.device,
-            dtype=context.robot.qpos.dtype,
-        )
-        hand_grasp_qpos = grasp.joint_positions(
-            GRASP_COMMAND,
+        hand_open_qpos, hand_grasp_qpos = grasp_commands(
+            grasp,
             num_envs=context.batch_size,
             device=self.device,
             dtype=context.robot.qpos.dtype,
@@ -274,20 +275,48 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         grasp_generator = self.planning_services.grasp_pose_generator(
             grasp_target.target_id
         )
-        candidates = affordance.get_grasp_candidates(
+
+        def feasible(poses: torch.Tensor) -> torch.Tensor:
+            # Apply the handle's hinge motion to every candidate in the same world frame.
+            opened, _ = self._opened_link_and_eef_poses_at_fractions(
+                link_pose,
+                link_pose,
+                affordance.rotation_axis,
+                affordance.axis_origin,
+                hinge_rotation,
+                poses.new_tensor([0.5, 1.0]),
+            )
+            relative = torch.linalg.solve(link_pose[:, None], poses)
+            final = opened[:, -1, None] @ relative
+            retract_axis = opened[:, -1, :3, :3] @ approach_direction_local
+            route = (
+                pre_grasp_pose(poses, options.approach_distance),
+                poses,
+                opened[:, 0, None] @ relative,
+                final,
+                offset_pose(final, -options.retract_distance * retract_axis[:, None]),
+            )
+            return reachable_path(
+                self.robot, control_part, start_arm_qpos, context.env_ids, route
+            )
+
+        grasp_sample = sample_link_grasp(
+            affordance,
             grasp_generator,
             link_pose,
             approach_direction_world,
-        )
-        grasp_sample = affordance.sample_candidates(
-            candidates,
-            sampling=context.affordance_sampling,
-            env_ids=context.env_ids,
-            key=(request.invocation_id or self.skill_id) + ":grasp",
-            reference_poses=link_pose,
+            context,
+            (request.invocation_id or self.skill_id) + ":grasp",
+            feasible,
+            (hand_open_qpos, hand_grasp_qpos),
+            reference_pose=lambda: self.robot.compute_fk(
+                qpos=start_arm_qpos,
+                name=control_part,
+                env_ids=context.env_ids,
+                to_matrix=True,
+            ),
         )
         grasp_success = grasp_sample.success
-        grasp_xpos = grasp_sample.poses.to(device=self.device, dtype=torch.float32)
         grasp_success = normalize_success_mask(
             grasp_success,
             num_envs=self.num_envs,
@@ -305,10 +334,83 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 affordance_sample=grasp_sample.metadata,
             )
 
-        approach_xpos = translate_pose_world(
-            grasp_xpos,
-            -approach_direction_world * options.approach_distance,
+        def motion(
+            poses: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            return self._plan_grasp_trajectory(
+                request,
+                context,
+                poses,
+                link_pose,
+                hinge_rotation,
+                actionable_grasp,
+                affordance,
+                start_arm_qpos,
+                (hand_open_qpos, hand_grasp_qpos),
+            )
+
+        retry_active = (
+            active if context.planning_mask is None else active & context.planning_mask
         )
+        grasp_sample, planned_success, full, segment_lengths = plan_grasp_trajectory(
+            grasp_sample, motion, active=retry_active
+        )
+        success = already_open | planned_success
+        full[already_open] = context.last_qpos[already_open].unsqueeze(1)
+
+        return self.build_plan(
+            request,
+            context,
+            success=success,
+            trajectory=TimedTrajectory.from_uniform_step(
+                full,
+                env_ids=context.env_ids,
+                step_dt=interpolation_dt,
+            ),
+            expected_effects=StateDelta(),
+            diagnostics=self._semantic_diagnostics(
+                semantic_valid,
+                affordance_sample=grasp_sample.metadata,
+            ),
+            segment_lengths=segment_lengths,
+            scene_dependency_end_segment=(
+                "reach" if self._scene_dependencies(request) else None
+            ),
+        )
+
+    def _plan_grasp_trajectory(
+        self,
+        request: ResolvedSkillRequest[OpenDoorGoal, OpenDoorOptions],
+        context: PlanningContext,
+        grasp_xpos: torch.Tensor,
+        link_pose: torch.Tensor,
+        hinge_rotation: torch.Tensor,
+        actionable_grasp: torch.Tensor,
+        affordance: OpenDoorAffordance,
+        start_arm_qpos: torch.Tensor,
+        hand_commands: tuple[torch.Tensor, torch.Tensor],
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+        """Plan the commanded reach, hinge arc and retract for this exact TCP."""
+        options = request.skill_options
+        interpolation_dt = context.require_control_dt()
+        motion_target = request.binding.endpoint("primary", "motion").require_target(
+            JointPositionTarget
+        )
+        hand_target = request.binding.endpoint("primary", "grasp").require_target(
+            JointPositionTarget
+        )
+        control_part = motion_target.control_part
+        arm_joint_ids = list(motion_target.joint_ids)
+        hand_joint_ids = list(hand_target.joint_ids)
+        hand_open_qpos, hand_grasp_qpos = hand_commands
+        grasp_xpos = grasp_xpos.to(device=self.device, dtype=torch.float32)
+        n_approach, n_reach, n_open, n_retract = self._motion_segment_lengths(
+            request.motion_policy.sample_count,
+            options.hand_interp_steps,
+            options.door_waypoint_count,
+        )
+        approach_direction_local = self._approach_direction_local(affordance)
+        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
         opened_link_poses, opened_grasp_xpos = self._opened_link_and_eef_poses(
             link_pose,
             grasp_xpos,
@@ -341,7 +443,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             axis_translation_keyframes(
                 approach_xpos,
                 grasp_xpos,
-                approach_direction_world,
+                grasp_xpos[:, :3, 2],
                 n_waypoints=n_reach - 1,
             )
             if linear_contact
@@ -441,7 +543,6 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             & open_success
             & retract_success
         )
-        success = already_open | planned_success
 
         hand_close = interpolate_hand_qpos(
             hand_open_qpos,
@@ -495,27 +596,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         offset = stop
         full[:, offset:, arm_joint_ids] = retract_arm
         full[:, offset:, hand_joint_ids] = hand_open_qpos.unsqueeze(1)
-        full[already_open] = context.last_qpos[already_open].unsqueeze(1)
-
-        return self.build_plan(
-            request,
-            context,
-            success=success,
-            trajectory=TimedTrajectory.from_uniform_step(
-                full,
-                env_ids=context.env_ids,
-                step_dt=interpolation_dt,
-            ),
-            expected_effects=StateDelta(),
-            diagnostics=self._semantic_diagnostics(
-                semantic_valid,
-                affordance_sample=grasp_sample.metadata,
-            ),
-            segment_lengths=segment_lengths,
-            scene_dependency_end_segment=(
-                "reach" if self._scene_dependencies(request) else None
-            ),
-        )
+        return planned_success, full, segment_lengths
 
     @staticmethod
     def _require_open_door_affordance(

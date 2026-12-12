@@ -1,10 +1,13 @@
-# Online Data Streaming (ODS)
+# Online Data Streaming
 
 ODS supplies owned, causally aligned training batches from continuously
-generated trajectories through a bounded CPU shared cache. The producer and
+generated trajectories through a bounded shared CPU cache (L1). The producer and
 learner can run independently; explicit provenance and optional per-trajectory
 delivery budgets make data use auditable. Shared APIs live in
 `embodichain.data_pipeline` and do not depend on a particular learner or task.
+
+Start with the [runnable examples](#runnable-examples) to see a simulator feed
+live batches to a learner.
 
 | Component | Responsibility |
 | --- | --- |
@@ -25,15 +28,13 @@ ods/architecture
 ods/configuration
 ```
 
-- [Architecture and data flow](ods/architecture.md): process structure, module
-  ownership and online/offline routes.
+- [Architecture and data flow](ods/architecture.md) covers process structure,
+  [L1 and L2 cache handoffs](ods/architecture.md#l1-and-l2-caches), and
+  online/offline routes.
 - [Throughput configuration](ods/configuration.md): rate units, reuse profiles,
   cache/rate limits, consumer responsibilities and runtime verification.
 - [Dataset/source architecture](https://github.com/DexForce/EmbodiChain/blob/main/docs/architecture/dataset-loading-design.md):
   public schemas, source ownership and implementation boundaries.
-- [ACT PushCube grouped training](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/GROUP_PUBLICATION.md):
-  one task/model binding, runnable commands and retained experiment results.
-
 These guides own reusable ODS behavior. Task-specific parameters, checkpoint
 results and historical validation remain with their examples.
 
@@ -473,9 +474,6 @@ sampler = GMMChunkSampler(
 A runnable example that wires everything together is provided in:
 
 - `examples/data_pipeline/online_dataset_demo.py`
-
-The [ACT PushCube example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/GROUP_PUBLICATION.md) covers single-GPU training,
-producer-width publication and per-policy acceptance checks.
 
 The generic chunk example shows item
 mode, batch mode and dynamic chunk sizes. Run it with:

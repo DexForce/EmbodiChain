@@ -530,6 +530,11 @@ def test_workspace_branch_must_match_execution_policy():
         ]
     )
     source.bind_program(adapter, program)
+    # Least joint motion may execute the half-turn twin, which is not screened.
+    pick.prefer_least_joint_motion = True
+    with pytest.raises(ValueError, match="half-turn twin"):
+        source.bind_program(adapter, program)
+    pick.prefer_least_joint_motion = False
     pick.fixed_object_to_eef[0, 3] = 0.1
     with pytest.raises(ValueError, match="match"):
         source.bind_program(adapter, program)

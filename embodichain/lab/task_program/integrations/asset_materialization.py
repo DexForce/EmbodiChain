@@ -43,7 +43,12 @@ from ._asset_pouring import (
     prepare_pour_adaptation,
     finish_pour_adaptation,
 )
-from ._configured_composition import _resolve_execution_policy, _select_integration
+from ._configured_composition import (
+    _resolve_execution_policy,
+    _select_integration,
+    _select_program,
+)
+from ._program_overrides import _ProgramComponentOverrides
 from .configured import _resolve_simulation_uid
 
 from embodichain.utils import configclass
@@ -389,7 +394,7 @@ def materialize_asset_deployment(
     if unknown:
         raise ValueError(f"Unknown initial-bottom roles: {sorted(unknown)}")
     task_program = raw["task_program"]
-    program_path = _path(task_program["program"], source)
+    program_source = _select_program(task_program["program"], base_dir=source.parent)
     policy_path, policy = _resolve_execution_policy(
         task_program["execution_policy"], base_dir=source.parent
     )
@@ -429,9 +434,17 @@ def materialize_asset_deployment(
         .get("demo_skills", {})
         .items()
     }
-    program = normalize_task_program(
-        _read(program_path), demo_skills=aliases
-    ).declaration
+    if isinstance(program_source, _ProgramComponentOverrides):
+        program = program_source.load(demo_skills=aliases).declaration
+    else:
+        program = normalize_task_program(
+            (
+                _read(program_source)
+                if isinstance(program_source, Path)
+                else dict(program_source)
+            ),
+            demo_skills=aliases,
+        ).declaration
     embodiment = _read(embodiment_path)
     prepared_pour = None
     if adaptations.pour is not None:
@@ -728,6 +741,7 @@ def materialize_asset_deployment(
         config["embodiment"] = deepcopy(raw["embodiment"])
         config["embodiment"]["component"] = "embodiment.yaml"
         config["task_program"] = {
+            **task_program,
             "program": "program.yaml",
             "integration": "integration.yaml",
             "execution_policy": "policy.yaml",

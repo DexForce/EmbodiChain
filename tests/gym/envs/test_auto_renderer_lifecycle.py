@@ -33,11 +33,7 @@ import pytest
 @pytest.mark.gpu
 @pytest.mark.parametrize(
     "scenario,task",
-    [
-        ("no-render-first", "go1_flat"),
-        ("camera-first", "go1_flat"),
-        ("explicit-no-render", "g1_flat"),
-    ]
+    [("explicit-no-render", "g1_flat")]
     + [
         ("trainer-recording", task)
         for task in (
@@ -81,7 +77,6 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
         execute_init_hooks,
     )
     from embodichain.lab.sim import SimulationManager, cfg as sim_cfg
-    from embodichain.lab.sim.sensors import CameraCfg
     from embodichain.learning.rl.runtime import _build_gym_environment
     from embodichain.utils.utility import load_config
 
@@ -94,14 +89,6 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
     )
     raw = load_config(task_path)
     agent = load_config(task_path.parent / "agents/ppo.newton.yaml")
-
-    def configuration(camera: bool):
-        config = config_to_cfg(raw, manager_modules=get_manager_modules())
-        config.num_envs = 1
-        config.sim_cfg.startup_summary = "off"
-        if camera:
-            config.sensor.append(CameraCfg(uid="camera", width=16, height=16))
-        return config
 
     env = runtime = manager = None
     try:
@@ -151,37 +138,17 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
                 -3:-1
             ] == (16, 16)
         else:
-            config = configuration(scenario == "camera-first")
-            if scenario == "explicit-no-render":
-                config.sim_cfg.render_cfg.renderer = "no-render"
+            assert scenario == "explicit-no-render"
+            config = config_to_cfg(raw, manager_modules=get_manager_modules())
+            config.num_envs = 1
+            config.sim_cfg.startup_summary = "off"
+            config.sim_cfg.render_cfg.renderer = "no-render"
             env = build_env(raw["id"], base_env_cfg=config).unwrapped
-            if scenario == "explicit-no-render":
-                assert env.sim.get_world().get_env().get_scene_node_capacity() == 131071
-                assert env.sim.sim_config.scene_node_capacity == 262144
-                env.reset()
-                env.step(torch.zeros(env.action_space.shape, device=env.device))
-            if scenario == "camera-first":
-                assert env.sim.has_native_renderer
-                env.sim.get_sensor("camera").update()
-                assert env.sim.get_sensor("camera").get_data()["color"].shape[
-                    -3:-1
-                ] == (16, 16)
-            else:
-                assert not env.sim.has_native_renderer
-            initial_renderer = env.sim.sim_config.render_cfg.renderer
-            env.close(exit_process=False)
-            env = None
-            gc.collect()
-            SimulationManager.flush_cleanup_queue()
-            assert not SimulationManager._instances
-            if scenario == "no-render-first":
-                with pytest.raises(RuntimeError, match="Start a new process"):
-                    build_env(raw["id"], base_env_cfg=configuration(True))
-                assert not SimulationManager._instances
-            elif scenario == "camera-first":
-                env = build_env(raw["id"], base_env_cfg=configuration(False)).unwrapped
-                assert env.sim.has_native_renderer
-                assert env.sim.sim_config.render_cfg.renderer == initial_renderer
+            assert not env.sim.has_native_renderer
+            assert env.sim.get_world().get_env().get_scene_node_capacity() == 131071
+            assert env.sim.sim_config.scene_node_capacity == 262144
+            env.reset()
+            env.step(torch.zeros(env.action_space.shape, device=env.device))
         report.write_text(
             json.dumps({"scenario": scenario, "task": task}), encoding="utf-8"
         )

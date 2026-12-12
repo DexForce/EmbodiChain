@@ -1,0 +1,47 @@
+graph:
+  roots:
+  - cup_filled
+  - pour_complete
+  - return_complete
+  rules:
+    cup_filled:
+      kind: scalar_range
+      bindings:
+        value: material_points/rice/in_grasp_cup
+      params:
+        minimum: 0.95
+        maximum: 1
+    pot_filled:
+      kind: scalar_range
+      bindings:
+        value: material_points/rice/in_cooker
+      params:
+        minimum: 0.95
+        maximum: 1
+    spill_safe:
+      kind: scalar_range
+      bindings:
+        value: material_points/rice/spilled
+      params:
+        minimum: 0
+        maximum: 0.02
+    conserved_mass:
+      kind: scalar_range
+      bindings:
+        value: material_points/rice/mass
+      params:
+        minimum: 0.05386332536050046
+        maximum: 0.053864402637780445
+    pour_complete:
+      kind: all
+      refs:
+      - pot_filled
+      - spill_safe
+    return_complete:
+      kind: all
+      refs:
+      - pot_filled
+      - spill_safe
+      - conserved_mass
+final_acceptance:
+- return_complete

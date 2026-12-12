@@ -1,0 +1,32 @@
+program_id: robotwin_place_a2b_left
+instruction: Use the left arm only. Pick up the golden-brown coffee box on the left side of the table and place
+  it on the table to the left of the dark grey computer mouse that lies in the middle of the table, close to the
+  robot. Then release it.
+targets: {}
+program:
+- segment: pick_coffee_box
+  steps:
+    pick:
+      object: coffee_box
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: coffee_box
+      minimum_lift: 0.03
+- segment: place_box_left_of_mouse
+  steps:
+    place:
+      object: coffee_box
+      'on': left_of_computer_mouse
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: coffee_box
+  validators:
+  - object_relative_position:
+      object: coffee_box
+      reference: computer_mouse
+      position_offset: [-0.15, 0.0, 0.0]
+      position_tolerance: [0.05, 0.04, 0.03]

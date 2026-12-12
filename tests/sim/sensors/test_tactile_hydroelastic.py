@@ -192,8 +192,13 @@ def test_native_pad_uses_completed_surface_and_rebinds_after_rebuild(
         second = sim.add_sensor(config.replace(uid="second-grid"))
         sim.prepare()
         scene = sim.spawn_result
-        assert scene.get_hydroelastic_contact_surface() is None
-        get_surface = Scene.get_hydroelastic_contact_surface
+        surface_getter = (
+            "get_hydroelastic_contact_surface_device"
+            if hasattr(Scene, "get_hydroelastic_contact_surface_device")
+            else "get_hydroelastic_contact_surface"
+        )
+        get_surface = getattr(Scene, surface_getter)
+        assert get_surface(scene) is None
         reads = 0
 
         def count_read(scene):
@@ -201,7 +206,7 @@ def test_native_pad_uses_completed_surface_and_rebinds_after_rebuild(
             reads += 1
             return get_surface(scene)
 
-        monkeypatch.setattr(Scene, "get_hydroelastic_contact_surface", count_read)
+        monkeypatch.setattr(Scene, surface_getter, count_read)
         sim.update(step=1, render_final_step=False)
         assert reads == 1
         data = sensor.get_data()
@@ -213,7 +218,8 @@ def test_native_pad_uses_completed_surface_and_rebinds_after_rebuild(
             sim._spawn_scene.handles("pad")[0]
         )
         assert (binding.body_index is None) == (pad_kind == "static")
-        assert (first.step, first.substep, first.collision_generation) == (
+        first_step = getattr(first, "step_index", getattr(first, "step", None))
+        assert (first_step, first.substep, first.collision_generation) == (
             scene.get_simulation_step(),
             2,
             3,

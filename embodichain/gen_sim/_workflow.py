@@ -26,10 +26,14 @@ import hashlib
 from pathlib import Path
 import shutil
 import uuid
+import time
+import subprocess
+import sys
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ._run_config import _RunCfg
+    from .scene_providers import SceneGenerationProvider, SceneJobRef, SceneJobStatus
     from .services.runtime import GenSimServices
 
 __all__: list[str] = []
@@ -79,6 +83,31 @@ def main(
     print(f"Run manifest: {cfg.output / 'run_manifest.json'}")
     if report["status"] != "succeeded":
         raise SystemExit(1)
+
+
+def _wait_for_scene_job(
+    provider: SceneGenerationProvider, job: SceneJobRef, output: Path, timeout_s: int
+) -> SceneJobStatus:
+    from .task_engine.orchestration.workflow_artifacts import write_run_json
+
+    write_run_json(output / "scene_job_ref.json", job.to_dict())
+    deadline = time.monotonic() + timeout_s
+    while True:
+        status = provider.inspect(job)
+        if (
+            status.job.provider,
+            status.job.job_id,
+            status.job.request_hash,
+        ) != (job.provider, job.job_id, job.request_hash):
+            raise ValueError("Scene provider returned a different job")
+        write_run_json(output / "scene_job.json", status.to_dict())
+        if status.status not in {"queued", "running"}:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Scene job still active: {job.job_id}")
+        time.sleep(min(1.0, remaining))
+    return status
 
 
 def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, Any]:
@@ -225,6 +254,17 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                 provider = load_scene_generation_provider(
                     cfg.scene_provider["id"], provider_profile
                 )
+                task_document = plan.get("task_document")
+                task_spec = (
+                    task / "task_spec_v1.json"
+                    if task_document is not None
+                    and any(
+                        row.get("consumer") == "scene"
+                        and row.get("key") == "scene_objects"
+                        for row in task_document["configuration"]["requirements"]
+                    )
+                    else None
+                )
                 request = SceneGenerationRequest(
                     task_id=plan["task_id"],
                     image_path=source,
@@ -234,7 +274,13 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                         requirements.read_bytes()
                     ).hexdigest(),
                     output=output / "scene-job",
-                    options={},
+                    options=cfg.scene_provider.get("options", {}),
+                    task_spec_path=task_spec,
+                    task_spec_sha256=(
+                        plan["artifacts"]["task_spec_v1.json"]
+                        if task_spec is not None
+                        else None
+                    ),
                 )
                 request_key = hashlib.sha256(
                     (
@@ -246,13 +292,14 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                 job = submit_scene_generation(
                     provider, request, idempotency_key=request_key
                 )
-                status = provider.inspect(job)
+                status = _wait_for_scene_job(
+                    provider, job, output, cfg.scene_wait_timeout_s
+                )
                 if status.status != "succeeded":
                     raise RuntimeError(
                         f"Scene generation {status.status}: {status.reason or job.job_id}"
                     )
                 scene = materialize_scene_generation(provider, job, output / "scene")
-                write_run_json(output / "scene_job.json", status.to_dict())
             manifest["scene"] = str(scene)
             manifest["task"] = str(task)
             update("succeeded")
@@ -290,6 +337,7 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                     cfg.runtime,
                     cfg.execution_policy,
                     output / "prepared",
+                    skill_options=cfg.binding.get("profile", {}).get("action_options"),
                     expected_revisions={"plan_digest": manifest["plan_digest"]},
                 )
             else:
@@ -305,6 +353,27 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                 )
             manifest["deployment"] = str(deployment)
             update("succeeded")
+            if cfg.prepare_grasps:
+                stage = "grasp_preparation"
+                update("running")
+                with (output / "grasp_preparation.log").open(
+                    "w", encoding="utf-8"
+                ) as log:
+                    subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "embodichain",
+                            "affordance",
+                            "precompute-grasp-cache",
+                            "--gym-config",
+                            str(deployment),
+                        ],
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        check=True,
+                    )
+                update("succeeded")
             stage = "execution"
             manifest["execution_ready"] = True
             manifest["runtime_evidence_status"] = "running"

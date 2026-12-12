@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import MISSING, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -45,6 +45,7 @@ from embodichain.lab.sim.motion.planners import (
     CuroboPlannerCfg,
     CuroboPlanOptions,
 )
+from embodichain.lab.sim.motion.planners.base_planner import planner_robot
 from embodichain.compute.trajectory import (
     interpolate_with_distance,
     interpolate_with_nums,
@@ -63,7 +64,12 @@ from embodichain.utils.math import (
     quat_error_magnitude,
     quat_from_matrix,
 )
-from .planners._joint_limits import _joint_velocity_limits, _plan_joint_ids
+from .planners._joint_limits import (
+    _cap_request_limit,
+    _joint_velocity_limits,
+    _plan_joint_ids,
+)
+from .planners.neural_planner import NeuralPlanOptions
 from .limits import authored_joint_velocity_limits
 from .planners.utils import (
     MoveType,
@@ -75,6 +81,9 @@ from .planners.utils import (
     interpolate_xpos_batched,
     normalize_success_mask,
 )
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.objects import Robot
 
 __all__ = ["MotionGenerator", "MotionGenCfg", "MotionGenOptions"]
 
@@ -339,6 +348,10 @@ class MotionGenerator:
 
     Args:
         cfg: Configuration object for motion generation, must include 'planner_cfg' attribute
+        env_ids: Optional planning rows of the robot batch.
+        robot: Optional robot used by the planner instead of resolving
+            ``planner_cfg.robot_uid`` in a ``SimulationManager``; see
+            :func:`~embodichain.lab.sim.motion.planners.base_planner.planner_robot`.
     """
 
     _support_planner_dict = {
@@ -349,11 +362,16 @@ class MotionGenerator:
     }
 
     def __init__(
-        self, cfg: MotionGenCfg, *, env_ids: tuple[int, ...] | None = None
+        self,
+        cfg: MotionGenCfg,
+        *,
+        env_ids: tuple[int, ...] | None = None,
+        robot: Robot | None = None,
     ) -> None:
 
         # Create planner based on planner_type
-        self.planner: BasePlanner = self._create_planner(cfg.planner_cfg)
+        with planner_robot(robot):
+            self.planner: BasePlanner = self._create_planner(cfg.planner_cfg)
 
         self.robot = self.planner.robot
         self.device = self.robot.device
@@ -621,6 +639,30 @@ class MotionGenerator:
         """
         if sample_count is not None and sample_count < 2:
             raise ValueError("sample_count must be at least 2.")
+        planner_type = getattr(getattr(self.planner, "cfg", None), "planner_type", None)
+        if planner_type == "neural" and (
+            velocity_limit is not None or acceleration_limit is not None
+        ):
+            resolved = (
+                self.planner.default_plan_options()
+                if plan_opts is None
+                else deepcopy(plan_opts)
+            )
+            if isinstance(resolved, NeuralPlanOptions) and (
+                resolved.constraints is not None
+                or self.planner.cfg.constraints is not None
+            ):
+                # Generic budgets tighten an opted-in TOPPRA request. A raw
+                # Atomic Skill can still supply its ordinary acceleration budget.
+                limits = dict(resolved.constraints or {})
+                for key, cap in (
+                    ("velocity", velocity_limit),
+                    ("acceleration", acceleration_limit),
+                ):
+                    if cap is not None:
+                        limits[key] = _cap_request_limit(limits.get(key), cap)
+                resolved.constraints = limits
+            return resolved
         if plan_opts is not None:
             resolved = deepcopy(plan_opts)
             if isinstance(resolved, CuroboPlanOptions):
@@ -629,7 +671,6 @@ class MotionGenerator:
                 if acceleration_limit is not None:
                     resolved.max_acceleration = float(acceleration_limit)
             return resolved
-        planner_type = getattr(getattr(self.planner, "cfg", None), "planner_type", None)
         if planner_type == "curobo":
             return CuroboPlanOptions(
                 max_velocity=(

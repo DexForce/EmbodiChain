@@ -54,6 +54,7 @@ from embodichain.lab.sim.atomic_skills import (
     PushObjectOptions,
     SceneSnapshot,
 )
+from embodichain.lab.sim.atomic_skills._grasp_selection import pre_grasp_pose
 from embodichain.lab.sim.atomic_skills.plans import CompiledTrajectory
 from embodichain.utils.math import axis_angle_to_rotation_matrix, pose_inv
 
@@ -627,8 +628,7 @@ def _door_poses(
     approach_local = _door_approach_direction_local(affordance).to(
         device=link_pose.device
     )
-    approach_world = torch.matmul(link_pose[:, :3, :3], approach_local)
-    approach = _translate(grasp_pose, -approach_world * options.approach_distance)
+    approach = pre_grasp_pose(grasp_pose, options.approach_distance)
     opened_link, opened_eef = _door_opened_poses(
         link_pose,
         grasp_pose,
@@ -958,7 +958,6 @@ class _OpenDoorCases(AtomicSkillCaseProvider):
 def _pour_poses(
     object_pose: torch.Tensor,
     grasp_pose: torch.Tensor,
-    approach: torch.Tensor,
     *,
     pre_grasp_distance: float,
     lift_height: float,
@@ -966,7 +965,7 @@ def _pour_poses(
     rotate_angle: float,
 ) -> torch.Tensor:
     """Return PickUp poses, the poured pose and the return to the lift pose."""
-    pre_grasp = _translate(grasp_pose, -approach * pre_grasp_distance)
+    pre_grasp = pre_grasp_pose(grasp_pose, pre_grasp_distance)
     lift = grasp_pose.clone()
     lift[:, 2, 3] += lift_height
     object_to_eef = torch.bmm(pose_inv(object_pose), grasp_pose)
@@ -1028,7 +1027,7 @@ def _select_pour_approach_grasp(
     candidates: tuple[tuple[float, int], ...],
     *,
     grasp_parameters: Mapping[str, object],
-    build_poses: Callable[..., torch.Tensor],
+    build_poses: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
     seed: int,
 ) -> tuple[torch.Tensor, torch.Tensor, dict[str, object]]:
     """Choose an independent oblique azimuth before any evaluated planning.
@@ -1062,18 +1061,17 @@ def _select_pour_approach_grasp(
             seed=seed,
             n_sample=int(grasp_parameters["grasp_sample_count"]),
             max_candidates=allocation,
-            alignment_max_angle_deg=(
-                float(grasp_parameters["grasp_alignment_max_angle_deg"])
-                if grasp_parameters.get("grasp_filter_before_ranking", False)
-                else None
+            alignment_max_angle_deg=float(
+                grasp_parameters["grasp_alignment_max_angle_deg"]
+            ),
+            filter_alignment_before_ranking=grasp_parameters.get(
+                "grasp_filter_before_ranking", False
             ),
             allow_empty=True,
         )
 
         def waypoint_poses(grasp: torch.Tensor) -> Sequence[torch.Tensor]:
-            return build_poses(
-                object_pose, grasp, approach_direction=directions
-            ).unbind(dim=1)
+            return build_poses(object_pose, grasp).unbind(dim=1)
 
         previous_found = found
         selected, found = scenario._screen_antipodal_grasp_rows(
@@ -1183,13 +1181,10 @@ class _PourCases(AtomicSkillCaseProvider):
         def poses(
             pose_object: torch.Tensor,
             grasp: torch.Tensor,
-            *,
-            approach_direction: torch.Tensor | None = None,
         ) -> torch.Tensor:
             return _pour_poses(
                 pose_object,
                 grasp,
-                approach if approach_direction is None else approach_direction,
                 pre_grasp_distance=pre_grasp_distance,
                 lift_height=lift_height,
                 internal_axis=internal_axis,
@@ -1446,7 +1441,6 @@ def _axis_alignment_parameters(
 def _axis_align_poses(
     object_pose: torch.Tensor,
     grasp_pose: torch.Tensor,
-    approach: torch.Tensor,
     *,
     pre_grasp_distance: float,
     lift_height: float,
@@ -1468,7 +1462,7 @@ def _axis_align_poses(
         grasp_pose[:, :3, :3],
     )
     grasp = torch.where(upright[:, None, None], pre_rotated, grasp_pose)
-    pre_grasp = _translate(grasp, -approach * pre_grasp_distance)
+    pre_grasp = pre_grasp_pose(grasp, pre_grasp_distance)
     lift = grasp.clone()
     lift[:, 2, 3] += lift_height
     object_to_eef = torch.bmm(pose_inv(object_pose), grasp)
@@ -1628,10 +1622,11 @@ def _select_axis_grasp(
         seed=seed,
         n_sample=int(grasp_parameters["grasp_sample_count"]),
         max_candidates=int(grasp_parameters["grasp_max_candidates"]),
-        alignment_max_angle_deg=(
-            float(grasp_parameters["grasp_alignment_max_angle_deg"])
-            if grasp_parameters.get("grasp_filter_before_ranking", False)
-            else None
+        alignment_max_angle_deg=float(
+            grasp_parameters["grasp_alignment_max_angle_deg"]
+        ),
+        filter_alignment_before_ranking=grasp_parameters.get(
+            "grasp_filter_before_ranking", False
         ),
         row_rank=lambda row, candidates, costs: _axis_align_grasp_order(
             rotation_axis[row], candidates, costs
@@ -1779,7 +1774,6 @@ class _AxisAlignCases(AtomicSkillCaseProvider):
             return _axis_align_poses(
                 pose_object,
                 grasp,
-                approach,
                 pre_grasp_distance=pre_grasp_distance,
                 lift_height=lift_height,
                 internal_axis=internal_axis,

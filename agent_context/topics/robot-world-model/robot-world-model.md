@@ -14,7 +14,7 @@ updates, run artifacts and recovery stay in [SL](../supervised-learning/supervis
 `build_rwm_trainer` for `train-sl`; the same symbol is exported from the model
 family. `examples/learning/rwm/` owns controlled corpus generation and acceptance
 through `embodichain run-example learning/rwm`; private support is not a model API.
-The [RWM guide](../../../docs/source/features/neural_dynamics/rwm.md) owns the
+The [RWM guide](../../../docs/source/resources/models/neural_dynamics/rwm.md) owns the
 user-facing principles, tensor layout, prediction and replay examples.
 
 `examples/learning/motion_tracking/fit_world_model.py` collects official G1 physical
@@ -60,7 +60,7 @@ policy performance.
 
 ## Online motion learning
 
-`embodichain.extensions.models.policies.motion_tracking` owns the goal encoder/decoder actor
+`embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
 Replay starts include clean history, previous actions, physical context and frame
@@ -147,6 +147,6 @@ without physics steps. The visualization interfaces are supplied by #833.
 
 ODS owns production/storage/supply pacing; the model-based schedule owns learning
 order and update credit, and device replay owns measured episode sequences. The
-[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#replay-and-ods-ownership)
-defines padding, masks, controls and future source-adapter boundaries. Connecting
-ODS must preserve one collection trigger and keep autograd with learner callbacks.
+[G1 workflow guide](../../../examples/learning/motion_tracking/README.md#transition-replay-and-training-schedule)
+defines replay padding, masks and controls. Connecting ODS must preserve one
+collection trigger and keep autograd with learner callbacks.

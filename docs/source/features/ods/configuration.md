@@ -304,10 +304,6 @@ before comparison with monotonic publication events. Cross-check lifetime
 deliveries against application records; prefetched or failed consumer work
 still spends delivery quota.
 
-Measure the overhead of accounting and resource sampling in the complete
-consumer. Record task quality separately: rate matching and bounded reuse do
-not establish convergence or an efficiency advantage. The [ACT PushCube study](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/GROUPED_REPAIR.md#acceptance) records publication time and reserved-scene success for each policy.
-
 ## Recalibration and diagnosis
 
 | Observation | Check before changing configuration |

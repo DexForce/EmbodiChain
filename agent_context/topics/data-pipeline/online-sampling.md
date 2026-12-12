@@ -82,8 +82,7 @@ coalesces an outstanding request. `get_group_release` exposes the displaced
 episode IDs and their committed counts for audit. The engine statistic
 `sampled_chunks` counts delivered anchors, including a batch whose optimizer
 update subsequently raised. Rows left resident at shutdown can have
-fewer draws than the recycling floor. The ACT example owns the deadline and
-physical scoring. The owner can attach `configure_l2_cache` after READY for
+fewer draws than the recycling floor. Applications own deadlines and physical scoring. The owner can attach `configure_l2_cache` after READY for
 bounded retirement storage in the common `datasets/tensor_cache.py` implementation.
 Capture dimensions and RNG are caller-supplied; future `try_refill_group` calls
 retain owned anchors, masked targets and provenance before authorizing slot reuse.
@@ -94,14 +93,16 @@ rows and ratios. Keep consumer-ack archive receipts separate from RAM retention.
 `try_refill_group_with_anchors` remains available without automatic L2 capture.
 The [L2 design and usage](../../../docs/architecture/ods-l2-cache.md) explains
 ownership, BC/ACT reads and DAgger's complete-history disk fallback.
+`group_batch(balance="frames")` preserves uniform eligible-frame sampling.
+The optional `balance="episodes"` instead gives each unlocked trajectory equal
+probability before drawing an eligible frame. This prevents short labelled
+fragments from being starved of delivery credits. A producer can finish a
+publication between a consumer's status read and live sampling; adapters that
+keep a separate metadata/replay index must reconcile the owned batch's episode
+IDs before looking up phases or other supervision-only annotations.
 `OnlineDataEngineCfg.camera_color_channels` sets the expert rollout store to
 RGB or RGBA for both camera eyes. The expert writer stores the first three channels in an RGB
 store. Sensors retain their native observation layout.
-The dual-GPU example has two layouts. Each rank can own a
-local engine, or rank zero can draw and distribute one global batch. The
-application waits for all optimizer updates before committing its contexts.
-See the [grouped ACT study](../../../examples/learning/act/GROUP_PUBLICATION.md#compare-dual-gpu-supply-layouts).
-
 ## Environment sources and episode execution
 
 `OnlineDataEngineCfg.gym_config_path` selects a source-owned JSON/YAML declaration

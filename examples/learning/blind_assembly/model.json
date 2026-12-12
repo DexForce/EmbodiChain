@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "blind-peg-default-rizon4s-robotiq2f85-seed0",
   "description": "Configuration-driven native PPO policy; random-start seed0, validation-selected update300 with ActorCritic and official temporal components.",
-  "url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/configured-peg.zip",
+  "url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/configured-peg.zip",
   "sha256": "0af86ce5a14bf9ddd0977b72f75e9f3ba046fefca1debbc32f34dfe9ccdad8e2",
   "bytes": 11931341,
   "artifact_commit": "a9869001f1ad961f5496ca0c7f6aa4aeeeae6029",
@@ -90,9 +90,9 @@
     "code_revision": "ebed2593c8c6e768fb61e16bdd5f43026e1c0ff3"
   },
   "preview": {
-    "video_url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/preview.mp4",
-    "gif_url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/preview.gif",
-    "contact_sheet_url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/contact_sheet.png",
+    "video_url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/preview.mp4",
+    "gif_url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/preview.gif",
+    "contact_sheet_url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/contact_sheet.png",
     "seeds": [
       30000,
       30001,
@@ -108,7 +108,7 @@
     "native_rgb_frames": 151,
     "duration_seconds": 6.04
   },
-  "evidence_url": "https://github.com/DexForce/EmbodiChain/blob/a9869001f1ad961f5496ca0c7f6aa4aeeeae6029/reproduction.json",
+  "evidence_url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/reproduction.json",
   "limitations": [
     "single geometry and training seed; no paper heterogeneous distribution qualification",
     "public default robot dynamics are not identified hardware dynamics",
@@ -209,10 +209,10 @@
     },
     "evidence": {
       "artifact_commit": "75b2f4ab83e41fe7e8601121af813485af286169",
-      "url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/75b2f4ab83e41fe7e8601121af813485af286169/review-5a701a81e/validation.zip",
+      "url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/review-5a701a81e/validation.zip",
       "sha256": "75eae4960e532f8665549f4259d8377e11ff38a90d66af3d52cf12fd7170e609",
       "bytes": 1904344,
-      "summary_url": "https://raw.githubusercontent.com/DexForce/EmbodiChain/75b2f4ab83e41fe7e8601121af813485af286169/review-5a701a81e/reproduction.json"
+      "summary_url": "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/review-5a701a81e/reproduction.json"
     },
     "architecture": {
       "source_revision": "5a701a81e7251ab60c2fcfdafbecc1ac53fe13ee",

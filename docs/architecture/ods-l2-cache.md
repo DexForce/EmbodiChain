@@ -47,13 +47,10 @@ schemas or remap language IDs across engines.
 
 ## Consumers
 
-ACT's `GroupReplay` retains only sampling and optimizer journals; it requests
-history from the engine's common cache. Its default policy remains up to eight
-history trajectories per batch, 32 anchors each, with the most recent 96 entries;
-an additional explicit byte cap bounds image storage.
-
-BC uses the same ODS handoff with horizon one and selects its own keys and rows.
-No BC-specific storage implementation is needed.
+ACT and BC consumers can use the ODS handoff for explicitly bounded retired
+anchors, selecting their own keys, rows and target horizons. This increment
+provides storage contracts, not a maintained grouped ACT training example.
+Consumer sampling and successful-update journals remain application-owned.
 
 DAgger's `TensorShardStore` uses the same cache implementation with LRU eviction.
 All collected labels remain in immutable disk shards and cumulative manifests.

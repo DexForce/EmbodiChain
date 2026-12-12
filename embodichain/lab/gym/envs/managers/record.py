@@ -55,8 +55,13 @@ class record_camera_data(Functor):
             env: The environment instance.
 
         Raises:
-            ValueError: If the video frame rate is not finite and positive.
+            ValueError: If episode outcomes are disabled or the video frame rate
+                is not finite and positive.
         """
+        if getattr(getattr(env, "cfg", None), "record_episode_outcomes", None) is False:
+            raise ValueError(
+                "cfg.record_episode_outcomes=False cannot be combined with camera recording."
+            )
         super().__init__(cfg, env)
 
         # extract the used quantities (to enable type-hinting)

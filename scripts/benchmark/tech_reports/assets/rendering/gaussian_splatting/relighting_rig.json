@@ -1,0 +1,344 @@
+{
+  "scene": "Generated Garden with mesh-baked normals",
+  "source_recording": "recording.json",
+  "gaussian_rotation_deg": [
+    -118.99999534292266,
+    -0.0,
+    0.0
+  ],
+  "gaussian_location": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "gaussian_proxy": "mesh-proxy",
+  "camera_coordinate_frame": "world",
+  "light_coordinate_frame": "world",
+  "camera_workload": "repeated-recorded-view",
+  "gaussian_ambient": 0.1,
+  "note": "Exactly two fixed world-space bush point lights, each shifted 0.1 m farther from the reference camera than its original Blender position. Shared positions/colors across efficiency and quality. DexSim uses scene powers 25/25 and ACES; IsaacSim retains authored powers 90/54 and native Modified Reinhard. All light shadows and sRGB enabled. Inputs are not radiometrically calibrated.",
+  "lights": [
+    {
+      "name": "warm_key",
+      "position": [
+        -0.2636801468036246,
+        6.7170567362028795,
+        -2.317182351957012
+      ],
+      "color": [
+        1.0,
+        0.78,
+        0.52
+      ],
+      "intensity": 90.0,
+      "radius": 0.025,
+      "matrix_world": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          -0.2636801468036246
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          6.7170567362028795
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          -2.317182351957012
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "source_object": "light1",
+      "blender_energy": 10.0
+    },
+    {
+      "name": "cool_fill",
+      "position": [
+        1.3607510246577563,
+        6.296018772445906,
+        -2.3181146474285645
+      ],
+      "color": [
+        0.3,
+        0.55,
+        1.0
+      ],
+      "intensity": 54.0,
+      "radius": 0.025,
+      "matrix_world": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          1.3607510246577563
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          6.296018772445906
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          -2.3181146474285645
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "source_object": "light2",
+      "blender_energy": 10.0
+    }
+  ],
+  "mesh_animation": {
+    "enabled": true,
+    "fps": 60.0,
+    "start_seconds": 0.0,
+    "authored_rotation_deg": [
+      -90.0,
+      0.0,
+      0.0
+    ],
+    "source": "garden_scene.py:props_at",
+    "phase_step": 1.2,
+    "orbit_speed": 1.15,
+    "yaw_speed": 0.95,
+    "yaw_phase_scale": 0.24,
+    "x_amplitude": 0.075,
+    "y_amplitude": 0.09,
+    "z_amplitude": 0.1,
+    "z_orbit_scale": 1.3,
+    "lawn_slope": 0.55
+  },
+  "mesh_props": [
+    {
+      "name": "polished_metal_sphere",
+      "shape": "sphere",
+      "size": 0.14,
+      "center": [
+        -0.78,
+        4.6,
+        -0.85
+      ],
+      "phase": 0.0,
+      "material": {
+        "name": "polished_metal",
+        "base_color": [
+          0.72,
+          0.8,
+          0.9
+        ],
+        "metallic": 1.0,
+        "roughness": 0.02
+      }
+    },
+    {
+      "name": "polished_metal_cube",
+      "shape": "cube",
+      "size": 0.28,
+      "center": [
+        -0.78,
+        5.2,
+        -0.55
+      ],
+      "phase": 1.2,
+      "material": {
+        "name": "polished_metal",
+        "base_color": [
+          0.72,
+          0.8,
+          0.9
+        ],
+        "metallic": 1.0,
+        "roughness": 0.02
+      }
+    },
+    {
+      "name": "clear_glass_sphere",
+      "shape": "sphere",
+      "size": 0.14,
+      "center": [
+        -0.26,
+        4.6,
+        -0.86
+      ],
+      "phase": 2.4,
+      "material": {
+        "name": "clear_glass",
+        "base_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallic": 0.0,
+        "roughness": 0.02,
+        "transmission": 1.0,
+        "ior": 1.52,
+        "thin_walled": false
+      }
+    },
+    {
+      "name": "clear_glass_cube",
+      "shape": "cube",
+      "size": 0.28,
+      "center": [
+        -0.26,
+        5.2,
+        -0.56
+      ],
+      "phase": 3.5999999999999996,
+      "material": {
+        "name": "clear_glass",
+        "base_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallic": 0.0,
+        "roughness": 0.02,
+        "transmission": 1.0,
+        "ior": 1.52,
+        "thin_walled": false
+      }
+    },
+    {
+      "name": "amber_emissive_sphere",
+      "shape": "sphere",
+      "size": 0.14,
+      "center": [
+        0.26,
+        4.6,
+        -0.88
+      ],
+      "phase": 4.8,
+      "material": {
+        "name": "amber_emissive",
+        "base_color": [
+          0.35,
+          0.08,
+          0.02
+        ],
+        "metallic": 0.0,
+        "roughness": 0.35,
+        "emission": [
+          1.0,
+          0.26,
+          0.035
+        ],
+        "emission_intensity": 4.0
+      }
+    },
+    {
+      "name": "amber_emissive_cube",
+      "shape": "cube",
+      "size": 0.28,
+      "center": [
+        0.26,
+        5.2,
+        -0.55
+      ],
+      "phase": 6.0,
+      "material": {
+        "name": "amber_emissive",
+        "base_color": [
+          0.35,
+          0.08,
+          0.02
+        ],
+        "metallic": 0.0,
+        "roughness": 0.35,
+        "emission": [
+          1.0,
+          0.26,
+          0.035
+        ],
+        "emission_intensity": 4.0
+      }
+    },
+    {
+      "name": "matte_white_sphere",
+      "shape": "sphere",
+      "size": 0.14,
+      "center": [
+        0.78,
+        4.6,
+        -0.89
+      ],
+      "phase": 7.199999999999999,
+      "material": {
+        "name": "matte_white",
+        "base_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallic": 0.0,
+        "roughness": 1.0
+      }
+    },
+    {
+      "name": "matte_white_cube",
+      "shape": "cube",
+      "size": 0.28,
+      "center": [
+        0.78,
+        5.2,
+        -0.55
+      ],
+      "phase": 8.4,
+      "material": {
+        "name": "matte_white",
+        "base_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallic": 0.0,
+        "roughness": 1.0
+      }
+    }
+  ],
+  "output_srgb": true,
+  "light_placement": {
+    "source": "blender_scene.json",
+    "source_sha256": "2aa38de1e93de40cabbb95ef224334f2527d2a67dc2f4bee48e43992b8b11b7a",
+    "state": "blender-bush",
+    "objects": [
+      "light1",
+      "light2"
+    ],
+    "description": "Exactly two bush point lights, each moved 0.1 m farther from the Blender camera from its original light1/light2 bush position. Both cast shadows. Efficiency and quality share fixed positions; DexSim scene powers are 25/25 and IsaacSim powers remain 90/54.",
+    "bush_offset_from_blender_m": 0.1,
+    "offset_direction": "away from the reference camera along each original camera-to-bush-light line; baked into fixed world-space positions",
+    "reference_camera_position": [
+      -0.07758704572916031,
+      0.6151255369186401,
+      -0.8523467183113098
+    ]
+  },
+  "blender_source": {
+    "snapshot": "blender_scene.json",
+    "sha256": "2aa38de1e93de40cabbb95ef224334f2527d2a67dc2f4bee48e43992b8b11b7a",
+    "blender_version": "5.3.0 Alpha",
+    "scene": "Scene",
+    "frame": 1,
+    "blend_file": null
+  },
+  "point_light_policy": "two-bush-lights-only",
+  "dexsim_point_light_intensity": 25.0
+}

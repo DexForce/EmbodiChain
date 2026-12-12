@@ -40,8 +40,8 @@ an importable worker factory returning the same collector, policy and expert
 contracts. Complete groups are durably archived before release; release and
 bounded copies are owned by [online sampling](../data-pipeline/online-sampling.md).
 ODS generation and policy version are separate identities. Whole-group quotas
-are required for this backend. Original helper-only and StackCube intervention
-workflows remain supported.
+are required for this backend. Historical helper-only and task intervention launchers are not maintained
+by this increment; integrations select the common collection and learner APIs.
 
 ACT-specific encoding, objectives and per-lane inference live in
 `extensions/models/policy/act/dagger.py`. Step labels supervise only the current

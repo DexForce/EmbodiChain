@@ -1,0 +1,80 @@
+program_id: robotwin_hanging_mug
+instruction: There is a pale yellow mug on the left side of the table, with its handle pointing to the right, and
+  a grey mug rack with a square base and branches on the right side of the table, far from the robot. First, use
+  the left arm to pick up the mug and place it on the table in the middle. Second, use the right arm to pick up
+  the mug from the middle of the table and hang it by its handle on a branch of the mug rack. Release the mug once
+  it hangs on the rack.
+targets: {}
+program:
+- segment: left_picks_mug
+  steps:
+    pick:
+      object: mug
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: mug
+      minimum_lift: 0.03
+- segment: left_places_mug_middle
+  steps:
+  - place:
+      object: mug
+      'on': on__table__middle
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: mug
+  validators:
+  - object_relative_position:
+      object: mug
+      reference: table
+      position_offset: [0.05, -0.08, 0.025]
+      position_tolerance: [0.04, 0.04, 0.015]
+- segment: right_picks_mug
+  steps:
+    pick:
+      object: mug
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: mug
+      minimum_lift: 0.03
+- segment: right_hangs_mug
+  steps:
+  - registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: threaded_on_rack_branch
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.place_relative
+      arguments:
+        object: mug
+        reference: mug_rack
+        relation: 'on'
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: right_hand_out_of_mug
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: mug
+  validators:
+  - object_relative_position:
+      object: mug
+      reference: mug_rack
+      position_offset: [-0.062, -0.0104, 0.1199]
+      position_tolerance: [0.04, 0.04, 0.04]

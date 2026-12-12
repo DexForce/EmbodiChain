@@ -1,0 +1,20 @@
+{
+  "dexverse_commit": "8c4be8d0a6ff2e761665998a3d0e50a4fd790e24",
+  "dataset_revision": "41751f71c9d8e6f860a2b7710aa5113fd945ab2b",
+  "archive_root": "preview-v4",
+  "archive_sha256": "243d37034d875d82e465d5016ee0d0355afbfedc9d95c8fd2f3b1486640228b9",
+  "files": {
+    "franka_workstation/scene.json": "1ca06906f94a2571728208bf06cc763587da7d18b77a091599ccee38ee966c36",
+    "franka_workstation/assets/robot_fr3_link0_0.npz": "e7bfa271f84ad9cf9ac5b19ad8fa8115d0758fa5e2613d6de6675b53a6b6a066",
+    "franka_workstation/assets/robot_fr3_link1_0.npz": "b7aba35bced86353e1a7d562ba0a085af5de6d612d758def1d7eeb4ab0207f61",
+    "franka_workstation/assets/robot_fr3_link2_0.npz": "203c003e42ee2692c6ba768852ccace71a797ed22392327ef1803e100875d92c",
+    "franka_workstation/assets/robot_fr3_link3_0.npz": "b5dba247bf7d745e51414883e627d0f95fae792822c71cfa0cd9c6d2f8582163",
+    "franka_workstation/assets/robot_fr3_link4_0.npz": "503c9287e8c3548e1358e3f9ba55fa9f2bec0421bc9f17c31d990c8b5e2f27dc",
+    "franka_workstation/assets/robot_fr3_link5_0.npz": "b5a5d57863fea5080f8302cce93c90e7e8f4854482e70d9ab40965c35591b0c8",
+    "franka_workstation/assets/robot_fr3_link6_0.npz": "98d16deb89ac2ef4f6fa86dae1c182a8bba396a25c69d4adc6ec6800dddbab4c",
+    "franka_workstation/assets/robot_fr3_link7_0.npz": "2f72ba20e60572df16fcaaad63829761ad73cf9f797cff290f637bfb7056b6c3",
+    "franka_workstation/assets/robot_fr3_hand_0.npz": "6472c80f05cf30fc4daaddff4faf3410866e08088759ffd589f7420a9e9901ef",
+    "franka_workstation/assets/robot_fr3_leftfinger_0.npz": "6cff768d6ad76fdced1f78a0e85bd590048656053d11111591e2735f42a35f56",
+    "franka_workstation/assets/robot_fr3_rightfinger_0.npz": "6cff768d6ad76fdced1f78a0e85bd590048656053d11111591e2735f42a35f56"
+  }
+}

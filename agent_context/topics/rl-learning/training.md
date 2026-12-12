@@ -91,7 +91,7 @@ critic can maintain independent observation statistics in
 them frozen. A restored policy must use the original normalization settings.
 Time-limit truncations bootstrap rewards with the value stored for the
 transition before GAE masks the episode boundary.
-See the [PPO configuration options](../../../docs/source/overview/rl/config.md)
+See the [PPO configuration options](../../../docs/source/api_reference/embodichain/embodichain.learning.rl.algo.rst#ppo-training-options)
 for the public configuration fields.
 
 `Trainer` increments `num_updates` after each algorithm update.

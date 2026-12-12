@@ -140,15 +140,22 @@ inline counterparts are mutually exclusive; without a selector, the original
 inline `robot`, `sensor`, and scene fields continue to parse unchanged.
 
 An embodiment selector permits robot installation `overrides` (`uid`,
-`init_pos`, `init_rot`, `init_qpos`), bounded robot calibration in the same
-mapping, and a separate `camera_overrides` mapping keyed by camera UID.
+`init_pos`, `init_rot`, `init_qpos`, `init_qpos_joint_names`) and bounded
+calibration in the same mapping. A deployment can append task-owned
+`urdf_attachments` and add named `link_attrs` groups. Link groups use
+the articulation's ordinary link matching rules and must have distinct names.
+Newton embodiments can enable follower-drive stabilization for existing mimic
+joints through `root_props.newton_mimic_stabilizer`.
 Calibration may replace finite, nonnegative `joint_drive_props.stiffness` or
-`damping` values for entries the component already names, and a declared
-hand's `grippers.<instance>.commands.open` or `grasp` with positions for every
-native hand joint within the hand limits; new entries, other drive fields and
-structural hand changes are rejected. The latter selects ordinary `Camera` entries explicitly
-declared in the component's independent `sensor` or mounted
-`simulation.sensors` list. It changes only `intrinsics: [fx, fy, cx, cy]` and
+`damping` values for entries named in the component. When the component declares named
+`target_mode` or `passive_damping` rules, a task can extend or replace those
+rules. A declared hand's `grippers.<instance>.commands.open` or `grasp` may be
+replaced with positions for every native hand joint within the hand limits.
+
+The separate `camera_overrides` mapping is keyed by camera UID. It selects
+ordinary `Camera` entries explicitly declared in the component's independent
+`sensor` or mounted `simulation.sensors` list. It changes only
+`intrinsics: [fx, fy, cx, cy]` and
 `extrinsics`; it cannot add sensors, change type, parent, resolution or outputs,
 or implicitly materialize model-owned sensor defaults. Unknown/duplicate UIDs
 and non-camera targets fail during physical component expansion, including
@@ -188,6 +195,21 @@ exactly one backend and its optional `physics_config`; the thin deployment
 cannot repeat either field. `config_to_cfg()` constructs the backend-specific
 typed physics config and rejects fields from the other backend.
 
+`simulation.deformable_object` declares a volume or surface before simulation
+preparation. An MPM declaration keeps `deformable_type: volume` and selects
+`model.kind: material_point`. Its sampling and per-particle physics belong to
+the model, while the object owns its UID and initial pose. See
+[material-point volumes](../simulation-system/deformables.md#material-point-volumes)
+for solver and reset behavior.
+An explicit `./` or `../` path in `source.file_path` resolves from the file
+that declares the deformable.
+
+The physical environment may also declare `simulation.deformable_attachment`,
+`simulation.particle_seam_release` and `simulation.particle_curve_drive`.
+Gym declares these after all configured and imported endpoints are available
+and before scene preparation. Control UIDs address independent per-arena commands.
+See [deformable attachments](../simulation-system/deformables.md#deformable-attachments).
+
 The physical environment also owns `enable_ground_plane`. It controls
 creation of the default physical/render plane and can be disabled for
 contact-free scenes; a deployment cannot repeat or override the field.
@@ -201,6 +223,12 @@ backend. With an explicit `environment.component` or inline config, the CLI
 only confirms the declared backend; it cannot rewrite it. Each variant still
 owns exactly one backend in a separate environment file. Backend selection
 does not rename the deployment's Gym `id`.
+
+For configured Task Program and RL deployments, the environment's declared
+`max_episode_steps` sets the registered time limit. An `expansion.runtime.max_episode_steps`
+override applies to the launched instance. Pass the keyword arguments returned
+by `build_env_cfg_from_args()` to `gymnasium.make()` so its `TimeLimit` wrapper
+uses the same limit as the instance.
 
 `renderer: auto` resolves from environment render demand before World creation.
 For cameras or native visual resources created by custom Python code, select
@@ -364,7 +392,20 @@ filtering and `list-task --export-html`. `--config-root PACKAGE=PATH` selects
 explicit config roots for static browsing without simulation imports; it cannot
 infer Python-only handwritten capabilities. Uncataloged tasks retain inferred
 records. Metadata must point to existing runnable configs and a valid default;
-capabilities remain deployment-specific. A catalog's optional validation report
+capabilities remain deployment-specific. An optional `group` inserts a browsing
+subdomain. Runtime registration matches the original module path, which stays
+independent of that browsing subdomain. A single-deployment catalog may use
+`variant_of` to publish its deployment under another primary task in the same
+package. Runtime registrations from the variant module join the primary task.
+The variant key still selects its declared deployment in `show-task`. A
+deployment can also declare an `alias` for a previously inferred task key. Package-owned `configs/tasks/portfolio.yaml` assigns
+browsing purposes by logical key, with deployment overrides and featured
+selections. Runtime discovery applies these after merging registered and packaged
+deployments. Static discovery shows only config-backed or inferred agent entries
+and defers validation of runtime-only deployment names. `list-task --purpose` and `--featured` use these selections.
+The default CLI keeps full discovery; HTML export selects featured deployments
+unless a category, purpose or `--all` was requested. Deployment `note` describes
+scope and prerequisites independently of the validation report. A catalog's optional validation report
 is provenance, not a replacement for measured runtime results.
 
 `objective: {component: objective.yaml}` is a deployment-owned, optional selector

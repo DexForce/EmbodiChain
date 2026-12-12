@@ -30,9 +30,10 @@ was verified; it does not provide historical checkpoint migration.
 
 ## Download and replay
 
-The adjacent `model.json` pins the current archive to an immutable artifact commit
-and SHA-256. It contains the selected complete checkpoint, portable configuration,
-frozen robot and assembly resources, attribution and raw evidence.
+The adjacent `model.json` pins the current archive to an immutable Hugging Face
+dataset revision and SHA-256. The `artifact_commit` fields record the original Git
+publication. The archive contains the selected complete checkpoint, portable
+configuration, frozen robot and assembly resources, attribution and raw evidence.
 
 ```bash
 python - <<'PYCODE'
@@ -44,10 +45,25 @@ with urllib.request.urlopen(info["url"]) as response:
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == info["sha256"]
 PYCODE
 unzip configured-peg.zip
+python - <<'PYCODE'
+from pathlib import Path
+
+gym = Path("configured-peg/configs/gym.yaml")
+config = gym.read_text(encoding="utf-8")
+gym.write_text(
+    config.replace(
+        "func: embodichain_tasks.manipulation.assembly.",
+        "func: embodichain.extensions.tasks.manipulation.assembly.",
+    ),
+    encoding="utf-8",
+)
+PYCODE
 export RUN="$PWD/configured-peg"
 embodichain eval-policy "$RUN" --checkpoint best --episodes 8192 --num-envs 1024 --seed 20000 --episode-allocation balanced --renderer no-render --device cuda:0
 ```
 
+The second Python block updates the two assembly hooks in the extracted YAML
+to the current task package. The ZIP and checkpoint keep their original hashes.
 Replay needs the installed current code and declared SDK dependencies. It loads
 physical resources from the archive and does not need mjfit or the original asset
 cache. A source-free installed-wheel smoke with an empty asset cache and the
@@ -102,7 +118,7 @@ multi-start thread lead. Nominal model declarations at
 follow-up changes the nominal YAML path and CPU fixtures; executable runtime
 files and this frozen Peg configuration remain the same.
 
-[Replay evidence](https://raw.githubusercontent.com/DexForce/EmbodiChain/75b2f4ab83e41fe7e8601121af813485af286169/review-5a701a81e/validation.zip)
+[Replay evidence](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/f6c3809680841277401d1f3462701c72f6762949/demo/git-history-archives/2026-12-01/blind-assembly/review-5a701a81e/validation.zip)
 contains both complete raw reports, runtime warnings, current RGB trace/video,
 wheel integrity and numerical extraction diagnostics. It also retains the initial installed-wheel report (7931/8192), whose task
 session ended with signal 143 after writing the report. A separate detached

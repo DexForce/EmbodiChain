@@ -688,7 +688,7 @@ def build_feasibility_host(
             c.robot.init_local_pose = torch.tensor(matrix, dtype=torch.float32)
             c.robot.init_pos = tuple(matrix[:3, 3])
             c.robot.init_rot = tuple(
-                Rotation.from_matrix(matrix[:3, :3]).as_euler("xyz", degrees=True)
+                Rotation.from_matrix(matrix[:3, :3]).as_euler("XYZ", degrees=True)
             )
         return REGISTERED_ENVS[environment_id].make(cfg=c)
 

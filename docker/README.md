@@ -11,7 +11,7 @@ profiles introduced by [PR #911](https://github.com/DexForce/EmbodiChain/pull/91
 RigidFormer extra dependencies and model weights are not preinstalled. Models,
 task assets and remote service credentials remain runtime inputs.
 
-This checkout's profiles select DexSim 0.6.0 and Newton 1.7.0. The published
+This checkout's profiles select DexSim 0.7.0rc1 and Newton 1.8.0. The published
 tags and image digests recorded in [VALIDATION.md](VALIDATION.md) describe the
 earlier DexSim 0.5.1rc1 runtime. Build and qualify a source-commit candidate for
 the current profiles before promoting a replacement; the historical image
@@ -194,7 +194,7 @@ complete Python dependency sets and explicit conda package URLs/checksums.
 The CUDA base, Node base, Miniforge installer and cuRobo commit are pinned.
 Both DexSim wheel URLs carry SHA256 pins, which the installer verifies even
 though the wheel server uses HTTP. These match the published index checksums
-for DexSim 0.6.0. Build and qualify both updated profiles before promoting
+for DexSim 0.7.0rc1. Build and qualify both updated profiles before promoting
 new image digests.
 DexSim and LeRobot currently require different OpenCV distributions sharing
 `cv2`. Python-selected dependencies pin both to the same release; qualification
@@ -220,12 +220,11 @@ free to install their own Torch/codec profile.
 
 ## CI rollout and rollback
 
-CI defaults to the published internal `v4-py311-py312` image
-and explicitly activates `py311`. The image's interactive default remains
-`py312`. The image reference and activation command are explicit
-in the existing workflows/shared action; the existing job graph, triggers,
-test selection and installation commands are preserved. The SDK compatibility
-matrix selects Python 3.11 and 3.12 independently of this default.
+CI uses the published internal `v4-py311-py312` image as its base and activates
+`py311` for the main test and documentation build jobs. Those jobs install the
+SDK wheel pinned in the checkout's `py311` profile. The dataset SDK compatibility
+matrix installs the wheel from each matching profile with its own CPU Torch
+dependencies. The image's interactive default is `py312`.
 
 Builds continue producing source-commit candidate tags. After qualification
 and successful CI, promote the existing manifests to the public

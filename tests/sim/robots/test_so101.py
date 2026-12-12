@@ -25,6 +25,8 @@ import torch
 
 from embodichain.extensions.robots import SO101FollowerCfg
 from embodichain.extensions.robots.the_robot_studio.so101 import cfg as so101
+from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
+from embodichain.robot_registry import resolve_gripper_defaults
 
 pytestmark = pytest.mark.no_sim
 
@@ -108,6 +110,15 @@ def test_so101_chains_match_control_dofs_and_preserve_official_tcp(
         atol=2e-6,
         rtol=0,
     )
+    hand = resolve_gripper_defaults("SO101Follower")
+    root_chain = create_pk_serial_chain(
+        urdf_path=str(official_source),
+        root_link_name="base_link",
+        end_link_name=hand["root_link"],
+    )
+    root_pose = root_chain.forward_kinematics(torch.zeros(1, 5)).get_matrix()
+    mounted_tcp = root_pose @ arm.new_tensor(hand["default_root_from_tcp"])
+    torch.testing.assert_close(mounted_tcp, arm, atol=2e-6, rtol=0)
 
 
 def test_so101_position_ik_accepts_unconstrained_orientation(

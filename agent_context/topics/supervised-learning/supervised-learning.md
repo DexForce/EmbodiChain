@@ -13,8 +13,6 @@ Task qualification and model-specific losses remain adapter-owned. The optional
 ODS transport archives groups before acknowledging reuse; streaming and stage
 allocation are explicit variants. See [DAgger contracts](dagger.md) for ownership,
 recovery, expert coverage and ACT target boundaries.
-The dual-camera StackCube example in `examples/learning/act/stack_cube/`
-connects this action contract to grouped ODS publication and ACT training.
 
 ## Entry points
 
@@ -53,11 +51,9 @@ connects this action contract to grouped ODS publication and ACT training.
   weights and processors with a portable task/data manifest. The runtime uses
   the official temporal ensemble and resets it per episode. `examples/learning/act/`
   owns collection, training invocation, independent checkpoint selection and
-  physical evaluation. The grouped example pools camera RGB before the backbone
-  and can append elapsed control progress to measured joints. The native runtime
-  ensembles overlapping action blocks at matching control times.
-  The [grouped ACT example](../../../examples/learning/act/GROUP_PUBLICATION.md)
-  also compares local and shared ODS producers under native ACT DDP.
+  physical evaluation. The native runtime supports synchronously reset batches,
+  optional image area pooling and elapsed control progress. Periodic queries
+  ensemble overlapping action blocks at matching control times.
   Historical custom ACT checkpoints require retraining.
 
 

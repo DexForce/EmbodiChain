@@ -164,10 +164,11 @@ def _services(
         ]
         plan["requirements"][0]["quote"] = f"Put the {required_color} cube on the table"
 
+    typed_intent = {"steps": [step or _step()]}
     return GenSimServices(
         GenSimServicesCfg(),
         injected={
-            "task_interpretation": _ScriptedChat({"steps": [step or _step()]}),
+            "task_interpretation": _ScriptedChat(typed_intent, typed_intent),
             "task_image_grounding": _ScriptedChat(
                 grounding,
                 {
@@ -296,11 +297,11 @@ def test_workflow_generates_binds_and_preserves_actual_execution_verdict(
         }
     )
 
-    monkeypatch.setattr(
-        generate,
-        "generate_scene_from_image",
-        lambda image, output, **kwargs: _write_scene(output),
-    )
+    def generate_scene(image, output, **kwargs):
+        assert kwargs.get("task_spec") is None
+        _write_scene(output)
+
+    monkeypatch.setattr(generate, "generate_scene_from_image", generate_scene)
     executed = []
 
     def execute(path: Path, **kwargs) -> dict:
@@ -1335,6 +1336,95 @@ def test_reused_task_must_plan_the_run_instruction_and_image(
     assert not cfg.output.exists()
 
 
+def test_workflow_hands_verified_hybrid_scene_objects_to_generation(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim import _run_binding, scene_providers
+    from embodichain.gen_sim.task_engine.hybrid import publish_hybrid
+    from embodichain.gen_sim.workflow import load_task_plan
+
+    roles = ("cube_native", "table")
+    ground = run_cfg.image.parent / "ground.json"
+    ground.write_text(
+        json.dumps(
+            {
+                "image_sha256": hashlib.sha256(run_cfg.image.read_bytes()).hexdigest(),
+                "grounding": {
+                    "bindings": {uid: [uid] for uid in roles},
+                    "objects": [
+                        dict(
+                            id=uid,
+                            description=uid,
+                            bbox=[100, 100, 200, 200],
+                            provenance="observed",
+                        )
+                        for uid in roles
+                    ],
+                },
+            }
+        )
+    )
+    operation = dict(
+        template="E1",
+        object="cube_native",
+        reference="table",
+        relation="on",
+        quote=run_cfg.instruction,
+    )
+    plan_root = run_cfg.image.parent / "hybrid-plan"
+    with GenSimServices(
+        GenSimServicesCfg(),
+        injected={
+            "task_image_grounding": _ScriptedChat({"operations": [operation]}),
+            "task_interpretation": _ScriptedChat(
+                {"issues": [], "source_operations": [operation]}
+            ),
+        },
+    ) as services:
+        publish_hybrid(
+            run_cfg.instruction,
+            run_cfg.task_id,
+            run_cfg.image,
+            plan_root,
+            services,
+            scene_grounding=ground,
+        )
+    plan = load_task_plan(plan_root)
+    requests = []
+
+    def submit(request, *, idempotency_key):
+        requests.append(request)
+        raise RuntimeError("stop before generation")
+
+    monkeypatch.setattr(
+        scene_providers,
+        "load_scene_generation_provider",
+        lambda *args: SimpleNamespace(submit=submit),
+    )
+    monkeypatch.setattr(_run_binding, "_load_runtime", lambda cfg: (None, None, None))
+    with GenSimServices(GenSimServicesCfg()) as services:
+        with pytest.raises(RuntimeError, match="stop before generation"):
+            _run(
+                run_cfg.replace(
+                    task=plan_root,
+                    scene_provider={
+                        "id": "probe",
+                        "profile": {},
+                        "options": {"seed": 42},
+                    },
+                ),
+                services=services,
+            )
+    (request,) = requests
+    assert request.options == {"seed": 42}
+    assert request.task_spec_path == run_cfg.output / "task" / "task_spec_v1.json"
+    assert request.task_spec_sha256 == plan["artifacts"]["task_spec_v1.json"]
+    assert (
+        request.task_spec_sha256
+        == hashlib.sha256(request.task_spec_path.read_bytes()).hexdigest()
+    )
+
+
 @pytest.mark.parametrize("corrupted_artifact", [None, "input.png", "robot-mask.png"])
 def test_workflow_reuses_the_grounded_cleaned_image(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, corrupted_artifact: str | None
@@ -1487,6 +1577,35 @@ def test_runtime_mesh_handoff_bakes_axis_and_scale_without_changing_source(
     assert source.read_bytes() == before
 
 
+def test_runtime_handoff_keeps_the_exported_orientation_of_a_lying_object(
+    tmp_path: Path,
+) -> None:
+    from copy import deepcopy
+
+    from scipy.spatial.transform import Rotation
+
+    from embodichain.gen_sim._run_binding import _physical_scene
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    scene = tmp_path / "scene"
+    _write_scene(scene)
+    export = scene / "scene_export"
+    data = json.loads((export / "scene_config.json").read_text())
+    # A mug lying on its side, with angles as an export writes them: intrinsic
+    # X-Y-Z degrees. Read in the extrinsic order, it would turn 65 degrees.
+    entry = data["rigid_object"][0]
+    entry["init_rot"] = [90.7, -46.3, -0.8]
+
+    result = _physical_scene(export, data, tmp_path / "runtime-assets")
+
+    # Loaded as a deployment loads it, the mug keeps its exported pose.
+    (item,) = result["rigid_object"]
+    pose = np.asarray(RigidObjectCfg.from_dict(deepcopy(item)).init_local_pose)
+    exported = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
+    assert pose[:3, :3] == pytest.approx(exported.as_matrix(), abs=1e-9)
+    assert pose[:3, 3] == pytest.approx(entry["init_pos"])
+
+
 @pytest.mark.parametrize(
     ("relation", "expected"),
     [
@@ -1556,21 +1675,46 @@ def test_axis_alignment_frame_points_local_z_at_the_narrow_end(
         trimesh.transformations.rotation_matrix(-np.pi / 2, [0, 1, 0])
     )
     _export_z_up(bottle, tmp_path / "bottle.glb")
-    entry = {"shape": {"fpath": "bottle.glb"}, "init_rot": [0.0, 0.0, 30.0]}
-    # ObjectBaseCfg reads init_rot as extrinsic x-y-z; the aligned frame's
-    # pitch is near 90 degrees, where an intrinsic reading would differ.
+    entry = {
+        "shape": {"shape_type": "Mesh", "fpath": "bottle.glb"},
+        "init_rot": [0.0, 0.0, 30.0],
+    }
+    # Simulation reads init_rot as intrinsic X-Y-Z; the aligned frame's pitch
+    # is near 90 degrees, where an extrinsic reading would differ.
 
     def world(value: dict) -> np.ndarray:
-        rotation = Rotation.from_euler("xyz", value["init_rot"], degrees=True)
+        rotation = Rotation.from_euler("XYZ", value["init_rot"], degrees=True)
         return rotation.apply(np.asarray(_z_up_mesh(value, tmp_path).vertices))
 
     before = world(entry)
     _align_body_frame(entry, tmp_path)
 
-    rotation = Rotation.from_euler("xyz", entry["init_rot"], degrees=True)
+    rotation = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
     neck_direction = Rotation.from_euler("z", 30, degrees=True).apply([-1, 0, 0])
     assert rotation.apply([0, 0, 1]) == pytest.approx(neck_direction, abs=0.02)
     assert world(entry) == pytest.approx(before, abs=1e-6)
+
+    # Baked into the run's native mesh and loaded as a deployment loads it,
+    # the realigned bottle still occupies the same place.
+    from copy import deepcopy
+
+    from embodichain.gen_sim._run_binding import _physical_scene
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    entry.update(uid="bottle", init_pos=[0.0, 0.0, 0.0], body_type="dynamic")
+    data = {
+        "format": "embodichain.scene-export/v1",
+        "background": [],
+        "rigid_object": [entry],
+        "articulation": [],
+    }
+    (item,) = _physical_scene(tmp_path, data, tmp_path / "runtime")["rigid_object"]
+    pose = np.asarray(RigidObjectCfg.from_dict(deepcopy(item)).init_local_pose)
+    native = trimesh.load_scene(item["shape"]["fpath"])
+    vertices = np.concatenate([part.vertices for part in native.geometry.values()])
+    loaded = vertices @ pose[:3, :3].T + pose[:3, 3]
+    assert loaded.min(axis=0) == pytest.approx(before.min(axis=0), abs=1e-4)
+    assert loaded.max(axis=0) == pytest.approx(before.max(axis=0), abs=1e-4)
 
 
 @pytest.mark.parametrize(("relation", "gap"), [("on", 0.002), ("above", 0.05)])
@@ -1649,7 +1793,7 @@ def test_upright_hold_turns_the_grasped_side_toward_the_holding_arm(
     )
 
     rotation = Rotation.from_quat(pose["quaternion_xyzw"])
-    initial = Rotation.from_euler("xyz", entry["init_rot"], degrees=True)
+    initial = Rotation.from_euler("XYZ", entry["init_rot"], degrees=True)
     assert rotation.apply([0, 0, 1]) == pytest.approx([0, 0, 1], abs=1e-6)
     # The side that faced up, where a top grasp holds it, now faces the arm.
     grasped_side = rotation.apply(initial.inv().apply([0, 0, 1]))
@@ -1957,7 +2101,9 @@ def test_grounded_hybrid_placement_uses_scene_qualification(run_cfg, seen):
                     for o in packet["grounding"]["objects"]
                 },
             ),
-            "task_interpretation": _ScriptedChat({"issues": []}),
+            "task_interpretation": _ScriptedChat(
+                {"issues": [], "source_operations": [op]}
+            ),
         },
     ) as services:
         publish_hybrid(
@@ -2178,7 +2324,9 @@ def test_repeated_coordinated_release_has_unique_routes(run_cfg, different_pose)
         GenSimServicesCfg(),
         injected={
             "task_image_grounding": _ScriptedChat(dict(operations=ops)),
-            "task_interpretation": _ScriptedChat(dict(issues=[])),
+            "task_interpretation": _ScriptedChat(
+                dict(issues=[], source_operations=ops)
+            ),
         },
     ) as services:
         publish_hybrid(
@@ -2222,3 +2370,20 @@ def test_repeated_coordinated_release_has_unique_routes(run_cfg, different_pose)
     assert len(routes) == (2 if different_pose else 1)
     selectors = {(r["object_id"], r["target_id"]) for r in routes}
     assert len(selectors) == len(routes)
+
+
+def test_provider_timeout_preserves_recoverable_job(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from embodichain.gen_sim import _workflow
+    from embodichain.gen_sim.scene_providers import SceneJobRef, SceneJobStatus
+
+    job = SceneJobRef("external", "job-1", "a" * 64)
+    provider = SimpleNamespace(inspect=lambda ref: SceneJobStatus(ref, "running"))
+    ticks = iter((5.0, 7.0))
+    monkeypatch.setattr(
+        _workflow, "time", SimpleNamespace(monotonic=lambda: next(ticks))
+    )
+    with pytest.raises(TimeoutError, match="job-1"):
+        _workflow._wait_for_scene_job(provider, job, tmp_path, 1)
+    assert json.loads((tmp_path / "scene_job_ref.json").read_text()) == job.to_dict()
+    assert json.loads((tmp_path / "scene_job.json").read_text())["status"] == "running"

@@ -223,6 +223,39 @@ def test_post_base_initialization_failure_releases_simulation(monkeypatch):
     sim.destroy.assert_called_once_with(exit_process=False)
 
 
+@pytest.mark.parametrize("filter_dataset", [False, True])
+def test_disabled_outcomes_preflight_respects_effective_dataset(
+    monkeypatch, filter_dataset
+):
+    from embodichain.lab.gym.envs import embodied_env
+
+    def base_init(env, cfg, **kwargs):
+        env.cfg = cfg
+        env.sim = SimpleNamespace(device=torch.device("cpu"), destroy=Mock())
+        env._num_envs = 1
+        env.robot = SimpleNamespace(joint_names=["joint"])
+        env.active_joint_ids = [0]
+
+    monkeypatch.setattr(module.BaseEnv, "__init__", base_init)
+    monkeypatch.setattr(
+        embodied_env.EmbodiedEnv, "_log_initialization_summary", lambda self: None
+    )
+    recorder = Mock(side_effect=AssertionError("dataset recorder constructed"))
+    monkeypatch.setattr(embodied_env, "DatasetManager", recorder)
+    cfg = embodied_env.EmbodiedEnvCfg(
+        dataset={"save": object()},
+        filter_dataset_saving=filter_dataset,
+        record_episode_outcomes=False,
+    )
+    if filter_dataset:
+        env = embodied_env.EmbodiedEnv(cfg)
+        assert env.rollout_buffer is None
+    else:
+        with pytest.raises(ValueError, match="record_episode_outcomes=False"):
+            embodied_env.EmbodiedEnv(cfg)
+    recorder.assert_not_called()
+
+
 def test_simulation_instance_allocation_preserves_live_entries(monkeypatch):
     live = object()
     monkeypatch.setattr(module.SimulationManager, "_instances", {1: live})

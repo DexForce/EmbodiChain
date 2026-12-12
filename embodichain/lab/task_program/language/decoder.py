@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable
-from typing import Literal, Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
 
 from .schema import (
     ArticulationJointPositionValidatorCfg,
@@ -61,6 +61,9 @@ from .schema import (
     ValidatorCfg,
     WaitStablePostCfg,
 )
+
+if TYPE_CHECKING:
+    from .authoring import NormalizedTaskProgram
 
 ConfigPathPart: TypeAlias = str | int
 ConfigPath: TypeAlias = tuple[ConfigPathPart, ...]
@@ -1457,6 +1460,17 @@ def decode_task_program(
     normalized = normalize_task_program(
         data, demo_skills=getattr(validation_context, "demo_skill_calls", None)
     )
+    return _decode_normalized_task_program(
+        normalized, validation_context=validation_context
+    )
+
+
+def _decode_normalized_task_program(
+    normalized: NormalizedTaskProgram,
+    *,
+    validation_context: TaskProgramValidationContext | None,
+) -> TaskProgramCfg:
+    """Decode owned canonical data with its original diagnostic locations."""
     try:
         config = _decode_task_program(
             normalized.declaration, validation_context=validation_context

@@ -1,0 +1,50 @@
+integration_id: robotwin_place_empty_cup_v1
+program_id: robotwin_place_empty_cup
+requires:
+  scene_contract: robotwin_place_empty_cup
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_empty_cup
+  registry_id: robotwin_place_empty_cup
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: coaster_1
+    simulation_uid: obj_019_coaster
+    dynamics: static
+    semantic_type: coaster
+    affordances:
+    - entity_id: coaster_top
+      kind: support_surface
+      native_name: coaster_top
+      is_default: true
+      object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.012119, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: cup_1
+    simulation_uid: obj_021_cup
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      prefer_least_joint_motion: true
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

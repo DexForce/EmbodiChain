@@ -1,0 +1,57 @@
+integration_id: robotwin_lift_pot_v1
+program_id: robotwin_lift_pot
+requires:
+  scene_contract: robotwin_lift_pot
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_lift_pot
+  registry_id: robotwin_lift_pot
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: grey_pot
+    simulation_uid: obj_060_kitchenpot
+    dynamics: dynamic
+    semantic_type: pot
+    affordances:
+    - entity_id: grey_pot_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      release: true
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+      left_to_right_arm_direction: [1.0, 0.0, 0.0]
+      paired_object_to_eef: [[0.0, 1.0, 0.0, -0.003, 0.5, 0.0, -0.8660254, 0.09, -0.8660254, 0.0, -0.5, 0.035, 0.0,
+          0.0, 0.0, 1.0], [0.0, 1.0, 0.0, -0.003, 0.5, 0.0, 0.8660254, -0.09, 0.8660254, 0.0, -0.5, 0.035, 0.0,
+          0.0, 0.0, 1.0]]
+      retreat_distance: 0.0
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors:
+    simulation.coordinated_transport:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: coordinated_transport
+    routes:
+    - object_id: grey_pot
+      target_id: table
+      world_displacement: [0.0, 0.06, 0.003]
+  - kind: move_end_effector
+    routes:
+    - target_id: left_hand_clear_of_handle
+      poses: [[-0.500011, 0.007354, 0.865988, -0.144903, 0.003686, 0.999973, -0.006363, 0.013587, -0.866011, 1.0e-05,
+          -0.500025, 0.837146, 0.0, 0.0, 0.0, 1.0], [-0.500011, 0.007354, 0.865988, -0.179543, 0.003686, 0.999973,
+          -0.006363, 0.013842, -0.866011, 1.0e-05, -0.500025, 0.857147, 0.0, 0.0, 0.0, 1.0]]
+    - target_id: right_hand_clear_of_handle
+      poses: [[-0.499962, 0.007354, -0.866016, 0.104372, 0.003668, 0.999973, 0.006374, 0.011754, 0.86604, 1.0e-05,
+          -0.499975, 0.837139, 0.0, 0.0, 0.0, 1.0], [-0.499962, 0.007354, -0.866016, 0.139013, 0.003668, 0.999973,
+          0.006374, 0.011499, 0.86604, 1.0e-05, -0.499975, 0.857138, 0.0, 0.0, 0.0, 1.0]]

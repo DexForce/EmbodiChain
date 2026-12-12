@@ -55,7 +55,7 @@ Embodied Environment Classes
 
 .. autoclass:: EmbodiedEnv
     :members:
-    :exclude-members: sensor_capture_metadata, get_generator, check_truncated, get_task_initial_state, initialize_task_outcome, restore_task_initial_state
+    :exclude-members: declare_proprio_step_support, sensor_capture_metadata, get_generator, check_truncated, get_task_initial_state, initialize_task_outcome, restore_task_initial_state
     :inherited-members:
     :show-inheritance:
 

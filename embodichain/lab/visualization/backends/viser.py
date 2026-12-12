@@ -88,7 +88,6 @@ class _MeshOverlayHandle:
     vertices: np.ndarray
     faces: np.ndarray
     scale: np.ndarray
-    env_id: int | None
     uv_coords: np.ndarray | None = None
     texture: np.ndarray | None = None
     color: tuple = ()
@@ -192,9 +191,9 @@ class ViserBackend(VisualizationBackend):
         self._overlay_handles: dict[tuple[str, str], object] = {}
         self._mesh_overlay_handles: dict[tuple[str, str], _MeshOverlayHandle] = {}
         self._overlay_base_visibility: dict[tuple[str, str], bool] = {}
+        self._overlay_env_ids: dict[tuple[str, str], int] = {}
         self._env_visibility: dict[int, bool] = {}
         self._manifest: SceneManifest | None = None
-        self._marker_env_ids: set[int] = set()
         self._show_all_envs = True
         self._selected_scene_env: int | None = None
         self._overlay_visibility: dict[str, bool] = {
@@ -287,7 +286,7 @@ class ViserBackend(VisualizationBackend):
             | {camera.env_id for camera in manifest.cameras}
             | {gizmo.env_id for gizmo in manifest.gizmos}
             | {control.env_id for control in manifest.joint_controls}
-            | self._marker_env_ids
+            | set(self._overlay_env_ids.values())
         )
 
     def _register_visibility_controls(self, manifest: SceneManifest) -> None:
@@ -1540,19 +1539,14 @@ class ViserBackend(VisualizationBackend):
             handle.points = overlay.points
             handle.colors = overlay.colors
             handle.point_size = overlay.point_size
-        handle.visible = overlay.visible and self._overlay_visibility[category]
+        self._apply_overlay_visibility(key, handle)
 
     def _apply_overlay_visibility(self, key: tuple[str, str], handle: object) -> None:
-        mesh = self._mesh_overlay_handles.get(key)
-        env_visible = (
-            True
-            if mesh is None or mesh.env_id is None
-            else self._env_visibility.get(mesh.env_id, True)
-        )
+        env_id = self._overlay_env_ids.get(key)
         handle.visible = (
             self._overlay_base_visibility.get(key, True)
             and self._overlay_visibility.get(key[0], True)
-            and env_visible
+            and (env_id is None or self._env_visibility.get(env_id, True))
         )
 
     @staticmethod
@@ -1665,7 +1659,6 @@ class ViserBackend(VisualizationBackend):
                 vertices=overlay.vertices,
                 faces=overlay.faces,
                 scale=overlay.scale,
-                env_id=overlay.env_id,
                 uv_coords=overlay.uv_coords,
                 texture=overlay.texture,
                 color=overlay.color,
@@ -1674,11 +1667,9 @@ class ViserBackend(VisualizationBackend):
             )
             self._mesh_overlay_handles[key] = mesh
             self._overlay_handles[key] = handle
-        else:
-            mesh.env_id = overlay.env_id
-            if overlay.texture is None:
-                mesh.handle.color = self._mesh_marker_color(overlay.color)
-                mesh.handle.opacity = overlay.color[3]
+        elif overlay.texture is None:
+            mesh.handle.color = self._mesh_marker_color(overlay.color)
+            mesh.handle.opacity = overlay.color[3]
         mesh.handle.position = overlay.position
         mesh.handle.wxyz = overlay.wxyz
         self._apply_overlay_visibility(key, mesh.handle)
@@ -1778,8 +1769,14 @@ class ViserBackend(VisualizationBackend):
             if pending_sequence is not None:
                 self._joint_control_pending_sequences.pop(control_id, None)
 
-        self._marker_env_ids = {
-            mesh.env_id for mesh in frame.overlays.meshes if mesh.env_id is not None
+        self._overlay_env_ids = {
+            (category, overlay.overlay_id): overlay.env_id
+            for category, overlays in (
+                ("markers", frame.overlays.meshes),
+                ("point_clouds", frame.overlays.point_clouds),
+            )
+            for overlay in overlays
+            if overlay.env_id is not None
         }
         if self._manifest is not None and self._environment_ids(self._manifest) != set(
             self._env_visibility
@@ -1983,8 +1980,8 @@ class ViserBackend(VisualizationBackend):
         self._overlay_handles.clear()
         self._mesh_overlay_handles.clear()
         self._overlay_base_visibility.clear()
+        self._overlay_env_ids.clear()
         self._manifest = None
-        self._marker_env_ids.clear()
         self._env_visibility.clear()
         while True:
             try:

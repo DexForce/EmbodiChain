@@ -33,12 +33,16 @@ _CONFIG_CLASSES = {
     "RoboPartyRPO": "embodichain.extensions.robots.roboparty.rpo:RoboPartyRPOCfg",
     "RoboPartyRP1": "embodichain.extensions.robots.roboparty.rp1:RoboPartyRP1Cfg",
     "RoboPartyRPHand": "embodichain.extensions.robots.roboparty.rp_hand:RoboPartyRPHandCfg",
+    "XHumanoidTianyi2Pro": "embodichain.extensions.robots.x_humanoid.tianyi2_pro:XHumanoidTianyi2ProCfg",
+    "XHumanoidTiangong3": "embodichain.extensions.robots.x_humanoid.tiangong3:XHumanoidTiangong3Cfg",
     "ARX5": "embodichain.extensions.robots.arx.arx5:ARX5Cfg",
     "AlohaMini": "embodichain.extensions.robots.alohamini.aloha_mini:AlohaMiniCfg",
     "TianjiMarvin": "embodichain.extensions.robots.tianji.marvin:TianjiMarvinCfg",
+    "DexforceH1": "embodichain.extensions.robots.dexforce.h1:DexforceH1Cfg",
     "DexforceW1": "embodichain.extensions.robots.dexforce.w1:DexforceW1Cfg",
     "CobotMagic": "embodichain.extensions.robots.agilex.cobotmagic:CobotMagicCfg",
     "AgilexPiperX": "embodichain.extensions.robots.agilex.piper_x:AgilexPiperXCfg",
+    "AgilexNero": "embodichain.extensions.robots.agilex.nero:AgilexNeroCfg",
     "Franka": "embodichain.extensions.robots.franka.cfg:FrankaCfg",
     "FrankaPanda": "embodichain.extensions.robots.franka.panda:FrankaPandaCfg",
     "FlexivRizon4S": "embodichain.extensions.robots.flexiv.rizon4s:FlexivRizon4SCfg",
@@ -85,6 +89,21 @@ _DEFAULT_CONTROL_INFO = {
     "RoboPartyRPO": {"dof": 23, "control_parts": {"locomotion": 23}},
     "RoboPartyRP1": {"dof": 28, "control_parts": {"locomotion": 28}},
     "RoboPartyRPHand": {"dof": 6, "control_parts": {"eef": 6}},
+    "XHumanoidTianyi2Pro": {
+        "dof": 21,
+        "control_parts": {"torso": 4, "head": 3, "left_arm": 7, "right_arm": 7},
+    },
+    "XHumanoidTiangong3": {
+        "dof": 31,
+        "control_parts": {
+            "left_leg": 6,
+            "right_leg": 6,
+            "waist": 3,
+            "head": 2,
+            "left_arm": 7,
+            "right_arm": 7,
+        },
+    },
     "ANYmalC": {"dof": 12, "control_parts": {"locomotion": 12}},
     "MicroDuck": {"dof": 14, "control_parts": {"locomotion": 14}},
     "ARX5": {"dof": 8, "control_parts": {"arm": 6, "eef": 2}},
@@ -105,6 +124,17 @@ _DEFAULT_CONTROL_INFO = {
             "right_arm": 7,
             "left_eef": 2,
             "right_eef": 2,
+        },
+    },
+    "DexforceH1": {
+        "dof": 31,
+        "control_parts": {
+            "waist": 3,
+            "left_leg": 6,
+            "right_leg": 6,
+            "left_arm": 7,
+            "right_arm": 7,
+            "head": 2,
         },
     },
     "DexforceW1": {
@@ -130,6 +160,7 @@ _DEFAULT_CONTROL_INFO = {
         },
     },
     "AgilexPiperX": {"dof": 6, "control_parts": {"arm": 6}},
+    "AgilexNero": {"dof": 7, "control_parts": {"arm": 7}},
     "Franka": {"dof": 7, "control_parts": {"arm": 7}},
     "FrankaPanda": {"dof": 7, "control_parts": {"arm": 7}},
     "URRobot": {"dof": 6, "control_parts": {"arm": 6}},
@@ -152,6 +183,8 @@ _MIMIC_JOINTS = {
     "RoboPartyRPO": {},
     "RoboPartyRP1": {},
     "RoboPartyRPHand": _RP_HAND_MIMICS["right"],
+    "XHumanoidTianyi2Pro": {},
+    "XHumanoidTiangong3": {},
     "AgibotG2": {
         f"idx{offset+index}_gripper_{side}_{name}": f"idx{offset+1}_gripper_{side}_inner_joint1"
         for side, offset in (("l", 30), ("r", 70))
@@ -220,12 +253,16 @@ _CLASSIFICATION = {
     "RoboPartyRPO": ("roboparty", "bipedal_humanoid", 2),
     "RoboPartyRP1": ("roboparty", "bipedal_humanoid", 2),
     "RoboPartyRPHand": ("roboparty", "dexterous_hand", 0),
+    "XHumanoidTianyi2Pro": ("x_humanoid", "wheeled_humanoid", 2),
+    "XHumanoidTiangong3": ("x_humanoid", "bipedal_humanoid", 2),
     "ARX5": ("arx", "fixed_manipulator", 1),
     "AlohaMini": (None, "wheeled_manipulator", 2),
     "TianjiMarvin": ("tianji", "fixed_manipulator", 2),
+    "DexforceH1": ("dexforce", "bipedal_humanoid", 2),
     "DexforceW1": ("dexforce", "wheeled_humanoid", 2),
     "CobotMagic": ("agilex", "fixed_manipulator", 2),
     "AgilexPiperX": ("agilex", "fixed_manipulator", 1),
+    "AgilexNero": ("agilex", "fixed_manipulator", 1),
     "Franka": ("franka", "fixed_manipulator", 1),
     "FrankaPanda": ("franka", "fixed_manipulator", 1),
     "FlexivRizon4S": ("flexiv", "fixed_manipulator", 1),
@@ -247,6 +284,17 @@ ROBOT_CONFIGS = {
     }
     for name, class_path in _CONFIG_CLASSES.items()
 }
+
+ROBOT_CONFIGS["DexforceH1"].update(
+    variants={
+        appearance: {
+            **_DEFAULT_CONTROL_INFO["DexforceH1"],
+            "defaults": {"appearance": appearance},
+        }
+        for appearance in ("yellow", "white")
+    },
+    default_variant="yellow",
+)
 
 
 _W1_VERSIONS = ("v021", "v022", "v025", "v030")
@@ -443,6 +491,9 @@ ROBOT_CONFIGS["RoboPartyRPHand"].update(
 
 
 # Concrete hand defaults share the existing robot entry-point catalog.
+ROBOT_CONFIGS["SO101Follower"][
+    "description_path"
+] = "embodichain.extensions.robots.the_robot_studio.so101._gripper_defaults:get_gripper_defaults"
 ROBOT_CONFIGS["FrankaPandaHand"] = {
     "class_path": "embodichain.extensions.robots.franka.hand.cfg:FrankaPandaHandCfg",
     "description_path": "embodichain.extensions.robots.franka.hand._gripper_defaults:get_gripper_defaults",

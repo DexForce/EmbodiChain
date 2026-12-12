@@ -17,9 +17,6 @@ ownership. The reusable operational guides are:
 - [Dataset/source architecture](../../docs/architecture/dataset-loading-design.md):
   the public `BatchSource`/`SequenceDataset` contract and numeric LeRobot loading.
 
-The [ACT PushCube example](../../examples/learning/act/GROUP_PUBLICATION.md)
-uses grouped ODS publication to train a visual policy on one GPU.
-
 ## Expert dataset tools
 
 EmbodiChain selects LeRobot 0.4.4 on Python 3.11 and LeRobot 0.6.1

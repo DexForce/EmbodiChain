@@ -17,7 +17,7 @@ belongs to [data-assets](../data-assets/data-assets.md).
 | Shared L2 tensor retention (ODS retirement and shard reads) | `embodichain/data_pipeline/datasets/tensor_cache.py`; storage/eviction only, sampling remains consumer-owned |
 | Immutable tensor shards and bounded read cache | `embodichain/data_pipeline/datasets/tensor_shards.py`; cumulative manifests retain all rows while indexing metadata grows with history |
 | Numeric and bounded RGB LeRobot loading | `embodichain/data_pipeline/datasets/lerobot.py`: `LeRobotDataSource`, explicit field mapping and image selection |
-| Grouped ODS training with ACT PushCube | [Single- and dual-GPU example](../../../examples/learning/act/GROUP_PUBLICATION.md), including the cold launcher and acceptance audit |
+| Group publication and committed sampling credits | `embodichain/data_pipeline/engine/data.py`: group snapshots, labelled fragments and retirement accounting |
 | Commit/discard/finalization dispatch | `embodichain/lab/gym/envs/managers/dataset_manager.py` |
 | Synchronous LeRobot persistence | `embodichain/lab/gym/envs/managers/datasets.py`: `LeRobotRecorder` |
 | Background persistence | `embodichain/lab/gym/envs/managers/async_datasets.py`: `AsyncLeRobotRecorder` |

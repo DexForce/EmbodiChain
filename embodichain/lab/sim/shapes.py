@@ -65,6 +65,9 @@ class MeshCollisionCfg:
     approximation: MeshCollisionApproximation = "convex_hull"
     """Collision representation built from the source triangle mesh."""
 
+    allow_moving_triangle_mesh: bool = False
+    """Opt in to a Newton triangle boundary on a moving rigid body."""
+
     max_hulls: int | None = None
     """Maximum hull count for ``convex_decomposition``; must be at least two."""
 
@@ -113,6 +116,12 @@ class MeshCollisionCfg:
             raise ValueError(
                 "MeshCollisionCfg.approximation must be one of "
                 f"{sorted(supported)}, got {self.approximation!r}."
+            )
+        if type(self.allow_moving_triangle_mesh) is not bool or (
+            self.allow_moving_triangle_mesh and self.approximation != "triangle_mesh"
+        ):
+            raise ValueError(
+                "Moving triangle boundaries require triangle_mesh collision."
             )
 
         if self.approximation == "convex_decomposition":
@@ -263,6 +272,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
     sdf_padding: float | None = None,
     *,
     max_convex_hull_num: int | None = None,
+    allow_moving_triangle_mesh: bool = False,
 ) -> None:
     """Initialize with the deprecated hull-count spelling at the API boundary."""
     if max_convex_hull_num is not None:
@@ -295,6 +305,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
     _mesh_collision_cfg_init(
         self,
         approximation="convex_hull" if approximation is None else approximation,
+        allow_moving_triangle_mesh=allow_moving_triangle_mesh,
         max_hulls=max_hulls,
         acd_method=acd_method,
         force_sdf=force_sdf,
@@ -537,8 +548,8 @@ class CylinderCfg(ShapeCfg):
 class ShapePartCfg:
     """One shape and its transform in the owning rigid body's frame.
 
-    Parts do not create bodies or own mass. A mesh collision part must request
-    an explicit single convex hull, preserving gaps between individual parts.
+    Parts do not create bodies or own mass. Mesh collision parts use explicit
+    convex hulls or opt in to Newton's moving triangle boundary.
     """
 
     shape: ShapeCfg = MISSING
@@ -546,6 +557,9 @@ class ShapePartCfg:
     """Body-local translation [m]."""
     quaternion: Sequence[float] = (0.0, 0.0, 0.0, 1.0)
     """Body-local orientation in ``xyzw`` order."""
+
+    contact: dict | None = None
+    """Optional per-part collision and material properties inherited from the body."""
 
     def __post_init__(self) -> None:
         """Validate the transform without requiring assembled MISSING fields."""
@@ -614,10 +628,14 @@ class CompoundShapeCfg(ShapeCfg):
         for part in self.parts:
             if isinstance(part.shape, MeshCfg) and (
                 part.shape.collision is None
-                or part.shape.collision.approximation != "convex_hull"
+                or (
+                    part.shape.collision.approximation != "convex_hull"
+                    and not part.shape.collision.allow_moving_triangle_mesh
+                )
             ):
                 raise ValueError(
-                    "Compound mesh collision parts require explicit approximation='convex_hull'."
+                    "Compound mesh collision parts require explicit approximation='convex_hull' "
+                    "or an opt-in Newton triangle boundary."
                 )
 
     @classmethod

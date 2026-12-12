@@ -86,8 +86,8 @@ when complete episodes are published in a different order. Standard training
 uses the same dataset and optimizer path for either backend.
 
 A full robot experiment needs a feedback expert capable of labelling
-learner-induced states. The existing StackCube placement expert is a local
-intervention expert and is not automatically a full-task standard DAgger oracle.
+learner-induced states. A post-grasp-only placement teacher is a limited intervention expert; it does
+not qualify as a full-task standard DAgger oracle.
 
 ## ACT labels and execution
 

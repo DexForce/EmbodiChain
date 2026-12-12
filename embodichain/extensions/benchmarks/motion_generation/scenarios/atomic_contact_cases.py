@@ -51,6 +51,7 @@ from .atomic_evaluation import (
     TwistEvaluator,
 )
 from .atomic_case_utils import (
+    _slide_poses,
     atomic_case_id,
     case_name,
     case_pose,
@@ -394,17 +395,16 @@ class SlideCases(AtomicSkillCaseProvider):
             approach_distance=float(config.get("approach_distance_m", 0.1)),
             translation_distance=float(config.get("translation_distance_m", 0.18)),
         )
-        approach_pose = grasp_pose.clone()
-        approach_pose[:, :3, 3] -= world_axis * options.approach_distance
-        translation_sign = -1.0 if options.direction == "pull" else 1.0
-        translated_pose = grasp_pose.clone()
-        translated_pose[:, :3, 3] += (
-            world_axis * translation_sign * options.translation_distance
+        targets = torch.stack(
+            _slide_poses(
+                grasp_pose,
+                world_axis,
+                direction=options.direction,
+                approach_distance=options.approach_distance,
+                translation_distance=options.translation_distance,
+            ),
+            dim=1,
         )
-        target_values = [approach_pose, grasp_pose, translated_pose]
-        if options.direction == "push":
-            target_values.append(approach_pose)
-        targets = torch.stack(target_values, dim=1)
         references = scenario.solve_reference_qpos(start_qpos, targets)
         name = case_name(config)
         return BenchmarkCase(

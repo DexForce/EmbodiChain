@@ -5,9 +5,10 @@ profile=${1:?Usage: install-profile.sh py311|py312|blender311 [environment-prefi
 case "$profile" in py311|py312|blender311) ;; *) exit 2 ;; esac
 prefix=${2:-/opt/conda/envs/$profile}
 lock_dir=${EMBODICHAIN_CONSTRAINTS_DIR:-/opt/embodichain/locks}
+lock_file="$lock_dir/$profile.txt"
 uv pip sync --python "$prefix/bin/python" --torch-backend cu128 \
   --default-index https://pypi.org/simple --allow-insecure-host pyp.open3dv.site:2345 \
-  "$lock_dir/$profile.txt"
+  "$lock_file"
 if [[ "$profile" == blender311 ]]; then
   "$prefix/bin/python" "$(dirname "$0")/repair-bpy-wheel.py"
 fi

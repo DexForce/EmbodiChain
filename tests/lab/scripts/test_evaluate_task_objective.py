@@ -167,7 +167,7 @@ def runner_case(monkeypatch, tmp_path):
     monkeypatch.setattr(
         gym_utils,
         "build_env_cfg_from_args",
-        lambda *a, **k: (cfg, {"id": "Fixture-v0"}, None),
+        lambda *a, **k: (cfg, {"id": "Fixture-v0"}, {"max_episode_steps": 8}),
     )
     monkeypatch.setattr(
         SimulationManager, "flush_cleanup_queue", lambda: events.append("drain")

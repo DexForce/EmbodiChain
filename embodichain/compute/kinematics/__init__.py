@@ -33,6 +33,7 @@ from embodichain.compute.kinematics.manipulability import (
 
 from .gravity import URDFGravityCompensation
 from .dls import damped_least_squares_step, solve_dls_ik
+from .periodic import nearest_periodic_equivalents
 from .pose_error import pose_error
 from .serial_chain import SerialChainKinematics
 from .features import heading_rotation, heading_kinematic_features
@@ -51,6 +52,7 @@ __all__ = [
     "damped_least_squares_step",
     "solve_dls_ik",
     "pose_error",
+    "nearest_periodic_equivalents",
     "SerialChainKinematics",
     "DifferentiableIKCfg",
     "DifferentiableIKResult",

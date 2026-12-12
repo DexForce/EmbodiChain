@@ -630,28 +630,6 @@ def test_franka_snapshot_keeps_gradient_after_live_state_mutation_and_matches_fd
 
 @pytest.mark.requires_sim
 @pytest.mark.gpu
-def test_franka_apg_smoke_backward() -> None:
-    """Reward remains tracked and produces a finite action gradient."""
-    try:
-        FrankaReachApgEnv = _import_franka_env()
-    except FileNotFoundError as exc:
-        pytest.skip(f"Franka URDF not available: {exc}")
-
-    env = FrankaReachApgEnv(num_envs=2)
-    try:
-        env.reset(seed=0)
-        action = torch.zeros(2, 7, requires_grad=True, device=env.device)
-        _, reward, _, _, _ = env.step(action)
-        assert reward.requires_grad
-        reward.sum().backward()
-        assert action.grad is not None
-        assert torch.isfinite(action.grad).all()
-    finally:
-        env.close()
-
-
-@pytest.mark.requires_sim
-@pytest.mark.gpu
 def test_franka_apg_one_iter_loss_reduces() -> None:
     """A short action optimization reduces the kinematic reach loss."""
     try:
@@ -661,7 +639,6 @@ def test_franka_apg_one_iter_loss_reduces() -> None:
 
     env = FrankaReachApgEnv(num_envs=2)
     try:
-        env.reset(seed=0)
         action = torch.zeros(2, 7, requires_grad=True, device=env.device)
         optimizer = torch.optim.SGD([action], lr=0.01)
         losses: list[float] = []
@@ -669,8 +646,11 @@ def test_franka_apg_one_iter_loss_reduces() -> None:
             env.reset(seed=0)
             optimizer.zero_grad()
             _, reward, _, _, _ = env.step(action)
+            assert reward.requires_grad
             loss = (-reward).sum()
             loss.backward()
+            assert action.grad is not None
+            assert torch.isfinite(action.grad).all()
             optimizer.step()
             losses.append(loss.detach().item())
         assert losses[-1] < losses[0], f"APG did not reduce loss: {losses}"

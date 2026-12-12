@@ -83,6 +83,7 @@ def _configuration_view(
         environment = variants[physical.config["physics"]]
     environment_source, _ = source(environment, ())
     embodiment_source, _ = source(payload.get("embodiment"), ("robot",))
+    program_source, _ = source(task_program["program"], ("task_program", "program"))
     integration_selector = task_program["integration"]
     policy_selector = task_program["execution_policy"]
     integration_source, integration_prefix = source(
@@ -228,9 +229,7 @@ def _configuration_view(
             "embodiment": str(embodiment_source),
             "integration": str(integration_source),
             "execution_policy": str(policy_source),
-            "program": (
-                str(deployment.program_path) if deployment.program_path else str(path)
-            ),
+            "program": str(program_source),
         },
         "physics": {
             "value": physical.config.get("physics"),

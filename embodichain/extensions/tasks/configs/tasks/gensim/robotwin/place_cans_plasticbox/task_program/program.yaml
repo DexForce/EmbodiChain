@@ -1,0 +1,70 @@
+program_id: robotwin_place_cans_plasticbox
+instruction: There is a light blue plastic box in the middle of the table, close to the robot, a brown can standing
+  on the table to the left of the box and a white can with red print and a gold top standing on the table to the
+  right of the box. Use the left arm to pick up the brown can, place it in the far half of the box and release it.
+  Then use the right arm to pick up the white can, place it in the near half of the box and release it. At the end
+  both cans stand in the box and both grippers are open.
+targets: {}
+program:
+- segment: pick_brown_can
+  steps:
+    pick:
+      object: brown_can
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: brown_can
+      minimum_lift: 0.03
+- segment: brown_can_in_far_half
+  steps:
+  - place:
+      object: brown_can
+      inside: inside__far_half_of_box__brown_can
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: brown_can
+  validators:
+  - object_near_relative_target:
+      object: brown_can
+      reference: box
+      displacement: [0.0, 0.0418, 0.0]
+      position_tolerance: 0.03
+- segment: pick_white_can
+  steps:
+    pick:
+      object: white_can
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: white_can
+      minimum_lift: 0.03
+- segment: white_can_in_near_half
+  steps:
+  - place:
+      object: white_can
+      inside: inside__near_half_of_box__white_can
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: white_can
+  validators:
+  - object_near_relative_target:
+      object: white_can
+      reference: box
+      displacement: [0.0, -0.0412, 0.0]
+      position_tolerance: 0.03

@@ -15,16 +15,14 @@
 # ----------------------------------------------------------------------------
 from __future__ import annotations
 
-import os
+from collections.abc import Iterator
 
 import pytest
 import torch
 
 from embodichain.data import get_data_path
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.motion.solvers import PytorchSolverCfg
+from embodichain.lab.sim.motion.solvers import PytorchSolver, PytorchSolverCfg
 from embodichain.lab.sim.cfg import RobotCfg
-from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim.motion.solvers.qpos_seed_sel_sampler import (
     QposSeedSelSampler,
     _pose_error_twist,
@@ -77,40 +75,46 @@ class TestPoseErrorTwist:
         assert cost_flipped > cost_aligned
 
 
+@pytest.fixture(scope="class")
+def w1_solver() -> Iterator[PytorchSolver]:
+    """Provide the configured arm solver. Sampling only reads the robot's chain."""
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+
+    urdf = get_data_path("DexforceW1V021/DexforceW1_v02_1.urdf")
+    cfg_dict = {
+        "fpath": urdf,
+        "control_parts": {
+            "left_arm": [f"LEFT_J{i+1}" for i in range(7)],
+        },
+        "solver_cfg": {
+            "left_arm": {
+                "class_type": "PytorchSolver",
+                "end_link_name": "left_ee",
+                "root_link_name": "left_arm_base",
+                "num_samples": 30,
+            },
+        },
+    }
+    sim = SimulationManager(SimulationManagerCfg(headless=True, sim_device="cpu"))
+    try:
+        robot = sim.add_robot(cfg=RobotCfg.from_dict(cfg_dict))
+        sim.prepare()
+        yield robot.get_solver("left_arm")
+    finally:
+        sim.destroy(exit_process=False)
+        robot = None
+        SimulationManager.flush_cleanup_queue()
+
+
 class TestQposSeedSelSampler:
     """Seed-selection sampler tests on the library DexforceW1 robot."""
 
-    def setup_method(self):
-        config = SimulationManagerCfg(headless=True, sim_device="cpu")
-        self.sim = SimulationManager(config)
-
-        urdf = get_data_path("DexforceW1V021/DexforceW1_v02_1.urdf")
-        assert os.path.isfile(urdf)
-
-        cfg_dict = {
-            "fpath": urdf,
-            "control_parts": {
-                "left_arm": [f"LEFT_J{i+1}" for i in range(7)],
-            },
-            "solver_cfg": {
-                "left_arm": {
-                    "class_type": "PytorchSolver",
-                    "end_link_name": "left_ee",
-                    "root_link_name": "left_arm_base",
-                    "num_samples": 30,
-                },
-            },
-        }
-        self.robot: Robot = self.sim.add_robot(cfg=RobotCfg.from_dict(cfg_dict))
-        self.sim.prepare()
-        self.solver = self.robot.get_solver("left_arm")
+    @pytest.fixture(autouse=True)
+    def _bind_solver(self, w1_solver: PytorchSolver) -> None:
+        self.solver = w1_solver
         self.lower = self.solver.lower_qpos_limits
         self.upper = self.solver.upper_qpos_limits
         self.dof = self.solver.dof
-
-    def teardown_method(self):
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
     # ------------------------------------------------------------------ helpers
 

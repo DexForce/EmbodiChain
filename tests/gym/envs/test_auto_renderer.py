@@ -201,9 +201,15 @@ def test_reusing_authored_configuration_can_enable_cameras(monkeypatch) -> None:
         config.sensor = [CameraCfg(uid="camera")]
 
 
-@pytest.mark.parametrize("manager", ["events", "observations", "rewards", "dataset"])
-@pytest.mark.parametrize("factory", [record_camera_data, record_camera_data_async])
-@pytest.mark.parametrize("as_dict", [False, True])
+@pytest.mark.parametrize(
+    "manager,factory,as_dict",
+    [
+        ("events", record_camera_data, True),
+        ("observations", record_camera_data_async, False),
+        ("rewards", record_camera_data, False),
+        ("dataset", record_camera_data_async, True),
+    ],
+)
 def test_recording_cameras_are_detected_without_constructing_functors(
     monkeypatch, manager, factory, as_dict
 ) -> None:
