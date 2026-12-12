@@ -154,7 +154,9 @@ OBJECT_PRESETS = {
         label="plastic_tray",
         mesh_path=get_data_path("PlasticTray/plastic_tray.glb"),
         init_xy=(-0.02, 0.02),
-        init_rot=(0.0, 0.0, 90.0),
+        # The GLB is Y-up. Map its long X axis to world Y between the arms
+        # and its open side to world Z before computing support clearance.
+        init_rot=(90.0, 90.0, 0.0),
         surface_clearance=0.008,
         body_scale=(1.0, 1.0, 1.0),
         target_translation=(-0.12, -0.03, 0.12),
@@ -196,19 +198,19 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--solver",
         choices=("pytorch", "ur"),
-        default="pytorch",
+        default=None,
         help="IK solver for the UR dual-arm fixture.",
     )
     parser.add_argument(
         "--hand_interp_steps",
         type=int,
-        default=PICKMENT_HAND_INTERP_STEPS,
+        default=None,
         help="Samples for simultaneous gripper closure.",
     )
     parser.add_argument(
         "--sample_count",
         type=int,
-        default=PICKMENT_SAMPLE_INTERVAL,
+        default=None,
         help="Pickup motion samples; increase for slower physical playback.",
     )
     parser.add_argument(
@@ -221,7 +223,16 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Release after resumed transport; requires --resume_held.",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    tray = args.robot == "ur5" and args.object == "plastic_tray"
+    # The tray needs both jaws to settle before the lift starts.
+    if args.solver is None:
+        args.solver = "ur" if tray else "pytorch"
+    if args.hand_interp_steps is None:
+        args.hand_interp_steps = 60 if tray else PICKMENT_HAND_INTERP_STEPS
+    if args.sample_count is None:
+        args.sample_count = 600 if tray else PICKMENT_SAMPLE_INTERVAL
+    return args
 
 
 def create_dual_robot(
@@ -601,8 +612,7 @@ def run_coordinated_pickment_demo(
         f"Plan coordinated pickment cost time: {time.time() - start_time:.2f} seconds"
     )
     if not success.all():
-        logger.log_warning("Failed to plan coordinated pickment trajectory.")
-        return
+        raise RuntimeError("Failed to plan coordinated pickment trajectory.")
     joint_ids = list(range(robot.dof))
     log_skill_plan(
         robot,
@@ -785,6 +795,8 @@ def run_coordinated_pickment_demo(
                 hold_steps=50,
                 on_trajectory_step=observe,
             )
+            final_pose = obj.get_local_pose(to_matrix=True)
+            error_mm = (final_pose[:, :3, 3] - waypoints[:, -1, :3, 3]) * 1000
             report = {
                 "physics": args.physics,
                 "renderer": args.renderer,
@@ -805,10 +817,8 @@ def run_coordinated_pickment_demo(
                     for key, held in held_states.items()
                 },
                 "target_object_pose": waypoints[:, -1].detach().cpu().tolist(),
-                "final_object_pose": obj.get_local_pose(to_matrix=True)
-                .detach()
-                .cpu()
-                .tolist(),
+                "final_object_pose": final_pose.detach().cpu().tolist(),
+                "position_error_xyz_mm": error_mm.detach().cpu().tolist(),
                 "release": args.release,
                 "observations": observations,
             }
@@ -817,7 +827,8 @@ def run_coordinated_pickment_demo(
                     json.dumps(report, indent=2) + "\n"
                 )
             logger.log_info(
-                f"Recorded physical pickup and continued shared hold: {len(observations)} samples."
+                f"Completed {stage} with final XYZ offset from the last waypoint "
+                f"of {report['position_error_xyz_mm']} mm."
             )
         except Exception as exc:
             if args.auto_play_video_path:

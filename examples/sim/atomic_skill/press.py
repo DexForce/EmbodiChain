@@ -43,7 +43,6 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.objects import Articulation, RigidObject
 from embodichain.lab.sim.shapes import CubeCfg
-from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
     add_ur5_gripper_robot,
     configure_newton_link_contacts,
@@ -269,12 +268,7 @@ def run(args: argparse.Namespace) -> None:
     )
     log_affordance_branch_diagnostics(compiled.skill_plans[0])
     if not compiled.plan_success.all():
-        if getattr(args, "run", None) is not None:
-            raise RuntimeError(
-                f"Atomic planning failed: {compiled.plan_success.tolist()}"
-            )
-        logger.log_warning("Failed to plan the Press demo trajectory.")
-        return
+        raise RuntimeError(f"Press planning failed: {compiled.plan_success.tolist()}")
 
     if isinstance(target, RigidObject):
         focus_pose = target.get_local_pose(to_matrix=True)

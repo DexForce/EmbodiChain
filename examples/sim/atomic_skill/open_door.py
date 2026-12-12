@@ -23,6 +23,8 @@ import json
 from pathlib import Path
 import math
 
+import torch
+
 from embodichain.data import get_data_path
 from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
@@ -78,6 +80,11 @@ def parse_arguments() -> argparse.Namespace:
     parser = create_tutorial_argument_parser(
         "Grasp a microwave handle and open its door with OpenDoor.",
         features=("affordance_sampling", "grasp_sampling", "visualize_axes"),
+    )
+    parser.add_argument(
+        "--sample_handle_grasps",
+        action="store_true",
+        help="Use the antipodal label cache instead of the mounted handle grasps.",
     )
     parser.add_argument(
         "--open_angle",
@@ -193,6 +200,30 @@ def run(args: argparse.Namespace) -> None:
     if not args.no_vis_eef_axis:
         draw_axis_marker(sim, "door_handle_link_pose", handle_pose)
 
+    generators = {}
+    handle_grasps = None
+    if getattr(args, "sample_handle_grasps", False):
+        generators["eef"] = create_parallel_jaw_grasp_pose_generator(
+            hand_commands=(hand_open, hand_close),
+            robot=robot,
+            n_sample=args.n_sample,
+            force_refresh=args.force_reannotate,
+            tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+            approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+        )
+    else:
+        # The 170 mm cylindrical grip runs along handle_link Z. Approach
+        # along +Y with jaws closing along X, clear of both end brackets.
+        handle_grasps = torch.tensor(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, -1.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ).repeat(3, 1, 1)
+        handle_grasps[:, 2, 3] = torch.tensor([0.0, 0.02, -0.02])
+
     engine = AtomicSkillEngine(
         motion_generator=create_toppra_motion_generator(
             robot,
@@ -204,21 +235,12 @@ def run(args: argparse.Namespace) -> None:
                 grasp=hand_close,
             )
         },
-        grasp_pose_generators={
-            "eef": create_parallel_jaw_grasp_pose_generator(
-                hand_commands=(hand_open, hand_close),
-                robot=robot,
-                n_sample=args.n_sample,
-                force_refresh=args.force_reannotate,
-                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
-                approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
-            )
-        },
+        grasp_pose_generators=generators,
     )
     wait_for_user = prepare_tutorial_scene(
         sim,
         args,
-        "Inspect the closed microwave, then press Enter to plan OpenDoor...",
+        "Inspect the microwave, then press Enter to plan OpenDoor...",
     )
     compiled = _compile_demo(
         engine,
@@ -238,6 +260,7 @@ def run(args: argparse.Namespace) -> None:
                     sample_count=getattr(args, "sample_count", TRAJECTORY_SAMPLE_COUNT),
                 ),
                 skill_options=OpenDoorOptions(
+                    handle_grasp_poses=handle_grasps,
                     hand_interp_steps=HAND_INTERP_STEPS,
                     door_waypoint_count=args.door_waypoint_count,
                     approach_distance=args.approach_distance,
@@ -262,12 +285,9 @@ def run(args: argparse.Namespace) -> None:
     )
     log_affordance_branch_diagnostics(compiled.skill_plans[0])
     if not compiled.plan_success.all():
-        if getattr(args, "run", None) is not None:
-            raise RuntimeError(
-                f"Atomic planning failed: {compiled.plan_success.tolist()}"
-            )
-        logger.log_warning("Failed to plan the OpenDoor tutorial trajectory.")
-        return
+        raise RuntimeError(
+            f"OpenDoor planning failed: {compiled.plan_success.tolist()}"
+        )
 
     focus_position = handle_pose[0, :3, 3].tolist()
     camera_position = [
@@ -315,7 +335,8 @@ def run(args: argparse.Namespace) -> None:
         "trajectory_duration_s": compiled.trajectory.duration.detach().cpu().tolist(),
     }
     logger.log_info(
-        f"OpenDoor observed hinge: {report['initial_hinge_rad']} -> {report['final_hinge_rad']}; target={args.open_angle}, samples={len(measured_hinge)}"
+        f"OpenDoor hinge moved from {report['initial_hinge_rad']} to "
+        f"{report['final_hinge_rad']} rad (target {args.open_angle} rad)."
     )
     if args.auto_play_video_path:
         Path(args.auto_play_video_path).with_suffix(".hinge.json").write_text(

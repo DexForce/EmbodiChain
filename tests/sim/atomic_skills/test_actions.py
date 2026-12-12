@@ -7661,6 +7661,55 @@ def test_open_door_plans_approach_grasp_arc_release_and_rotated_retract(
     )
 
 
+def test_open_door_screens_link_local_grasps_without_free_object_labels() -> None:
+    from embodichain.lab.sim.atomic_skills import prepare_grasp_request
+
+    motion = _motion_generator()
+    action = _bind_action(motion, OpenDoor())
+    local = torch.eye(4).repeat(2, 1, 1)
+    local[:, 0, 3] = torch.tensor([2.0, 1.0])
+    options = OpenDoorOptions(handle_grasp_poses=local, hand_interp_steps=3)
+    local.zero_()
+    link = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    link[1, 2, 3] = 0.25
+    context = _context(scene=_door_scene(link))
+    request = action.resolve_request(
+        SkillInvocation(
+            skill_id="open_door",
+            goal=OpenDoorGoal(
+                ObjectSemantics(
+                    affordance=_door_affordance(), geometry={}, entity_id=DOOR_ENTITY_ID
+                ),
+                SceneEntityPose("target"),
+                open_fraction=1 / 3,
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=60),
+            skill_options=options,
+        )
+    )
+    assert prepare_grasp_request(request, {}, context, require_all_hands=True) == {}
+    original = motion.robot.compute_batch_ik.side_effect
+
+    def ik(pose, **kwargs):
+        valid, joints = original(pose, **kwargs)
+        # At 30 degrees only the longer grasp in the first arena exceeds reach.
+        valid[0] &= pose[0, :, 1, 3] < 0.8
+        return valid, joints
+
+    motion.robot.compute_batch_ik.side_effect = ik
+    plan = action.plan(request, context)
+    assert plan.plan_success.all()
+    torch.testing.assert_close(
+        _cartesian_targets(motion)[0][:, :3, 3],
+        torch.tensor([[1.0, 0.0, -0.1], [2.0, 0.0, 0.15]]),
+    )
+    with pytest.raises(ValueError, match="handle_grasp_poses"):
+        OpenDoorOptions(handle_grasp_poses=torch.empty(0, 4, 4))
+    with pytest.raises(ValueError, match="handle_grasp_poses"):
+        OpenDoorOptions(handle_grasp_poses=torch.zeros(1, 4, 4))
+
+
 def test_open_door_approach_seeds_keep_the_most_continuous_contact_path() -> None:
     semantics = ObjectSemantics(
         affordance=_door_affordance(),
@@ -8087,6 +8136,7 @@ def test_exact_contact_path_holds_row_after_partial_ik_failure(
         qpos: torch.Tensor,
         name: str,
         to_matrix: bool,
+        env_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         del name, to_matrix
         pose = torch.eye(4).repeat(qpos.shape[0], 1, 1)
@@ -11055,8 +11105,12 @@ def test_coordinated_pick_resumes_two_grasps_through_waypoints(
         skill_options=options,
         motion_policy=MotionPolicy(sample_count=40),
     )
+    from embodichain.lab.sim.atomic_skills import prepare_grasp_request
+
     context = _dual_context(task)
-    plan = _plan_action(action, invocation, context)
+    request = action.resolve_request(invocation)
+    assert prepare_grasp_request(request, {}, context, require_all_hands=True) == {}
+    plan = action.plan(request, context)
     assert plan.plan_success.tolist() == [True, True]
     assert [segment.name for segment in plan.segments] == (
         ["move", "hold", "release", "retreat"] if release else ["move", "hold"]

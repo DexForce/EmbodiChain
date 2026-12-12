@@ -80,15 +80,24 @@ embodichain run-example sim/atomic_skill/coordinated_placement --headless --auto
 embodichain run-example sim/atomic_skill/move_held_object_cup --headless --auto_play
 ```
 
-To move a partially open door toward closed, supply the initial and target
-hinge angles in radians. Press accepts a dwell in seconds. CoordinatedPickment
-can continue a measured two-hand hold through two waypoints and optionally
-release the object at the end.
+The microwave example checks three grasps in the mounted handle's local
+frame against the hinge path. Both angles are absolute and in radians.
+The first command opens to 60 degrees by default. The second starts at
+30 degrees and closes the door. Use `--sample_handle_grasps` to try the
+antipodal sampler on a compatible fixture. Free-object labels can lack a
+valid approach direction for this mounted handle.
+
+Press accepts a dwell in seconds. For the dual UR5 plastic tray, the example
+defaults to UR IK, 600 pickup samples and 60 gripper steps. After a physical
+pickup, `--resume_held` uses the measured attachments to move through two
+waypoints. Add `--release` to set down the tray and retract both hands.
 
 ```bash
-python -m examples.sim.atomic_skill.open_door --initial_angle 0.5235987756 --open_angle 0 --sample_count 1200 --headless
-python -m examples.sim.atomic_skill.press --rigid_object --dwell_duration 0.25 --headless
-python -m examples.sim.atomic_skill.coordinated_pickment --object plastic_tray --solver ur --sample_count 600 --hand_interp_steps 60 --resume_held --release --headless
+python -m examples.sim.atomic_skill.open_door --headless --renderer no-render
+python -m examples.sim.atomic_skill.open_door --initial_angle 0.5235987756 --open_angle 0 --headless --renderer no-render
+python -m examples.sim.atomic_skill.press --rigid_object --dwell_duration 0.25 --headless --renderer no-render
+python -m examples.sim.atomic_skill.coordinated_pickment --resume_held --headless --renderer no-render
+python -m examples.sim.atomic_skill.coordinated_pickment --resume_held --release --headless --renderer no-render
 ```
 
 Standalone demonstrations keep their own arguments; use their `--help` rather

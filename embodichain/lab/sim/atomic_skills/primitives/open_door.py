@@ -44,6 +44,7 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     sample_link_grasp,
 )
 from embodichain.lab.sim.affordance.interactions import OpenDoorAffordance
+from embodichain.lab.sim.affordance.sampling import AffordancePoseCandidates
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -148,6 +149,16 @@ class OpenDoorOptions(SkillOptions):
     joint_position_tolerance: float = 1.0e-4
     """Tolerance for legal-limit and already-satisfied comparisons in radians."""
 
+    handle_grasp_poses: torch.Tensor | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    """Ordered TCP transforms in the handle link frame, shaped ``(K, 4, 4)``.
+
+    Supply known grasps for a mounted handle whose constraints differ from
+    those of a free object. Each candidate is checked against the observed
+    hinge path. Omit to sample with the installed grasp generator.
+    """
+
     approach_ik_seeds: int = field(
         default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
     )
@@ -162,10 +173,27 @@ class OpenDoorOptions(SkillOptions):
     continuous path through those three phases at four times the planned
     sample density. Each environment keeps the posture with the smallest step,
     the start-state posture on ties, and plans its approach to it in joint
-    space. A posture whose path fails IK is never selected.
+    space. This option requires continuous batch IK support. A posture whose
+    path fails IK is never selected.
     """
 
     def __post_init__(self) -> None:
+        if self.handle_grasp_poses is not None:
+            from .pick_up import _validate_single_se3
+
+            poses = self.handle_grasp_poses
+            if (
+                not isinstance(poses, torch.Tensor)
+                or poses.ndim != 3
+                or poses.shape[1:] != (4, 4)
+                or not len(poses)
+            ):
+                raise ValueError(
+                    "handle_grasp_poses must have shape (K, 4, 4) with K > 0."
+                )
+            for transform in poses:
+                _validate_single_se3(transform, "handle_grasp_poses")
+            object.__setattr__(self, "handle_grasp_poses", poses.clone())
         if self.hand_interp_steps < 1:
             raise ValueError("hand_interp_steps must be at least 1.")
         if type(self.approach_ik_seeds) is not int or self.approach_ik_seeds < 0:
@@ -294,12 +322,6 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             device=self.device,
         )
         approach_direction_local = self._approach_direction_local(affordance)
-        approach_direction_world = torch.matmul(
-            link_pose[:, :3, :3], approach_direction_local
-        )
-        grasp_generator = self.planning_services.grasp_pose_generator(
-            grasp_target.target_id
-        )
 
         def feasible(poses: torch.Tensor) -> torch.Tensor:
             # Apply the handle's hinge motion to every candidate in the same world frame.
@@ -325,22 +347,37 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 self.robot, control_part, start_arm_qpos, context.env_ids, route
             )
 
-        grasp_sample = sample_link_grasp(
-            affordance,
-            grasp_generator,
-            link_pose,
-            approach_direction_world,
-            context,
-            (request.invocation_id or self.skill_id) + ":grasp",
-            feasible,
-            (hand_open_qpos, hand_grasp_qpos),
-            reference_pose=lambda: self.robot.compute_fk(
-                qpos=start_arm_qpos,
-                name=control_part,
+        sample_key = (request.invocation_id or self.skill_id) + ":grasp"
+        if options.handle_grasp_poses is not None:
+            local = options.handle_grasp_poses.to(link_pose)
+            poses = link_pose[:, None] @ local
+            costs = torch.arange(len(local), device=poses.device, dtype=poses.dtype)
+            grasp_sample = affordance.sample_candidates(
+                AffordancePoseCandidates(
+                    poses, costs.expand(len(link_pose), -1), feasible(poses)
+                ),
+                sampling=context.affordance_sampling,
                 env_ids=context.env_ids,
-                to_matrix=True,
-            ),
-        )
+                key=sample_key,
+                reference_poses=link_pose,
+            )
+        else:
+            grasp_sample = sample_link_grasp(
+                affordance,
+                self.planning_services.grasp_pose_generator(grasp_target.target_id),
+                link_pose,
+                link_pose[:, :3, :3] @ approach_direction_local,
+                context,
+                sample_key,
+                feasible,
+                (hand_open_qpos, hand_grasp_qpos),
+                reference_pose=lambda: self.robot.compute_fk(
+                    qpos=start_arm_qpos,
+                    name=control_part,
+                    env_ids=context.env_ids,
+                    to_matrix=True,
+                ),
+            )
         grasp_success = grasp_sample.success
         grasp_success = normalize_success_mask(
             grasp_success,
@@ -512,6 +549,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=approach_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(reach_keyframes)
         reach_keyframes = hold_inactive_cartesian_rows(
             reach_keyframes,
@@ -532,6 +570,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=reach_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(opened_grasp_xpos)
         open_keyframes = hold_inactive_cartesian_rows(
             opened_grasp_xpos,
@@ -579,6 +618,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=open_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(retract_keyframes)
         retract_keyframes = hold_inactive_cartesian_rows(
             retract_keyframes,

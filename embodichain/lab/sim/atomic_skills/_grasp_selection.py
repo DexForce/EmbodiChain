@@ -266,9 +266,10 @@ def _grasp_label_inputs(
         adjustment = handover_adjustment(options.grasp_retract_distance)
         if handover_from_held:
             endpoints = (request.binding.endpoint("destination", "grasp"),)
-    elif (
-        request.skill_id == "coordinated_pickment"
-        and options.paired_object_to_eef is not None
+    elif request.skill_id == "open_door" and options.handle_grasp_poses is not None:
+        return
+    elif request.skill_id == "coordinated_pickment" and (
+        goal.resume_held or options.paired_object_to_eef is not None
     ):
         return
 
