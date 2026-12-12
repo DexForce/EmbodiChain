@@ -300,13 +300,39 @@ rounds this duration upward to the actual control grid. Explicit
 options are explicitly supplied, the longer hold applies. External nominal
 sources retain their authored timing. The gate measures opening before retract,
 terminal verification measures separation, and the original resting-position
-and stability validators remain unchanged. `binding.handover_pose:
+and stability validators remain unchanged. `binding.park_idle_arms: true`
+(off by default) inserts a `simulation.park` call for an arm that a placement or
+hand-over leaves free when another arm acts next, so the idle arm does not stay
+in the workspace; the embodiment must define a `park` posture for that arm. A
+plan that contains `simulation.park` gets the park lowerer without further
+configuration. `binding.collision_world: true` (off by default) declares the
+table and every scene object the plan does not use as static planner obstacles,
+so a collision-aware planner such as cuRobo avoids them. Objects that a call
+grasps or places against stay out of the planner world, because they move or
+are touched during that call. Two further options need `collision_world`.
+`binding.reference_obstacles: true` keeps a plan object as a static obstacle when
+every call names it only as the reference of a side placement (`left_of`,
+`right_of`, ...), so the hand does not press on an object it never touches.
+`binding.used_object_obstacles: true` declares the plan's other rigid objects as
+dynamic obstacles whose poses are updated for every plan; each call leaves out the
+objects it holds or refers to. It requires the execution policy's
+`motion.exclude_touched_obstacles`, otherwise every call would plan around the
+objects it handles. Because the scene then has dynamic collision entities, a
+`safe` execution policy also needs `motion_gen` for every `skill_motion` entry;
+a policy that plans contact skills with `ik_interp` uses another preset ID.
+`binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one
 at the midpoint of the two arms' root links, located through fixed joints in the
 robot's initial pose. A GenSim hand-over leaves the receiver holding the object, so
 HandOver takes only a minimum exchange height from this pose and places the
 exchange between the arm roots itself.
+`binding.accept_settled_hold`
+(default false) lets the declared effect monitors accept a held object that
+shifted in the hand and came to rest: its pose error lies between the monitor's
+attached and detached thresholds, it moves slower than 0.03 m/s and 0.2 rad/s,
+and the grasp evidence still reports the hold. Without it such a hold stays
+unresolved until the skill times out.
 
 Further optional run fields: `task` reuses a published task-plan directory instead
 of planning, after verifying its artifacts and that it planned the same instruction

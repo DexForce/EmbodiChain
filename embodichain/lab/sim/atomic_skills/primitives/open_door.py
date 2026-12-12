@@ -37,6 +37,7 @@ import torch
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
+    merge_grasp_trajectories,
     offset_pose,
     plan_grasp_trajectory,
     pre_grasp_pose,
@@ -44,6 +45,12 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     sample_link_grasp,
 )
 from embodichain.lab.sim.affordance.interactions import OpenDoorAffordance
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.affordance.sampling import AffordancePoseCandidates
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
@@ -128,6 +135,10 @@ class OpenDoorGoal(ObjectSkillGoal):
             object.__setattr__(self, "open_fraction", self.open_fraction.clone())
         else:
             object.__setattr__(self, "open_fraction", float(self.open_fraction))
+
+
+# How far past a joint limit a resting hinge may read (rad).
+_LIMIT_OVERSHOOT_RAD = 0.02
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -344,8 +355,66 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 offset_pose(final, -options.retract_distance * retract_axis[:, None]),
             )
             return reachable_path(
-                self.robot, control_part, start_arm_qpos, context.env_ids, route
+                self.robot,
+                control_part,
+                start_arm_qpos,
+                context.env_ids,
+                route,
+                collision_checker=self.screening_checker,
             )
+
+        hand_commands = (hand_open_qpos, hand_grasp_qpos)
+        retry_active = (
+            active if context.planning_mask is None else active & context.planning_mask
+        )
+        # The last planned selection: poses, success, trajectory and lengths.
+        checked: tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, int]] | None
+        checked = None
+        # The obstacles each row of that selection was planned without.
+        checked_left_out: dict[str, torch.Tensor] = {}
+
+        def check_selection(
+            poses: torch.Tensor, selected: torch.Tensor
+        ) -> torch.Tensor:
+            # The IK screen samples the hinge path at two points, so a label
+            # can pass it and still fail along the arc, for instance where a
+            # wrist joint reaches its limit and the IK switches branch. Plan
+            # each selected label as it will execute; a label whose motion
+            # fails gives way to the next ranked one, as in PickUp.
+            nonlocal checked, checked_left_out
+            poses = poses.to(device=self.device, dtype=torch.float32)
+            selected = selected.to(device=active.device) & active
+            keep = torch.zeros_like(selected)
+            if checked is not None:
+                # Keep a row's accepted plan while another row reselects.
+                keep = selected & checked[1] & (checked[0] == poses).all((-2, -1))
+            if checked is None or not torch.equal(keep, selected):
+                # A label whose motion fails is discarded with its plan, so
+                # what that plan left out stays with its rows.
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    success, full, lengths = self._plan_grasp_trajectory(
+                        request,
+                        context,
+                        poses,
+                        link_pose,
+                        hinge_rotation,
+                        selected & ~keep,
+                        affordance,
+                        start_arm_qpos,
+                        hand_commands,
+                    )
+                clear = selected & success
+                left_out = _left_out_rows(planned_without, clear & ~keep)
+                if checked is not None and keep.any():
+                    clear = torch.where(keep, checked[1], clear)
+                    full, lengths = merge_grasp_trajectories(
+                        (full, lengths), (checked[2], checked[3]), keep
+                    )
+                    left_out = _merge_left_out_rows(left_out, checked_left_out, keep)
+                checked = (poses, clear, full, lengths)
+                checked_left_out = left_out
+            # Only in-scope failures may drive selection of another label.
+            return (checked[1] | ~retry_active).to(selected.device)
 
         sample_key = (request.invocation_id or self.skill_id) + ":grasp"
         if options.handle_grasp_poses is not None:
@@ -368,15 +437,16 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 link_pose,
                 link_pose[:, :3, :3] @ approach_direction_local,
                 context,
-                sample_key,
+                (request.invocation_id or self.skill_id) + ":grasp",
                 feasible,
-                (hand_open_qpos, hand_grasp_qpos),
+                hand_commands,
                 reference_pose=lambda: self.robot.compute_fk(
                     qpos=start_arm_qpos,
                     name=control_part,
                     env_ids=context.env_ids,
                     to_matrix=True,
                 ),
+                check_selection=check_selection,
             )
         grasp_success = grasp_sample.success
         grasp_success = normalize_success_mask(
@@ -399,6 +469,12 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         def motion(
             poses: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            poses = poses.to(device=self.device, dtype=torch.float32)
+            if checked is not None and torch.equal(checked[0], poses):
+                # The selection already planned every selected label; its
+                # record comes along with the plans it reuses.
+                _note_kept_left_out_obstacles(checked_left_out, checked[1])
+                return checked[1], checked[2], checked[3]
             return self._plan_grasp_trajectory(
                 request,
                 context,
@@ -408,12 +484,9 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
                 actionable_grasp,
                 affordance,
                 start_arm_qpos,
-                (hand_open_qpos, hand_grasp_qpos),
+                hand_commands,
             )
 
-        retry_active = (
-            active if context.planning_mask is None else active & context.planning_mask
-        )
         grasp_sample, planned_success, full, segment_lengths = plan_grasp_trajectory(
             grasp_sample, motion, active=retry_active
         )
@@ -832,12 +905,17 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         fraction_valid = (
             torch.isfinite(fractions) & (fractions >= 0.0) & (fractions <= 1.0)
         )
+        # A simulated hinge rests slightly past a limit under load, such as a
+        # lid pressed onto its closed stop by gravity. Such a reading is the
+        # limit itself, not an invalid observation.
+        overshoot = max(tolerance, _LIMIT_OVERSHOOT_RAD)
         position_valid = (
             observation_valid
             & torch.isfinite(position)
-            & (position >= lower - tolerance)
-            & (position <= upper + tolerance)
+            & (position >= lower - overshoot)
+            & (position <= upper + overshoot)
         )
+        position = position.clamp(lower, upper)
         rotation = target_position - position
         semantic_valid = fraction_valid & position_valid
         already_open = semantic_valid & (rotation.abs() <= tolerance)

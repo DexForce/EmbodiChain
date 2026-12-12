@@ -1035,6 +1035,37 @@ def _relation_axes(calibration: dict[str, Any] | None) -> Any:
     }
 
 
+def _beside_only_references(graph: dict[str, Any], entity_ids: set[str]) -> set[str]:
+    """Return the entities the plan only places objects beside, never touches.
+
+    An entity qualifies when every call naming it does so as the reference of
+    a side placement (``left_of``, ``right_of``, ...). Any other mention, as a
+    grasped, placed, supporting or operated object, counts as contact.
+    """
+    from embodichain.compute.geometry.directional import DIRECTIONAL_RELATION_AXES
+
+    beside: set[str] = set()
+    touched: set[str] = set()
+    for node in graph["nodes"]:
+        call = node["call"]
+        arguments = call.get("arguments", {})
+        side_reference = None
+        if (
+            call.get("call_id") == "simulation.place_relative"
+            and arguments.get("relation") in DIRECTIONAL_RELATION_AXES
+        ):
+            side_reference = arguments.get("reference")
+        for key, value in [*call.items(), *arguments.items()]:
+            if key in ("kind", "call_id", "resources", "arguments"):
+                continue
+            if isinstance(value, str) and value in entity_ids:
+                if value == side_reference and key == "reference":
+                    beside.add(value)
+                else:
+                    touched.add(value)
+    return beside - touched
+
+
 def _nearest_resource(anchors: dict[str, Any], position: Any) -> str:
     """Return the resource whose configured planar anchor is nearest."""
     import numpy as np
@@ -1717,6 +1748,69 @@ def _parked_resources(profile: dict[str, Any]) -> frozenset[str]:
     )
 
 
+def _insert_idle_arm_parks(
+    graph: dict[str, Any],
+    catalog: dict[str, Any],
+    defaults: dict[str, dict[str, str]],
+) -> list[dict[str, Any]]:
+    """Park an arm that a call leaves free before another arm acts next.
+
+    Each arm is planned on its own, so a freed arm that stays above its last
+    placement can block the next call of the other arm. The inserted park joins
+    the freeing call's task group and precedes the next call. An arm that still
+    holds an object, or that acts again next, is left where it is.
+
+    Args:
+        graph: Semantic task graph with bound resources; modified in place.
+        catalog: Semantic planning call catalog.
+        defaults: Profile resource defaults by skill. A call bound to no arm
+            runs with its skill's default, so that default is its arm here.
+
+    Returns:
+        The inserted park nodes, in graph order.
+    """
+    freed_slot = {"release": "primary", "transfer": "source"}
+
+    def arms(call: dict[str, Any]) -> dict[str, str]:
+        cid = call["call_id"] if call["kind"] == "registered" else call["kind"]
+        return call.get("resources") or defaults.get(catalog[cid]["skill"], {})
+
+    nodes = graph["nodes"]
+    parks = []
+    index = 0
+    while index < len(nodes) - 1:
+        node, following = nodes[index], nodes[index + 1]
+        call = node["call"]
+        cid = call["call_id"] if call["kind"] == "registered" else call["kind"]
+        arm = arms(call).get(freed_slot.get(catalog[cid]["effect"]))
+        next_arms = set(arms(following["call"]).values())
+        if arm is None or not next_arms or arm in next_arms:
+            index += 1
+            continue
+        park = {
+            "id": f"{node['id']}__park",
+            "call": {
+                "kind": "registered",
+                "call_id": "simulation.park",
+                "arguments": {},
+                "resources": {"primary": arm},
+            },
+            "depends_on": [node["id"]],
+            "task_instance_id": node.get("task_instance_id"),
+            "task_type": node.get("task_type"),
+            "role": "cleanup",
+        }
+        nodes.insert(index + 1, park)
+        following["depends_on"] = [*following.get("depends_on", []), park["id"]]
+        for group in graph.get("task_groups", []):
+            if node["id"] in group.get("node_ids", []):
+                ids = group["node_ids"]
+                ids.insert(ids.index(node["id"]) + 1, park["id"])
+        parks.append(park)
+        index += 2
+    return parks
+
+
 def _room_entries(name: str, assets: Path) -> dict[str, dict[str, Any]]:
     """Return a room's visual mesh and static floor collider as scene entries.
 
@@ -1771,6 +1865,14 @@ def _room_entries(name: str, assets: Path) -> dict[str, dict[str, Any]]:
     }
 
 
+# A held object moving slower than this (m/s, rad/s) is at rest; the values of
+# the built-in rigid-object settle preset.
+_SETTLED_HOLD_VELOCITIES = {
+    "settled_linear_velocity_threshold": 0.03,
+    "settled_angular_velocity_threshold": 0.20,
+}
+
+
 def _register_call_options(
     options: dict[str, Any],
     monitors: dict[str, Any],
@@ -1780,6 +1882,7 @@ def _register_call_options(
     skill: str,
     *,
     monitored: bool = True,
+    accept_settled_hold: bool = False,
 ) -> None:
     """Declare the action-option template and monitor a call is looked up by.
 
@@ -1788,8 +1891,16 @@ def _register_call_options(
     templates, so run-level ``place`` options also govern relative placement.
     An unmonitored call declares its options only: its lowerer installs no
     effect contract, and the compiler rejects a monitor selected for it.
+
+    With ``accept_settled_hold`` the declared monitor accepts a held object
+    that shifted in the hand and came to rest.
     """
-    monitor = {"monitor_id": "builtin.composite_effect", "revision": "1"}
+    monitor: dict[str, Any] = {
+        "monitor_id": "builtin.composite_effect",
+        "revision": "1",
+    }
+    if accept_settled_hold:
+        monitor["params"] = dict(_SETTLED_HOLD_VELOCITIES)
     options.setdefault(builtin_key, {"kind": skill})
     if not monitored:
         options.setdefault(call_id, deepcopy(options[builtin_key]))
@@ -2017,6 +2128,54 @@ def _bind_deployment(
             )
             semantic_scene["rigid_objects"].append(declaration)
             rigid[logical] = declaration
+    if cfg.binding.get("collision_world", False):
+        # Planner obstacles: the table, and every object the plan does not
+        # use. An object that a call grasps or places against moves or is
+        # touched during that call, so it cannot be a fixed obstacle.
+        used = set(bindings["objects"].values())
+        # Opt-in: an object the plan only places things beside never moves,
+        # so it is a fixed obstacle like the objects the plan does not use.
+        beside_only = (
+            _beside_only_references(graph, set(bindings["objects"]))
+            if cfg.binding.get("reference_obstacles", False)
+            else set()
+        )
+        used_obstacles = cfg.binding.get("used_object_obstacles", False)
+        if used_obstacles and not policy.get("motion", {}).get(
+            "exclude_touched_obstacles", False
+        ):
+            raise ValueError(
+                "used_object_obstacles requires the execution policy's "
+                "motion.exclude_touched_obstacles, or every call would plan "
+                "around the objects it handles"
+            )
+        for declaration in semantic_scene["rigid_objects"]:
+            if (
+                declaration["simulation_uid"] == "table"
+                or declaration["entity_id"] in beside_only
+            ):
+                declaration["collision_role"] = "static"
+            elif used_obstacles:
+                # The objects the plan uses move, so their poses are updated
+                # for every plan; each call leaves out the ones it touches.
+                declaration["collision_role"] = "dynamic"
+        for native, entry in entries.items():
+            if native in used or native in articulation_uids:
+                continue
+            if native in bindings["objects"]:
+                raise ValueError(
+                    f"Unused scene object {native!r} shares a planned entity ID"
+                )
+            semantic_scene["rigid_objects"].append(
+                {
+                    "entity_id": native,
+                    "simulation_uid": native,
+                    "dynamics": entry.get("body_type", "static"),
+                    "semantic_type": entry.get("category", "object"),
+                    "affordances": [],
+                    "collision_role": "static",
+                }
+            )
     additions = deepcopy(cfg.binding.get("scene_binding", {}))
     for category, values in additions.items():
         if category not in {
@@ -2331,6 +2490,7 @@ def _bind_deployment(
             "pick" if skill == "pick_up" else skill,
             skill,
             monitored=lowered is None or cid not in _UNMONITORED_LOWERED,
+            accept_settled_hold=cfg.binding.get("accept_settled_hold", False),
         )
         if cid == "place" and "release_settle_steps" not in options[key]:
             # Allow actual opening before the unchanged release monitor starts.
@@ -3136,6 +3296,18 @@ def _bind_deployment(
                 validators=tuple(selected.get("validators", validators)),
             )
         )
+    parks = (
+        _insert_idle_arm_parks(graph, catalog, defaults)
+        if cfg.binding.get("park_idle_arms", False)
+        else []
+    )
+    if parks:
+        # Parking preserves symbolic state, so it declares no effect monitor.
+        options.setdefault(
+            "simulation.park", {"kind": catalog["simulation.park"]["skill"]}
+        )
+    for park in parks:
+        segment_bindings.append(ProgramSegmentBinding(park["id"]))
     # Skill-named templates (e.g. ``axis_align``) only seed registered call IDs;
     # the policy preset accepts semantic call IDs alone.
     skills = {value["skill"] for value in catalog.values()}
@@ -3204,8 +3376,7 @@ def _bind_deployment(
             door_links=door_links,
             slide_links=slide_links,
             pours=pours,
-            parks=lowered is not None
-            and any(
+            parks=any(
                 node["call"].get("call_id") == "simulation.park"
                 for node in graph["nodes"]
             ),

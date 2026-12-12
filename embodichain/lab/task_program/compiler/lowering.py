@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
+import math
 from types import MappingProxyType
 from typing import ClassVar, TypeVar
 from uuid import uuid4
@@ -52,6 +53,9 @@ from embodichain.lab.sim.atomic_skills import (
     SkillDescriptor,
 )
 from embodichain.lab.sim.atomic_skills.goals import resolve_pose_goal
+from embodichain.lab.sim.atomic_skills.primitives.pick_up import (
+    HandoverExchangeScreen,
+)
 from embodichain.lab.task_program.semantics.calls import (
     HandOver,
     MoveHeldObjectCall,
@@ -239,11 +243,15 @@ class SemanticObjectTarget:
     an explicitly installed typed/versioned grounder. Orientation preservation
     records the downstream placement policy so pickup feasibility checks use
     the same object target that placement will eventually lower.
+    ``approach_clearance`` is the world-z distance above the target from which
+    the downstream call approaches it; a pickup that screens downstream
+    approaches also requires that raised pose to be reachable.
     """
 
     pose: SemanticPose | SemanticRelativePose | SceneEntityPose | None = None
     relation: SemanticRelationTarget | None = None
     preserve_current_object_orientation: bool = False
+    approach_clearance: float = 0.0
 
     def __post_init__(self) -> None:
         selected = sum(value is not None for value in (self.pose, self.relation))
@@ -266,6 +274,29 @@ class SemanticObjectTarget:
             raise TypeError("relation must be exactly SemanticRelationTarget or None.")
         if type(self.preserve_current_object_orientation) is not bool:
             raise TypeError("preserve_current_object_orientation must be a bool.")
+        if (
+            isinstance(self.approach_clearance, bool)
+            or not isinstance(self.approach_clearance, (int, float))
+            or not math.isfinite(self.approach_clearance)
+            or self.approach_clearance < 0.0
+        ):
+            raise ValueError("approach_clearance must be finite and non-negative.")
+
+
+def _raised_pose_goal(target: PoseGoalValue, height: float) -> PoseGoalValue:
+    """Return a pose goal translated by ``height`` along world z.
+
+    A late-bound scene pose stays late-bound: the offset is added to its world
+    displacement.
+    """
+    if isinstance(target, torch.Tensor):
+        raised = target.clone()
+        raised[..., 2, 3] += height
+        return raised
+    offset = torch.tensor([0.0, 0.0, height], dtype=torch.float32)
+    if target.world_displacement is not None:
+        offset = target.world_displacement + offset.to(target.world_displacement)
+    return replace(target, world_displacement=offset)
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +335,7 @@ class AnalyzedSemanticCall:
     effect_monitor_ref: EffectMonitorRef | None = None
     downstream_object_targets: tuple[SemanticObjectTarget, ...] = ()
     handover_source_pick_object_part: str | None = None
+    handover_after_pick: BoundSemanticCall | None = None
     requires_verified_held_object: bool = False
     requires_fresh_observation: bool = True
     policy_preset_id: str | None = None
@@ -356,6 +388,10 @@ class AnalyzedSemanticCall:
                 "handover_source_pick_object_part must be a non-empty string "
                 "or None."
             )
+        if self.handover_after_pick is not None and (
+            type(self.handover_after_pick) is not BoundSemanticCall
+        ):
+            raise TypeError("handover_after_pick must be a BoundSemanticCall or None.")
         if type(self.requires_verified_held_object) is not bool:
             raise TypeError("requires_verified_held_object must be a bool.")
         if type(self.requires_fresh_observation) is not bool:
@@ -1064,6 +1100,9 @@ class _TypedMoveHeldObjectLowerer(RegisteredSemanticLowerer):
 _HOLD_ENDPOINT_IDS = ("motion", "grasp")
 """Resource endpoints that carry or address a held-object relation."""
 
+_PLACE_SKILL_ID = "place"
+"""Atomic Skill that opens the hand at a landing pose before it retreats."""
+
 
 class SemanticCallCompiler:
     """Analyze semantic workflows and JIT-lower exactly one call at a time."""
@@ -1488,13 +1527,21 @@ class SemanticCallCompiler:
                     # Registered extensions are fail-closed unless their installed
                     # lowerer explicitly declares an effectless symbolic contract.
                     latest_holder.clear()
-            downstream_targets = (
-                self._downstream_targets(index, bound_calls)
-                if type(call) is Pick
-                else ()
-            )
+            if type(call) is Pick:
+                downstream_targets = self._downstream_targets(index, bound_calls)
+            elif type(call) is HandOver:
+                downstream_targets = self._downstream_targets(
+                    index, bound_calls, holder_slot="destination"
+                )
+            else:
+                downstream_targets = ()
             handover_source_pick_object_part = (
                 self._handover_source_pick_object_part(index, bound_calls)
+                if type(call) is Pick
+                else None
+            )
+            handover_after_pick = (
+                self._handover_after_pick(index, bound_calls)
                 if type(call) is Pick
                 else None
             )
@@ -1518,6 +1565,7 @@ class SemanticCallCompiler:
                     effect_monitor_ref=effect_monitor_ref,
                     downstream_object_targets=downstream_targets,
                     handover_source_pick_object_part=(handover_source_pick_object_part),
+                    handover_after_pick=handover_after_pick,
                     requires_verified_held_object=requires_held,
                     handover_from_held=handover_from_held,
                 )
@@ -1977,21 +2025,31 @@ class SemanticCallCompiler:
         self,
         pick_index: int,
         bound_calls: list[BoundSemanticCall],
+        *,
+        holder_slot: str = "primary",
     ) -> tuple[SemanticObjectTarget, ...]:
-        """Propagate object targets until the picked object is released."""
+        """Propagate object targets until the picked object is released.
+
+        Args:
+            holder_slot: Slot of the call at ``pick_index`` whose resource
+                holds the object afterwards: ``destination`` for a handover.
+        """
         pick = bound_calls[pick_index].linked.call
-        assert type(pick) is Pick
+        assert type(pick) in (Pick, HandOver)
         object_id = pick.object.entity_id
+        holder = bound_calls[pick_index].binding.resource_ids[holder_slot]
         targets: list[SemanticObjectTarget] = []
         for index in range(pick_index + 1, len(bound_calls)):
             bound = bound_calls[index]
             call = bound.linked.call
             if type(call) in (RegisteredSemanticCall, MoveHeldObjectCall):
                 lowerer = self._registered_lowerers[call.call_id]
-                if (
-                    bound.binding.resource_ids.get("primary")
-                    != bound_calls[pick_index].binding.resource_ids["primary"]
-                ):
+                if bound.binding.resource_ids.get("primary") != holder:
+                    # Another arm's call that declares no effect on symbolic
+                    # state, such as parking an idle arm, leaves the held
+                    # object's next targets in place.
+                    if lowerer.preserves_symbolic_state:
+                        continue
                     break
                 registered_targets = lowerer.pick_lookahead_targets(
                     call,
@@ -2027,6 +2085,11 @@ class SemanticCallCompiler:
             if type(call) is HandOver:
                 break
             if type(call) is Place:
+                if (
+                    holder_slot != "primary"
+                    and bound.binding.resource_ids.get("primary") != holder
+                ):
+                    break
                 place_options = bound.preset.skill_option_template(call.semantic_id)
                 if type(place_options) is not PlaceOptions:
                     raise AssertionError(
@@ -2042,6 +2105,7 @@ class SemanticCallCompiler:
                         preserve_current_object_orientation=(
                             place_options.preserve_current_object_orientation
                         ),
+                        approach_clearance=place_options.approach_clearance,
                     )
                 )
                 break
@@ -2056,7 +2120,8 @@ class SemanticCallCompiler:
         pick = bound_calls[pick_index].linked.call
         assert type(pick) is Pick
         object_id = pick.object.entity_id
-        for bound in bound_calls[pick_index + 1 :]:
+        for index in range(pick_index + 1, len(bound_calls)):
+            bound = bound_calls[index]
             call = bound.linked.call
             call_object = getattr(call, "object", None)
             if type(call_object) is not SceneObjectRef or (
@@ -2070,12 +2135,99 @@ class SemanticCallCompiler:
                 raise AssertionError(
                     "Linked handover call has a non-HandOverOptions template."
                 )
+            receive_part = self._handover_receive_part(
+                handover_options,
+                self._downstream_targets(index, bound_calls, holder_slot="destination"),
+            )
             return {
                 "bottom": "top",
                 "top": "bottom",
                 "center": "center",
-            }[handover_options.receive_pick_object_part]
+            }[receive_part]
         return None
+
+    @staticmethod
+    def _handover_receive_part(
+        options: HandOverOptions,
+        receiver_targets: tuple[SemanticObjectTarget, ...],
+    ) -> str:
+        """Return the object part the receiving hand takes.
+
+        A receiver that screens what it does next and then sets the object
+        down takes its top part, so the support stays clear of its fingers.
+        """
+        if options.screen_downstream_targets and receiver_targets:
+            return "top"
+        return options.receive_pick_object_part
+
+    @staticmethod
+    def _handover_after_pick(
+        pick_index: int,
+        bound_calls: list[BoundSemanticCall],
+    ) -> BoundSemanticCall | None:
+        """Return the handover that next moves the picked object from its arm."""
+        pick = bound_calls[pick_index].linked.call
+        assert type(pick) is Pick
+        resource = bound_calls[pick_index].binding.resource_ids.get("primary")
+        for bound in bound_calls[pick_index + 1 :]:
+            call = bound.linked.call
+            call_object = getattr(call, "object", None)
+            if type(call_object) is not SceneObjectRef or (
+                call_object.entity_id != pick.object.entity_id
+            ):
+                continue
+            if (
+                type(call) is HandOver
+                and bound.binding.resource_ids.get("source") == resource
+            ):
+                return bound
+            return None
+        return None
+
+    def _handover_exchange_screen(
+        self,
+        bound: BoundSemanticCall,
+        context: PlanningContext,
+        *,
+        path: tuple[PathPart, ...],
+    ) -> HandoverExchangeScreen | None:
+        """Describe the exchange of a handover for the preceding pickup."""
+        from embodichain.lab.task_program.semantics.profiles import (
+            ControlPartEndpoint,
+        )
+
+        call = bound.linked.call
+        assert type(call) is HandOver
+        receiver = bound.binding.resources.get("destination")
+        motion = None if receiver is None else receiver.endpoints.get("motion")
+        if motion is None or not isinstance(motion.endpoint, ControlPartEndpoint):
+            return None
+        if call.final_target is not None:
+            final_target = SemanticObjectTarget(pose=call.final_target)
+        else:
+            _, provider = self._require_handover_pose_provider(call, path=path)
+            final_target = self._resolve_handover_targets(
+                provider, call, context=context, bound=bound
+            ).final
+        final = resolve_pose_goal(
+            self._ground_object_target(final_target, context),
+            context,
+            name="handover_target_pose",
+        )
+        if not isinstance(final, torch.Tensor):
+            return None
+        options = bound.preset.skill_option_template(call.semantic_id)
+        if type(options) is not HandOverOptions:
+            raise AssertionError(
+                "Linked handover call has a non-HandOverOptions template."
+            )
+        return HandoverExchangeScreen(
+            receiver_control_part=motion.endpoint.control_part,
+            minimum_height=final[..., 2, 3],
+            retreat_distance=options.retreat_distance,
+            lift_height=options.lift_height,
+            toward_arm_roots=options.exchange_toward_arm_roots,
+        )
 
     def _lower_pick(
         self,
@@ -2102,6 +2254,15 @@ class SemanticCallCompiler:
                     object_id=call.object.entity_id,
                     context=context,
                 )
+            if (
+                option_template.screen_downstream_approach
+                and target.approach_clearance > 0.0
+            ):
+                # The downstream call reaches the target through the pose
+                # above it, so that pose is visited, and screened, first.
+                downstream_targets.append(
+                    _raised_pose_goal(grounded_target, target.approach_clearance)
+                )
             downstream_targets.append(grounded_target)
         return SemanticLowering(
             goal=GraspGoal(semantics=semantics),
@@ -2112,6 +2273,16 @@ class SemanticCallCompiler:
                     or option_template.pick_object_part
                 ),
                 downstream_object_target_poses=tuple(downstream_targets),
+                handover_exchange=(
+                    self._handover_exchange_screen(
+                        analyzed.handover_after_pick,
+                        context,
+                        path=("handover", analyzed.index),
+                    )
+                    if analyzed.handover_after_pick is not None
+                    and option_template.screen_downstream_approach
+                    else option_template.handover_exchange
+                ),
             ),
         )
 
@@ -2158,9 +2329,28 @@ class SemanticCallCompiler:
             context,
         )
         return SemanticLowering(
-            goal=PlaceGoal(xpos=xpos),
+            goal=PlaceGoal(xpos=xpos, supports=self._destination_owners(analyzed)),
             skill_options=option_template,
         )
+
+    def _destination_owners(self, analyzed: AnalyzedSemanticCall) -> tuple[str, ...]:
+        """Return the entities a relation placement sets its object on or into.
+
+        These are the owners of the destination affordance: the support or
+        container object, and for a link destination its articulation.
+        """
+        affordance_ref = analyzed.bound.linked.affordances.get("destination")
+        if affordance_ref is None:
+            return ()
+        registry = self._integration.scene_registry
+        owners: list[str] = []
+        parent = registry.lookup(
+            affordance_ref, expected_type=SceneAffordanceRef
+        ).parent
+        while parent is not None and parent.entity_id not in owners:
+            owners.append(parent.entity_id)
+            parent = registry.lookup(parent).parent
+        return tuple(owners)
 
     def _lower_handover(
         self,
@@ -2197,10 +2387,39 @@ class SemanticCallCompiler:
             final_target = targets.final
         final = self._ground_object_target(final_target, context)
         option_template = self._skill_option_template(analyzed, HandOverOptions)
+        if option_template.screen_downstream_targets:
+            option_template = replace(
+                option_template,
+                receive_pick_object_part=self._handover_receive_part(
+                    option_template, analyzed.downstream_object_targets
+                ),
+                downstream_object_target_poses=self._grounded_downstream_targets(
+                    analyzed, call.object.entity_id, context
+                ),
+            )
         return SemanticLowering(
             goal=HandOverGoal(semantics=semantics, target_pose=final),
             skill_options=option_template,
         )
+
+    def _grounded_downstream_targets(
+        self,
+        analyzed: AnalyzedSemanticCall,
+        object_id: str,
+        context: PlanningContext,
+    ) -> tuple[PoseGoalValue, ...]:
+        """Ground look-ahead targets, each preceded by its approach pose."""
+        poses: list[PoseGoalValue] = []
+        for target in analyzed.downstream_object_targets:
+            grounded = self._ground_object_target(target, context)
+            if target.preserve_current_object_orientation:
+                grounded = self._target_with_observed_object_orientation(
+                    grounded, object_id=object_id, context=context
+                )
+            if target.approach_clearance > 0.0:
+                poses.append(_raised_pose_goal(grounded, target.approach_clearance))
+            poses.append(grounded)
+        return tuple(poses)
 
     def _lower_registered(
         self,
@@ -2614,9 +2833,14 @@ class SemanticCallCompiler:
                 expectation_id=expectation_id,
                 relation=relation,
             )
-            if type(call) is Place and gate_id == "source_released":
+            if (
+                relation is HeldObjectRelation.DETACHED
+                and effect_spec.skill_id == _PLACE_SKILL_ID
+            ):
                 # At the landing pose an open gripper can still surround the object.
                 # Verify opening before retreat; verify separation at the terminal.
+                # This holds for every call lowered to Place, including
+                # registered ones such as relative placement.
 
                 gate_spec = replace(
                     gate_spec,

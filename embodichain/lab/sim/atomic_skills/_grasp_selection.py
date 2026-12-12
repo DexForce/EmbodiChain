@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import torch
 
@@ -38,6 +38,12 @@ from embodichain.lab.sim.affordance.sampling import (
     AffordanceSample,
     AffordanceSamplingContext,
     _sample_pose_candidates,
+)
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
 )
 
 if TYPE_CHECKING:
@@ -641,27 +647,37 @@ def _retry_grasp_motion(
     merge: Callable[[_Motion, _Motion, torch.Tensor], _Motion],
     active: torch.Tensor | None,
 ) -> tuple[AffordanceSample, torch.Tensor, _Motion]:
-    """Retry the failed rows on the certified sibling using the complete native planner."""
-    success, phases = plan_motion(sample.poses)
+    """Retry the failed rows on the certified sibling using the complete native planner.
+
+    What each plan left out is noted only for the rows that keep that plan.
+    """
+    with _collect_candidate_left_out_obstacles() as planned_without:
+        success, phases = plan_motion(sample.poses)
     success = success.reshape_as(sample.success) & sample.success
-    if not isinstance(sample, _PairedGraspSample):
-        return sample, success, phases
-    failed = ~success & validated_alternate_rows(sample)
-    if active is not None:
-        failed &= active
-    alternative = alternate_grasp_sample(sample, failed)
-    if alternative is None:
-        return sample, success, phases
-    retry_success, retry_phases = plan_motion(alternative.poses)
-    restored = failed & retry_success.reshape_as(failed)
-    adopted = alternate_grasp_sample(sample, restored)
-    if adopted is None:
-        return sample, success, phases
-    return (
-        adopted,
-        success | restored,
-        merge(phases, retry_phases, restored),
-    )
+    left_out = _left_out_rows(planned_without, success)
+    result = sample, success, phases
+    failed = None
+    if isinstance(sample, _PairedGraspSample):
+        failed = ~success & validated_alternate_rows(sample)
+        if active is not None:
+            failed &= active
+    alternative = None if failed is None else alternate_grasp_sample(sample, failed)
+    if alternative is not None:
+        with _collect_candidate_left_out_obstacles() as planned_without:
+            retry_success, retry_phases = plan_motion(alternative.poses)
+        restored = failed & retry_success.reshape_as(failed)
+        adopted = alternate_grasp_sample(sample, restored)
+        if adopted is not None:
+            left_out = _merge_left_out_rows(
+                left_out, _left_out_rows(planned_without, restored), restored
+            )
+            result = (
+                adopted,
+                success | restored,
+                merge(phases, retry_phases, restored),
+            )
+    _note_kept_left_out_obstacles(left_out, result[1])
+    return result
 
 
 def plan_grasp_motion(
@@ -949,12 +965,18 @@ def reachable_path(
     env_ids: torch.Tensor | None,
     waypoints: Iterable[torch.Tensor],
     *,
+    collision_checker: Any | None = None,
     return_joints: bool = False,
 ) -> torch.Tensor | tuple[torch.Tensor, list[torch.Tensor]]:
     """Continue batch IK from approach to grasp and across skill-specific waypoints.
 
-    With ``return_joints`` also return the joint solution ``(B, M, dof)`` at each
-    waypoint (valid where the path is feasible).
+    Args:
+        collision_checker: Optional motion generator. When it validates joint
+            samples against a static planning world, a candidate whose arm
+            collides with that world at any waypoint is infeasible: an IK
+            solution under the table cannot be planned to.
+        return_joints: Also return the joint solution ``(B, M, dof)`` at each
+            waypoint (valid where the path is feasible).
     """
     seed = start_qpos[:, None, :]
     feasible = torch.ones_like(seed[..., 0], dtype=torch.bool)
@@ -970,6 +992,18 @@ def reachable_path(
         feasible = feasible & ok.reshape(poses.shape[:2]).bool()
         seed = torch.where(feasible[..., None], joints.reshape_as(seed), seed)
         joints_per_waypoint.append(seed)
+    if (
+        collision_checker is not None
+        and getattr(collision_checker, "supports_joint_trajectory_validation", False)
+        is True
+        and not getattr(collision_checker, "dynamic_collision_entity_ids", ())
+        and feasible.any()
+    ):
+        for joints in joints_per_waypoint:
+            valid = collision_checker.validate_joint_trajectory(
+                joints.float(), control_part=control_part
+            )
+            feasible = feasible & valid.to(device=feasible.device, dtype=torch.bool)
     if return_joints:
         return feasible, joints_per_waypoint
     return feasible
@@ -998,8 +1032,15 @@ def sample_link_grasp(
     hand_commands: tuple[torch.Tensor, torch.Tensor],
     *,
     reference_pose: Callable[[], torch.Tensor],
+    check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> AffordanceSample:
-    """Select a handle grasp on the live link using its provider's eligible candidates."""
+    """Check physical handle labels on the live link; custom query services own their sampling.
+
+    Args:
+        check_selection: Optional final check of the selected label poses; a
+            rejected label gives way to the other side of its group, then to
+            the next ranked group.
+    """
     labels = validated_label_provider(generator, hand_commands, group_variants=True)
     if labels is not None:
         pool = labels(
@@ -1017,6 +1058,7 @@ def sample_link_grasp(
             key,
             feasible,
             sampling=context.affordance_sampling,
+            check_selection=check_selection,
             approach_direction=external_label_direction(labels, direction),
             reference_pose=reference_pose,
         )

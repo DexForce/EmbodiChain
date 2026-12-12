@@ -718,6 +718,7 @@ __all__ = [
     "resolve_batched_pose",
     "resolve_object_target",
     "split_joint_trajectory_at_pose",
+    "hand_motion_steps",
 ]
 
 
@@ -726,3 +727,56 @@ def find_symmetric_nearest_xpos(
 ) -> torch.Tensor:
     """Find the nearest symmetric pose to the reference pose."""
     return nearest_half_turn_pose(target_xpos, reference_xpos)
+
+
+def hand_motion_steps(
+    robot,
+    joint_ids: Sequence[int],
+    start_qpos: torch.Tensor,
+    end_qpos: torch.Tensor,
+    requested: int,
+    control_dt: float | None,
+    *,
+    sample_count: int,
+) -> int:
+    """Return enough hand waypoints for the hand to cover its commanded travel.
+
+    An interpolation of ``requested`` waypoints assumes the fingers arrive
+    within that many control steps. A hand whose velocity limit is slower
+    would still be moving when the next phase and its effect check start, so
+    the count grows to the travel divided by what the slowest joint covers in
+    one control step. A hand that is fast enough keeps the requested count.
+
+    Args:
+        robot: Robot whose runtime velocity limits bound the hand joints.
+        joint_ids: Hand joint indices.
+        start_qpos: Hand positions at the start of the phase, ``(B, D)``.
+        end_qpos: Hand positions at its end, ``(B, D)``.
+        requested: Waypoint count the options ask for.
+        control_dt: Control period in seconds, or ``None`` when the planning
+            context carries none; the requested count is then kept.
+        sample_count: Sample budget of the whole skill. The hand phase takes
+            at most a quarter of it, so the arm phases keep their samples.
+
+    Returns:
+        The waypoint count for the hand phase, never below ``requested``.
+    """
+    if control_dt is None:
+        return requested
+    limits = robot.get_qvel_limits(joint_ids=list(joint_ids))
+    travel = (end_qpos - start_qpos).abs()
+    if not isinstance(limits, torch.Tensor) or limits.shape[-1] != travel.shape[-1]:
+        return requested
+    # The planning batch may be a subset of the robot's environments: bound
+    # every row by the slowest environment.
+    limits = (
+        limits.to(device=travel.device, dtype=travel.dtype)
+        .reshape(-1, limits.shape[-1])
+        .amin(dim=0)
+    )
+    steps = travel / (limits * control_dt)
+    steps = steps[torch.isfinite(steps)]
+    if steps.numel() == 0:
+        return requested
+    needed = int(math.ceil(float(steps.max()))) + 1
+    return max(requested, min(needed, sample_count // 4))

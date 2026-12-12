@@ -61,6 +61,7 @@ from ._configured_services import (
     _JointPositionConstraintEvidenceProviderFactory,
     _MoveHeldObjectLowererFactory,
     _MoveEndEffectorLowererFactory,
+    _PadContactConstraintEvidenceProviderFactory,
     _ParkLowererFactory,
     _PourLowererFactory,
     _PourTargetBinding,
@@ -1111,6 +1112,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",
+                "source_hand_hold",
+                "screen_downstream_targets",
+                "exchange_toward_arm_roots",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1131,6 +1135,8 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "prefer_least_joint_motion",
                 "prefer_least_joint_motion_within_pair",
                 "least_motion_candidates",
+                "least_motion_tolerance",
+                "least_motion_through_transport",
                 "grasp_variant",
                 "joint_motion_weights",
                 "grasp_commit_fraction",
@@ -1139,6 +1145,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "middle_empty_ratio",
                 "grasp_seed",
                 "approach_alignment_max_angle",
+                "approach_tilts",
                 "obj_upright_direction",
                 "rotate_upright",
                 "grasp_frame_to_eef",
@@ -1146,6 +1153,8 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "max_approach_retract_z",
                 "cartesian_waypoint_count",
                 "cartesian_approach",
+                "approach_waypoint_spacing",
+                "screen_downstream_approach",
                 "preserve_current_object_orientation",
                 "direction",
                 "approach_distance",
@@ -1155,6 +1164,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "translation_distance",
                 "preshape_fraction",
                 "approach_along_grasp_axis",
+                "approach_waypoint_spacing",
+                "release_clearance",
+                "partition_order",
                 "cartesian_lift",
                 "release_retreat_distance",
                 "push_approach_offset",
@@ -1201,13 +1213,19 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     *(
                         (
                             "approach_along_grasp_axis",
+                            "approach_waypoint_spacing",
+                            "release_clearance",
+                            "approach_tilts",
                             "initial_lift_height",
                             "cartesian_lift",
                             "prefer_least_joint_motion",
                             "prefer_least_joint_motion_within_pair",
                             "grasp_variant",
                             "least_motion_candidates",
+                            "least_motion_tolerance",
+                            "least_motion_through_transport",
                             "joint_motion_weights",
+                            "screen_downstream_approach",
                         )
                         if kind == "pick_up"
                         else ()
@@ -1228,9 +1246,16 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         for name in (
             "prefer_least_joint_motion",
             "prefer_least_joint_motion_within_pair",
+            "least_motion_through_transport",
         ):
             if name in config:
                 kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
+        if "least_motion_tolerance" in config:
+            kwargs["least_motion_tolerance"] = _real(
+                config["least_motion_tolerance"],
+                path=f"{path}.least_motion_tolerance",
+                minimum=0.0,
+            )
         if "least_motion_candidates" in config:
             kwargs["least_motion_candidates"] = _integer(
                 config["least_motion_candidates"],
@@ -1252,10 +1277,27 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     )
                 )
             )
+        if "screen_downstream_approach" in config:
+            kwargs["screen_downstream_approach"] = _boolean(
+                config["screen_downstream_approach"],
+                path=f"{path}.screen_downstream_approach",
+            )
         if "approach_along_grasp_axis" in config:
             kwargs["approach_along_grasp_axis"] = _boolean(
                 config["approach_along_grasp_axis"],
                 path=f"{path}.approach_along_grasp_axis",
+            )
+        if "release_clearance" in config:
+            kwargs["release_clearance"] = _real(
+                config["release_clearance"],
+                path=f"{path}.release_clearance",
+                minimum=0.0,
+            )
+        if "approach_waypoint_spacing" in config:
+            kwargs["approach_waypoint_spacing"] = _real(
+                config["approach_waypoint_spacing"],
+                path=f"{path}.approach_waypoint_spacing",
+                minimum=0.0,
             )
         if "hand_interp_steps" in config:
             kwargs["hand_interp_steps"] = _integer(
@@ -1298,6 +1340,19 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     expected_length=3,
                 ),
                 dtype=torch.float32,
+            )
+        if "approach_tilts" in config:
+            angles = config["approach_tilts"]
+            if type(angles) is not list:
+                raise TypeError(f"{path}.approach_tilts must be a list.")
+            kwargs["approach_tilts"] = tuple(
+                _real(
+                    angle,
+                    path=f"{path}.approach_tilts[{index}]",
+                    minimum=0.0,
+                    maximum=math.pi / 2,
+                )
+                for index, angle in enumerate(angles)
             )
         if "approach_alignment_max_angle" in config:
             kwargs["approach_alignment_max_angle"] = _real(
@@ -1372,6 +1427,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "cartesian_waypoint_count",
                     "cartesian_approach",
                     "preserve_current_object_orientation",
+                    "approach_waypoint_spacing",
                 }
             ),
         )
@@ -1379,6 +1435,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         if "cartesian_approach" in config:
             kwargs["cartesian_approach"] = _boolean(
                 config["cartesian_approach"], path=f"{path}.cartesian_approach"
+            )
+        if "approach_waypoint_spacing" in config:
+            kwargs["approach_waypoint_spacing"] = _real(
+                config["approach_waypoint_spacing"],
+                path=f"{path}.approach_waypoint_spacing",
+                minimum=0.0,
             )
         if "hand_interp_steps" in config:
             kwargs["hand_interp_steps"] = _integer(
@@ -1476,10 +1538,22 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "left_to_right_arm_direction",
                     "middle_empty_ratio",
                     "grasp_seed",
+                    "release_clearance",
+                    "partition_order",
                 }
             ),
         )
         kwargs: dict[str, object] = {}
+        if "partition_order" in config:
+            kwargs["partition_order"] = _identifier(
+                config["partition_order"], path=f"{path}.partition_order"
+            )
+        if "release_clearance" in config:
+            kwargs["release_clearance"] = _real(
+                config["release_clearance"],
+                path=f"{path}.release_clearance",
+                minimum=0.0,
+            )
         for field_name in (
             "object_motion_keyframes",
             "hand_interp_steps",
@@ -1834,10 +1908,16 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "pickup_prefer_least_joint_motion_within_pair",
                     "receive_prefer_least_joint_motion",
                     "receive_prefer_least_joint_motion_within_pair",
+                    "source_hand_hold",
+                    "screen_downstream_targets",
+                    "exchange_toward_arm_roots",
                 }
             ),
         )
         kwargs = {}
+        for name in ("screen_downstream_targets", "exchange_toward_arm_roots"):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         for field_name in (
             "grasp_retract_distance",
             "pre_grasp_distance",
@@ -1878,11 +1958,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config["release_at_target"],
                 path=f"{path}.release_at_target",
             )
-        if "arm_selection" in config:
-            kwargs["arm_selection"] = _identifier(
-                config["arm_selection"],
-                path=f"{path}.arm_selection",
-            )
+        for field_name in ("arm_selection", "source_hand_hold"):
+            if field_name in config:
+                kwargs[field_name] = _identifier(
+                    config[field_name],
+                    path=f"{path}.{field_name}",
+                )
         for name in (
             "pickup_prefer_least_joint_motion_within_pair",
             "receive_prefer_least_joint_motion",
@@ -1920,6 +2001,8 @@ def _decode_motion_policy(value: object, *, path: str) -> MotionPolicy:
                 "sample_count_retries",
                 "segment_sample_count_retries",
                 "segment_continuous_ik_recovery",
+                "exclude_touched_obstacles",
+                "dynamic_obstacle_fallback",
                 "require_final_velocity",
                 "final_velocity_rejection",
             }
@@ -1970,6 +2053,14 @@ def _decode_motion_policy(value: object, *, path: str) -> MotionPolicy:
         "segment_continuous_ik_recovery": _boolean(
             config.get("segment_continuous_ik_recovery", False),
             path=f"{path}.segment_continuous_ik_recovery",
+        ),
+        "exclude_touched_obstacles": _boolean(
+            config.get("exclude_touched_obstacles", False),
+            path=f"{path}.exclude_touched_obstacles",
+        ),
+        "dynamic_obstacle_fallback": _boolean(
+            config.get("dynamic_obstacle_fallback", False),
+            path=f"{path}.dynamic_obstacle_fallback",
         ),
         "interpolation_mode": _identifier(
             config.get("interpolation_mode", "adaptive"),
@@ -3481,8 +3572,34 @@ def _decode_control_part_evidence(
     value: object,
     *,
     path: str,
-) -> _JointPositionConstraintEvidenceProviderFactory:
+) -> (
+    _JointPositionConstraintEvidenceProviderFactory
+    | _PadContactConstraintEvidenceProviderFactory
+):
     """Decode one allowlisted control-part evidence provider factory."""
+    common = _mapping(
+        value,
+        path=path,
+        required=frozenset({"kind"}),
+        optional=frozenset(
+            {
+                "control_parts",
+                "object_ids",
+                "open_qpos",
+                "minimum_displacement",
+                "pad_links",
+                "open_tolerance",
+            }
+        ),
+    )
+    kind = _identifier(common["kind"], path=f"{path}.kind")
+    if kind == "pad_contact_constraint":
+        return _decode_pad_contact_constraint_evidence(value, path=path)
+    if kind != "joint_position_constraint":
+        raise ValueError(
+            f"Unsupported {path}.kind {kind!r}; supported kinds are "
+            "['joint_position_constraint', 'pad_contact_constraint']."
+        )
     config = _mapping(
         value,
         path=path,
@@ -3496,12 +3613,6 @@ def _decode_control_part_evidence(
         ),
         optional=frozenset({"object_ids"}),
     )
-    kind = _identifier(config["kind"], path=f"{path}.kind")
-    if kind != "joint_position_constraint":
-        raise ValueError(
-            f"Unsupported {path}.kind {kind!r}; supported kinds are "
-            "['joint_position_constraint']."
-        )
     return _JointPositionConstraintEvidenceProviderFactory(
         control_parts=_identifier_tuple(
             config["control_parts"],
@@ -3521,6 +3632,60 @@ def _decode_control_part_evidence(
             path=f"{path}.minimum_displacement",
             minimum=0.0,
             strict_minimum=True,
+        ),
+    )
+
+
+def _decode_pad_contact_constraint_evidence(
+    value: object,
+    *,
+    path: str,
+) -> _PadContactConstraintEvidenceProviderFactory:
+    """Decode bilateral pad-contact evidence for each declared hand."""
+    config = _mapping(
+        value,
+        path=path,
+        required=frozenset({"kind", "pad_links"}),
+        optional=frozenset({"object_ids", "open_qpos", "open_tolerance"}),
+    )
+    pad_links = config["pad_links"]
+    if not isinstance(pad_links, Mapping) or not pad_links:
+        raise ValueError(f"{path}.pad_links must be a non-empty mapping.")
+    if ("open_qpos" in config) != ("open_tolerance" in config):
+        raise ValueError(
+            f"{path}.open_qpos and {path}.open_tolerance must be set together."
+        )
+    pads: list[tuple[str, tuple[str, str]]] = []
+    for control_part, links in pad_links.items():
+        links_path = f"{path}.pad_links.{control_part}"
+        names = _identifier_tuple(links, path=links_path)
+        if len(names) != 2:
+            raise ValueError(f"{links_path} must name exactly two pad links.")
+        pads.append((_identifier(control_part, path=links_path), (names[0], names[1])))
+    return _PadContactConstraintEvidenceProviderFactory(
+        pad_links=tuple(pads),
+        object_ids=(
+            None
+            if "object_ids" not in config
+            else _identifier_tuple(
+                config["object_ids"],
+                path=f"{path}.object_ids",
+            )
+        ),
+        open_qpos=(
+            None
+            if "open_qpos" not in config
+            else _finite_tuple(config["open_qpos"], path=f"{path}.open_qpos")
+        ),
+        open_tolerance=(
+            None
+            if "open_tolerance" not in config
+            else _real(
+                config["open_tolerance"],
+                path=f"{path}.open_tolerance",
+                minimum=0.0,
+                strict_minimum=True,
+            )
         ),
     )
 
@@ -3550,7 +3715,11 @@ class _DecodedRuntimeServices:
         | _TrajectoryPhaseFactory,
         ...,
     ] = ()
-    control_part_evidence: _JointPositionConstraintEvidenceProviderFactory | None = None
+    control_part_evidence: (
+        _JointPositionConstraintEvidenceProviderFactory
+        | _PadContactConstraintEvidenceProviderFactory
+        | None
+    ) = None
     nominal_motion_sources: tuple[_ConfiguredPrototypeSource, ...] = ()
     cable_material: object | None = None
     settle_presets: (

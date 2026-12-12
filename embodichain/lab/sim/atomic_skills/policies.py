@@ -138,6 +138,29 @@ class MotionPolicy:
     retains its own Torch-only fork; no outer action counter is reused.
     """
 
+    exclude_touched_obstacles: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Leave out of each plan the dynamic obstacles this invocation touches.
+
+    ``False`` (default) checks every dynamic collision entity. ``True`` leaves
+    out the objects held by this invocation's endpoints and the scene entities
+    its goal refers to, unless the goal must keep clear of them; every other
+    dynamic collision entity stays an obstacle.
+    """
+
+    dynamic_obstacle_fallback: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Plan once more without the dynamic obstacles when planning fails.
+
+    ``False`` (default) reports the failure. ``True`` keeps a motion that the
+    dynamic collision entities block plannable, as it is without them. With
+    :attr:`exclude_touched_obstacles`, candidate screens follow it: when no
+    candidate kept clear of the dynamic obstacles can be planned, the call is
+    planned once more with candidates screened without them.
+    """
+
     require_final_velocity: bool = field(default=False, kw_only=True)
     """Require authored/runtime speed validity of final full-robot commands.
 
@@ -189,6 +212,10 @@ class MotionPolicy:
             )
         if type(self.segment_continuous_ik_recovery) is not bool:
             raise TypeError("segment_continuous_ik_recovery must be a boolean.")
+        if type(self.exclude_touched_obstacles) is not bool:
+            raise TypeError("exclude_touched_obstacles must be a boolean.")
+        if type(self.dynamic_obstacle_fallback) is not bool:
+            raise TypeError("dynamic_obstacle_fallback must be a boolean.")
         if (segment_retries or self.segment_continuous_ik_recovery) and (
             self.strategy != "ik_interp"
             or self.interpolation_mode != "fixed_grid"

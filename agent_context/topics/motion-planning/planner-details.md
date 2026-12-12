@@ -365,6 +365,15 @@ actual batch × seed lane shapes, the B-spline graph-seed fitter and complete fa
 seed merging. Graph-enabled planning also holds capture ownership so an unseen
 data-dependent executor cannot overlap a Newton capture.
 
+Two opt-in `CuroboPlannerCfg` fields change what a plan checks or prefers.
+`held_object_spheres` (a positive count) fits spheres to the mesh of the object a
+motion-generation endpoint holds and checks them against the world and the arm
+links other than the hand; a plan those spheres block is planned again without
+them. `pose_goal_configuration="nearest"` plans an unconstrained single-environment
+pose segment in joint space to the successful IK solution nearest the start,
+seeded with the current joints, then to the next distinct ones, before falling
+back to pose planning, so repeated runs keep one arm configuration.
+
 TimeOpt loads dynamics with simulator gravity transformed into the same cuRobo
 base frame used for goals. Differing per-row gravity cannot share one native
 solver and requires `enable_timeopt=False`; gravity/frame changes invalidate the

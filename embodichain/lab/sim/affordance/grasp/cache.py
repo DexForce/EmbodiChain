@@ -580,6 +580,34 @@ def _group_ranked_variants(
     return torch.nn.utils.rnn.pad_sequence(result, batch_first=True, padding_value=-1)
 
 
+def _validated_rest_first(
+    order: torch.Tensor, labels: dict, object_poses: torch.Tensor
+) -> torch.Tensor:
+    """Move labels validated on each object's current resting face to the front.
+
+    A label records the placement it was validated in. Row 2 of a placement's
+    rotation is the table normal in the object frame; two placements rest on
+    the same face when these normals agree within the support tolerance used
+    to group placements. Labels without placement records keep their order.
+    """
+    if "object_pose" not in labels or "object_pose_index" not in labels:
+        return order
+    from .config import SUPPORT_NORMAL_TOLERANCE_DEG
+
+    normals = labels["object_pose"][:, 2, :3].to(object_poses)
+    label_normals = normals[labels["object_pose_index"].long().to(normals.device)]
+    label_normals = torch.nn.functional.normalize(label_normals, dim=-1)
+    current = torch.nn.functional.normalize(object_poses[:, 2, :3], dim=-1)
+    threshold = math.cos(math.radians(SUPPORT_NORMAL_TOLERANCE_DEG))
+    rows = []
+    for ids, normal in zip(order, current, strict=True):
+        ids = ids[ids >= 0]
+        same = (label_normals[ids.to(label_normals.device)] @ normal) >= threshold
+        same = same.to(ids.device)
+        rows.append(torch.cat([ids[same], ids[~same]]))
+    return torch.nn.utils.rnn.pad_sequence(rows, batch_first=True, padding_value=-1)
+
+
 def _world_pose_rows(
     local: torch.Tensor, order: torch.Tensor, object_poses: torch.Tensor
 ) -> list[tuple[torch.Tensor, torch.Tensor]]:
@@ -1128,6 +1156,8 @@ class ValidatedGraspCache:
         pose_adjustment: dict | None = None,
         tcp_tolerance_deg: float | None = None,
         group_variants: bool = False,
+        prefer_validated_rest: bool = False,
+        release_clearance: float | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
@@ -1137,6 +1167,15 @@ class ValidatedGraspCache:
         contact-frame filtering. Eligible labels are ordered by contact-frame cost,
         with file order breaking ties. A padding index of -1
         marks the end of a scene's eligible candidates.
+
+        Args:
+            prefer_validated_rest: Rank labels that were validated with the
+                object resting on its current face ahead of the others,
+                keeping the order within each group. Their approach was tested
+                with the support where it is now.
+            release_clearance: Keep only labels whose contact width leaves
+                this gap [m] between each pad of the fully open hand and the
+                object, so opening the hand lets go of it.
         """
         labels, key, algorithm = self._lookup(
             vertices, triangles, attrs, pose_adjustment
@@ -1148,6 +1187,23 @@ class ValidatedGraspCache:
 
             def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
                 return self.qualify(world, widths[label_ids])
+
+        if release_clearance is not None:
+            if "open_length" not in labels:
+                raise ValueError(
+                    "release_clearance requires grasp labels with open_length."
+                )
+            # A contact width closer to the full opening leaves the pads on
+            # the object when the hand opens to release it.
+            limit = float(self.hand["max_opening_width"]) - 2.0 * float(
+                release_clearance
+            )
+            releasable = labels["open_length"].to(poses) <= limit
+            qualified = check
+
+            def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
+                mask = releasable[label_ids]
+                return mask if qualified is None else mask & qualified(world, label_ids)
 
         pairs = labels.get("variant_pairs")
         allow_half_turn = self.tcp_symmetry == "z_roll_180" and "mirrored" not in (
@@ -1175,6 +1231,8 @@ class ValidatedGraspCache:
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )
+        if prefer_validated_rest:
+            order = _validated_rest_first(order, labels, object_poses)
         if group_variants and allow_half_turn:
             if pairs is None:
                 order = torch.stack((order, torch.full_like(order, -1)), dim=-1)

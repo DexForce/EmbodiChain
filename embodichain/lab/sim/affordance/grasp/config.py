@@ -27,7 +27,10 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 6
+VALIDATION_REVISION = 7
+SUPPORT_NORMAL_TOLERANCE_DEG = 20.0
+"""Largest angle between support normals that counts as the same resting face."""
+
 DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
 
 

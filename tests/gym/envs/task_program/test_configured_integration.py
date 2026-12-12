@@ -1993,6 +1993,15 @@ def test_relative_place_uses_fresh_reference_pose_and_verified_grasp() -> None:
         torch.tensor((0.18, 0.0, 0.02)),
     )
     assert lookahead[0].preserve_current_object_orientation
+    assert lookahead[0].approach_clearance == options.lift_height
+    from embodichain.lab.task_program.compiler.lowering import _raised_pose_goal
+
+    raised = _raised_pose_goal(lookahead[0].pose, lookahead[0].approach_clearance)
+    assert type(raised) is SceneEntityPose and raised.entity_id == "notebook"
+    torch.testing.assert_close(
+        raised.world_displacement,
+        torch.tensor((0.18, 0.0, 0.02 + options.lift_height)),
+    )
 
 
 def test_relative_place_rejects_unmigrated_local_service_kind() -> None:
@@ -2133,6 +2142,19 @@ def test_coordinated_transport_config_decodes_closed_routes_and_options() -> Non
     assert options.release_steps == 6
     assert options.retreat_steps == 8
     assert options.grasp_seed == 17393
+
+
+def test_handover_source_hand_hold_decodes_and_defaults_to_observed() -> None:
+    options = _decode_skill_options(
+        {"kind": "hand_over", "source_hand_hold": "grasp"}, path="options"
+    )
+    assert options.source_hand_hold == "grasp"
+    default = _decode_skill_options({"kind": "hand_over"}, path="options")
+    assert default.source_hand_hold == "observed"
+    with pytest.raises(ValueError, match="source_hand_hold"):
+        _decode_skill_options(
+            {"kind": "hand_over", "source_hand_hold": "tight"}, path="options"
+        )
 
 
 def test_slide_clearance_options_decode() -> None:

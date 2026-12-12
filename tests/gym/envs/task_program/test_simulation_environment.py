@@ -22,7 +22,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass, replace
 import json
 from types import MethodType, SimpleNamespace
-from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
@@ -1867,16 +1866,12 @@ def test_curobo_scene_binding_preserves_live_object_references() -> None:
 
 
 def test_curobo_scene_binding_accepts_articulation_links() -> None:
-    """Link bindings name articulation parts and carry no collision role."""
-
-    class _SimulationWithCabinet(_Simulation):
-        def get_articulation(self, uid: str) -> object | None:
-            return cabinet if uid == "cabinet" else None
-
+    """A link binding of an obstacle-free articulation does not block cuRobo."""
     robot = _Robot()
     cube = _RigidObject()
-    cabinet = SimpleNamespace(uid="cabinet", link_names=["drawer_link"])
-    simulation = _SimulationWithCabinet(robot, {"cube_native": cube})
+    simulation = _Simulation(robot, {"cube_native": cube})
+    drawer = SimpleNamespace(uid="drawer_native", link_names=("body", "handle"))
+    simulation.get_articulation = {"drawer_native": drawer}.get
     registration = SimulationTaskProgramRegistration(
         SimulationSceneBinding(
             registry_id="scene",
@@ -1889,14 +1884,14 @@ def test_curobo_scene_binding_accepts_articulation_links() -> None:
             ),
             articulations=(
                 SimulationArticulationBinding(
-                    entity_id="cabinet", simulation_uid="cabinet"
+                    entity_id="drawer", simulation_uid="drawer_native"
                 ),
             ),
             links=(
                 SimulationArticulationLinkBinding(
-                    entity_id="drawer",
-                    articulation_id="cabinet",
-                    native_link_name="drawer_link",
+                    entity_id="drawer_handle",
+                    articulation_id="drawer",
+                    native_link_name="handle",
                 ),
             ),
         ),
@@ -1913,7 +1908,7 @@ def test_curobo_scene_binding_accepts_articulation_links() -> None:
     assert factory._planner_cfg is not None
     factory._bind_curobo_scene(factory._planner_cfg)
 
-    assert factory._planner_cfg.world.rigid_objects["cube"] is cube
+    assert factory._planner_cfg.world.rigid_objects == {"cube": cube}
 
 
 def test_standard_registration_owns_and_freezes_live_runtime_assembly() -> None:

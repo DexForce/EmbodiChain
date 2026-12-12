@@ -1837,3 +1837,327 @@ def test_cartesian_policy_distinguishes_unsampled_keyframes_from_exact_samples()
         )
     with pytest.raises(TypeError, match="cartesian_keyframes"):
         policy.to_motion_gen_options(**inputs, cartesian_keyframes=1)
+
+
+def test_held_object_is_bound_for_motion_generation_only() -> None:
+    from types import SimpleNamespace
+
+    @dataclass(frozen=True)
+    class _Policy:
+        strategy: str
+        plan_opts: object = None
+
+    @dataclass(frozen=True)
+    class _Request:
+        binding: object
+        motion_policy: _Policy
+
+    calls = []
+
+    def bind(plan_opts, **held):
+        calls.append(held)
+        return ("bound", held["control_part"])
+
+    generator = SimpleNamespace(supports_held_objects=True, bind_held_object=bind)
+    endpoint = SimpleNamespace(
+        endpoint_id="motion",
+        task_state_key="left_eef",
+        target=SimpleNamespace(control_part="left_arm"),
+    )
+    affordance = SimpleNamespace(
+        mesh_vertices=torch.zeros(4, 3), mesh_triangles=torch.zeros(2, 3)
+    )
+    held = SimpleNamespace(
+        semantics=SimpleNamespace(entity_id="can", affordance=affordance)
+    )
+    holding = torch.tensor([True])
+    context = SimpleNamespace(
+        batch_size=1,
+        task=SimpleNamespace(
+            get_held_object=lambda key: held if key == "left_eef" else None,
+            held_object_mask=lambda key: holding,
+        ),
+        scene=SimpleNamespace(
+            entities={"can": SimpleNamespace(pose=torch.eye(4)[None])}
+        ),
+    )
+    skill = SimpleNamespace(motion_generator=generator)
+    request = _Request(
+        binding=SimpleNamespace(endpoints=(endpoint,)),
+        motion_policy=_Policy("motion_gen"),
+    )
+
+    bound = AtomicSkill._bind_held_objects(skill, request, context)
+
+    assert bound.motion_policy.plan_opts == ("bound", "left_arm")
+    assert calls[0]["object_id"] == "can"
+    assert calls[0]["object_pose"].shape == (1, 4, 4)
+    # Other strategies, empty hands and unsupported planners keep the request.
+    other = replace(request, motion_policy=_Policy("cartesian"))
+    assert AtomicSkill._bind_held_objects(skill, other, context) is other
+    holding[0] = False
+    assert AtomicSkill._bind_held_objects(skill, request, context) is request
+    holding[0] = True
+    generator.supports_held_objects = False
+    assert AtomicSkill._bind_held_objects(skill, request, context) is request
+    assert len(calls) == 1
+
+
+def test_touched_obstacles_are_left_out_only_on_request() -> None:
+    from types import SimpleNamespace
+
+    @dataclass(frozen=True)
+    class _Policy:
+        exclude_touched_obstacles: bool
+        dynamic_obstacle_fallback: bool = False
+        plan_opts: object = None
+        strategy: str = "motion_gen"
+
+    @dataclass(frozen=True)
+    class _Request:
+        binding: object
+        motion_policy: _Policy
+        goal: object
+
+    bound = []
+
+    def bind(plan_opts, **kwargs):
+        bound.append(kwargs)
+        return "bound"
+
+    held = SimpleNamespace(semantics=SimpleNamespace(entity_id="can", affordance=None))
+    poses = {name: torch.eye(4)[None] for name in ("can", "pot", "box", "cup")}
+    context = SimpleNamespace(
+        batch_size=1,
+        robot=SimpleNamespace(qpos=torch.zeros(1, 6)),
+        task=SimpleNamespace(
+            get_held_object=lambda key: held,
+            held_object_mask=lambda key: torch.tensor([True]),
+        ),
+        scene=SimpleNamespace(collision_obstacle_poses=lambda **kwargs: poses),
+    )
+    skill = SimpleNamespace(
+        motion_generator=SimpleNamespace(
+            supports_held_objects=False, bind_collision_world=bind
+        ),
+        _uses_collision_world=lambda request, context: True,
+        _scene_dependencies=lambda request: ("pot", "box"),
+    )
+    skill._bind_held_objects = lambda request, context: request
+    skill._touched_entities = lambda request, context: AtomicSkill._touched_entities(
+        skill, request, context
+    )
+    endpoint = SimpleNamespace(task_state_key="right_eef")
+    request = _Request(
+        binding=SimpleNamespace(endpoints=(endpoint,)),
+        motion_policy=_Policy(exclude_touched_obstacles=True),
+        goal=SimpleNamespace(keep_clear=("pot",), supports=("cup",)),
+    )
+
+    AtomicSkill._prepare_request(skill, request, context)
+    # The held can, the box the goal refers to and the cup it is set on; the
+    # pot stays clear.
+    assert bound[-1]["disabled_obstacles"] == ("box", "can", "cup")
+    assert "fallback" not in bound[-1]
+
+    AtomicSkill._prepare_request(
+        skill,
+        replace(request, motion_policy=_Policy(False, dynamic_obstacle_fallback=True)),
+        context,
+    )
+    assert "disabled_obstacles" not in bound[-1] and bound[-1]["fallback"] is True
+
+    skill.motion_generator.dynamic_collision_entity_ids = ("pot",)
+    skill.motion_generator.supports_joint_trajectory_validation = True
+    skill._uses_collision_world = lambda req, ctx: AtomicSkill._uses_collision_world(
+        skill, req, ctx
+    )
+    off = replace(
+        request,
+        motion_policy=MotionPolicy(
+            strategy="motion_gen",
+            exclude_touched_obstacles=True,
+            dynamic_collision_mode=DynamicCollisionMode.OFF,
+        ),
+    )
+    assert AtomicSkill._screening_checker(skill, off, context) is skill.motion_generator
+
+
+def test_plan_leaves_out_obstacles_the_planner_planned_without() -> None:
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _note_left_out_obstacles,
+    )
+
+    context = _context(
+        SceneSnapshot(
+            timestamp=0.0,
+            version=1,
+            collision_world_revision=(3, 1),
+            collision_entity_revisions={"can": (1, 1), "pot": (2, 0)},
+        )
+    )
+    fallback = [True]
+
+    def plan_touching_can(request, context):
+        if fallback[0]:
+            # What a planner notes when it plans again without the pot.
+            _note_left_out_obstacles(("pot",))
+        ignored = ("can",)
+        return SkillPlan(
+            skill_id="left_out_test",
+            plan_success=torch.ones(context.batch_size, dtype=torch.bool),
+            commands=_command_sequence(env_ids=context.env_ids, frame_count=1),
+            recovery_policy=RecoveryPolicy(),
+            tracking_policy=TrackingPolicy.timed(),
+            planned_scene_version=context.scene.version,
+            planned_collision_world_revision=context.scene.collision_world_revisions(
+                context.batch_size, ignoring=ignored
+            ),
+            collision_ignored_entities=ignored,
+            diagnostics=PlannerDiagnostics(backend="test"),
+        )
+
+    skill = SimpleNamespace(
+        require_goal=lambda request: None,
+        _prepare_request=lambda request, context: request,
+        _screening_checker=lambda request, context: None,
+        _plan=plan_touching_can,
+        _authorize_command_targets=lambda request, commands: commands,
+    )
+    request = SimpleNamespace(motion_policy=MotionPolicy())
+
+    fell_back = AtomicSkill.plan(skill, request, context)
+    fallback[0] = False
+    planned_around = AtomicSkill.plan(skill, request, context)
+
+    assert fell_back.collision_ignored_entities == ("can", "pot")
+    assert fell_back.planned_collision_world_revision == (0, 0)
+    assert planned_around.collision_ignored_entities == ("can",)
+    assert planned_around.planned_collision_world_revision == (2, 0)
+
+
+def test_plan_screens_without_dynamic_obstacles_only_where_none_plans() -> None:
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.atomic_skills.core import _ScreeningWorld
+
+    context = _context(
+        SceneSnapshot(
+            timestamp=0.0,
+            version=1,
+            collision_world_revision=(3, 1),
+            collision_entity_revisions={"can": (1, 1), "cup": (2, 0)},
+        )
+    )
+
+    def validate_joint_trajectory(
+        trajectory, *, control_part, obstacle_poses, disabled_obstacles
+    ):
+        # The cup blocks joints beyond 0.15.
+        valid = trajectory[..., 0] < 0.15
+        return valid | ("cup" in disabled_obstacles)
+
+    generator = SimpleNamespace(validate_joint_trajectory=validate_joint_trajectory)
+    obstacles = {"can": torch.eye(4)[None], "cup": torch.eye(4)[None]}
+    # The first environment has a candidate clear of the cup; the second none.
+    candidates = torch.tensor([[0.3, 0.1], [0.3, 0.4]])[..., None]
+    chosen = []
+    blocked = candidates[[1, 1]]
+
+    def plan_first_free(request, context):
+        free = skill._screening_world.validate_joint_trajectory(
+            screened[0], control_part="arm"
+        )
+        chosen.append(torch.where(free.any(-1), free.int().argmax(-1), -1).tolist())
+        return SkillPlan(
+            skill_id="screen_test",
+            plan_success=free.any(-1),
+            commands=_command_sequence(env_ids=context.env_ids, frame_count=1),
+            recovery_policy=RecoveryPolicy(),
+            tracking_policy=TrackingPolicy.timed(),
+            planned_scene_version=context.scene.version,
+            planned_collision_world_revision=context.scene.collision_world_revisions(
+                context.batch_size, ignoring=("can",)
+            ),
+            collision_ignored_entities=("can",),
+            diagnostics=PlannerDiagnostics(
+                backend="test",
+                failure=(
+                    None
+                    if bool(free.any(-1).all())
+                    else PlanningFailure("planning_failed", retryable=True)
+                ),
+            ),
+        )
+
+    def plan_with(fallback: bool, joints: torch.Tensor = candidates):
+        screened[:] = [joints]
+        chosen.clear()
+        world = _ScreeningWorld(generator, obstacles, ("can",), fallback=fallback)
+        skill._screening_checker = lambda request, context: world
+        request = SimpleNamespace(motion_policy=MotionPolicy())
+        return AtomicSkill.plan(skill, request, context)
+
+    screened = [candidates]
+    skill = SimpleNamespace(
+        require_goal=lambda request: None,
+        _prepare_request=lambda request, context: request,
+        _plan=plan_first_free,
+        _authorize_command_targets=lambda request, commands: commands,
+    )
+
+    plan = plan_with(False)
+    assert chosen == [[1, -1]] and plan.plan_success.tolist() == [True, False]
+    assert plan.collision_ignored_entities == ("can",)
+
+    plan = plan_with(True)
+    # The second pass screens only the second environment without the cup; the
+    # first keeps its candidate clear of it, and still notices the cup moving.
+    assert chosen == [[1, -1], [1, 0]] and plan.plan_success.all()
+    assert plan.collision_ignored_entities == ("can",)
+
+    # When every environment is screened without the cup, the plan ignores it.
+    plan = plan_with(True, blocked)
+    assert chosen == [[-1, -1], [0, 0]] and plan.plan_success.all()
+    assert plan.collision_ignored_entities == ("can", "cup")
+    assert plan.planned_collision_world_revision == (0, 0)
+
+
+def test_collision_revisions_can_ignore_entities_a_plan_left_out() -> None:
+    snapshot = SceneSnapshot(
+        timestamp=0.0,
+        version=3,
+        collision_world_revision=(5,),
+        collision_entity_revisions={"can": (4,), "pot": (1,)},
+    )
+
+    assert snapshot.collision_world_revisions(1) == (5,)
+    # The grasped can moved four times; only the pot counts for this plan.
+    assert snapshot.collision_world_revisions(1, ignoring=("can",)) == (1,)
+    assert snapshot.collision_world_revisions(1, ignoring=("can", "pot")) == (0,)
+    untracked = SceneSnapshot(timestamp=0.0, version=3, collision_world_revision=(5,))
+    assert untracked.collision_world_revisions(1, ignoring=("can",)) == (5,)
+
+
+def test_collision_revisions_ignore_moves_an_ignored_entity_carried() -> None:
+    snapshot = SceneSnapshot(
+        timestamp=0.0,
+        version=3,
+        collision_world_revision=(3, 2),
+        collision_entity_revisions={"basket": (1, 0), "car": (2, 2)},
+        collision_entity_carriers={"car": {"basket": (1, 0)}},
+    )
+
+    # Picking the basket: the car's move with the basket does not count, its
+    # other moves do.
+    assert snapshot.collision_world_revisions(2, ignoring=("basket",)) == (1, 2)
+    assert snapshot.collision_world_revisions(2, ignoring=("other",)) == (3, 2)
+    with pytest.raises(ValueError, match="collision_entity_carriers"):
+        SceneSnapshot(
+            timestamp=0.0,
+            version=3,
+            collision_entity_revisions={"car": (1,)},
+            collision_entity_carriers={"car": {"basket": (2,)}},
+        )

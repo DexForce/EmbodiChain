@@ -373,7 +373,12 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                     )
                 )
             return reachable_path(
-                self.robot, control_part, start_arm_qpos, context.env_ids, route
+                self.robot,
+                control_part,
+                start_arm_qpos,
+                context.env_ids,
+                route,
+                collision_checker=self.screening_checker,
             )
 
         grasp_sample = sample_link_grasp(

@@ -22,7 +22,7 @@ import inspect
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import torch
 
@@ -229,6 +229,15 @@ class HandOverOptions(SkillOptions):
     while lifting, so the source keeps its grip until it releases.
     """
 
+    screen_downstream_targets: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Let a task program fill ``downstream_object_target_poses``.
+
+    The receiving arm then takes the object only with a grasp that also
+    reaches the calls that follow the handover, such as a placement.
+    """
+
     downstream_object_target_poses: tuple[PoseGoalValue, ...] = field(
         default=(), kw_only=True, metadata={"omit_default_from_provenance": True}
     )
@@ -247,10 +256,14 @@ class HandOverOptions(SkillOptions):
     exchange is moved 1/4, 1/2 and then 3/4 of the horizontal way from it to the
     midpoint of the two arm roots, at the same height and orientation, and the
     first one where both succeed is used. If none succeeds, the original exchange
-    is kept.
+    is kept. A pickup that screens the following handover
+    (``PickUpOptions.handover_exchange``) then accepts a grasp whose hold reaches
+    any of these exchanges.
     """
 
     def __post_init__(self) -> None:
+        if type(self.screen_downstream_targets) is not bool:
+            raise TypeError("screen_downstream_targets must be boolean.")
         if type(self.exchange_toward_arm_roots) is not bool:
             raise TypeError("exchange_toward_arm_roots must be boolean.")
         targets = []
@@ -336,6 +349,42 @@ class _DirectionalPlan:
     receive_grasp_xpos: torch.Tensor
     affordance_samples: dict[str, dict[str, object]]
     policy_batching: dict[str, object] | None = None
+
+
+def arm_root_link_pose(
+    robot: Any,
+    control_part: str,
+    env_ids: torch.Tensor,
+    *,
+    num_envs: int,
+    device: torch.device | str,
+) -> torch.Tensor:
+    """Read the root-link pose configured for one arm control part.
+
+    A handover places its exchange between the root links of its two arms.
+    """
+    robot_cfg = getattr(robot, "cfg", None)
+    solver_cfg = getattr(robot_cfg, "solver_cfg", None)
+    if not isinstance(solver_cfg, Mapping) or control_part not in solver_cfg:
+        raise ValueError(
+            "HandOver requires " f"solver_cfg[{control_part!r}].root_link_name."
+        )
+    root_link_name = getattr(solver_cfg[control_part], "root_link_name", None)
+    if not isinstance(root_link_name, str) or not root_link_name:
+        raise ValueError(
+            f"HandOver requires a root_link_name for arm {control_part!r}."
+        )
+    pose = robot.get_link_pose(
+        link_name=root_link_name,
+        env_ids=env_ids.tolist(),
+        to_matrix=True,
+    )
+    return resolve_batched_pose(
+        pose,
+        num_envs=num_envs,
+        device=device,
+        name=f"{control_part} root-link pose",
+    )
 
 
 class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
@@ -994,6 +1043,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                     seed,
                     context.env_ids,
                     [(target @ local)[:, None] for target in follow_targets],
+                    collision_checker=self.screening_checker,
                 )
                 success = success & downstream.reshape_as(success)
             if batching is not None:
@@ -1149,6 +1199,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 source_start_qpos,
                 context.env_ids,
                 [eef[:, None], *retreat[:, :, None].unbind(1)],
+                collision_checker=self.screening_checker,
             )[:, 0]
 
         found = ~active | (sample.success & source_reaches(exchange_pose))
@@ -2516,27 +2567,12 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         env_ids: torch.Tensor,
     ) -> torch.Tensor:
         """Read the root-link pose configured for ``arm``."""
-        robot_cfg = getattr(self.robot, "cfg", None)
-        solver_cfg = getattr(robot_cfg, "solver_cfg", None)
-        if not isinstance(solver_cfg, Mapping) or arm.control_part not in solver_cfg:
-            raise ValueError(
-                "HandOver requires " f"solver_cfg[{arm.control_part!r}].root_link_name."
-            )
-        root_link_name = getattr(solver_cfg[arm.control_part], "root_link_name", None)
-        if not isinstance(root_link_name, str) or not root_link_name:
-            raise ValueError(
-                "HandOver requires a root_link_name for arm " f"{arm.control_part!r}."
-            )
-        pose = self.robot.get_link_pose(
-            link_name=root_link_name,
-            env_ids=env_ids.tolist(),
-            to_matrix=True,
-        )
-        return resolve_batched_pose(
-            pose,
+        return arm_root_link_pose(
+            self.robot,
+            arm.control_part,
+            env_ids,
             num_envs=self.num_envs,
             device=self.device,
-            name=f"{arm.control_part} root-link pose",
         )
 
     def _resolve_grasp(
@@ -2666,6 +2702,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                     seed,
                     context.env_ids,
                     [approach, poses, *(m[:, None] @ poses for m in motions)],
+                    collision_checker=self.screening_checker,
                     **({"return_joints": True} if measure else {}),
                 )
                 if not measure:

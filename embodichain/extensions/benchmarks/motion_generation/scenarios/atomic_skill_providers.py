@@ -56,7 +56,12 @@ from embodichain.lab.sim.atomic_skills import (
 )
 from embodichain.lab.sim.atomic_skills._grasp_selection import pre_grasp_pose
 from embodichain.lab.sim.atomic_skills.plans import CompiledTrajectory
-from embodichain.utils.math import axis_angle_to_rotation_matrix, pose_inv
+from embodichain.utils.math import (
+    axis_angle_from_quat,
+    axis_angle_to_rotation_matrix,
+    pose_inv,
+    quat_from_matrix,
+)
 
 from ..atomic_skill import AtomicSkillCaseProvider
 from ..config import SuiteCfg, TrackCfg
@@ -1401,6 +1406,7 @@ class _PourCases(AtomicSkillCaseProvider):
 _UPRIGHT_HORIZONTAL_MAX_ABS_Z = 0.5
 _UPRIGHT_TARGET_MIN_Z = math.cos(math.pi / 6.0)
 _UPRIGHT_GRASP_PRE_ROTATION = math.pi / 4.0
+_LEVEL_MIN_HORIZONTAL = 0.5
 
 
 def _axis_alignment_parameters(
@@ -1408,7 +1414,12 @@ def _axis_alignment_parameters(
     internal_axis: torch.Tensor,
     target_axis: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Mirror AxisAlign: source/target axes and the shortest rotation."""
+    """Mirror AxisAlign: source/target axes and the alignment rotation.
+
+    The rotation is the shortest one, except when both axes lie within 60
+    degrees of horizontal: then it turns about world Z until their headings
+    agree and tilts by the remaining angle.
+    """
     device = object_pose.device
     internal = internal_axis.to(device=device, dtype=torch.float32)
     internal = internal / torch.linalg.vector_norm(internal)
@@ -1442,6 +1453,40 @@ def _axis_alignment_parameters(
     angle = torch.atan2(sin_angle, cos_angle)
     opposite = degenerate & (cos_angle < 0.0)
     angle = torch.where(opposite, torch.full_like(angle, torch.pi), angle)
+
+    # Axes near horizontal turn about world Z, then tilt by the rest.
+    source_heading = source[:, :2]
+    target_heading = target[:, :2]
+    level = (
+        torch.linalg.vector_norm(source_heading, dim=1) > _LEVEL_MIN_HORIZONTAL
+    ) & (torch.linalg.vector_norm(target_heading, dim=1) > _LEVEL_MIN_HORIZONTAL)
+    if level.any():
+        yaw = torch.atan2(
+            source_heading[:, 0] * target_heading[:, 1]
+            - source_heading[:, 1] * target_heading[:, 0],
+            torch.sum(source_heading * target_heading, dim=1),
+        )
+        turn = axis_angle_to_rotation_matrix(basis[2] * yaw.unsqueeze(1))
+        turned = torch.matmul(turn, source.unsqueeze(2)).squeeze(2)
+        tilt_cross = torch.linalg.cross(turned, target, dim=1)
+        tilt_sin = torch.linalg.vector_norm(tilt_cross, dim=1)
+        tilt_angle = torch.atan2(
+            tilt_sin, torch.sum(turned * target, dim=1).clamp(-1.0, 1.0)
+        )
+        tilt = axis_angle_to_rotation_matrix(
+            tilt_cross
+            / tilt_sin.clamp_min(1.0e-8).unsqueeze(1)
+            * tilt_angle.unsqueeze(1)
+        )
+        rotation = axis_angle_from_quat(quat_from_matrix(torch.bmm(tilt, turn)))
+        level_angle = torch.linalg.vector_norm(rotation, dim=1)
+        level_axis = torch.where(
+            (level_angle > 1.0e-6).unsqueeze(1),
+            rotation / level_angle.clamp_min(1.0e-6).unsqueeze(1),
+            axis,
+        )
+        axis = torch.where(level.unsqueeze(1), level_axis, axis)
+        angle = torch.where(level, level_angle, angle)
     return source, target, axis, angle
 
 

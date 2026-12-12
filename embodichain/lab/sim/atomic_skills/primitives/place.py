@@ -35,6 +35,7 @@ import torch
 from embodichain.utils.math import quat_error_magnitude, quat_from_matrix
 
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
+    hand_motion_steps,
     arm_qpos_from_state,
     plan_named_arm_trajectory,
     require_shared_task_state_key,
@@ -105,6 +106,20 @@ class PlaceGoal:
     x/y while preserving TCP z and translation.
     """
 
+    keep_clear: tuple[str, ...] = field(default=(), kw_only=True)
+    """Scene entities the placement must not touch, though the goal refers to them.
+
+    A release pose beside a reference is expressed relative to it, yet the
+    reference stays an obstacle; see :attr:`MotionPolicy.exclude_touched_obstacles`.
+    """
+
+    supports: tuple[str, ...] = field(default=(), kw_only=True)
+    """Scene entities the released object is set on or into.
+
+    They move as the object lands on them, so like the held object they count
+    as touched; see :attr:`MotionPolicy.exclude_touched_obstacles`.
+    """
+
     def __post_init__(self) -> None:
         validate_pose_goal(self.xpos, "xpos", allow_waypoints=True)
         if self.tcp_symmetry not in ("none", "z_roll_180"):
@@ -112,6 +127,14 @@ class PlaceGoal:
                 "tcp_symmetry must be one of 'none' or 'z_roll_180', "
                 f"but got {self.tcp_symmetry!r}"
             )
+        if type(self.keep_clear) is not tuple or not all(
+            isinstance(entity_id, str) and entity_id for entity_id in self.keep_clear
+        ):
+            raise TypeError("keep_clear must be a tuple of non-empty entity IDs.")
+        if type(self.supports) is not tuple or not all(
+            isinstance(entity_id, str) and entity_id for entity_id in self.supports
+        ):
+            raise TypeError("supports must be a tuple of non-empty entity IDs.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -370,7 +393,17 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             )
         n_down, n_open, n_back = split_three_segments(
             request.motion_policy.sample_count,
-            options.hand_interp_steps,
+            # A hand slower than the requested opening is still closing on
+            # the object when the release check starts.
+            hand_motion_steps(
+                self.robot,
+                hand_joint_ids,
+                start_hand_qpos,
+                hand_open_qpos,
+                options.hand_interp_steps,
+                context.control_dt,
+                sample_count=request.motion_policy.sample_count,
+            ),
             first_segment_name="approach",
             third_segment_name="back",
         )
@@ -415,6 +448,11 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             # motion generator resolves backend defaults when no explicit
             # planner options were supplied.
             motion_options.sample_count = None
+            # The held object reaches its support during the descent, so only
+            # the transport to the approach pose is planned with it.
+            motion_options.plan_opts = self.motion_generator.with_held_object_segments(
+                motion_options.plan_opts, options.cartesian_waypoint_count
+            )
         if options.cartesian_approach:
             if request.motion_policy.phase_paths:
                 raise ValueError(
@@ -749,6 +787,14 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         coordinated_updates = {
             key: None for key in state.coordinated_held_objects if task_state_key in key
         }
+        # Once the hand opens, the object settles into or onto its destination
+        # and may shift it. A replan then would start without the object.
+        end_segment = (
+            "approach"
+            if segment_lengths.get("approach", 0) > 0
+            and self._scene_dependencies(request)
+            else None
+        )
         return self.build_plan(
             request,
             context,
@@ -780,6 +826,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
                 ),
             ),
             segment_lengths=segment_lengths,
+            scene_dependency_end_segment=end_segment,
         )
 
     def _resolve_place_xpos(

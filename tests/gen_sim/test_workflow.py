@@ -90,6 +90,7 @@ def _services(
     step: dict | None = None,
     grounding: dict | None = None,
     plan: dict | None = None,
+    terminal_park: list[dict] | None = None,
 ) -> GenSimServices:
     default_grounding = {
         "objects": [
@@ -167,6 +168,8 @@ def _services(
         plan["requirements"][0]["quote"] = f"Put the {required_color} cube on the table"
 
     typed_intent = {"steps": [step or _step()]}
+    if terminal_park is not None:
+        typed_intent["terminal_park"] = terminal_park
     return GenSimServices(
         GenSimServicesCfg(),
         injected={
@@ -318,12 +321,17 @@ def test_workflow_generates_binds_and_preserves_actual_execution_verdict(
         run_cfg.instruction += " \n"
         run_cfg.task_id = " gensim_task "
 
-    # Exercise raised release and an explicit zero-clearance contact placement.
+    # Exercise raised release and an explicit zero-clearance contact placement;
+    # accepting a settled hold is opt-in, so cover both settings.
     clearance = 0.03 if success else 0.0
     run_cfg = _RunCfg(
         **{
             **run_cfg.to_dict(),
-            "binding": {**run_cfg.binding, "release_clearance": clearance},
+            "binding": {
+                **run_cfg.binding,
+                "release_clearance": clearance,
+                "accept_settled_hold": success,
+            },
         }
     )
 
@@ -1883,6 +1891,8 @@ def test_resource_anchors_select_the_nearest_arm(run_cfg: _RunCfg) -> None:
         _RunCfg(**{**run_cfg.to_dict(), "binding": {"release_clearance": -0.01}})
     with pytest.raises(ValueError, match="handover_pose"):
         _RunCfg(**{**run_cfg.to_dict(), "binding": {"handover_pose": "table_center"}})
+    with pytest.raises(ValueError, match="accept_settled_hold"):
+        _RunCfg(**{**run_cfg.to_dict(), "binding": {"accept_settled_hold": 1}})
 
 
 def test_registered_calls_get_templates_keyed_by_call_id() -> None:
@@ -1895,13 +1905,24 @@ def test_registered_calls_get_templates_keyed_by_call_id() -> None:
         options, monitors, call, "simulation.place_relative", "place", "place"
     )
     _register_call_options(
-        options, monitors, {"kind": "pick"}, "pick", "pick", "pick_up"
+        options,
+        monitors,
+        {"kind": "pick"},
+        "pick",
+        "pick",
+        "pick_up",
+        accept_settled_hold=True,
     )
 
     assert options["simulation.place_relative"] == options["place"]
     assert options["simulation.place_relative"] is not options["place"]
     assert options["pick"] == {"kind": "pick_up"}
     assert set(monitors) == {"place", "simulation.place_relative", "pick"}
+    assert "params" not in monitors["place"]
+    assert set(monitors["pick"]["params"]) == {
+        "settled_linear_velocity_threshold",
+        "settled_angular_velocity_threshold",
+    }
 
 
 def test_configured_lowerers_take_precedence_over_automatic_ones() -> None:
@@ -4294,3 +4315,392 @@ def test_provider_timeout_preserves_recoverable_job(tmp_path, monkeypatch):
         _workflow._wait_for_scene_job(provider, job, tmp_path, 1)
     assert json.loads((tmp_path / "scene_job_ref.json").read_text()) == job.to_dict()
     assert json.loads((tmp_path / "scene_job.json").read_text())["status"] == "running"
+
+
+def test_freed_arm_parks_before_the_other_arm_acts() -> None:
+    from embodichain.gen_sim._run_binding import _insert_idle_arm_parks
+    from embodichain.lab.task_program.language.semantic_contracts import (
+        semantic_planning_catalog,
+    )
+
+    def node(node_id, call, depends_on=()):
+        return dict(id=node_id, call=call, depends_on=list(depends_on))
+
+    pick = dict(kind="pick", object="cube", resources={"primary": "left"})
+    place = dict(kind="place", object="cube", on="pad", resources={"primary": "left"})
+    graph = {
+        "nodes": [
+            node("pick_green", pick),
+            node("place_green", place, ["pick_green"]),
+            node(
+                "pick_red", {**pick, "resources": {"primary": "right"}}, ["place_green"]
+            ),
+            node("pick_blue", pick, ["pick_red"]),
+        ],
+        "task_groups": [{"id": "step", "node_ids": ["pick_green", "place_green"]}],
+    }
+
+    parks = _insert_idle_arm_parks(graph, semantic_planning_catalog()["calls"], {})
+
+    # Only the left arm freed by its placement parks; holding arms never do.
+    assert [park["call"]["resources"] for park in parks] == [{"primary": "left"}]
+    assert [item["id"] for item in graph["nodes"]] == [
+        "pick_green",
+        "place_green",
+        "place_green__park",
+        "pick_red",
+        "pick_blue",
+    ]
+    assert graph["nodes"][3]["depends_on"] == ["place_green", "place_green__park"]
+    assert graph["task_groups"][0]["node_ids"][-1] == "place_green__park"
+
+
+def test_freed_default_arm_parks_before_the_other_arm_acts() -> None:
+    """A call bound to no arm runs with its skill's default arm."""
+    from embodichain.gen_sim._run_binding import _insert_idle_arm_parks
+    from embodichain.lab.task_program.language.semantic_contracts import (
+        semantic_planning_catalog,
+    )
+
+    catalog = semantic_planning_catalog()["calls"]
+    defaults = {
+        catalog["pick"]["skill"]: {"primary": "left"},
+        catalog["place"]["skill"]: {"primary": "left"},
+    }
+    graph = {
+        "nodes": [
+            dict(id="pick_green", call=dict(kind="pick", object="cube")),
+            dict(
+                id="place_green",
+                call=dict(kind="place", object="cube", on="pad"),
+                depends_on=["pick_green"],
+            ),
+            dict(
+                id="pick_red",
+                call=dict(kind="pick", object="cube", resources={"primary": "right"}),
+                depends_on=["place_green"],
+            ),
+            dict(
+                id="place_red",
+                call=dict(
+                    kind="place",
+                    object="cube",
+                    on="pad",
+                    resources={"primary": "right"},
+                ),
+                depends_on=["pick_red"],
+            ),
+            dict(
+                id="pick_blue",
+                call=dict(kind="pick", object="cube"),
+                depends_on=["place_red"],
+            ),
+        ],
+    }
+
+    parks = _insert_idle_arm_parks(graph, catalog, defaults)
+
+    # The default left arm parks before the right arm acts, and the right arm
+    # parks before the default left arm acts again.
+    assert [park["call"]["resources"] for park in parks] == [
+        {"primary": "left"},
+        {"primary": "right"},
+    ]
+    assert [item["id"] for item in graph["nodes"]] == [
+        "pick_green",
+        "place_green",
+        "place_green__park",
+        "pick_red",
+        "place_red",
+        "place_red__park",
+        "pick_blue",
+    ]
+
+
+@pytest.mark.parametrize("park_idle_arms", [False, True])
+def test_idle_arm_parking_is_bound_only_on_request(
+    run_cfg, monkeypatch, park_idle_arms
+):
+    from embodichain.gen_sim.workflow import plan_image_task, load_task_plan
+    from embodichain.gen_sim._run_binding import _bind_deployment, _load_runtime
+
+    _dual_runtime(run_cfg)
+    semantic = dict(
+        object="source",
+        reference="table",
+        relation="on",
+        intent={"relation": "on", "terminal_behavior": "place"},
+    )
+    proposed = dict(
+        nodes=[
+            dict(
+                id="pick",
+                step_id="step_01",
+                call=dict(kind="pick", object="source", resources={"primary": "right"}),
+                depends_on=[],
+                semantic=semantic,
+            ),
+            dict(
+                id="transfer",
+                step_id="step_01",
+                call=dict(
+                    kind="hand_over",
+                    object="source",
+                    resources={"source": "right", "destination": "left"},
+                ),
+                depends_on=["pick"],
+                semantic=semantic,
+            ),
+            dict(
+                id="place",
+                step_id="step_01",
+                call=dict(
+                    kind="place",
+                    object="source",
+                    on="table_surface",
+                    resources={"primary": "left"},
+                ),
+                depends_on=["transfer"],
+                semantic=semantic,
+            ),
+        ],
+        requirements=[
+            dict(
+                id="r1",
+                quote=run_cfg.instruction,
+                node_ids=["pick", "transfer", "place"],
+            )
+        ],
+    )
+    run_cfg.binding = {**run_cfg.binding, "park_idle_arms": park_idle_arms}
+    run_cfg.output.mkdir()
+    step = _step(
+        task_type="E4",
+        transfer_arm="right_arm",
+        receive_arm="left_arm",
+        terminal_behavior="place",
+    )
+    with _services(step=step, plan=proposed) as services:
+        task = plan_image_task(
+            run_cfg.image,
+            run_cfg.instruction,
+            run_cfg.output / "task",
+            services=services,
+        )
+        scene = run_cfg.output / "scene"
+        _write_scene(scene)
+        from embodichain.gen_sim.services import compat
+
+        monkeypatch.setattr(
+            compat,
+            "structured_call",
+            lambda **kw: dict(
+                objects={"source": "cube_native", "table": "table"},
+                resources={"left": "left", "right": "right"},
+            ),
+        )
+        runtime, policy, profile = _load_runtime(run_cfg)
+        path = _bind_deployment(
+            run_cfg,
+            scene,
+            task,
+            runtime,
+            policy,
+            profile,
+            services=services,
+            expected_plan_digest=load_task_plan(task)["plan_digest"],
+        )
+    program = json.loads((path.parent / "program.json").read_text())
+    integration = yaml.safe_load((path.parent / "integration.yaml").read_text())
+    segments = [item["name"] for item in program["program"]["items"]]
+    lowerers = integration["runtime_services"].get("registered_semantic_lowerers", [])
+    if not park_idle_arms:
+        assert segments == ["pick", "transfer", "place"]
+        assert {"kind": "park"} not in lowerers
+        return
+    # The right arm is free after the hand-over and parks before the left places.
+    assert segments == ["pick", "transfer", "transfer__park", "place"]
+    park = program["program"]["items"][2]["steps"]["call"]
+    assert park["call_id"] == "simulation.park"
+    assert park["resources"] == {"primary": "right"}
+    assert {"kind": "park"} in lowerers
+
+
+@pytest.mark.parametrize("collision_world", [False, True])
+def test_collision_world_declares_the_table_and_unused_objects_on_request(
+    run_cfg, monkeypatch, collision_world
+):
+    from embodichain.gen_sim.scene_engine.pipeline import generate
+    from embodichain.gen_sim import _run_execution
+
+    def scene_with_a_bystander(image, output, **kwargs):
+        _write_scene(output)
+        export = output / "scene_export"
+        trimesh.creation.box([0.04, 0.04, 0.04]).export(export / "bystander.glb")
+        path = export / "scene_config.json"
+        data = json.loads(path.read_text())
+        bystander = dict(data["rigid_object"][0], uid="bystander", name="bystander")
+        bystander["shape"] = {"shape_type": "Mesh", "fpath": "bystander.glb"}
+        bystander["init_pos"] = [0.55, 0.15, 0.34]
+        data["rigid_object"].append(bystander)
+        path.write_text(json.dumps(data))
+
+    monkeypatch.setattr(generate, "generate_scene_from_image", scene_with_a_bystander)
+    monkeypatch.setattr(
+        _run_execution,
+        "_execute_deployment",
+        lambda path, **kwargs: {
+            "status": "succeeded",
+            "completed": True,
+            "all_success": True,
+            "effect_assurance": "verified",
+        },
+    )
+    run_cfg.binding = {**run_cfg.binding, "collision_world": collision_world}
+    with _services() as services:
+        _run(run_cfg, services=services)
+    integration = yaml.safe_load(
+        (run_cfg.output / "deployment" / "integration.yaml").read_text()
+    )
+    roles = {
+        item["simulation_uid"]: item.get("collision_role", "none")
+        for item in integration["scene_binding"]["rigid_objects"]
+    }
+    if collision_world:
+        # The grasped cube stays out of the planner world; the rest are obstacles.
+        assert roles == {
+            "cube_native": "none",
+            "table": "static",
+            "bystander": "static",
+        }
+    else:
+        assert roles == {"cube_native": "none", "table": "none"}
+
+
+def test_planned_park_is_bound_without_run_configuration(run_cfg, monkeypatch):
+    from embodichain.gen_sim.workflow import plan_image_task, load_task_plan
+    from embodichain.gen_sim._run_binding import _bind_deployment, _load_runtime
+
+    _dual_runtime(run_cfg)
+    place, park = "Put the cube on the table", "Return the left arm to its pose."
+    run_cfg.instruction = f"{place}. {park}"
+    semantic = dict(
+        object="source", reference="table", relation="on", intent={"relation": "on"}
+    )
+    proposed = dict(
+        nodes=[
+            dict(
+                id="pick",
+                step_id="step_01",
+                call=dict(kind="pick", object="source", resources={"primary": "left"}),
+                depends_on=[],
+                semantic=semantic,
+            ),
+            dict(
+                id="place",
+                step_id="step_01",
+                call=dict(
+                    kind="place",
+                    object="source",
+                    on="table_surface",
+                    resources={"primary": "left"},
+                ),
+                depends_on=["pick"],
+                semantic=semantic,
+            ),
+            dict(
+                id="away",
+                step_id="step_01",
+                call=dict(
+                    kind="registered",
+                    call_id="simulation.park",
+                    arguments={},
+                    resources={"primary": "left"},
+                ),
+                depends_on=["place"],
+                # A terminal park names only its arm, as the planner requires.
+                semantic=dict(
+                    object="terminal_park_left",
+                    reference=None,
+                    relation=None,
+                    intent={},
+                ),
+            ),
+        ],
+        requirements=[
+            dict(id="r1", quote=place, node_ids=["pick", "place"]),
+            dict(id="r2", quote=park, node_ids=["away"]),
+        ],
+    )
+    run_cfg.output.mkdir()
+    step = _step(required_arm="left_arm")
+    with _services(
+        step=step,
+        plan=proposed,
+        terminal_park=[dict(arm="left", quote=park)],
+    ) as services:
+        task = plan_image_task(
+            run_cfg.image,
+            run_cfg.instruction,
+            run_cfg.output / "task",
+            services=services,
+        )
+        scene = run_cfg.output / "scene"
+        _write_scene(scene)
+        from embodichain.gen_sim.services import compat
+
+        monkeypatch.setattr(
+            compat,
+            "structured_call",
+            lambda **kw: dict(
+                objects={"source": "cube_native", "table": "table"},
+                resources={"left": "left"},
+            ),
+        )
+        runtime, policy, profile = _load_runtime(run_cfg)
+        path = _bind_deployment(
+            run_cfg,
+            scene,
+            task,
+            runtime,
+            policy,
+            profile,
+            services=services,
+            expected_plan_digest=load_task_plan(task)["plan_digest"],
+        )
+    integration = yaml.safe_load((path.parent / "integration.yaml").read_text())
+    lowerers = integration["runtime_services"]["registered_semantic_lowerers"]
+    # The planned park is bound although the run configures no park lowerer.
+    assert {"kind": "park"} in lowerers
+
+
+def test_only_side_placement_references_become_fixed_obstacles() -> None:
+    from embodichain.gen_sim._run_binding import _beside_only_references
+
+    def place(obj, reference, relation):
+        return {
+            "call": {
+                "kind": "registered",
+                "call_id": "simulation.place_relative",
+                "arguments": {
+                    "object": obj,
+                    "reference": reference,
+                    "relation": relation,
+                },
+            }
+        }
+
+    graph = {
+        "nodes": [
+            {"call": {"kind": "pick", "object": "can"}},
+            place("can", "pot", "right_of"),
+            place("can", "plate", "on"),
+            place("cup", "bowl", "left_of"),
+            {"call": {"kind": "pick", "object": "bowl"}},
+        ]
+    }
+
+    # The pot is only beside; the plate supports, the bowl is also grasped.
+    assert _beside_only_references(graph, {"can", "pot", "plate", "cup", "bowl"}) == {
+        "pot"
+    }
