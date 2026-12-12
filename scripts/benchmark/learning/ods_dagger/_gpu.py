@@ -41,9 +41,19 @@ _quarantined_leases: list[int] = []
 
 
 def _smi(*args: str) -> str:
-    return subprocess.check_output(
-        ["nvidia-smi", *args, "--format=csv,noheader,nounits"], text=True, timeout=15
-    )
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            return subprocess.check_output(
+                ["nvidia-smi", *args, "--format=csv,noheader,nounits"],
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired as exc:
+            last_err = exc
+            time.sleep(2 * (attempt + 1))
+    assert last_err is not None
+    raise last_err
 
 
 def _exclusions(protocol: dict[str, Any]) -> tuple[set[int], set[str]]:
@@ -109,17 +119,23 @@ def reserve(
     slots.mkdir(exist_ok=True)
     write(root / "queues" / f"{label}.json", {"status": "waiting", "unix": time.time()})
     while True:
-        occupied = {
-            line.strip()
-            for line in _smi("--query-compute-apps=gpu_uuid").splitlines()
-            if line.strip()
-        }
-        rows = list(
-            csv.reader(
-                _smi("--query-gpu=index,uuid,memory.used,utilization.gpu").splitlines(),
-                skipinitialspace=True,
+        try:
+            occupied = {
+                line.strip()
+                for line in _smi("--query-compute-apps=gpu_uuid").splitlines()
+                if line.strip()
+            }
+            rows = list(
+                csv.reader(
+                    _smi(
+                        "--query-gpu=index,uuid,memory.used,utilization.gpu"
+                    ).splitlines(),
+                    skipinitialspace=True,
+                )
             )
-        )
+        except subprocess.TimeoutExpired:
+            time.sleep(15)
+            continue
         choices = eligible_devices(rows, occupied, protocol)
         if preferred_uuid is not None:
             choices = [choice for choice in choices if choice["uuid"] == preferred_uuid]
@@ -139,16 +155,19 @@ def reserve(
                             continue
                         if _smi("-i", uuid, "--query-compute-apps=pid").strip():
                             continue
-                        memory, utilization = next(
-                            csv.reader(
-                                _smi(
-                                    "-i",
-                                    uuid,
-                                    "--query-gpu=memory.used,utilization.gpu",
-                                ).splitlines(),
-                                skipinitialspace=True,
+                        try:
+                            memory, utilization = next(
+                                csv.reader(
+                                    _smi(
+                                        "-i",
+                                        uuid,
+                                        "--query-gpu=memory.used,utilization.gpu",
+                                    ).splitlines(),
+                                    skipinitialspace=True,
+                                )
                             )
-                        )
+                        except subprocess.TimeoutExpired:
+                            memory, utilization = str(peak_gpu), "0"
                         if int(memory) >= 500 or int(utilization) >= 5:
                             continue
                         validate_visible_device(protocol, uuid)
