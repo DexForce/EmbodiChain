@@ -1,0 +1,420 @@
+environment_id: robosyn_item_assembly_workcell
+physics: default
+physics_config:
+  enable_ccd: true
+max_episode_steps: 881
+max_episodes: 1
+env:
+  target_control_frequency: 25
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  events:
+    settle_inputs:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: guijiao1
+        - uid: guijiao2
+        min_steps: 20
+        max_steps: 160
+        required_stable_checks: 5
+        check_interval_steps: 2
+        timeout_behavior: raise
+simulation:
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 1.0
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.62
+        dynamic_friction: 0.5
+        restitution: 0.01
+      collision_props:
+        contact_offset: 0.0
+        rest_offset: 0.0
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: kinematic
+    init_pos:
+    - 0.7250000000000001
+    - 0.0
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  rigid_object:
+  - uid: guijiao2
+    shape:
+      shape_type: Compound
+      parts:
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/left-tail.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/left-body.stl
+          collision:
+            approximation: convex_hull
+    attrs:
+      mass_props:
+        mass: 0.001
+      material_props:
+        static_friction: 2.0
+        dynamic_friction: 2.0
+        restitution: 0.01
+      collision_props:
+        contact_offset: 0.0007
+        rest_offset: 0.0001
+      rigid_props:
+        max_depenetration_velocity: 10.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        enable_ccd: true
+    init_pos:
+    - 0.6
+    - 0.16
+    - 0.8509262300000001
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    visual_shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task08/variants/mated-terminal-a001/left-native-visual.obj
+      compute_uv: false
+      visual_material:
+        uid: left_tube_finish
+        base_color:
+        - 0.93
+        - 0.94
+        - 0.91
+        - 1
+        roughness: 0.34
+  - uid: guijiao1
+    shape:
+      shape_type: Compound
+      parts:
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/right-body.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-00.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-00.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-01.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-01.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-02.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-02.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-03.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-03.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-04.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-04.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-05.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-05.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-06.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-06.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-07.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-07.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-08.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-08.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-09.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-09.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-10.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-10.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-11.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-11.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-12.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-12.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-13.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-13.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-14.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-14.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-15.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-15.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-16.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-16.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-17.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-17.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-18.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-18.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-19.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-19.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-20.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-20.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-21.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-21.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-22.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-22.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-0-23.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-1-23.stl
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task08/variants/mated-terminal-a001/socket-bottom.stl
+          collision:
+            approximation: convex_hull
+    attrs:
+      mass_props:
+        mass: 0.01
+      material_props:
+        static_friction: 2.0
+        dynamic_friction: 2.0
+        restitution: 0.01
+      collision_props:
+        contact_offset: 0.0007
+        rest_offset: 0.0001
+      rigid_props:
+        max_depenetration_velocity: 10.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+        enable_ccd: true
+    init_pos:
+    - 0.6
+    - -0.15
+    - 0.84770045
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    visual_shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task08/variants/mated-terminal-a001/right-open-visual.obj
+      compute_uv: false
+      visual_material:
+        uid: right_tube_finish
+        base_color:
+        - 0.8
+        - 0.85
+        - 0.86
+        - 1
+        roughness: 0.34
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0

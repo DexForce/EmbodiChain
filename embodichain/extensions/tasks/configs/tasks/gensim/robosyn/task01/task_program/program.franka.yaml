@@ -1,0 +1,142 @@
+program_id: robosyn_click_bell
+instruction: Press the bell cap once to its original maximum stroke, release it and
+  return both arms to their initial postures.
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: close_hand
+    instruction: Close the pressing gripper.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_bell_jaw
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: bell_approach
+    instruction: Approach above the calibrated cap.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_pregrasp
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: press_bell
+    instruction: Press the cap down to its native stroke.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_press
+        resources:
+          primary: left
+    validators:
+    - kind: articulation_joint_position
+      articulation: bell
+      joint: press
+      minimum_position: -0.00501
+      maximum_position: -0.0048
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: release_bell
+    instruction: Withdraw and confirm the bell returns to its released position.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: bell_withdraw
+        resources:
+          primary: left
+    validators:
+    - kind: articulation_joint_position
+      articulation: bell
+      joint: press
+      minimum_position: -0.0015
+      maximum_position: 0.0015
+    post:
+    - kind: wait_stable
+      entity: bell
+      preset: bell_released
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: return_left
+    instruction: Return the left arm home.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators:
+    - kind: condition
+      ref: left_home
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: return_right
+    instruction: Return the right arm home.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    validators:
+    - kind: condition
+      ref: right_home
+    - kind: condition
+      ref: bell_released
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1

@@ -1,0 +1,247 @@
+program_id: robosyn_table_rearrangement
+targets:
+  fork_parallel:
+    kind: scene_relative
+    entity: plate
+    frame: parent
+    position:
+    - 2.856598468497396e-05
+    - -0.1601795324217528
+    - 0.015215675354003907
+    quaternion_xyzw:
+    - 0.007101749784986688
+    - -0.0019565699972336516
+    - -3.570430676261723e-05
+    - -0.9999728674864332
+  spoon_parallel:
+    kind: scene_relative
+    entity: plate
+    frame: parent
+    position:
+    - 4.583306610584259e-05
+    - 0.1598340288363397
+    - 0.015782310605049133
+    quaternion_xyzw:
+    - -0.05869471537471524
+    - -0.0006702898909181207
+    - 3.192073022687557e-05
+    - -0.998275753526855
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: approach_both
+    instruction: Approach both archived utensil grasp poses with open hands.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_approach
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: reach_both
+    instruction: Reach both utensil handles.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_reach
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: clamp_both
+    instruction: Close both hands on the utensils.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_clamp
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_both
+    instruction: Lift both utensils from the table.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_lift
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: object_lifted
+      object: fork
+      minimum_lift: 0.025
+    - kind: object_lifted
+      object: spoon
+      minimum_lift: 0.06
+  - kind: segment
+    name: carry_both
+    instruction: Move both held utensils toward their archived side targets.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_carry
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: lower_both
+    instruction: Lower the two utensils toward the table.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_lower
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: release_both
+    instruction: Release the utensils together.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_release
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: place_both
+    instruction: Withdraw both hands and let the utensils settle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dual_withdraw
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+      - kind: validator
+        ref: 3
+      - kind: validator
+        ref: 4
+      - kind: post_policy
+        ref: 0
+      - kind: post_policy
+        ref: 1
+    validators: &id001
+    - kind: condition
+      ref: fork_on_side
+    - kind: condition
+      ref: spoon_on_side
+    - kind: condition
+      ref: fork_flat
+    - kind: condition
+      ref: spoon_flat
+    - kind: condition
+      ref: plate_stable
+    post:
+    - kind: wait_stable
+      entity: fork
+      preset: utensil_still
+    - kind: wait_stable
+      entity: spoon
+      preset: utensil_still
+  - kind: segment
+    name: return_left
+    instruction: Return the left arm to its archived initial posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: return_right
+    instruction: Return the right arm to its archived initial posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+      - kind: validator
+        ref: 3
+      - kind: validator
+        ref: 4
+    validators: *id001
+instruction: Grasp the fork and spoon together, lift them clear of the table, arrange
+  them parallel beside the plate, release both and return both arms.

@@ -1,0 +1,76 @@
+graph:
+  roots:
+  - left_home
+  - right_home
+  - plunger_released
+  - vessel_upright
+  - tool_above_vessel
+  - tool_set_down
+  - vessel_undisturbed
+  rules:
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    plunger_released:
+      kind: joint_near
+      bindings:
+        position: articulations/pipette/qpos/PrismaticJoint
+      params:
+        target: 0.01401
+        tolerance: 0.0025
+    vessel_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/beaker/frame
+      params:
+        maximum_tilt_degrees: 20
+    tool_above_vessel:
+      kind: link_object_distance
+      bindings:
+        position: links/tool_root/position
+        target: rigid_objects/beaker/pose
+      params:
+        tolerance: 0.035
+        axes:
+        - 0
+        - 1
+    tool_set_down:
+      kind: link_object_distance
+      bindings:
+        position: links/tool_root/position
+        target: rigid_objects/beaker/pose
+      params:
+        tolerance: 0.04
+        axes:
+        - 2
+    vessel_undisturbed:
+      kind: inside_region
+      bindings:
+        position: rigid_objects/beaker/pose
+      params:
+        lower:
+        - 0.4983725790977478
+        - -0.04233274225890636
+        - 0.8112204527854919
+        upper:
+        - 0.5223725790977478
+        - -0.018332742258906364
+        - 0.841220452785492
+final_acceptance:
+- tool_set_down
+- plunger_released
+- vessel_upright
+- vessel_undisturbed
+- left_home
+- right_home

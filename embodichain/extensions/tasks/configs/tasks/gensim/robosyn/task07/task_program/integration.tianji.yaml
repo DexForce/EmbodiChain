@@ -1,0 +1,371 @@
+integration_id: robosyn_mixer_operating_tianji
+program_id: robosyn_mixer_operating
+requires:
+  scene_contract: robosyn_mixer_operating_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_mixer_operating_scene
+  registry_id: robosyn_mixer_operating_registry
+  rigid_objects:
+  - entity_id: beaker
+    dynamics: dynamic
+    semantic_type: beaker
+    affordances:
+    - entity_id: beaker_grasp
+      kind: antipodal_grasp
+  - entity_id: mixer_chassis
+    simulation_uid: beaker_mixer
+    dynamics: static
+    semantic_type: mixer_plate_support
+    affordances:
+    - entity_id: on__mixer__beaker
+      kind: support_surface
+      native_name: mixer_plate
+      object_target_pose:
+        position:
+        - -0.0328125
+        - 0.04458758000000001
+        - -0.0009375000000000002
+        rotation_matrix:
+        - - -0.766044443118978
+          - 0.6427876096865393
+          - 0.0
+        - - 0.0
+          - 0.0
+          - 1.0
+        - - 0.6427876096865393
+          - 0.766044443118978
+          - 0.0
+  articulations:
+  - entity_id: mixer_toggle
+    dynamics: dynamic
+  links:
+  - entity_id: mixer_switch
+    articulation_id: mixer_toggle
+    native_link_name: toggle_cap
+    dynamics: dynamic
+    semantic_type: side_push_switch
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+        position:
+        - 0.0
+        - 0.0
+        - 0.102399
+        rotation_matrix:
+        - - -0.9659258262890683
+          - -0.25881904510252074
+          - 0
+        - - -0.25881904510252074
+          - 0.9659258262890683
+          - 0
+        - - 0.0
+          - 0.0
+          - -1
+      approach_along_grasp_axis: true
+      pre_grasp_distance: 0.07
+      lift_height: 0.135
+      hand_interp_steps: 14
+      grasp_settle_steps: 8
+      grasp_commit_fraction: 0.84
+    place:
+      kind: place
+      approach_lift_height: 0.025
+      lift_height: 0.05
+      cartesian_approach: true
+      cartesian_waypoint_count: 3
+      hand_interp_steps: 14
+      release_settle_steps: 8
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.move_end_effector:
+      kind: move_end_effector
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: beaker
+      target_id: robosyn_preplacement_transport
+      pose:
+        kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.03281250000000002
+          - 0.06958757999999998
+          - -0.0009375000000000008
+          rotation_matrix:
+          - - -0.7660444431189781
+            - 0.6427876096865393
+            - -2.314812377919051e-19
+          - - -3.798088307629025e-19
+            - -9.25176614566878e-20
+            - 1.0
+          - - 0.6427876096865393
+            - 0.7660444431189781
+            - 3.15009050913184e-19
+      waypoints:
+      - kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.07476581752973432
+          - 0.08491165811339563
+          - -0.22130494224280117
+          rotation_matrix:
+          - - -0.9980033060686347
+            - 0.06309740059390308
+            - 0.0028494059675120923
+          - - 0.002892281044805975
+            - 0.0005881777679449805
+            - 0.9999956443691499
+          - - 0.06309544980767655
+            - 0.998007200417515
+            - -0.0007694987726794358
+      - kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.07191627388524269
+          - 0.08166655921879418
+          - -0.17463889565020796
+          rotation_matrix:
+          - - -0.9850813638008368
+            - 0.17207345734251217
+            - 0.002330658807773791
+          - - 0.0024282012530186495
+            - 0.0003563827569194694
+            - 0.9999969884104679
+          - - 0.1720721085212779
+            - 0.9850840564487506
+            - -0.0007688949969516722
+      - kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.06585088631391967
+          - 0.07842146032419284
+          - -0.1279728490576148
+          rotation_matrix:
+          - - -0.9554501856235814
+            - 0.2951472976473424
+            - 0.0017365147091286273
+          - - 0.0018650552589425122
+            - 0.00015401030386853184
+            - 0.9999982489233207
+          - - 0.29514651338063447
+            - 0.9554517512529336
+            - -0.0006976151930589798
+      - kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.05668765638898321
+          - 0.07535664470151371
+          - -0.08389936060905456
+          rotation_matrix:
+          - - -0.9088656312078721
+            - 0.417087483116589
+            - 0.0011383481827962002
+          - - 0.0012623855127667108
+            - 2.1557900360605093e-05
+            - 0.9999992029587195
+          - - 0.4170871261402506
+            - 0.9088663438387
+            - -0.0005461184309614698
+      - kind: scene_entity
+        entity_id: mixer_chassis
+        relative_pose:
+          position:
+          - -0.04546515473070012
+          - 0.0724721123507569
+          - -0.04241843030452729
+          rotation_matrix:
+          - - -0.8467342968687154
+            - 0.5320157063561234
+            - 0.0005645322288994239
+          - - 0.000647066763331608
+            - -3.1274432999474626e-05
+            - 0.9999997901632349
+          - - 0.532015612375094
+            - 0.8467344844827717
+            - -0.000317768546117658
+  - kind: move_end_effector
+    routes:
+    - target_id: switch_approach
+      poses:
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.510048911989645
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2821201991079705
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.9141455789410176
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: switch_reach
+      poses:
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5188090324218108
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.25259534876252304
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.9037632139843768
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5275691528539764
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2230704984170756
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.8933808490277358
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: switch_press
+      poses:
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5289582238482267
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2183888146957137
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.8917345426641801
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5303472948424769
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2137071309743518
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.8900882363006242
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: switch_withdraw
+      poses:
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5275691528539764
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2230704984170756
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.8933808490277358
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.5188090324218108
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.25259534876252304
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.9037632139843768
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.9629885877473069
+        - 0.0
+        - 0.2695421671435609
+        - 0.510048911989645
+        - 0.2542786630945872
+        - -0.3317353781196465
+        - -0.9084569337060754
+        - 0.2821201991079705
+        - 0.08941667273655812
+        - 0.9433724815277448
+        - -0.3194573832812573
+        - 0.9141455789410176
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    beaker_still:
+      min_steps: 12
+      max_steps: 65
+      check_interval_steps: 1
+      required_stable_checks: 6
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.22
+    switch_released:
+      kind: joint_position_and_stability
+      entity: mixer_toggle
+      joint: toggle_press
+      target: 0.0
+      tolerance: 0.001
+      duration: 0.17
+      timeout: 2.0
+      position_drift: 0.0007
