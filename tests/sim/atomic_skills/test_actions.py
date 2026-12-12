@@ -10579,9 +10579,14 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     # Even a geometric provider must reject an unreachable next placement.
     if not packed and not fallback and source_hand_hold == "observed":
         with monkeypatch.context() as blocked:
+
+            def check_targets(*args, collision_checker):
+                assert collision_checker is action.motion_generator
+                return torch.tensor([[True], [False]])
+
             blocked.setattr(
                 "embodichain.lab.sim.atomic_skills.primitives.hand_over.reachable_path",
-                lambda *args: torch.tensor([[True], [False]]),
+                check_targets,
             )
             assert action.plan(request, context).plan_success.tolist() == [True, False]
     (follow,) = action._resolve_grasp.call_args.kwargs["follow_targets"]
