@@ -1967,6 +1967,21 @@ def test_touched_obstacles_are_left_out_only_on_request() -> None:
     )
     assert "disabled_obstacles" not in bound[-1] and bound[-1]["fallback"] is True
 
+    skill.motion_generator.dynamic_collision_entity_ids = ("pot",)
+    skill.motion_generator.supports_joint_trajectory_validation = True
+    skill._uses_collision_world = lambda req, ctx: AtomicSkill._uses_collision_world(
+        skill, req, ctx
+    )
+    off = replace(
+        request,
+        motion_policy=MotionPolicy(
+            strategy="motion_gen",
+            exclude_touched_obstacles=True,
+            dynamic_collision_mode=DynamicCollisionMode.OFF,
+        ),
+    )
+    assert AtomicSkill._screening_checker(skill, off, context) is skill.motion_generator
+
 
 def test_plan_leaves_out_obstacles_the_planner_planned_without() -> None:
     from types import SimpleNamespace

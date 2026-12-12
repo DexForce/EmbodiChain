@@ -1,6 +1,8 @@
 # Task-facing expansion overrides. Referenced by task.ur5.yaml.
 runtime:
   num_envs: 16
+  # Each of the three pick/place cycles waits for the longest path in the batch.
+  max_episode_steps: 1800
   env:
     events:
       expansion_profile_reset:
@@ -29,7 +31,7 @@ overrides:
     template_id: repeated_pick_place_episode
     call_count: 6
     affordance_call_indices: [0, 2, 4]
-    trajectory_call_indices: [1, 3, 5]
+    trajectory_call_indices: [0, 2, 4]
   scene_randomization:
     enabled: true
     reference_family_count: 4

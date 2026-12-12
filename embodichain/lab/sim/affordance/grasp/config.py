@@ -31,6 +31,15 @@ VALIDATION_REVISION = 7
 SUPPORT_NORMAL_TOLERANCE_DEG = 20.0
 """Largest angle between support normals that counts as the same resting face."""
 
+DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:
+    """Resolve a live query's maximum angle from the requested direction to TCP +Z."""
+    if tolerance_deg is None:
+        tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
+    return math.cos(math.radians(tolerance_deg))
+
 
 def _normalize_validation_directions(value: object) -> np.ndarray:
     """Return the unit vectors used by label trials in float32."""

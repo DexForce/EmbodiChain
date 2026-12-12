@@ -379,7 +379,9 @@ closing a hinged or sliding part becomes `simulation.open_door` or
 joints, takes the one joint of the operated mechanism (or asks the task model to
 match the part to one of several), declares its link, and presses where the part
 gives way, along the motion the push drives, as far as it moves. A placement
-inside such a part, such as an opened drawer, lands on the part's link. A
+inside such a part, such as an opened drawer, lands on the part's link. The
+slides of one plan share one pull or push direction, so a plan that both opens
+and closes sliding parts stops at lowering. A
 two-arm pick becomes `simulation.coordinated_transport` to the object's next
 placement, or back where it started when the plan keeps holding it; a pour
 becomes `simulation.pour` from the held source's top opening into the
@@ -402,7 +404,10 @@ about the vertical, first to square it with the support or container, unless the
 points it; the turn is reported. An object put inside a container that cannot hold it on a measured floor,
 such as a bin whose liner covers its floor, is let go over the top and falls in. Its check is then that it
 ends inside the container, in a box within the region its plan states, and lower than it could rest on the
-container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. Pointing a part needs its starting direction, from the instruction or,
+container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. A
+relative placement sets the object down as it is held, turned by an earlier step or not, rather than in the
+orientation of the object it is placed beside, and measures its offset in that orientation; a held move
+keeps the latest turn, so an object laid flat after a pick stood it up is carried flat. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 

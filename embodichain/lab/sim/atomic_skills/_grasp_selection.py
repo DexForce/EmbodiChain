@@ -28,8 +28,10 @@ import torch
 
 from embodichain.lab.sim.affordance.grasp.cache import (
     ValidatedGraspCache,
+    _is_grasp_cache,
     validated_label_provider,
 )
+from embodichain.lab.sim.affordance.grasp.config import _tcp_approach_min_cosine
 
 from embodichain.lab.sim.affordance.sampling import (
     AffordancePoseCandidates,
@@ -109,7 +111,6 @@ class _GraspApproach:
     directions: torch.Tensor
     tcp_tolerance_deg: float | None
     link_local: bool = False
-    use_preview_cone: bool = True
 
 
 def _preview_approaches(
@@ -164,18 +165,12 @@ def _preview_approaches(
         )
     else:
         direction = options.approach_direction
-        if request.skill_id == "pick_up" and options.rotate_upright is None:
-            angle = options.approach_alignment_max_angle
-            tolerance = math.degrees(angle) if angle is not None else None
+        if request.skill_id in {"pick_up", "axis_align"}:
+            tolerance = math.degrees(options.approach_alignment_max_angle)
     direction = torch.nn.functional.normalize(
         direction.detach().cpu().float().reshape(-1, 3), dim=-1
     )
-    approach = _GraspApproach(
-        direction,
-        tolerance,
-        link_local=link_local,
-        use_preview_cone=request.skill_id != "axis_align",
-    )
+    approach = _GraspApproach(direction, tolerance, link_local=link_local)
     return {
         endpoint.target.target_id: approach
         for endpoint in endpoints
@@ -277,9 +272,10 @@ def _grasp_label_inputs(
         adjustment = handover_adjustment(options.grasp_retract_distance)
         if handover_from_held:
             endpoints = (request.binding.endpoint("destination", "grasp"),)
-    elif (
-        request.skill_id == "coordinated_pickment"
-        and options.paired_object_to_eef is not None
+    elif request.skill_id == "open_door" and options.handle_grasp_poses is not None:
+        return
+    elif request.skill_id == "coordinated_pickment" and (
+        goal.resume_held or options.paired_object_to_eef is not None
     ):
         return
 
@@ -328,6 +324,43 @@ def _grasp_label_inputs(
 _LABEL_CHUNK_SIZE = 50
 
 
+def external_label_direction(
+    provider: Callable, direction: torch.Tensor
+) -> torch.Tensor | None:
+    """Supply the live direction for filtering labels from external providers."""
+    return None if _is_grasp_cache(provider) else direction
+
+
+def _filter_external_grasp_labels(
+    local: torch.Tensor,
+    order: torch.Tensor,
+    object_pose: torch.Tensor,
+    approach_direction: torch.Tensor,
+    tcp_tolerance_deg: float | None = None,
+) -> torch.Tensor:
+    """Mask out-of-cone labels in the provider's original groups before bounded IK."""
+    if not len(local) or not order.numel():
+        return order
+    groups = order.unsqueeze(-1) if order.ndim == 2 else order
+    direction = torch.nn.functional.normalize(
+        approach_direction.to(object_pose).expand(len(object_pose), 3), dim=-1
+    )
+    local_direction = (direction[:, None] @ object_pose[:, :3, :3]).squeeze(1)
+    tcp_z = torch.nn.functional.normalize(local[:, :3, 2], dim=-1)
+    alignment = torch.einsum(
+        "bgsi,bi->bgs", tcp_z[groups.clamp_min(0)], local_direction
+    )
+    valid = (groups >= 0) & (alignment >= _tcp_approach_min_cosine(tcp_tolerance_deg))
+    # Compact surviving groups before bounded IK, preserving provider and side order.
+    order_by_validity = (
+        valid.any(dim=-1).int().argsort(dim=1, descending=True, stable=True)
+    )
+    filtered = groups.masked_fill(~valid, -1).gather(
+        1, order_by_validity.unsqueeze(-1).expand_as(groups)
+    )
+    return filtered.squeeze(-1) if order.ndim == 2 else filtered
+
+
 def _reachable_label_groups(
     local: torch.Tensor,
     order: torch.Tensor,
@@ -336,8 +369,10 @@ def _reachable_label_groups(
     feasible: Callable[
         [torch.Tensor], torch.Tensor | tuple[torch.Tensor, torch.Tensor]
     ],
+    reference_xy: torch.Tensor | None = None,
+    reachable_counts: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
-    """Keep the reachable sides of the first reachable groups in each row.
+    """Keep the first reachable groups, preferring those with a reachable near roll.
 
     When ``feasible`` also returns the joint travel of the TCPs it screened, that
     travel is kept for the same group sides (``inf`` where unreachable); otherwise
@@ -350,12 +385,29 @@ def _reachable_label_groups(
     screened = None
     if not len(local) or not group_count:
         return ranks, ids, poses, screened
-    counts = order.new_zeros(batch)
     # Rows may have different lengths, or a missing group before a valid one.
     group_indices = torch.arange(group_count, device=order.device)
-    last = torch.where((order >= 0).any(-1), group_indices, -1).amax(1)
-    # Keep the IK batch bounded in TCPs, including when both sides were tested.
+    present = order >= 0
+    last = torch.where(present.any(-1), group_indices, -1).amax(1)
+    if (last < 0).all():
+        return ranks, ids, poses, screened
+    rows = torch.arange(batch, device=order.device)[:, None]
     chunk = _LABEL_CHUNK_SIZE // side_count
+    near = present
+    if reference_xy is not None:
+        near = torch.empty_like(present)
+        local_xy = local[:, :3, :2].to(reference_xy)
+        for offset in range(0, group_count, chunk):
+            block = order[:, offset : offset + chunk]
+            # A half-turn negates the two lateral TCP axes. Score only the IDs
+            # of this row's command group, retaining ties at the hemisphere boundary.
+            score = torch.einsum(
+                "bij,bgsij->bgs", reference_xy, local_xy[block.clamp_min(0)]
+            )
+            near[:, offset : offset + block.size(1)] = (block >= 0) & (score >= -1e-6)
+    last_near = torch.where(near.any(-1), group_indices, -1).amax(1)
+    missing = 2 * group_count
+    priority = torch.full_like(ranks, missing)
     for offset in range(0, group_count, chunk):
         block = order[:, offset : offset + chunk]
         world = object_pose[:, None, None] @ local[block.clamp_min(0)]
@@ -364,22 +416,37 @@ def _reachable_label_groups(
         if isinstance(result, tuple):
             result, travel = result
         ok = (block >= 0) & result.reshape_as(block)
-        reachable = ok.any(-1)
-        slots = counts[:, None] + reachable.long().cumsum(1) - 1
-        rows, cols = torch.where(reachable & (slots < capacity))
-        dest = slots[rows, cols]
-        ranks[rows, dest] = offset + cols
-        ids[rows, dest] = block[rows, cols].masked_fill(~ok[rows, cols], -1)
-        poses[rows, dest] = world[rows, cols]
+        if reachable_counts is not None:
+            # Count groups, not wrist variants, before the shortlist discards them.
+            reachable_counts.add_(ok.any(-1).sum(-1))
+        # Keep the provider's grasp order within each tier. A far-only group
+        # stays available if all nearer orientations fail validation or IK.
+        end = offset + chunk
+        near_ok = (near[:, offset:end] & ok).any(-1)
+        scores = group_indices[offset:end] + (~near_ok).long() * group_count
+        scores = scores.masked_fill(~ok.any(-1), missing)
+        priority, keep = torch.cat((priority, scores), dim=1).topk(
+            capacity, dim=1, largest=False, sorted=True
+        )
+        ids = torch.cat((ids, block.masked_fill(~ok, -1)), dim=1)[rows, keep]
         if travel is not None:
             if screened is None:
                 screened = torch.full(ids.shape, torch.inf).to(poses)
             travel = travel.reshape(block.shape).to(poses)
             travel = travel.masked_fill(~ok | ~torch.isfinite(travel), torch.inf)
-            screened[rows, dest] = travel[rows, cols]
-        counts += reachable.sum(1)
-        if ((counts >= capacity) | (last < offset + chunk)).all():
+            screened = torch.cat((screened, travel), dim=1)[rows, keep]
+        if reachable_counts is not None:
+            continue
+        worst = priority[:, -1]
+        if (
+            (worst < group_count)
+            | ((worst < missing) & (last_near < end))
+            | (last < end)
+        ).all():
             break
+    ranks = (priority % group_count).masked_fill(priority == missing, -1)
+    world = object_pose[:, None, None] @ local[ids.clamp_min(0)]
+    poses = torch.where((ids >= 0)[..., None, None], world, poses)
     return ranks, ids, poses, screened
 
 
@@ -391,6 +458,17 @@ def _label_motion_cost(
     cost = torch.cat([evaluate(block) for block in blocks], dim=1).to(poses)
     cost = cost.reshape(poses.shape[:3])
     return cost.masked_fill(~torch.isfinite(cost), torch.inf)
+
+
+def tcp_approach_alignment(
+    poses: torch.Tensor, direction: torch.Tensor
+) -> torch.Tensor:
+    """Cosine between each final TCP +Z and its requested world direction."""
+    tcp_z = torch.nn.functional.normalize(poses[..., :3, 2], dim=-1)
+    direction = torch.nn.functional.normalize(direction.to(tcp_z), dim=-1)
+    if direction.ndim == 2:
+        direction = direction.reshape(direction.shape[0], *([1] * (tcp_z.ndim - 2)), 3)
+    return (tcp_z * direction).sum(dim=-1)
 
 
 def motion_ranked_costs(
@@ -437,7 +515,7 @@ def motion_ranked_costs(
 def _preferred_label_sides(
     ids: torch.Tensor,
     poses: torch.Tensor,
-    reference_pose: Callable[[], torch.Tensor] | None,
+    reference_pose: torch.Tensor | None,
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None,
     travel: torch.Tensor | None,
     side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None,
@@ -472,7 +550,7 @@ def _preferred_label_sides(
         # remains well conditioned when both rotations are near a half-turn.
         from embodichain.utils.math import quat_from_matrix
 
-        reference = quat_from_matrix(reference_pose().to(poses)[:, :3, :3])
+        reference = quat_from_matrix(reference_pose.to(poses)[:, :3, :3])
         rotations = quat_from_matrix(poses[..., :3, :3])
         cosine = (rotations * reference[:, None, None]).sum(-1).abs().clamp(max=1)
         angles = 2 * torch.acos(cosine)
@@ -661,8 +739,11 @@ def select_ranked_grasp(
     feasible: Callable[[torch.Tensor], torch.Tensor],
     *,
     sampling: AffordanceSamplingContext | None = None,
+    approach_direction: torch.Tensor | None = None,
+    tcp_tolerance_deg: float | None = None,
     check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    count_reachable: bool = False,
     motion_candidates: int = 32,
     motion_tolerance: float = 0.0,
     reference_pose: Callable[[], torch.Tensor] | None = None,
@@ -674,11 +755,16 @@ def select_ranked_grasp(
     ``order[B,N]`` contains independent labels. In ``order[B,N,2]``, each
     ranked group gives the original and half-turn label IDs, with -1 for a
     missing side. Each group counts as one affordance branch. ``reference_pose``
-    supplies the current world TCP for the rotation comparison when both sides
-    are reachable. Within an angular tie, optional ``tie_break_cost`` compares
-    joint travel. An explicit ``side_motion_cost`` chooses between reachable
+    supplies the current world TCP. By default, groups with a reachable side
+    within 90 degrees of local-Z twist come first in provider order. A group
+    with only a farther reachable side remains a fallback. Within an angular
+    tie, optional ``tie_break_cost`` compares joint travel. An explicit
+    ``side_motion_cost`` chooses between reachable
     sides directly by travel while preserving the group's cache rank. A
     remaining tie preserves the original side.
+
+    For external label providers, ``approach_direction`` first filters the whole
+    pool by final TCP +Z in the live object pose, preserving provider order.
 
     ``motion_cost`` overrides the angular preference and ranks the first
     ``motion_candidates`` reachable groups against one another by joint travel;
@@ -701,7 +787,11 @@ def select_ranked_grasp(
         order = order.unsqueeze(-1)
     elif not paired or order.size(-1) != 2:
         raise ValueError("Grasp label order must have shape (B,N) or (B,N,2).")
-    elif not (order >= 0).all(-1).any():
+    if approach_direction is not None:
+        order = _filter_external_grasp_labels(
+            local, order, object_pose, approach_direction, tcp_tolerance_deg
+        )
+    if paired and not (order >= 0).all(-1).any():
         # Old caches and one-sided trials contain one real TCP per group.
         # Screen it once even when original-only and mirrored-only rows mix.
         singleton_sides = order[..., 0] < 0
@@ -712,11 +802,34 @@ def select_ranked_grasp(
     if motion_cost is not None:
         limit = max(limit, motion_candidates)
     capacity = max(1, min(limit, order.shape[1]))
+    reference = None
+    reference_xy = None
+    if (
+        paired
+        and order.numel()
+        and reference_pose is not None
+        and side_motion_cost is None
+        and (motion_cost is None or capacity > motion_candidates)
+    ):
+        reference = reference_pose().to(object_pose)
+        if motion_cost is None:
+            reference_xy = (
+                object_pose[:, :3, :3].transpose(-1, -2) @ reference[:, :3, :2]
+            )
+    reachable_counts = order.new_zeros(len(object_pose)) if count_reachable else None
     ranks, ids, poses, screened = _reachable_label_groups(
-        local, order, object_pose, capacity, feasible
+        local,
+        order,
+        object_pose,
+        capacity,
+        feasible,
+        reference_xy,
+        reachable_counts,
     )
     eligible = (ids >= 0).any(-1)
-    costs = ranks.to(poses.dtype)
+    costs = torch.arange(capacity, device=poses.device, dtype=poses.dtype).expand_as(
+        ranks
+    )
     travel = None
     compared = min(motion_candidates, capacity)
     if motion_cost is not None and eligible.any():
@@ -727,7 +840,7 @@ def select_ranked_grasp(
         )
 
     sides = _preferred_label_sides(
-        ids, poses, reference_pose, tie_break_cost, travel, side_motion_cost, screened
+        ids, poses, reference, tie_break_cost, travel, side_motion_cost, screened
     )
     rows = torch.arange(len(object_pose), device=order.device)
     groups = torch.arange(capacity, device=order.device)
@@ -814,6 +927,8 @@ def select_ranked_grasp(
         eligible[rejected_rows, rejected_groups] = (
             ids[rejected_rows, rejected_groups] >= 0
         ).any(-1)
+    if reachable_counts is not None:
+        sample.metadata["reachable_group_counts"] = reachable_counts.tolist()
     sample.metadata.update(
         validated_cache=cache_key,
         candidate_ids=ids[rows, selected, chosen_side]
@@ -901,6 +1016,11 @@ def offset_pose(poses: torch.Tensor, delta: torch.Tensor) -> torch.Tensor:
     return result
 
 
+def pre_grasp_pose(poses: torch.Tensor, distance: float) -> torch.Tensor:
+    """Back off from each final TCP pose along its own +Z approach axis."""
+    return offset_pose(poses, -distance * poses[..., :3, 2])
+
+
 def sample_link_grasp(
     affordance: AntipodalAffordance,
     generator: GraspPoseGenerator,
@@ -939,10 +1059,12 @@ def sample_link_grasp(
             feasible,
             sampling=context.affordance_sampling,
             check_selection=check_selection,
+            approach_direction=external_label_direction(labels, direction),
             reference_pose=reference_pose,
         )
+    candidates = affordance.get_grasp_candidates(generator, link_pose, direction)
     return affordance.sample_candidates(
-        affordance.get_grasp_candidates(generator, link_pose, direction),
+        candidates,
         sampling=context.affordance_sampling,
         env_ids=context.env_ids,
         key=key,

@@ -453,7 +453,13 @@ def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         torch.testing.assert_close(torch.tensor(mesh.vertices).float(), vertices)
         assert mesh.faces.tolist() == [[0, 1, 2]]
         jobs.append(job)
-        torch.save({"grasp_pose": torch.empty(0, 4, 4)}, work / "labels.pt")
+        torch.save(
+            {
+                "grasp_pose": torch.empty(0, 4, 4),
+                "variant_pairs": torch.empty(0, 2, dtype=torch.long),
+            },
+            work / "labels.pt",
+        )
 
     monkeypatch.setattr(
         _validated_grasps, "subprocess", SimpleNamespace(run=run_label_worker)
@@ -548,15 +554,19 @@ def test_handover_physical_labels_use_mounted_drives_and_pad_contacts(
 def test_exported_grasp_labels_use_planning_key_in_external_directory(
     tmp_path: Path, handover_label_jobs
 ) -> None:
+    from dataclasses import replace
     from embodichain.lab.sim.affordance.grasp.cache import _external_grasp_label_files
 
     cache = handover_label_jobs.cache_for("left_eef")
     vertices = torch.eye(3) * 0.02
     faces = torch.tensor([[0, 1, 2]])
     output_dir = tmp_path / "external"
-    external = cache.precompute(vertices, faces, output_dir=output_dir)
+    external = replace(cache, tcp_symmetry="none").precompute(
+        vertices, faces, output_dir=output_dir
+    )
     jobs = handover_label_jobs.jobs
     assert len(jobs) == 1 and jobs[0]["save_evidence"] is False
+    assert jobs[0]["tcp_symmetry"] == "z_roll_180"
     assert cache.precompute(vertices, faces, output_dir=output_dir) == external
     assert len(jobs) == 1
     other_hand = handover_label_jobs.cache_for("right_eef")
@@ -658,7 +668,17 @@ def handover_video_jobs(
             Path(job["urdf"]).read_bytes(),
             Path(job["mesh"]).read_bytes(),
         )
-        torch.save({"grasp_pose": label_rows[mass]}, work / "labels.pt")
+        poses = label_rows[mass]
+        originals = torch.arange(len(poses))
+        torch.save(
+            {
+                "grasp_pose": poses,
+                "variant_pairs": torch.stack(
+                    (originals, torch.full_like(originals, -1)), dim=1
+                ),
+            },
+            work / "labels.pt",
+        )
 
     monkeypatch.setattr(labels.subprocess, "run", label)
     return sources, expected, validation_assets
@@ -754,10 +774,9 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
         results = list(visualization._label_and_record_grasps("task.yaml", external))
     else:
         files = [path for source in sources for path in source.prepare(external)]
-        # A deployment upgraded to paired TCPs can still replay its earlier
-        # certified singletons and publishes the key of the file actually used.
+        # Changing the runtime side selection uses the same external label file.
         sources[0] = replace(
-            sources[0], cache=replace(sources[0].cache, tcp_symmetry="z_roll_180")
+            sources[0], cache=replace(sources[0].cache, tcp_symmetry="none")
         )
         # Explicit file order is independent of the order of the deployment's calls.
         results = list(
@@ -2556,8 +2575,8 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
         ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
         ({"validation_approach_directions": [[0.0, 0.0, -1.0]]}, True),
         ({"validation_physics_config": {"num_substeps": 8}}, True),
-        ({"tcp_symmetry": "z_roll_180"}, True),
-        ({"tcp_symmetry": "none"}, False),
+        ({"tcp_symmetry": "z_roll_180"}, False),
+        ({"tcp_symmetry": "none"}, True),
     ],
 )
 def test_task_grasp_overrides_identify_effective_policy(
@@ -2586,6 +2605,27 @@ def test_task_grasp_overrides_identify_effective_policy(
         tuned.integration.integration_fingerprint
         != original.integration.integration_fingerprint
     ) == changes_identity
+
+
+@pytest.mark.parametrize("policy", [None, "none", "z_roll_180"])
+def test_deployment_tcp_symmetry_reaches_both_handover_arms(policy: str | None) -> None:
+    path = _config_path("hand_over")
+    config = _gym_config("hand_over")
+    if policy is not None:
+        config["task_program"]["tcp_symmetry"] = policy
+    physical = _physical_components(path, config)
+    deployment = load_configured_task_program_deployment(
+        task_program=config["task_program"],
+        skill_profile=physical.embodiment_skill_profile,
+        base_dir=path.parent,
+    )
+    factories = (
+        deployment.integration.adapter_factory.delegate._grasp_pose_generator_factories
+    )
+    for arm in ("left_eef", "right_eef"):
+        assert factories[arm]().validated_labels.tcp_symmetry == (
+            policy or "z_roll_180"
+        )
 
 
 @pytest.mark.parametrize(
@@ -2767,11 +2807,7 @@ def test_embodiment_grasp_defaults_reach_composed_deployments(
     generator = factory()
 
     assert generator.gripper_data["model_id"] == model_id
-    assert generator.validated_labels.tcp_symmetry == (
-        "z_roll_180"
-        if relative_path == "repeated_pick_place/task.franka.yaml"
-        else "none"
-    )
+    assert generator.validated_labels.tcp_symmetry == "z_roll_180"
     assert generator.algorithm_cfg == AntipodalGraspPoseGeneratorCfg()
     assert generator.collision_cfg == ParallelJawGraspCollisionCfg(
         filter_ground_collision=not relative_path.startswith("open_drawer/")
@@ -5427,6 +5463,7 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
         config["task_program"], base_dir=path.parent
     )
     # Pin the published pre-repair options to protect disabled-extension identity.
+    config["task_program"]["tcp_symmetry"] = "none"
     options = declaration["profile"]["skill_options"]["hand_over"]
     options["hand_interp_steps"] = 10
     options["hold_steps"] = 4

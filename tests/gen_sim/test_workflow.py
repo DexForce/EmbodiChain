@@ -3193,6 +3193,134 @@ def test_lowered_held_move_keeps_an_earlier_level_turn(
     )
 
 
+def test_lowered_held_move_keeps_a_level_turn_made_after_an_upright_one(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stand the bar up, lay it flat, then carry it above the plate: it stays flat.
+
+    The pick stands the bar up by axis alignment; the later flat turn, not the
+    alignment, gives the posture the carry keeps.
+    """
+    from scipy.spatial.transform import Rotation
+
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "plate": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="upright")]},
+            ),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "move_held",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect("relation", "bar", references=["plate"], value="above")
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "plate": "plate_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("plate_native", [0.12, 0.02, 0.12], [0.50, 0.12, 0.33], "static"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    assert not any(
+        validator["kind"] == "object_upright"
+        for item in program["program"]["items"][-2:]
+        for validator in item.get("validators", [])
+    )
+    flat, above = (route["pose"] for route in lowerer["routes"])
+    turned = Rotation.from_quat(flat["quaternion_xyzw"]).as_matrix()
+    assert abs(turned[2, 2]) < 0.05
+    assert np.asarray(above["world_orientation"]).reshape(3, 3) == pytest.approx(
+        turned, abs=1e-6
+    )
+
+
+def test_lowered_relative_placement_keeps_an_earlier_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then put it left of the block: it stays flat.
+
+    The placement keeps the held orientation instead of taking the block's,
+    and its offset is measured on the flat bar, laid along the view's
+    left-right axis: half its 15 cm length, the 2 cm gap and half the 4 cm
+    block to the side, its bottom 5 mm above the block's.
+    """
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "block": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "place",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bar", references=["block"], value="left_of"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "block": "block_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("block_native", [0.04, 0.04, 0.04], [0.50, 0.12, 0.34], "dynamic"),
+        ),
+    )
+
+    options = integration["profile"]["action_options"]["simulation.place_relative"]
+    assert options["preserve_current_object_orientation"] is True
+    (place,) = [
+        item
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.place_relative"
+    ]
+    (near,) = [
+        validator
+        for validator in place["validators"]
+        if validator["kind"] == "object_near_relative_target"
+    ]
+    # The flat turn levels the bar's measured length axis, to within a
+    # fraction of a degree; standing, the offset would be [0, -0.06, 0.06].
+    assert near["displacement"] == pytest.approx([0.0, -0.115, 0.005], abs=2e-3)
+
+
 def test_lowered_repeated_relative_placements_bind_one_route_each(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:

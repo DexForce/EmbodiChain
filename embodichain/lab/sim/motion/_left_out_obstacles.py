@@ -53,7 +53,10 @@ def _note_into(
     rows: torch.Tensor | None,
 ) -> None:
     if isinstance(collected, set):
-        collected.update(entity_ids)
+        # The plan has a single ignore list for the entire batch. A partial
+        # fallback must not suppress revisions on rows that used this obstacle.
+        if rows is None or bool(rows.all()):
+            collected.update(entity_ids)
         return
     for name in entity_ids:
         if name not in collected:

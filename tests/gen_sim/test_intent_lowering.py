@@ -114,6 +114,37 @@ def _orientation(subject: str, value: str, reference: str | None = None) -> dict
     return fact
 
 
+def test_automatic_pick_preserves_later_arm_and_metric_lift() -> None:
+    document, graph = _plan(
+        {"cup": ("object", None), "table": ("surface", None)},
+        ["cup", "table"],
+        [
+            ("pick", ["cup"], ["auto"], []),
+            (
+                "move_held",
+                ["cup"],
+                ["auto"],
+                [
+                    {
+                        "kind": "vertical_rise",
+                        "subjects": ["cup"],
+                        "comparison": "ge",
+                        "meters": 0.25,
+                    }
+                ],
+                {"direction": "up"},
+            ),
+            ("place", ["cup"], ["left"], [_relation("cup", "on", "table")]),
+        ],
+    )
+    lowered = lower_authoring_plan(document, graph)
+    pick, lift, place = lowered.graph["nodes"]
+    assert all(
+        node["call"]["resources"] == {"primary": "left"} for node in (pick, lift, place)
+    )
+    assert lowered.annotations[lift["id"]]["intent"]["lift_height_m"] == 0.25
+
+
 def test_placement_region_keeps_side_centre_distance_and_view_location() -> None:
     """'On the left side of the table, farther from the middle' is a region."""
     document, graph = _plan(
@@ -518,6 +549,55 @@ def test_operated_parts_lower_to_joint_calls_on_the_part() -> None:
     # The binder presses only along the stated direction.
     assert lowered.hints[press["id"]]["direction"] == {"value": "pointing_down"}
     assert not lowered.unsupported
+
+
+def test_opening_then_closing_a_drawer_is_reported_unsupported() -> None:
+    """Open a drawer, put a toy in it, close it: the close has no call.
+
+    The binder gives every slide of a plan one pull or push direction, so the
+    plan stops at lowering rather than lowering both slides and failing to
+    bind them.
+    """
+
+    def slide(value: str) -> tuple:
+        return (
+            "articulate",
+            ["drawer"],
+            [],
+            [
+                {
+                    "kind": "articulated",
+                    "subjects": ["drawer"],
+                    "mechanism": "slide",
+                    "value": value,
+                }
+            ],
+        )
+
+    document, graph = _plan(
+        {
+            "cabinet": ("object", None),
+            "drawer": ("object", "cabinet"),
+            "toy": ("object", None),
+        },
+        ["cabinet", "toy"],
+        [
+            ("grasp", ["drawer"], ["right"], [{"kind": "held", "arms": ["right"]}]),
+            slide("open"),
+            ("pick", ["toy"], ["left"], []),
+            ("place", ["toy"], ["left"], [_relation("toy", "inside", "drawer")]),
+            ("grasp", ["drawer"], ["right"], [{"kind": "held", "arms": ["right"]}]),
+            slide("closed"),
+        ],
+        articulated=("cabinet",),
+    )
+
+    lowered = lower_authoring_plan(document, graph)
+
+    assert lowered.report[1]["status"] != "unsupported"
+    (close,) = lowered.unsupported
+    assert close["step"] == lowered.report[-1]["step"]
+    assert "sliding 'drawer' closed after a slide made a part open" in close["missing"]
 
 
 def test_releasing_a_part_after_its_joint_call_is_absorbed() -> None:

@@ -223,6 +223,11 @@ def _canonical_value(value: object) -> object:
         metadata = {
             data_field.name: _canonical_value(getattr(value, data_field.name))
             for data_field in fields(value)
+            # Inactive skill extensions must preserve existing registration seals.
+            if not (
+                data_field.metadata.get("omit_default_from_provenance")
+                and getattr(value, data_field.name) == data_field.default
+            )
             if not (
                 getattr(value, data_field.name) is None
                 and (
@@ -302,13 +307,6 @@ def _canonical_value(value: object) -> object:
             metadata.pop("prefer_least_joint_motion_within_pair")
         if isinstance(value, PickUpOptions) and value.least_motion_candidates == 32:
             metadata.pop("least_motion_candidates")
-        if isinstance(value, PickUpOptions) and value.least_motion_tolerance == 0.0:
-            metadata.pop("least_motion_tolerance")
-        if (
-            isinstance(value, PickUpOptions)
-            and not value.least_motion_through_transport
-        ):
-            metadata.pop("least_motion_through_transport")
         if isinstance(value, PickUpOptions) and not value.joint_motion_weights:
             metadata.pop("joint_motion_weights")
         if isinstance(value, HandOverOptions) and value.grasp_retract_distance == 0.0:
@@ -321,8 +319,6 @@ def _canonical_value(value: object) -> object:
             ):
                 if not metadata[name]:
                     metadata.pop(name)
-        if isinstance(value, HandOverOptions) and value.source_hand_hold == "observed":
-            metadata.pop("source_hand_hold")
         if isinstance(value, PlaceOptions) and value.cartesian_approach is False:
             metadata.pop("cartesian_approach")
         if isinstance(value, PlaceOptions) and value.release_settle_duration == 0.0:
@@ -331,29 +327,6 @@ def _canonical_value(value: object) -> object:
             metadata.pop("approach_lift_height")
         if isinstance(value, SlideOptions) and value.push_approach_offset is None:
             metadata.pop("push_approach_offset")
-        from embodichain.lab.sim.atomic_skills.primitives.coordinated_pickment import (
-            CoordinatedPickmentOptions,
-        )
-        from embodichain.lab.sim.atomic_skills.policies import MotionPolicy
-
-        inactive_additions = (
-            (PickUpOptions, "approach_waypoint_spacing", None),
-            (PickUpOptions, "release_clearance", None),
-            (PickUpOptions, "handover_exchange", None),
-            (PickUpOptions, "approach_tilts", ()),
-            (PickUpOptions, "screen_downstream_approach", False),
-            (CoordinatedPickmentOptions, "release_clearance", None),
-            (CoordinatedPickmentOptions, "partition_order", "preferred"),
-            (HandOverOptions, "screen_downstream_targets", False),
-            (HandOverOptions, "exchange_toward_arm_roots", False),
-            (PlaceOptions, "approach_waypoint_spacing", None),
-            (HandOverOptions, "downstream_object_target_poses", ()),
-            (MotionPolicy, "exclude_touched_obstacles", False),
-            (MotionPolicy, "dynamic_obstacle_fallback", False),
-        )
-        for option_type, name, inactive in inactive_additions:
-            if isinstance(value, option_type) and getattr(value, name) == inactive:
-                metadata.pop(name)
         return {"type": _qualified_name(value), "fields": metadata}
     raise TypeError(
         "Registration fingerprint metadata contains unsupported value type "

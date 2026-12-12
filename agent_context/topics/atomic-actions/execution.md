@@ -263,7 +263,7 @@ The runner cancels/holds safely before its once-only abort notification.
 
 | Primitive | Contract that callers must retain |
 |---|---|
-| PickUp / AxisAlign | Normalize approach directions per row and preserve each frozen realization; explicit grasp-axis approach uses realized TCP +Z. Alignment twist/offset do not prove feasibility. |
+| PickUp / AxisAlign | Normalize the candidate search direction per row. IK screening and pre-grasp waypoints use the selected TCP's +Z for the approach displacement. Preserve each frozen realization and check feasibility for the requested alignment twist and offset. |
 | MoveHeldObject | Keep the verified grasp while consuming ordered object poses; optional final yaw is the only freed pose component. An explicit object ID must match and reports attachment; omission retains effectless transport. |
 | Slide | An explicit joint target is absolute, with calibrated axis sign and same-timestamp state. Satisfied rows hold, invalid observations fail, and mixed active directions reject. Fixed-distance mode remains separate and open-loop. |
 | Pour | A supplied receiver/source-mouth target determines compensated geometry; omission retains local-axis mode. An optional `reference_object_pose` anchors local-axis tilt and return to an authored upright object pose instead of propagating a preceding endpoint error; it is exclusive with a receiver target and retains the actual start joints. `PourOptions.rotation_duration` sets an optional minimum for each tilt/return leg. Local-axis mode stretches each row's native timing before control-grid resampling and batch padding, retaining planning policy and motion limits. Hosts measure mouth alignment/height during tilt and physical outcome. |

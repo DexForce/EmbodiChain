@@ -1,0 +1,12 @@
+{
+  "repo_id": "DexForceAI/embodichain_data",
+  "revision": "d6c8c068ea495682ec033faf39adcb5adbc3f4d1",
+  "physics": {
+    "filename": "examples/rp1-room-pick-place/v1/rp1_room_pick_place_physics.zip",
+    "sha256": "5b0122c7f95ea3a0c54b5bba7bb89329d925cea9341b51841115cfed00346884"
+  },
+  "visuals": {
+    "filename": "examples/rp1-room-pick-place/v1/rp1_room_pick_place_visuals.zip",
+    "sha256": "1e81bf812182bc196100410d76cad50280d1f1a52f51ad9568d143bf90dd8ed1"
+  }
+}

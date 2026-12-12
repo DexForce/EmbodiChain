@@ -19,7 +19,11 @@
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 import math
+
+import torch
 
 from embodichain.data import get_data_path
 from embodichain.lab.sim import SimulationManager
@@ -78,14 +82,31 @@ def parse_arguments() -> argparse.Namespace:
         features=("affordance_sampling", "grasp_sampling", "visualize_axes"),
     )
     parser.add_argument(
+        "--sample_handle_grasps",
+        action="store_true",
+        help="Use the antipodal label cache instead of the mounted handle grasps.",
+    )
+    parser.add_argument(
         "--open_angle",
         type=float,
         default=math.radians(60.0),
         help="Desired absolute hinge opening in radians (default: 60 degrees).",
     )
+    parser.add_argument(
+        "--initial_angle",
+        type=float,
+        default=None,
+        help="Optional initial hinge angle in radians, staged before planning.",
+    )
     parser.add_argument("--approach_distance", type=float, default=0.10)
     parser.add_argument("--retract_distance", type=float, default=0.10)
     parser.add_argument("--door_waypoint_count", type=int, default=50)
+    parser.add_argument(
+        "--sample_count",
+        type=int,
+        default=TRAJECTORY_SAMPLE_COUNT,
+        help="Minimum motion samples; increase to slow difficult hinge paths.",
+    )
     return parse_affordance_sampling_arguments(parser)
 
 
@@ -160,13 +181,48 @@ def run(args: argparse.Namespace) -> None:
     open_fraction = (args.open_angle - closed_position) / (
         open_position - closed_position
     )
-    handle_pose = microwave.get_link_pose(HANDLE_LINK_NAME, to_matrix=True)
     hinge_joint_index = microwave.joint_names.index(affordance.joint_name)
+    if getattr(args, "initial_angle", None) is not None:
+        if (
+            not math.isfinite(args.initial_angle)
+            or not lower_limit <= args.initial_angle <= upper_limit
+        ):
+            raise ValueError("initial_angle must lie within the finite hinge limits.")
+        # Fixture initialization only. Playback never writes the door state.
+        initial_qpos = microwave.get_qpos(target=False).clone()
+        initial_qpos[:, hinge_joint_index] = args.initial_angle
+        microwave.set_qpos(initial_qpos, target=False)
+        sim.update(step=10)
+    handle_pose = microwave.get_link_pose(HANDLE_LINK_NAME, to_matrix=True)
     hinge_position = microwave.get_qpos(target=False)[
         :, hinge_joint_index : hinge_joint_index + 1
-    ]
+    ].clone()
     if not args.no_vis_eef_axis:
         draw_axis_marker(sim, "door_handle_link_pose", handle_pose)
+
+    generators = {}
+    handle_grasps = None
+    if getattr(args, "sample_handle_grasps", False):
+        generators["eef"] = create_parallel_jaw_grasp_pose_generator(
+            hand_commands=(hand_open, hand_close),
+            robot=robot,
+            n_sample=args.n_sample,
+            force_refresh=args.force_reannotate,
+            tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+            approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+        )
+    else:
+        # The 170 mm cylindrical grip runs along handle_link Z. Approach
+        # along +Y with jaws closing along X, clear of both end brackets.
+        handle_grasps = torch.tensor(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, -1.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        ).repeat(3, 1, 1)
+        handle_grasps[:, 2, 3] = torch.tensor([0.0, 0.02, -0.02])
 
     engine = AtomicSkillEngine(
         motion_generator=create_toppra_motion_generator(
@@ -179,20 +235,12 @@ def run(args: argparse.Namespace) -> None:
                 grasp=hand_close,
             )
         },
-        grasp_pose_generators={
-            "eef": create_parallel_jaw_grasp_pose_generator(
-                hand_commands=(hand_open, hand_close),
-                robot=robot,
-                n_sample=args.n_sample,
-                force_refresh=args.force_reannotate,
-                approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
-            )
-        },
+        grasp_pose_generators=generators,
     )
     wait_for_user = prepare_tutorial_scene(
         sim,
         args,
-        "Inspect the closed microwave, then press Enter to plan OpenDoor...",
+        "Inspect the microwave, then press Enter to plan OpenDoor...",
     )
     compiled = _compile_demo(
         engine,
@@ -209,9 +257,10 @@ def run(args: argparse.Namespace) -> None:
                 motion_policy=MotionPolicy(
                     # Contact/path segments require exact Cartesian samples.
                     strategy="ik_interp",
-                    sample_count=TRAJECTORY_SAMPLE_COUNT,
+                    sample_count=getattr(args, "sample_count", TRAJECTORY_SAMPLE_COUNT),
                 ),
                 skill_options=OpenDoorOptions(
+                    handle_grasp_poses=handle_grasps,
                     hand_interp_steps=HAND_INTERP_STEPS,
                     door_waypoint_count=args.door_waypoint_count,
                     approach_distance=args.approach_distance,
@@ -236,12 +285,9 @@ def run(args: argparse.Namespace) -> None:
     )
     log_affordance_branch_diagnostics(compiled.skill_plans[0])
     if not compiled.plan_success.all():
-        if getattr(args, "run", None) is not None:
-            raise RuntimeError(
-                f"Atomic planning failed: {compiled.plan_success.tolist()}"
-            )
-        logger.log_warning("Failed to plan the OpenDoor tutorial trajectory.")
-        return
+        raise RuntimeError(
+            f"OpenDoor planning failed: {compiled.plan_success.tolist()}"
+        )
 
     focus_position = handle_pose[0, :3, 3].tolist()
     camera_position = [
@@ -251,6 +297,18 @@ def run(args: argparse.Namespace) -> None:
     ]
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay OpenDoor...")
+    measured_hinge: list[list[float]] = []
+
+    def observe_hinge(index: int, count: int) -> None:
+        if not args.auto_play_video_path:
+            return
+        measured_hinge.append(
+            microwave.get_qpos(target=False)[:, hinge_joint_index]
+            .detach()
+            .cpu()
+            .tolist()
+        )
+
     replay_trajectory(
         sim,
         robot,
@@ -260,7 +318,30 @@ def run(args: argparse.Namespace) -> None:
         hold_steps=POST_TRAJECTORY_STEPS,
         look_at=[camera_position, focus_position, [0.0, 0.0, 1.0]],
         compiled=compiled,
+        on_trajectory_step=observe_hinge,
     )
+    report = {
+        "initial_hinge_rad": hinge_position[:, 0].detach().cpu().tolist(),
+        "target_hinge_rad": args.open_angle,
+        "final_hinge_rad": microwave.get_qpos(target=False)[:, hinge_joint_index]
+        .detach()
+        .cpu()
+        .tolist(),
+        "measured_hinge_rad": measured_hinge,
+        "plan_success": compiled.plan_success.detach().cpu().tolist(),
+        "physics": args.physics,
+        "renderer": args.renderer,
+        "control_dt": sim.sim_config.physics_dt,
+        "trajectory_duration_s": compiled.trajectory.duration.detach().cpu().tolist(),
+    }
+    logger.log_info(
+        f"OpenDoor hinge moved from {report['initial_hinge_rad']} to "
+        f"{report['final_hinge_rad']} rad (target {args.open_angle} rad)."
+    )
+    if args.auto_play_video_path:
+        Path(args.auto_play_video_path).with_suffix(".hinge.json").write_text(
+            json.dumps(report, indent=2) + "\n"
+        )
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")
 

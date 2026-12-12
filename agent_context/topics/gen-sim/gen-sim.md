@@ -76,11 +76,13 @@ floor under raised parts such as handles, leave room for objects set down there
 later, and turn an object that does not fit unless the plan aligns it. An object
 a container cannot hold on a measured floor is let go over its top and checked to
 end inside it, not where it was let go; held moves continue
-from the last held pose and orientation, and pointed parts use per-object
+from the last held pose and orientation, relative placements keep it, and pointed parts use per-object
 AxisAlign target axes (a later turn toward another direction is made held).
 Returning the arms parks each arm whose embodiment defines a parked posture. Press,
 hinge and slide steps bind to the operated link and joint of a generated
-articulated asset (`_articulated_parts.py`); two-arm holds and pours bind through
+articulated asset (`_articulated_parts.py`); the slides of one plan share one
+pull or push direction, so opening and closing sliding parts in one plan stops
+at lowering. Two-arm holds and pours bind through
 `simulation.coordinated_transport` and `simulation.pour` from measured geometry. Its
 source graph stays unbound; bound graph/deployment have
 separate run-owned paths. Ambiguous

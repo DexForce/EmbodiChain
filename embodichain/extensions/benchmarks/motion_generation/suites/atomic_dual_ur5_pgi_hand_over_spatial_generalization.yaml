@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_dual_ur5_pgi_hand_over_spatial_generalization
-suite_version: atomic_dual_ur5_pgi_hand_over_spatial_generalization_v5
+suite_version: atomic_dual_ur5_pgi_hand_over_spatial_generalization_v6
 profile: coverage
 
 robot:

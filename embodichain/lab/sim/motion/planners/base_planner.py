@@ -22,15 +22,38 @@ import torch
 
 import functools
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import MISSING, dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from embodichain.utils import logger
 from embodichain.utils import configclass
 from embodichain.lab.sim.sim_manager import SimulationManager
 from .utils import MoveType, PlanState, PlanResult
 from ._joint_limits import _resolve_joint_constraints
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.objects import Robot
+
+_PLANNER_ROBOT: ContextVar[Robot | None] = ContextVar("planner_robot", default=None)
+
+
+@contextmanager
+def planner_robot(robot: Robot | None) -> Iterator[None]:
+    """Make planners constructed in this block use ``robot``.
+
+    A planner normally resolves ``cfg.robot_uid`` in a ``SimulationManager``.
+    A robot bound to a World that no manager owns, such as a DexSim Runtime
+    session, is supplied this way instead. ``None`` keeps the normal lookup.
+    """
+    token = _PLANNER_ROBOT.set(robot)
+    try:
+        yield
+    finally:
+        _PLANNER_ROBOT.reset(token)
+
 
 __all__ = [
     "BasePlannerCfg",
@@ -227,14 +250,17 @@ class BasePlanner(ABC):
     def __init__(self, cfg: BasePlannerCfg):
         self.cfg: BasePlannerCfg = cfg
 
-        if cfg.robot_uid is MISSING:
-            logger.log_error("robot_uid is required in planner config", ValueError)
-
-        self.robot = SimulationManager.get_instance(cfg.sim_instance_id).get_robot(
-            cfg.robot_uid
-        )
-        if self.robot is None:
-            logger.log_error(f"Robot {cfg.robot_uid} not found", ValueError)
+        robot = _PLANNER_ROBOT.get()
+        if robot is not None:
+            self.robot = robot
+        else:
+            if cfg.robot_uid is MISSING:
+                logger.log_error("robot_uid is required in planner config", ValueError)
+            self.robot = SimulationManager.get_instance(cfg.sim_instance_id).get_robot(
+                cfg.robot_uid
+            )
+            if self.robot is None:
+                logger.log_error(f"Robot {cfg.robot_uid} not found", ValueError)
 
         self.device = self.robot.device
 

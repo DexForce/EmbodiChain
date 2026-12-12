@@ -12,6 +12,8 @@ embodichain run-example gensim/scripted_pick_place --output outputs/gensim-scrip
 
 The [RoboHome cup-on-tray example](robohome_pick_place/README.md) generates a
 room through the optional RoboHome provider and executes a dual-UR5 task in it.
+The [RP1 room pick-and-place example](rp1_room_pick_place/README.md) runs four
+PartyMimic tasks in a prepared room and renders the recorded rollouts.
 
 The live-service route below uses your photograph and configured model services.
 

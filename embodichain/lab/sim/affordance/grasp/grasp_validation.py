@@ -605,18 +605,17 @@ class GraspValidator:
         normals = torch.nn.functional.normalize(data["normal"], dim=-1)
         outward = torch.where((a == self.target_id)[..., None], normals, -normals)
         usable = valid & torch.isfinite(outward).all(-1)
-        sides = []
-        for pad in range(2):
-            rows = usable & (paired == self.pad_ids[:, pad, None])
-            # A pad touches with few rows; keep at most 16 of them per pad.
-            count = min(16, rows.shape[1])
-            taken, index = rows.float().topk(count, dim=1)
-            picked = outward.gather(1, index[..., None].expand(-1, -1, 3))
-            sides.append((picked, taken > 0))
-        (first, first_ok), (second, second_ok) = sides
-        dots = torch.einsum("eci,edi->ecd", first, second)
-        opposed = (dots <= -0.5) & first_ok[:, :, None] & second_ok[:, None, :]
-        return opposed.flatten(1).any(1)
+        first = usable & (paired == self.pad_ids[:, 0, None])
+        second = usable & (paired == self.pad_ids[:, 1, None])
+        # Test every contact. Tile the pair matrix so a full sensor buffer
+        # does not require B * N * N temporary storage.
+        opposed = first.new_zeros(len(first))
+        for offset in range(0, paired.shape[1], 16):
+            rows = slice(offset, offset + 16)
+            dots = torch.bmm(outward[:, rows], outward.transpose(1, 2))
+            matches = (dots <= -0.5) & first[:, rows, None] & second[:, None, :]
+            opposed |= matches.flatten(1).any(1)
+        return opposed
 
     def _park_hand(self) -> None:
         n = self.sim.num_envs

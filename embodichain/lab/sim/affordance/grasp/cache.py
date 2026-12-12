@@ -54,6 +54,7 @@ from embodichain.toolkits.graspkit.pg_grasp._ranking import (
 from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
     FixedGripperCollisionGeometry,
 )
+from .config import _tcp_approach_min_cosine
 
 if TYPE_CHECKING:
     from embodichain.toolkits.graspkit.pg_grasp import GraspPoseGenerator
@@ -89,6 +90,31 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
     return poses
 
 
+def _authored_label_mask(labels: dict) -> torch.Tensor:
+    """Recover authored eligibility from paired trials, or an older compact table."""
+    count = len(labels["grasp_pose"])
+    if "authored_mask" in labels:
+        mask = labels["authored_mask"]
+        if (
+            not isinstance(mask, torch.Tensor)
+            or mask.dtype != torch.bool
+            or mask.shape != (count,)
+        ):
+            raise ValueError(
+                "Expected boolean authored_mask with one entry per grasp_pose."
+            )
+        return mask
+    trials = labels.get("trials")
+    if trials is not None and "tcp_variant" in trials:
+        ids = trials["label_index"][trials["tcp_variant"] == 0]
+    else:
+        # Older compact files retained only the representative's authored side.
+        ids = labels["variant_pairs"][:, 0]
+    mask = torch.zeros(count, dtype=torch.bool, device=ids.device)
+    mask[ids[ids >= 0]] = True
+    return mask
+
+
 def _read_external_labels(
     path: Path, sha256: str | None = None
 ) -> dict[str, torch.Tensor]:
@@ -109,6 +135,7 @@ def _read_external_labels(
         labels["variant_pairs"] = _validated_variant_pairs(
             data["variant_pairs"], poses, path
         )
+        labels["authored_mask"] = _authored_label_mask(data)
     if "open_length" in data:
         widths = data["open_length"]
         if (
@@ -303,11 +330,18 @@ def _external_grasp_label_files(
         _EXTERNAL_LABELS.reset(token)
 
 
+def _is_grasp_cache(provider: Callable | None) -> bool:
+    while isinstance(provider, partial):
+        provider = provider.func
+    return isinstance(provider, ValidatedGraspCache)
+
+
 def validated_label_provider(
     generator: GraspPoseGenerator | None,
     hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
     *,
     group_variants: bool = False,
+    tcp_tolerance_deg: float | None = None,
 ) -> Callable | None:
     """Require a physical label source whenever an atomic skill uses Antipodal."""
     from embodichain.toolkits.graspkit.pg_grasp import AntipodalGraspPoseGenerator
@@ -318,11 +352,14 @@ def validated_label_provider(
             "Antipodal atomic skills require a GraspValidator label cache."
         )
     options = {}
-    if isinstance(provider, ValidatedGraspCache) and group_variants:
-        options["group_variants"] = True
+    is_cache = _is_grasp_cache(provider)
+    if is_cache:
+        if group_variants:
+            options["group_variants"] = True
+        if tcp_tolerance_deg is not None:
+            options["tcp_tolerance_deg"] = tcp_tolerance_deg
     if hand_commands is not None and (
-        isinstance(generator, AntipodalGraspPoseGenerator)
-        or isinstance(provider, ValidatedGraspCache)
+        isinstance(generator, AntipodalGraspPoseGenerator) or is_cache
     ):
         options["hand_commands"] = hand_commands
     if provider is not None and options:
@@ -391,13 +428,11 @@ def _resolve_label_key(
             legacy = base.copy()
             if "tcp_symmetry" in legacy:
                 del legacy["tcp_symmetry"], legacy["group_nms"]
-            elif (pose_adjustment or {}).get("mirrored") is False:
+                candidates.append(legacy)
+            if (pose_adjustment or {}).get("mirrored") is False:
                 # Direct callers historically hashed an explicit False, while
                 # PickUp's original-side labels omitted this no-op adjustment.
-                legacy["pose_adjustment"] = pose_adjustment
-            else:
-                continue
-            candidates.append(legacy)
+                candidates.append(dict(legacy, pose_adjustment=pose_adjustment))
         for legacy in candidates:
             legacy_key = _cache_key(urdf, vertices, triangles, legacy)
             try:
@@ -435,14 +470,17 @@ def _rank_labels(
     middle_gap: float | None = None,
     middle_only: bool = False,
     on_support: bool = True,
-    qualify: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    allowed_labels: torch.Tensor | None = None,
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
-    """Rank each live row by geometric cost, TCP +Z agreement, then cache index."""
+    """Filter by final TCP +Z and rank eligible labels by contact-frame cost."""
     contact = tcp @ torch.linalg.inv(
         tcp.new_tensor(geometry.provenance["grasp_from_tcp"])
     )
+    tcp_z = torch.nn.functional.normalize(tcp[:, :3, 2], dim=-1)
+    min_cosine = _tcp_approach_min_cosine(tcp_tolerance_deg)
     points = geometry.points.to(tcp)
     weights = _normalized_ranking_weights(
         algorithm.angle_weight, algorithm.center_weight
@@ -459,7 +497,15 @@ def _rank_labels(
         directions.to(tcp).expand(batch, 3), dim=-1
     )
     for row, (pose, approach) in enumerate(zip(object_poses, directions, strict=True)):
-        world = pose @ contact
+        alignment = tcp_z @ (pose[:3, :3].T @ approach)
+        aligned = alignment >= min_cosine
+        if allowed_labels is not None:
+            aligned &= allowed_labels
+        label_ids = torch.where(aligned)[0]
+        if not len(label_ids):
+            orders.append(label_ids)
+            continue
+        world = pose @ contact[label_ids]
         mesh = vertices @ pose[:3, :3].T + pose[:3, 3]
         lo, hi = mesh.amin(0), mesh.amax(0)
         center = (lo + hi) / 2 if algorithm.center_mode == "bounds" else mesh.mean(0)
@@ -500,20 +546,12 @@ def _rank_labels(
         if alignment_angle is not None:
             valid &= (world[:, :3, 2] @ approach) >= math.cos(alignment_angle)
         if qualify is not None:
-            valid &= qualify(world)
+            valid &= qualify(world, label_ids)
         ids = torch.where(valid)[0]
         if len(ids):
             costs = _grasp_costs(world[ids], centers[ids], approach, center, weights)
-            z = torch.nn.functional.normalize(tcp[ids, :3, 2], dim=-1)
-            align = z @ (pose[:3, :3].T @ approach)
-            tie = align.argsort(descending=True, stable=True)
-            ranked = tie[costs[tie].argsort(stable=True)]
-            if tcp_tolerance_deg is not None:
-                ranked = ranked[
-                    align[ranked] >= math.cos(math.radians(tcp_tolerance_deg))
-                ]
-            ids = ids[ranked]
-        orders.append(ids)
+            ids = ids[costs.argsort(stable=True)]
+        orders.append(label_ids[ids])
     return torch.nn.utils.rnn.pad_sequence(orders, batch_first=True, padding_value=-1)
 
 
@@ -598,7 +636,8 @@ class ValidatedGraspCache:
 
     force_refresh: bool = False
     physics: str = "default"
-    tcp_symmetry: str = "none"
+    # Planning policy for the physically tested sides in the label file.
+    tcp_symmetry: str = "z_roll_180"
     validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
     validation_physics_config: dict[str, object] | None = None
     _refreshed: set[str] = field(default_factory=set, init=False, repr=False)
@@ -617,10 +656,10 @@ class ValidatedGraspCache:
         *,
         force_refresh: bool = False,
         physics: str = "default",
-        tcp_symmetry: str = "none",
+        tcp_symmetry: str = "z_roll_180",
         qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     ) -> ValidatedGraspCache:
-        """Use the mounted TCP and canonical contact frame for the validator's hand."""
+        """Use mounted geometry for validation and the run policy for planning."""
         source = geometry.provenance
         tcp = np.asarray(source["root_from_tcp"])
         description = dict(
@@ -742,10 +781,11 @@ class ValidatedGraspCache:
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Rank labels per row using the executed commands and current object pose.
 
-        An enabled ``group_variants`` query on a symmetric cache returns
+        With ``z_roll_180``, a ``group_variants`` query returns
         ``(B, N, 2)`` ordered label indices for the original and half-turn TCP.
-        Each -1 denotes an unavailable side. Flat queries and forced variants
-        retain the ordinary ``(B, N)`` index table.
+        Each -1 denotes an unavailable side. With ``none``, the query returns
+        only eligible original labels in a ``(B, N)`` table. Forced variants
+        select the authored side of their adjusted TCP in either mode.
         """
         if group_variants:
             options["group_variants"] = True
@@ -797,6 +837,7 @@ class ValidatedGraspCache:
         approach_direction: torch.Tensor,
         attrs: dict | None = None,
         on_support: bool = True,
+        tcp_tolerance_deg: float | None = None,
     ) -> list[tuple[torch.Tensor, torch.Tensor]]:
         """Return validated world-frame candidates and their row-local rank costs."""
         local, order, _ = self(
@@ -806,6 +847,7 @@ class ValidatedGraspCache:
             obj_poses,
             approach_direction,
             on_support=on_support,
+            tcp_tolerance_deg=tcp_tolerance_deg,
         )
         return _world_pose_rows(local, order, obj_poses)
 
@@ -870,6 +912,9 @@ class ValidatedGraspCache:
             fields = {"grasp_pose"}
             if "tcp_symmetry" in signature:
                 fields.add("variant_pairs")
+            if "variant_pairs" in fields and "authored_mask" in data:
+                _authored_label_mask(data)
+                fields.add("authored_mask")
             if data.keys() != fields:
                 raise ValueError(
                     f"{path} must contain only {sorted(fields)}. Choose an output directory for compact labels."
@@ -1042,9 +1087,10 @@ class ValidatedGraspCache:
             mesh_shape=[list(vertices.shape), list(triangles.shape)],
         )
         adjustment = dict(pose_adjustment or {})
-        if self.tcp_symmetry == "z_roll_180" and "mirrored" not in adjustment:
-            signature["tcp_symmetry"] = self.tcp_symmetry
-            signature["group_nms"] = "modulo_half_turn"
+        # These fields identify the physical trials and preserve existing paired keys.
+        # The planner's choice of allowed sides does not change those trials.
+        signature["tcp_symmetry"] = "z_roll_180"
+        signature["group_nms"] = "modulo_half_turn"
         if adjustment.get("mirrored") is False:
             del adjustment["mirrored"]
         if adjustment:
@@ -1116,9 +1162,11 @@ class ValidatedGraspCache:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
         The host must prepare labels for the effective hand, mesh and sampling
-        configuration before planning. Each call ranks the stored TCPs
-        for the current object placements and approach directions. A padding
-        index of -1 marks the end of a scene's eligible candidates.
+        configuration before planning. For each live placement only TCPs within
+        ``tcp_tolerance_deg`` (default 20 degrees) of the requested approach enter
+        contact-frame filtering. Eligible labels are ordered by contact-frame cost,
+        with file order breaking ties. A padding index of -1
+        marks the end of a scene's eligible candidates.
 
         Args:
             prefer_validated_rest: Rank labels that were validated with the
@@ -1137,10 +1185,14 @@ class ValidatedGraspCache:
         if self.qualify is not None:
             widths = labels["open_length"].to(poses)
 
-            def check(world: torch.Tensor) -> torch.Tensor:
-                return self.qualify(world, widths)
+            def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
+                return self.qualify(world, widths[label_ids])
 
-        if release_clearance is not None and "open_length" in labels:
+        if release_clearance is not None:
+            if "open_length" not in labels:
+                raise ValueError(
+                    "release_clearance requires grasp labels with open_length."
+                )
             # A contact width closer to the full opening leaves the pads on
             # the object when the hand opens to release it.
             limit = float(self.hand["max_opening_width"]) - 2.0 * float(
@@ -1149,10 +1201,17 @@ class ValidatedGraspCache:
             releasable = labels["open_length"].to(poses) <= limit
             qualified = check
 
-            def check(world: torch.Tensor) -> torch.Tensor:
-                mask = releasable.to(world.device)
-                return mask if qualified is None else mask & qualified(world)
+            def check(world: torch.Tensor, label_ids: torch.Tensor) -> torch.Tensor:
+                mask = releasable[label_ids]
+                return mask if qualified is None else mask & qualified(world, label_ids)
 
+        pairs = labels.get("variant_pairs")
+        allow_half_turn = self.tcp_symmetry == "z_roll_180" and "mirrored" not in (
+            pose_adjustment or {}
+        )
+        allowed_labels = None
+        if pairs is not None and not allow_half_turn:
+            allowed_labels = _authored_label_mask(labels).to(poses.device)
         order = _rank_labels(
             poses,
             vertices.to(poses),
@@ -1168,17 +1227,13 @@ class ValidatedGraspCache:
             middle_only=middle_only,
             on_support=on_support,
             qualify=check,
+            allowed_labels=allowed_labels,
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )
         if prefer_validated_rest:
             order = _validated_rest_first(order, labels, object_poses)
-        if (
-            group_variants
-            and self.tcp_symmetry == "z_roll_180"
-            and "mirrored" not in (pose_adjustment or {})
-        ):
-            pairs = labels.get("variant_pairs")
+        if group_variants and allow_half_turn:
             if pairs is None:
                 order = torch.stack((order, torch.full_like(order, -1)), dim=-1)
             else:
@@ -1227,7 +1282,6 @@ def _generate(work: Path) -> None:
         False,
         save_evidence=job.get("save_evidence", True),
         generator_settings=job["generator"],
-        tcp_symmetry=job.get("tcp_symmetry", "none"),
         candidate_transform=(
             (lambda poses: _adjust_candidates(poses, job["pose_adjustment"]))
             if "pose_adjustment" in job

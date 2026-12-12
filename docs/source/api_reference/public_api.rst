@@ -575,6 +575,24 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicState
    sparse5_window
 
+embodichain.extensions.models.policy.anymal_c
+---------------------------------------------
+
+ANYmal-C velocity Policy Adapter for the public TorchScript locomotion policy.
+The example Motion Profile in ``examples/learning/policy_evaluation/anymal_c``
+builds its Policy Spec and names this adapter.
+
+.. currentmodule:: embodichain.extensions.models.policy.anymal_c
+
+.. autosummary::
+
+   AnymalCVelocityAdapter
+   DEFAULT_POSITION
+   JOINT_NAMES
+
+.. autodata:: DEFAULT_POSITION
+.. autodata:: JOINT_NAMES
+
 .. _simready_asset_api:
 
 embodichain.gen_sim.asset_engine.cli.start
@@ -3933,6 +3951,7 @@ embodichain.lab.sim.atomic_skills.trajectory_ops
    build_pose_plan_states
    interpolate_hand_qpos
    interpolate_joint_trajectory
+   pose_line_keyframes
    resolve_joint_target
    resolve_pose_target
    split_three_segments
@@ -6945,6 +6964,7 @@ embodichain.extensions.robots
 .. autosummary::
    :nosignatures:
 
+   AgilexNeroCfg
    FrankaPandaHandCfg
    DHPGI14080Cfg
    CobotMagicV100GripperCfg
@@ -6952,6 +6972,10 @@ embodichain.extensions.robots
    TianjiMarvinGripperCfg
    RobotiqArg2F85Cfg
    RobotiqArg2F140Cfg
+
+.. autoclass:: AgilexNeroCfg
+   :members: from_dict, build_pk_serial_chain
+   :show-inheritance:
 
 .. autoclass:: FrankaPandaHandCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
@@ -6994,6 +7018,39 @@ embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
 .. autoclass:: CobotMagicV100GripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
+
+embodichain.extensions.robots.agilex.nero.assets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.assets
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNero
+
+.. autoclass:: AgilexNero
+   :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero.cfg
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.cfg
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.pika.cfg
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

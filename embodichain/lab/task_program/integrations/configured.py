@@ -2701,7 +2701,7 @@ def _decode_grasp_generator(
         ]
     _validate_gripper_transform(defaults["default_root_from_tcp"])
     center_mode = config.get("center_mode")
-    tcp_symmetry = config.get("tcp_symmetry", "none")
+    tcp_symmetry = config.get("tcp_symmetry", "z_roll_180")
     if tcp_symmetry not in ("none", "z_roll_180"):
         raise ValueError(f"{path}.tcp_symmetry must be 'none' or 'z_roll_180'.")
     if "center_mode" in config and center_mode not in ("bounds", "centroid"):

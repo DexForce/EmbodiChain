@@ -1,0 +1,24 @@
+# Franka FR3 with the Franka hand picks an object and places it on a support,
+# with Atomic Skills. Bind "object" to the item and "destination" to the support.
+schema_version: 1
+id: fr3_hand_pick_place
+description: Franka FR3 with the Franka hand picks an object and places it on a support
+entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
+roles: {robot: articulation, object: movable_object, destination: support_surface}
+timing: {physics_dt: 0.008333333333333333, sim_steps_per_control: 4}
+config:
+  arm_joints: [fr3_joint1, fr3_joint2, fr3_joint3, fr3_joint4, fr3_joint5, fr3_joint6, fr3_joint7]
+  end_link: fr3_hand_tcp
+  gripper:
+    joints: [fr3_finger_joint1, fr3_finger_joint2]
+    open: [0.04, 0.04]
+    grasp: [0.015, 0.015]
+  motion_policy: {strategy: motion_gen}
+commands:
+  pick:
+    skill: pick_up
+    goal: {object: "$object", grasp_offset: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0.01], [0, 0, 0, 1]]}
+    options: {lift_height: 0.15}
+  place:
+    skill: place
+    goal: {object: "$object", support: "$destination", clearance: 0.005}
