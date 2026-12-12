@@ -247,9 +247,7 @@ class _StiffContactEnv:
         truncated = torch.zeros(self.num_envs, dtype=torch.bool)
         info: dict[str, Any] = {"terminal_observation": self._state}
         if self.emit_flag:
-            info["bptt_cut"] = torch.full(
-                (self.num_envs,), is_impact, dtype=torch.bool
-            )
+            info["bptt_cut"] = torch.full((self.num_envs,), is_impact, dtype=torch.bool)
         if self.emit_impulse:
             info["contact_impulse"] = torch.full(
                 (self.num_envs,),

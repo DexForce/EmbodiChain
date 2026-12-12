@@ -371,7 +371,9 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         logged_loss: torch.Tensor | None = None,
     ) -> None:
         """Validate and backpropagate one contribution to the active update."""
-        self._loss_total += float((loss if logged_loss is None else logged_loss).detach())
+        self._loss_total += float(
+            (loss if logged_loss is None else logged_loss).detach()
+        )
         self._objective_total += float(objective.detach())
         self._entropy_total += float(entropy.detach())
         self._num_accumulated_steps += rollout.num_steps
