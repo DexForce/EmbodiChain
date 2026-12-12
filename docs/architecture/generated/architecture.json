@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "c6bb95553fc0f5265031dc63464c4fc452d86f0f",
+  "revision": "70339df97071d60867236034472ea631910cdc03",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -145,8 +145,8 @@
         {
           "path": "embodichain/lab/sim/objects/articulation.py",
           "symbol": "Articulation",
-          "start_line": 743,
-          "end_line": 743,
+          "start_line": 751,
+          "end_line": 751,
           "excerpt": "class Articulation(BatchEntity):"
         }
       ],
@@ -324,8 +324,8 @@
         {
           "path": "embodichain/lab/gym/envs/base_env.py",
           "symbol": "BaseEnv",
-          "start_line": 139,
-          "end_line": 139,
+          "start_line": 182,
+          "end_line": 182,
           "excerpt": "class BaseEnv(gym.Env):"
         }
       ],
@@ -681,8 +681,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 1992,
-          "end_line": 1992,
+          "start_line": 2004,
+          "end_line": 2004,
           "excerpt": "def build_env_cfg_from_args("
         }
       ],
@@ -1152,8 +1152,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 535,
-          "end_line": 535,
+          "start_line": 607,
+          "end_line": 607,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ],
@@ -1818,8 +1818,8 @@
         {
           "path": "embodichain/lab/sim/motion/motion_generator.py",
           "symbol": "MotionGenerator",
-          "start_line": 332,
-          "end_line": 332,
+          "start_line": 336,
+          "end_line": 336,
           "excerpt": "class MotionGenerator:"
         }
       ],
@@ -1918,8 +1918,8 @@
         {
           "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
           "symbol": "NeuralPlanner",
-          "start_line": 130,
-          "end_line": 130,
+          "start_line": 152,
+          "end_line": 152,
           "excerpt": "class NeuralPlanner(BasePlanner):"
         }
       ],
@@ -2157,9 +2157,9 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/models",
-          "label": "Policy models documentation",
-          "source_extension": ".md"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.policies",
+          "label": "RL policies reference",
+          "source_extension": ".rst"
         }
       ]
     },
@@ -2515,9 +2515,9 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/algorithm",
-          "label": "RL algorithms documentation",
-          "source_extension": ".md"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.algo",
+          "label": "RL algorithms reference",
+          "source_extension": ".rst"
         }
       ]
     },
@@ -2544,9 +2544,9 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/train_script",
-          "label": "Training assembly documentation",
-          "source_extension": ".md"
+          "docname": "tutorial/rl",
+          "label": "RL training tutorial",
+          "source_extension": ".rst"
         }
       ]
     },
@@ -2696,9 +2696,9 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/buffer",
-          "label": "Rollout buffer documentation",
-          "source_extension": ".md"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.buffer",
+          "label": "Rollout buffer reference",
+          "source_extension": ".rst"
         }
       ]
     },
@@ -2718,8 +2718,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generation/scene_generation.py",
           "symbol": "generate_scene_and_refine",
-          "start_line": 136,
-          "end_line": 136,
+          "start_line": 137,
+          "end_line": 137,
           "excerpt": "def generate_scene_and_refine("
         }
       ],
@@ -3060,8 +3060,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/utils/simready_processor.py",
           "symbol": "SimReadyProcessor",
-          "start_line": 106,
-          "end_line": 106,
+          "start_line": 137,
+          "end_line": 137,
           "excerpt": "class SimReadyProcessor:"
         }
       ],
@@ -3645,8 +3645,8 @@
         {
           "path": "embodichain/learning/inference/executor.py",
           "symbol": "TensorGraphExecutor",
-          "start_line": 34,
-          "end_line": 34,
+          "start_line": 36,
+          "end_line": 36,
           "excerpt": "class TensorGraphExecutor:"
         }
       ],
@@ -4188,8 +4188,8 @@
         {
           "path": "embodichain/lab/sim/objects/articulation.py",
           "symbol": "Articulation",
-          "start_line": 743,
-          "end_line": 743,
+          "start_line": 751,
+          "end_line": 751,
           "excerpt": "class Articulation(BatchEntity):"
         }
       ]
@@ -4224,8 +4224,8 @@
         {
           "path": "embodichain/lab/gym/envs/base_env.py",
           "symbol": "BaseEnv._setup_scene",
-          "start_line": 566,
-          "end_line": 570,
+          "start_line": 610,
+          "end_line": 614,
           "excerpt": "            self.sim = SimulationManager(\n                self.sim_cfg,\n                defer_startup_summary=True,\n                requires_native_renderer=requires_native_renderer,\n            )"
         }
       ]
@@ -4640,8 +4640,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 833,
-          "end_line": 836,
+          "start_line": 834,
+          "end_line": 837,
           "excerpt": "    component_resolution = _resolve_gym_components(\n        config, base_dir=base_dir, component_sources=component_sources\n    )\n    config = component_resolution.config"
         }
       ]
@@ -4658,16 +4658,16 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 799,
-          "end_line": 799,
+          "start_line": 800,
+          "end_line": 800,
           "excerpt": "    env_cfg = EmbodiedEnvCfg()"
         },
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 2050,
-          "end_line": 2055,
-          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            gym_config,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
+          "start_line": 2082,
+          "end_line": 2087,
+          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            config_for_registration,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
         },
         {
           "path": "embodichain/lab/scripts/run_task.py",
@@ -4902,8 +4902,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.__init__",
-          "start_line": 933,
-          "end_line": 933,
+          "start_line": 1010,
+          "end_line": 1010,
           "excerpt": "                self.dataset_manager = DatasetManager(self.cfg.dataset, self)"
         }
       ]
@@ -4920,8 +4920,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._init_sim_state",
-          "start_line": 1320,
-          "end_line": 1320,
+          "start_line": 1402,
+          "end_line": 1402,
           "excerpt": "            self.event_manager = EventManager(self.cfg.events, self)"
         }
       ]
@@ -4956,8 +4956,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.create_task_program_bridge",
-          "start_line": 4482,
-          "end_line": 4482,
+          "start_line": 4722,
+          "end_line": 4722,
           "excerpt": "        bridge = self._checked_task_program_adapter().create_bridge("
         }
       ]
@@ -4974,8 +4974,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.compile_task_program",
-          "start_line": 4417,
-          "end_line": 4417,
+          "start_line": 4657,
+          "end_line": 4657,
           "excerpt": "        return self._checked_task_program_adapter().compile(program)"
         }
       ]
@@ -4992,8 +4992,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._declare_robot",
-          "start_line": 4139,
-          "end_line": 4139,
+          "start_line": 4379,
+          "end_line": 4379,
           "excerpt": "        return self.sim.add_robot(robot_cfg)"
         }
       ]
@@ -5010,8 +5010,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 535,
-          "end_line": 535,
+          "start_line": 607,
+          "end_line": 607,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ]
@@ -5366,8 +5366,8 @@
         {
           "path": "embodichain/lab/sim/motion/motion_generator.py",
           "symbol": "<module>",
-          "start_line": 40,
-          "end_line": 40,
+          "start_line": 41,
+          "end_line": 41,
           "excerpt": "from embodichain.compute.trajectory import ("
         }
       ]
@@ -5384,8 +5384,8 @@
         {
           "path": "embodichain/lab/sim/motion/motion_generator.py",
           "symbol": "MotionGenerator._create_planner",
-          "start_line": 781,
-          "end_line": 781,
+          "start_line": 794,
+          "end_line": 794,
           "excerpt": "        planner_class, _ = resolve_planner_type(planner_type)"
         }
       ]
@@ -5438,8 +5438,8 @@
         {
           "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
           "symbol": "NeuralPlanner.__init__",
-          "start_line": 151,
-          "end_line": 151,
+          "start_line": 188,
+          "end_line": 188,
           "excerpt": "        self.provider = create_neural_provider("
         }
       ]
@@ -5812,8 +5812,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generation/scene_generation.py",
           "symbol": "_refine_on_children_bfs",
-          "start_line": 1423,
-          "end_line": 1425,
+          "start_line": 1426,
+          "end_line": 1428,
           "excerpt": "        solved_child_xy_by_id = parent_surface_optimizer.optimize(\n            parent_surface_problem\n        )"
         },
         {
@@ -5837,8 +5837,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generation/scene_generation.py",
           "symbol": "generate_scene_and_refine",
-          "start_line": 204,
-          "end_line": 204,
+          "start_line": 206,
+          "end_line": 206,
           "excerpt": "    simready_processor = SimReadyProcessor("
         }
       ]
@@ -5891,8 +5891,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/edit.py",
           "symbol": "edit_scene",
-          "start_line": 118,
-          "end_line": 118,
+          "start_line": 119,
+          "end_line": 119,
           "excerpt": "    post_edit_scene = edit_layout("
         }
       ]
@@ -5945,8 +5945,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generate.py",
           "symbol": "_generate_scene_assets",
-          "start_line": 211,
-          "end_line": 211,
+          "start_line": 212,
+          "end_line": 212,
           "excerpt": "        scene = generate_scene_and_refine("
         }
       ]
@@ -5963,8 +5963,8 @@
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generate.py",
           "symbol": "_generate_scene_assets",
-          "start_line": 188,
-          "end_line": 188,
+          "start_line": 189,
+          "end_line": 189,
           "excerpt": "        scene, scene_graph = understand_scene("
         }
       ]
@@ -6114,15 +6114,15 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 4843,
-          "end_line": 4844,
+          "start_line": 4856,
+          "end_line": 4857,
           "excerpt": "        robot = self._declare_spawn_articulation(cfg, Robot)\n        self._robots[uid] = robot"
         },
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_spawn_articulation",
-          "start_line": 4902,
-          "end_line": 4905,
+          "start_line": 4915,
+          "end_line": 4918,
           "excerpt": "        facade = facade_type(\n            cfg=cfg,\n            device=self.device,\n        )"
         }
       ]
@@ -6157,8 +6157,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 4844,
-          "end_line": 4849,
+          "start_line": 4857,
+          "end_line": 4862,
           "excerpt": "        self._robots[uid] = robot\n        if was_materialized:\n            self.prepare()\n        for sensor_cfg in mounted_sensors:\n            self.add_sensor(sensor_cfg)\n        return robot"
         }
       ]
@@ -6175,8 +6175,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.enable_gizmo",
-          "start_line": 5062,
-          "end_line": 5062,
+          "start_line": 5075,
+          "end_line": 5075,
           "excerpt": "            gizmo = Gizmo(target, gizmo_cfg, control_part)"
         }
       ]
@@ -6193,8 +6193,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.create_rigid_constraint",
-          "start_line": 4512,
-          "end_line": 4512,
+          "start_line": 4525,
+          "end_line": 4525,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]
@@ -6211,8 +6211,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_rigid_object_group",
-          "start_line": 4653,
-          "end_line": 4653,
+          "start_line": 4666,
+          "end_line": 4666,
           "excerpt": "        group = RigidObjectGroup("
         }
       ]
@@ -6229,8 +6229,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_rigid_objects",
-          "start_line": 3821,
-          "end_line": 3821,
+          "start_line": 3834,
+          "end_line": 3834,
           "excerpt": "            rigid_obj = RigidObject(cfg=cfg, device=self.device)"
         }
       ]
@@ -6247,8 +6247,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_articulation",
-          "start_line": 4754,
-          "end_line": 4754,
+          "start_line": 4767,
+          "end_line": 4767,
           "excerpt": "        self._articulations[uid] = articulation"
         }
       ]
@@ -6265,8 +6265,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_deformable_object",
-          "start_line": 4312,
-          "end_line": 4312,
+          "start_line": 4325,
+          "end_line": 4325,
           "excerpt": "        self._deformable_objects[uid] = deformable"
         }
       ]
@@ -6283,8 +6283,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_light",
-          "start_line": 3322,
-          "end_line": 3322,
+          "start_line": 3335,
+          "end_line": 3335,
           "excerpt": "        self._lights[uid] = batch_lights"
         }
       ]
@@ -6398,6 +6398,24 @@
       ]
     },
     {
+      "id": "static-imports-0485709552eb",
+      "source": "embodied-env",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/embodied_env.py",
+          "symbol": "<module>",
+          "start_line": 132,
+          "end_line": 132,
+          "excerpt": "from embodichain.utils import configclass, logger"
+        }
+      ]
+    },
+    {
       "id": "static-imports-095579fb8b55",
       "source": "differentiable-trainer",
       "target": "learning-env",
@@ -6506,24 +6524,6 @@
       ]
     },
     {
-      "id": "static-imports-0dd9fd5fdbf1",
-      "source": "base-env",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/base_env.py",
-          "symbol": "<module>",
-          "start_line": 47,
-          "end_line": 47,
-          "excerpt": "from embodichain.utils import configclass"
-        }
-      ]
-    },
-    {
       "id": "static-imports-0f836c314aba",
       "source": "config-loader",
       "target": "embodied-env",
@@ -6574,6 +6574,24 @@
           "start_line": 51,
           "end_line": 51,
           "excerpt": "from embodichain.toolkits.urdf_assembly.mesh import URDFMeshManager"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-130dc772e725",
+      "source": "embodied-env",
+      "target": "gym-bridge",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration under if TYPE_CHECKING. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/embodied_env.py",
+          "symbol": "<module>",
+          "start_line": 151,
+          "end_line": 151,
+          "excerpt": "    from embodichain.lab.gym.envs.task_program.bridge import TaskProgramDemoBridge"
         }
       ]
     },
@@ -6704,24 +6722,6 @@
       ]
     },
     {
-      "id": "static-imports-24167831d1c7",
-      "source": "motion-generator",
-      "target": "planner-registry",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/motion/motion_generator.py",
-          "symbol": "<module>",
-          "start_line": 52,
-          "end_line": 52,
-          "excerpt": "from embodichain.planner_registry import register_planner_type, resolve_planner_type"
-        }
-      ]
-    },
-    {
       "id": "static-imports-27250ed2f690",
       "source": "differentiable-trainer",
       "target": "observation-normalizer",
@@ -6736,60 +6736,6 @@
           "start_line": 42,
           "end_line": 42,
           "excerpt": "from embodichain.learning.rl.normalization import RunningObservationNormalizer"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-274586fb67f1",
-      "source": "motion-generator",
-      "target": "compute-trajectory",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/motion/motion_generator.py",
-          "symbol": "<module>",
-          "start_line": 40,
-          "end_line": 45,
-          "excerpt": "from embodichain.compute.trajectory import (\n    interpolate_with_distance,\n    interpolate_with_nums,\n    resample_in_time,\n    differentiate_positions,\n)"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-280f3c09a638",
-      "source": "base-env",
-      "target": "sensors",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/base_env.py",
-          "symbol": "<module>",
-          "start_line": 44,
-          "end_line": 44,
-          "excerpt": "from embodichain.lab.sim.sensors import BaseSensor, Camera"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-298639e30cc8",
-      "source": "base-env",
-      "target": "config-loader",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/base_env.py",
-          "symbol": "<module>",
-          "start_line": 45,
-          "end_line": 45,
-          "excerpt": "from embodichain.lab.gym.utils import gym_utils"
         }
       ]
     },
@@ -6826,6 +6772,24 @@
           "start_line": 28,
           "end_line": 28,
           "excerpt": "from embodichain.utils import configclass"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-2c82179a1305",
+      "source": "embodied-env",
+      "target": "config-loader",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/embodied_env.py",
+          "symbol": "<module>",
+          "start_line": 105,
+          "end_line": 112,
+          "excerpt": "from embodichain.lab.gym.utils.gym_utils import (\n    _collect_sensor_cfgs,\n    build_trajectory_buffer,\n    init_rollout_buffer_from_gym_space,\n    _init_raw_rollout,\n    _write_raw_rollout,\n    _close_raw_rollout,\n)"
         }
       ]
     },
@@ -6920,24 +6884,6 @@
       ]
     },
     {
-      "id": "static-imports-36e4936ce78a",
-      "source": "embodied-env",
-      "target": "gym-bridge",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration under if TYPE_CHECKING. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/embodied_env.py",
-          "symbol": "<module>",
-          "start_line": 152,
-          "end_line": 152,
-          "excerpt": "    from embodichain.lab.gym.envs.task_program.bridge import TaskProgramDemoBridge"
-        }
-      ]
-    },
-    {
       "id": "static-imports-384d24ede117",
       "source": "simready",
       "target": "asset-parsers",
@@ -6952,6 +6898,24 @@
           "start_line": 43,
           "end_line": 43,
           "excerpt": "from embodichain.gen_sim.asset_engine.parser.base import ParserManager"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-39fbe49d563c",
+      "source": "motion-generator",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/motion_generator.py",
+          "symbol": "<module>",
+          "start_line": 52,
+          "end_line": 52,
+          "excerpt": "from embodichain.utils import logger, configclass"
         }
       ]
     },
@@ -7298,6 +7262,24 @@
       ]
     },
     {
+      "id": "static-imports-5d767410564b",
+      "source": "base-env",
+      "target": "sensors",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/base_env.py",
+          "symbol": "<module>",
+          "start_line": 45,
+          "end_line": 45,
+          "excerpt": "from embodichain.lab.sim.sensors import BaseSensor, Camera"
+        }
+      ]
+    },
+    {
       "id": "static-imports-5dea4cdf81b7",
       "source": "data-pipeline",
       "target": "configuration",
@@ -7312,24 +7294,6 @@
           "start_line": 44,
           "end_line": 44,
           "excerpt": "from embodichain.utils import configclass"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-5e9e8d2ce07e",
-      "source": "embodied-env",
-      "target": "config-loader",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/embodied_env.py",
-          "symbol": "<module>",
-          "start_line": 106,
-          "end_line": 113,
-          "excerpt": "from embodichain.lab.gym.utils.gym_utils import (\n    _collect_sensor_cfgs,\n    build_trajectory_buffer,\n    init_rollout_buffer_from_gym_space,\n    _init_raw_rollout,\n    _write_raw_rollout,\n    _close_raw_rollout,\n)"
         }
       ]
     },
@@ -7420,6 +7384,24 @@
           "start_line": 110,
           "end_line": 113,
           "excerpt": "from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor import (\n    SimReadyProcessor,\n    SimReadyProcessorConfig,\n)"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-670acba883fb",
+      "source": "motion-generator",
+      "target": "planner-registry",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/motion_generator.py",
+          "symbol": "<module>",
+          "start_line": 53,
+          "end_line": 53,
+          "excerpt": "from embodichain.planner_registry import register_planner_type, resolve_planner_type"
         }
       ]
     },
@@ -7730,9 +7712,9 @@
       ]
     },
     {
-      "id": "static-imports-85c0d1ea3044",
+      "id": "static-imports-850658167158",
       "source": "embodied-env",
-      "target": "configuration",
+      "target": "managers",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
       "provenance": "static-extracted",
@@ -7741,9 +7723,27 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "<module>",
-          "start_line": 133,
-          "end_line": 133,
-          "excerpt": "from embodichain.utils import configclass, logger"
+          "start_line": 93,
+          "end_line": 103,
+          "excerpt": "from embodichain.lab.gym.envs.managers import (\n    EventManager,\n    ObservationManager,\n    RewardManager,\n    ActionManager,\n    ActionTrace,\n    DatasetManager,\n    FunctorCfg,\n    TerminationManager,\n    RLTaskCfg,\n)"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-85cf86343306",
+      "source": "base-env",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/base_env.py",
+          "symbol": "<module>",
+          "start_line": 48,
+          "end_line": 48,
+          "excerpt": "from embodichain.utils import configclass"
         }
       ]
     },
@@ -7816,6 +7816,24 @@
           "start_line": 328,
           "end_line": 328,
           "excerpt": "    from embodichain.toolkits.acd.cli import main"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-98a64b90e2aa",
+      "source": "motion-generator",
+      "target": "compute-trajectory",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/motion_generator.py",
+          "symbol": "<module>",
+          "start_line": 41,
+          "end_line": 46,
+          "excerpt": "from embodichain.compute.trajectory import (\n    interpolate_with_distance,\n    interpolate_with_nums,\n    resample_in_time,\n    differentiate_positions,\n)"
         }
       ]
     },
@@ -8036,24 +8054,6 @@
       ]
     },
     {
-      "id": "static-imports-ac3ef9156ddd",
-      "source": "embodied-env",
-      "target": "task-discovery",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/embodied_env.py",
-          "symbol": "<module>",
-          "start_line": 105,
-          "end_line": 105,
-          "excerpt": "from embodichain.lab.gym.utils.registration import register_env"
-        }
-      ]
-    },
-    {
       "id": "static-imports-adeead44855e",
       "source": "embodied-env",
       "target": "sensors",
@@ -8086,24 +8086,6 @@
           "start_line": 109,
           "end_line": 112,
           "excerpt": "from embodichain.lab.task_program.language.schema import (\n    TaskProgramCfg,\n    TaskProgramIntegrationCfg,\n)"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-b7f75f567981",
-      "source": "embodied-env",
-      "target": "managers",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/envs/embodied_env.py",
-          "symbol": "<module>",
-          "start_line": 94,
-          "end_line": 104,
-          "excerpt": "from embodichain.lab.gym.envs.managers import (\n    EventManager,\n    ObservationManager,\n    RewardManager,\n    ActionManager,\n    ActionTrace,\n    DatasetManager,\n    FunctorCfg,\n    TerminationManager,\n    RLTaskCfg,\n)"
         }
       ]
     },
@@ -8360,6 +8342,24 @@
       ]
     },
     {
+      "id": "static-imports-e6f2c9aa4d23",
+      "source": "base-env",
+      "target": "config-loader",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/base_env.py",
+          "symbol": "<module>",
+          "start_line": 46,
+          "end_line": 46,
+          "excerpt": "from embodichain.lab.gym.utils import gym_utils"
+        }
+      ]
+    },
+    {
       "id": "static-imports-e78e1b0a7280",
       "source": "gizmo",
       "target": "robot",
@@ -8432,6 +8432,24 @@
       ]
     },
     {
+      "id": "static-imports-f4fc1b3b9245",
+      "source": "embodied-env",
+      "target": "task-discovery",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/envs/embodied_env.py",
+          "symbol": "<module>",
+          "start_line": 104,
+          "end_line": 104,
+          "excerpt": "from embodichain.lab.gym.utils.registration import register_env"
+        }
+      ]
+    },
+    {
       "id": "static-imports-f67e0a6b3152",
       "source": "gizmo",
       "target": "batch-entity",
@@ -8446,24 +8464,6 @@
           "start_line": 35,
           "end_line": 35,
           "excerpt": "from embodichain.lab.sim.common import BatchEntity"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-f6f4ac515679",
-      "source": "motion-generator",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/motion/motion_generator.py",
-          "symbol": "<module>",
-          "start_line": 51,
-          "end_line": 51,
-          "excerpt": "from embodichain.utils import logger, configclass"
         }
       ]
     },
@@ -8972,16 +8972,16 @@
         "static-imports-0d9c2b3aafcd",
         "static-imports-663f2537b07b",
         "static-imports-547bae782cdb",
-        "static-imports-280f3c09a638",
-        "static-imports-298639e30cc8",
-        "static-imports-0dd9fd5fdbf1",
+        "static-imports-5d767410564b",
+        "static-imports-e6f2c9aa4d23",
+        "static-imports-85cf86343306",
         "static-imports-bf4e8fb27790",
         "static-imports-adeead44855e",
-        "static-imports-b7f75f567981",
-        "static-imports-ac3ef9156ddd",
-        "static-imports-5e9e8d2ce07e",
-        "static-imports-85c0d1ea3044",
-        "static-imports-36e4936ce78a",
+        "static-imports-850658167158",
+        "static-imports-f4fc1b3b9245",
+        "static-imports-2c82179a1305",
+        "static-imports-0485709552eb",
+        "static-imports-130dc772e725",
         "static-imports-b87e50be9752",
         "static-imports-0f836c314aba",
         "static-imports-fbdcbe47c167",
@@ -8989,9 +8989,9 @@
         "static-imports-a43d0369f3e6",
         "static-imports-c6dd97cd134c",
         "static-imports-fbe0b92c28ed",
-        "static-imports-274586fb67f1",
-        "static-imports-f6f4ac515679",
-        "static-imports-24167831d1c7",
+        "static-imports-98a64b90e2aa",
+        "static-imports-39fbe49d563c",
+        "static-imports-670acba883fb",
         "static-imports-d53e539789be",
         "static-imports-f8f56870194c",
         "static-imports-3fe689738ca7",
@@ -9258,7 +9258,7 @@
         "static-imports-490e86539325",
         "static-imports-6887f760c2d8",
         "static-imports-5a790441a2e1",
-        "static-imports-36e4936ce78a",
+        "static-imports-130dc772e725",
         "static-imports-c6dd97cd134c",
         "static-imports-2e749f4e1d2b",
         "static-imports-c3ff40c654ff",
@@ -9451,9 +9451,9 @@
         "static-imports-c6dd97cd134c",
         "static-imports-5529b5ed4bec",
         "static-imports-fbe0b92c28ed",
-        "static-imports-274586fb67f1",
-        "static-imports-f6f4ac515679",
-        "static-imports-24167831d1c7",
+        "static-imports-98a64b90e2aa",
+        "static-imports-39fbe49d563c",
+        "static-imports-670acba883fb",
         "static-imports-d53e539789be",
         "static-imports-f8f56870194c",
         "static-imports-3fe689738ca7",
@@ -9634,7 +9634,7 @@
         "rwm-recipe-constructs-sl-trainer",
         "static-imports-42ede9f875a7",
         "static-imports-0c5f841524c0",
-        "static-imports-b7f75f567981",
+        "static-imports-850658167158",
         "static-imports-6e4557b26941",
         "static-imports-a595aa28bca6",
         "static-imports-35d217cf64ea",
