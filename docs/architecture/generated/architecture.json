@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "70339df97071d60867236034472ea631910cdc03",
+  "revision": "32e4a29d6b0cdf1a1ca6e0b92c98f740888f3dcf",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -1918,8 +1918,8 @@
         {
           "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
           "symbol": "NeuralPlanner",
-          "start_line": 152,
-          "end_line": 152,
+          "start_line": 168,
+          "end_line": 168,
           "excerpt": "class NeuralPlanner(BasePlanner):"
         }
       ],
@@ -5438,8 +5438,8 @@
         {
           "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
           "symbol": "NeuralPlanner.__init__",
-          "start_line": 188,
-          "end_line": 188,
+          "start_line": 204,
+          "end_line": 204,
           "excerpt": "        self.provider = create_neural_provider("
         }
       ]
