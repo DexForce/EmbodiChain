@@ -22,6 +22,8 @@ robot:
     - 0.0
     - -90.0
     gripper_type: robotiq_2f_140
+    # Keep the bread secure while limiting squeeze on the thin pan handle.
+    hand_max_effort: {right_eef: 1.0}
 
 planners:
 - id: toppra
@@ -176,28 +178,25 @@ tracks:
       - 0.0
       - 0.0
       grasp_qpos:
-      - 0.7
-      - -0.7
-      - 0.7
-      - -0.7
-      - -0.7
-      - 0.7
+      - 0.46
+      - -0.46
+      - 0.46
+      - -0.46
+      - -0.46
+      - 0.46
     - control_part: right_eef
       finger_links: [right_left_inner_finger_pad, right_inner_finger_pad]
-      open_qpos:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
+      # A partly open hand straddles the thin handle without hitting the table.
+      open_qpos: [0.50, -0.50, 0.50, -0.50, -0.50, 0.50]
       grasp_qpos:
-      - 0.7
-      - -0.7
-      - 0.7
-      - -0.7
-      - -0.7
-      - 0.7
+      - 0.66
+      - -0.66
+      - 0.66
+      - -0.66
+      - -0.66
+      - 0.66
+    # Keep the basin supported and the handle overhanging the edge,
+    # with space below the handle for the lower fingertip.
     # The distributed GLBs retain the authored Z-up mesh coordinates.
     fixtures:
     - id: table
@@ -206,7 +205,7 @@ tracks:
       body_type: kinematic
       position:
       - 0.000146
-      - 0.000233
+      - 0.605233
       - 0.268229
       rotation_deg:
       - 0.00010757
@@ -280,12 +279,13 @@ tracks:
       support_pick_sample_count: 130
       support_pick_lift_height_m: 0.1
       support_pick_hand_interp_steps: 32
-      placing_grasp_half_turn: true
-      placing_grasp_z_clearance_m: 0.0
-      support_grasp_z_clearance_m: 0.0
+      placing_grasp_world_y: true
+      support_grasp_from_end: true
+      placing_grasp_z_clearance_m: -0.009
+      support_grasp_z_clearance_m: -0.0045
       # The support hand takes the free end of the handle, away from the
       # placing hand.
-      support_grasp_handle_root_offset_m: -0.035
+      support_grasp_handle_root_offset_m: -0.046
       pre_action_settle_steps: 100
       cases:
       - name: bread_onto_pan

@@ -1393,6 +1393,26 @@ def test_signed_rotation_about_axis_recovers_both_directions() -> None:
     )
 
 
+def test_frozen_validated_grasps_keep_one_physical_tcp_per_row() -> None:
+    generator = ActiveCaseGraspPoseGenerator()
+    target = torch.eye(4).repeat(2, 1, 1)
+    target[:, 2, 3] = 0.5
+    grasp = target.clone()
+    grasp[:, 2, 3] += torch.tensor([0.008, -0.018])
+    generator.activate(target, grasp, validated_cache="physical")
+    labels = generator.validated_labels
+    assert labels is not None
+    local, order, key = labels(None, None, None, target, None, middle_gap=0.2)
+    assert key == "physical" and order.tolist() == [[0], [1]]
+    torch.testing.assert_close(target @ local[order[:, 0]], grasp)
+    with pytest.raises(ValueError, match="Frozen label batch"):
+        labels(None, None, None, target[:1], None)
+    generator.deactivate()
+    assert generator.validated_labels is None
+    generator.activate(target, grasp)
+    assert generator.validated_labels is None
+
+
 def test_active_case_grasp_generator_replays_the_frozen_target_local_grasp() -> None:
     fallback = Mock()
     generator = ActiveCaseGraspPoseGenerator(fallback)

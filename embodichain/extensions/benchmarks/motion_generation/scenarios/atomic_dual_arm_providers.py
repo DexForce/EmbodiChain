@@ -696,13 +696,19 @@ def _compile_reference(
     return plan
 
 
-def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) -> None:
+def _require_hand_over_samples(
+    reference: _ReferencePlan, *, batch_size: int
+) -> dict[str, str]:
     """Reject placeholder grasps before qualifying the recorded arm endpoints.
 
     New HandOver input generation requires explicit legal-sample evidence from
     its reference compile. Generic planner diagnostics remain optional, and
     replay of already frozen cases does not enter this preparation-only check.
     Reference planning success is deliberately not an eligibility condition.
+
+    Returns:
+        Physical label cache keys by arm for validated samples. Raw samples
+        keep the generator's original geometric screening on replay.
     """
     plans = [
         plan for plan in reference.compiled.skill_plans if plan.skill_id == "hand_over"
@@ -716,6 +722,7 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
         raise RuntimeError("Reference HandOver input sampling metadata is missing.")
     expected_env_ids = reference.compiled.trajectory.env_ids.detach().cpu().tolist()
     failures = []
+    cache_keys: dict[str, str] = {}
     for name in ("pickup_grasp", "receive_grasp"):
         sample = samples.get(name)
         if not isinstance(sample, Mapping):
@@ -737,6 +744,10 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
             raise RuntimeError(
                 f"Reference HandOver input sampling {name!r} has invalid row metadata."
             )
+        cache_key = sample.get("validated_cache")
+        if isinstance(cache_key, str) and cache_key:
+            for arm in set(parts):
+                cache_keys[arm] = cache_key
         diagnostic_rows = {}
         for key in ("valid_candidate_counts", "candidate_ids"):
             values = sample.get(key)
@@ -766,6 +777,7 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
             "Reference HandOver input sampling failed; invalid grasp placeholders "
             f"cannot enter independent endpoint qualification: {failures}."
         )
+    return cache_keys
 
 
 def _antipodal_semantics(handle: AtomicObjectHandle) -> ObjectSemantics:
@@ -1166,7 +1178,7 @@ class _HandOverCases(AtomicSkillCaseProvider):
             grasp_generators={part: sampler for part in grasp_parts},
             record_grasp_parts=grasp_parts,
         )
-        _require_hand_over_samples(reference, batch_size=batch_size)
+        cache_keys = _require_hand_over_samples(reference, batch_size=batch_size)
         # HandOver samples one grasp per gripper: the pickup grasp on the
         # settled object, then the receiving grasp on the predicted handover
         # pose.  Each arm's first request ends at its grasp, after the optional
@@ -1203,6 +1215,11 @@ class _HandOverCases(AtomicSkillCaseProvider):
                 "object_initial_pose": object_pose.detach().cpu().tolist(),
                 "target_object_pose": target_pose.detach().cpu().tolist(),
                 "frozen_grasps": frozen,
+                "frozen_grasp_cache_keys": {
+                    v["grasp"]: cache_keys[v["motion"]]
+                    for v in parts.values()
+                    if v["motion"] in cache_keys
+                },
                 "arm_waypoints": other_arms,
                 "reference_plan_success": reference.compiled.plan_success.tolist(),
             },
@@ -1532,18 +1549,21 @@ def _placement_pose_row(
         device,
         z_clearance=float(config.get("placing_grasp_z_clearance_m", 0.018)),
     )
-    half_turn = config.get("placing_grasp_half_turn", False)
-    if not isinstance(half_turn, bool):
-        raise ValueError("placing_grasp_half_turn must be a boolean.")
-    if half_turn:
-        # Swap the two parallel jaws without moving the pinch centre or
-        # changing the approach. This keeps Franka q7 away from its stop.
-        placing_grasp[:3, :2] *= -1
+    close_along_y = config.get("placing_grasp_world_y", False)
+    if not isinstance(close_along_y, bool):
+        raise ValueError("placing_grasp_world_y must be a boolean.")
+    if close_along_y:
+        # Close across the bread's short side. The +Y wrist branch keeps
+        # Franka q7 clear of its stop and avoids rolling the bread on lift.
+        placing_grasp[:3, :3] = placing_grasp.new_tensor(
+            [[0, 1, 0], [1, 0, 0], [0, 0, -1]]
+        )
     support_grasp = placement_geometry.build_pan_handle_grasp_pose(
         support_pose,
         support_vertices,
         device,
         z_clearance=float(config.get("support_grasp_z_clearance_m", 0.0)),
+        from_handle_end=config.get("support_grasp_from_end", False),
         root_offset=float(
             config.get(
                 "support_grasp_handle_root_offset_m",

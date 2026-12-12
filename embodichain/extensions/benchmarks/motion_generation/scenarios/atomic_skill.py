@@ -1096,7 +1096,13 @@ class AtomicSkillScenario(ScenarioProvider):
         if missing:
             raise RuntimeError(f"No prepared frozen-grasp generator for {missing}.")
         for part, (target_pose, grasp_pose) in frozen.items():
-            self._case_grasp_generators[part].activate(target_pose, grasp_pose)
+            self._case_grasp_generators[part].activate(
+                target_pose,
+                grasp_pose,
+                validated_cache=case.case_parameters.get(
+                    "frozen_grasp_cache_keys", {}
+                ).get(part),
+            )
         sampler = self._case_grasp_sampler if provider.samples_grasps else None
         if sampler is not None:
             sampler.activate(grasp_sample_count(case))

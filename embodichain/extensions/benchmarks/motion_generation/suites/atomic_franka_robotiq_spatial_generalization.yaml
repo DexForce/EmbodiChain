@@ -732,13 +732,14 @@ x-skill-slide: &skill_slide
   sample_count: 140
   grasp_source: fixed
   # Link-local TCPs along the bar, with both wrist orientations.
+  # Pitch the pads -2 degrees about the local handle axis to retain contact during pull.
   handle_grasp_poses:
-    - [[1, 0, 0, 0], [0, 0, 1, 0.021], [0, -1, 0, 0.0], [0, 0, 0, 1]]
-    - [[-1, 0, 0, 0], [0, 0, 1, 0.021], [0, 1, 0, 0.0], [0, 0, 0, 1]]
-    - [[1, 0, 0, 0], [0, 0, 1, 0.021], [0, -1, 0, 0.04], [0, 0, 0, 1]]
-    - [[-1, 0, 0, 0], [0, 0, 1, 0.021], [0, 1, 0, 0.04], [0, 0, 0, 1]]
-    - [[1, 0, 0, 0], [0, 0, 1, 0.021], [0, -1, 0, -0.04], [0, 0, 0, 1]]
-    - [[-1, 0, 0, 0], [0, 0, 1, 0.021], [0, 1, 0, -0.04], [0, 0, 0, 1]]
+    - [[0.999390827, 0, 0.034899497, 0], [-0.034899497, 0, 0.999390827, 0.021], [0, -1, 0, 0.0], [0, 0, 0, 1]]
+    - [[-0.999390827, 0, 0.034899497, 0], [0.034899497, 0, 0.999390827, 0.021], [0, 1, 0, 0.0], [0, 0, 0, 1]]
+    - [[0.999390827, 0, 0.034899497, 0], [-0.034899497, 0, 0.999390827, 0.021], [0, -1, 0, 0.04], [0, 0, 0, 1]]
+    - [[-0.999390827, 0, 0.034899497, 0], [0.034899497, 0, 0.999390827, 0.021], [0, 1, 0, 0.04], [0, 0, 0, 1]]
+    - [[0.999390827, 0, 0.034899497, 0], [-0.034899497, 0, 0.999390827, 0.021], [0, -1, 0, -0.04], [0, 0, 0, 1]]
+    - [[-0.999390827, 0, 0.034899497, 0], [0.034899497, 0, 0.999390827, 0.021], [0, 1, 0, -0.04], [0, 0, 0, 1]]
   grasp_sample_count: 10000
   grasp_max_candidates: 128
   grasp_alignment_max_angle_deg: 10.0
@@ -863,7 +864,8 @@ x-skill-axis-align: &skill_axis_align
   alignment_inward_candidates_m: [0.0, 0.025, 0.05, 0.075, 0.10]
   sample_count: 180
   hand_interp_steps: 12
-  pre_grasp_distance_m: 0.15
+  # The 45-degree pre-rotation puts a 15 cm approach outside the IK workspace.
+  pre_grasp_distance_m: 0.06
   lift_height_m: 0.16
   pre_pick_height_m: 0.36
   approach_direction: [0.0, 0.0, -1.0]

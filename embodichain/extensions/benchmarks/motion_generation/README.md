@@ -178,7 +178,8 @@ with hold and disturbance trials.
 Mounted microwave and drawer handles have ordered link-local TCP candidates.
 Preparation checks approach direction and the IK chain per row before
 freezing the first feasible grasp. No free-object drop test applies to a
-handle fixed to an articulation.
+handle fixed to an articulation. The drawer candidates pitch the pads by
+−2 degrees about the handle axis to retain contact over the 180 mm pull.
 
 The suites can insert straight approach and lift waypoints and intermediate
 rotation poses. Cartesian contact paths opt into whole-path FEP continuity.
@@ -188,8 +189,13 @@ realized targets and input qualification coverage alongside the replay
 success rate, especially for randomized doors.
 
 CoordinatedPlacement uses the Z-up meshes in the registered asset archive.
-A half turn about the bread grasp's approach axis swaps the parallel jaws to
-avoid the left wrist limit. Its endpoint and containment checks cannot
+The left hand closes along world +Y across the short side of the bread,
+keeping the wrist clear of its limit. The table edge supports the basin
+while the handle overhangs it. The right hand approaches from the end and
+closes across the handle thickness. The scalar `robot.config.hand_max_effort`
+sets a common drive limit. A mapping overrides only the named grippers. The
+placement fixture caps `right_eef` at 1 N·m and retains the 5 N·m Robotiq
+default for `left_eef`. Endpoint and containment checks cannot
 detect slip during physical transport. Review the measured alignment and
 release stages before using this fixture as a baseline.
 
@@ -236,7 +242,9 @@ TCP calibration alone preserves the physical contact location. The handover
 skill also sets `grasp_depth_offset_m: 0.01` to move the actual contact centre
 1 cm toward the hand (root Z `0.20` to `0.19 m`) for both pickup and receiving
 grasps. Collision surfaces are rebuilt in that contact frame before candidate
-filtering; the resulting TCP poses and depth setting are frozen with the case.
+filtering. The case stores the resulting TCP poses, depth and physical label
+cache keys. Replay uses the exact validated wrist orientation and checks IK
+again. It does not classify the displaced TCP as a new contact centre.
 The new hand and suite identity require newly generated frozen inputs.
 
 | Suite | Use |
