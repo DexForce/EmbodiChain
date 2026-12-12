@@ -26,6 +26,10 @@ from typing import Any, Iterator
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.rl.bptt import (
+    DifferentiableRolloutChunk,
+    EpisodeBoundaryMode,
+)
 from embodichain.learning.rl.collector import DifferentiableRollout
 from embodichain.learning.rl.utils import (
     LRSchedulerCfg,
@@ -185,12 +189,6 @@ class APGActorCritic(APG):
         self.critic_optimizer.zero_grad(set_to_none=True)
         self._critic_batches = []
 
-    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
-        """Accumulate a bootstrapped segment, restarting weights after reset."""
-        self._accumulate(
-            rollout, complete=False, objective_scale=1.0, accumulation_scale=1.0
-        )
-
     def accumulate_complete_rollout(
         self,
         rollout: DifferentiableRollout,
@@ -199,23 +197,42 @@ class APGActorCritic(APG):
         accumulation_scale: float = 1.0,
     ) -> None:
         """Accumulate one independent rollout through its first episode boundary."""
-        self._accumulate(
-            rollout,
-            complete=True,
-            objective_scale=objective_scale,
-            accumulation_scale=accumulation_scale,
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.STOP,
+                carry_discount=False,
+                objective_scale=objective_scale,
+                accumulation_scale=accumulation_scale,
+            )
         )
 
-    def _accumulate(
-        self,
-        rollout: DifferentiableRollout,
-        *,
-        complete: bool,
-        objective_scale: float | torch.Tensor,
-        accumulation_scale: float,
-    ) -> None:
+    def accumulate(self, chunk: DifferentiableRolloutChunk) -> None:
+        """Accumulate one rollout chunk with frozen-critic terminal bootstrapping.
+
+        Each chunk begins a self-contained value-bootstrapped window regardless
+        of ``chunk.carry_discount``; ``chunk.episode_boundary`` selects whether
+        in-chunk ``done`` events stop accumulation (Full BPTT) or restart
+        weights and discounting (Truncated BPTT / SHAC).
+        """
         if not self._update_active:
             raise RuntimeError("Call begin_update() before accumulating a rollout.")
+        if chunk.terminal_value is not None:
+            raise ValueError(
+                "APGActorCritic computes terminal values from its own critic; "
+                "do not supply chunk.terminal_value."
+            )
+        if chunk.episode_boundary not in (
+            EpisodeBoundaryMode.STOP,
+            EpisodeBoundaryMode.RESTART,
+        ):
+            raise ValueError(
+                f"Unsupported episode boundary mode: {chunk.episode_boundary!r}."
+            )
+        rollout = chunk.rollout
+        objective_scale = chunk.objective_scale
+        accumulation_scale = chunk.accumulation_scale
+        stop_on_done = chunk.episode_boundary is EpisodeBoundaryMode.STOP
         if not rollout.num_steps or accumulation_scale <= 0:
             raise ValueError(
                 "A non-empty rollout and positive accumulation scale are required."
@@ -326,7 +343,7 @@ class APGActorCritic(APG):
                 )
                 weight = weight * continuation[index]
                 discount = discount * self.cfg.gamma
-                if complete:
+                if stop_on_done:
                     weight = weight * (~step.done)
                 else:
                     weight = torch.where(step.done, ones, weight)

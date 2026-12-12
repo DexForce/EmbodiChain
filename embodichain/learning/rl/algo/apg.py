@@ -23,6 +23,10 @@ from contextlib import AbstractContextManager, nullcontext
 
 import torch
 
+from embodichain.learning.rl.bptt import (
+    DifferentiableRolloutChunk,
+    EpisodeBoundaryMode,
+)
 from embodichain.learning.rl.collector import DifferentiableRollout
 from embodichain.learning.rl.gradients import BatchedGradientNormStats
 from embodichain.learning.rl.utils import AlgorithmCfg
@@ -167,25 +171,118 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._num_accumulated_steps = 0
         self._action_gradient_stats = []
 
-    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
-        """Accumulate gradients from one TBPTT segment without stepping the optimizer."""
+    def accumulate(self, chunk: DifferentiableRolloutChunk) -> None:
+        """Accumulate pathwise gradients from one rollout chunk without stepping.
+
+        This is the unified algorithm accumulation entrypoint decoupled from
+        the temporal BPTT strategy.  Episode boundary handling, discount carry,
+        return scaling, and gradient accumulation are described by ``chunk``.
+        """
         if not self._update_active:
-            raise RuntimeError("Call begin_update() before accumulating a segment.")
+            raise RuntimeError("Call begin_update() before accumulating a rollout.")
+        rollout = chunk.rollout
         if rollout.num_steps == 0:
             raise ValueError("APG requires a non-empty differentiable rollout.")
+        if chunk.accumulation_scale <= 0.0:
+            raise ValueError("accumulation_scale must be positive.")
 
-        returns, entropy_returns, self._discount = self._discounted_terms(
-            rollout,
-            initial_discount=self._discount,
+        if chunk.episode_boundary is EpisodeBoundaryMode.STOP:
+            returns = complete_discounted_return(
+                rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
+            )
+            entropy_returns = torch.zeros_like(returns)
+            discount = torch.ones_like(returns)
+            alive = torch.ones_like(returns, dtype=torch.bool)
+            for transition in rollout.transitions:
+                if "entropy" in transition.policy_output.keys():
+                    entropy_returns = entropy_returns + (
+                        discount
+                        * transition.policy_output["entropy"]
+                        * alive.to(discount.dtype)
+                    )
+                alive = alive & ~transition.done
+                discount = discount * self.cfg.gamma
+        elif chunk.episode_boundary is EpisodeBoundaryMode.RESTART:
+            initial_discount = self._discount if chunk.carry_discount else None
+            returns, entropy_returns, next_discount = self._discounted_terms(
+                rollout,
+                initial_discount=initial_discount,
+            )
+            if chunk.terminal_value is not None:
+                if chunk.terminal_value.shape != returns.shape:
+                    raise ValueError(
+                        "terminal_value must have one value per environment."
+                    )
+                survives = ~rollout.transitions[-1].done
+                returns = returns + next_discount * torch.where(
+                    survives,
+                    chunk.terminal_value,
+                    torch.zeros_like(chunk.terminal_value),
+                )
+            if chunk.carry_discount:
+                self._discount = next_discount
+        else:
+            raise ValueError(
+                f"Unsupported episode boundary mode: {chunk.episode_boundary!r}."
+            )
+
+        scale = self._validate_objective_scale(chunk.objective_scale, returns)
+        objective = (returns * scale).mean() if scale is not None else returns.mean()
+        entropy = (
+            (entropy_returns * scale).mean()
+            if scale is not None
+            else entropy_returns.mean()
         )
-        objective = returns.mean()
-        entropy = entropy_returns.mean()
-        loss = -objective - self.cfg.ent_coef * entropy
+        base_loss = -objective - self.cfg.ent_coef * entropy
+        if chunk.accumulation_scale == 1.0:
+            loss = base_loss
+            logged_objective = objective
+            logged_entropy = entropy
+        else:
+            loss = base_loss * chunk.accumulation_scale
+            logged_objective = objective * chunk.accumulation_scale
+            logged_entropy = entropy * chunk.accumulation_scale
         self._accumulate_loss(
             rollout,
             loss=loss,
-            objective=objective,
-            entropy=entropy,
+            objective=logged_objective,
+            entropy=logged_entropy,
+        )
+
+    @staticmethod
+    def _validate_objective_scale(
+        objective_scale: float | torch.Tensor,
+        returns: torch.Tensor,
+    ) -> torch.Tensor | None:
+        if (
+            isinstance(objective_scale, (int, float))
+            and not isinstance(objective_scale, bool)
+            and float(objective_scale) == 1.0
+        ):
+            return None
+        scale = torch.as_tensor(
+            objective_scale,
+            dtype=returns.dtype,
+            device=returns.device,
+        ).detach()
+        if scale.ndim > 1 or (scale.ndim == 1 and scale.shape != returns.shape):
+            raise ValueError(
+                "objective_scale must be scalar or have one value per environment."
+            )
+        if not bool(torch.isfinite(scale).all()):
+            raise ValueError("objective_scale must contain only finite values.")
+        return scale
+
+    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
+        """Accumulate gradients from one TBPTT segment without stepping the optimizer."""
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.RESTART,
+                carry_discount=True,
+                objective_scale=1.0,
+                accumulation_scale=1.0,
+            )
         )
 
     def accumulate_complete_rollout(
@@ -212,49 +309,15 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             RuntimeError: If no APG update is active.
             ValueError: If the rollout, scaling, or accumulation factor is invalid.
         """
-        if not self._update_active:
-            raise RuntimeError("Call begin_update() before accumulating a rollout.")
-        if rollout.num_steps == 0:
-            raise ValueError("APG requires a non-empty differentiable rollout.")
-        if accumulation_scale <= 0.0:
-            raise ValueError("accumulation_scale must be positive.")
-
-        returns = complete_discounted_return(
-            rollout, self.cfg.gamma, terminal_value=terminal_value
-        )
-        scale = torch.as_tensor(
-            objective_scale,
-            dtype=returns.dtype,
-            device=returns.device,
-        ).detach()
-        if scale.ndim > 1 or (scale.ndim == 1 and scale.shape != returns.shape):
-            raise ValueError(
-                "objective_scale must be scalar or have one value per environment."
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.STOP,
+                carry_discount=False,
+                objective_scale=objective_scale,
+                accumulation_scale=accumulation_scale,
+                terminal_value=terminal_value,
             )
-        if not bool(torch.isfinite(scale).all()):
-            raise ValueError("objective_scale must contain only finite values.")
-
-        entropy_returns = torch.zeros_like(returns)
-        discount = torch.ones_like(returns)
-        alive = torch.ones_like(returns, dtype=torch.bool)
-        for transition in rollout.transitions:
-            if "entropy" in transition.policy_output.keys():
-                entropy_returns = entropy_returns + (
-                    discount
-                    * transition.policy_output["entropy"]
-                    * alive.to(discount.dtype)
-                )
-            alive = alive & ~transition.done
-            discount = discount * self.cfg.gamma
-
-        objective = (returns * scale).mean()
-        entropy = (entropy_returns * scale).mean()
-        loss = (-objective - self.cfg.ent_coef * entropy) * accumulation_scale
-        self._accumulate_loss(
-            rollout,
-            loss=loss,
-            objective=objective * accumulation_scale,
-            entropy=entropy * accumulation_scale,
         )
 
     def _accumulate_loss(

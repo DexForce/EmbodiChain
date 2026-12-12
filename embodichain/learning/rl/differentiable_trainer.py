@@ -28,15 +28,12 @@ import torch
 import wandb
 
 from embodichain.learning.rl.algo import APG
+from embodichain.learning.rl.bptt import BPTTStrategy, build_bptt_strategy
 from embodichain.learning.rl.collector import (
     DifferentiableCollector,
     DifferentiableRollout,
 )
-from embodichain.learning.rl.env import (
-    DifferentiableRolloutSpec,
-    DifferentiableEnvProtocol,
-    ScheduledDifferentiableEnvProtocol,
-)
+from embodichain.learning.rl.env import DifferentiableEnvProtocol
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policies import Policy
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
@@ -86,22 +83,21 @@ class DifferentiableTrainer:
         writer: SummaryWriter | None = None,
         eval_env: DifferentiableEnvProtocol | None = None,
         observation_normalizer: RunningObservationNormalizer | None = None,
+        bptt_strategy: BPTTStrategy | None = None,
     ) -> None:
         if cfg.segment_length <= 0:
             raise ValueError("segment_length must be positive.")
         update_horizon = (
             cfg.segment_length if cfg.update_horizon is None else cfg.update_horizon
         )
-        if cfg.rollout_mode not in {"segmented", "complete"}:
-            raise ValueError("rollout_mode must be 'segmented' or 'complete'.")
-        if cfg.rollout_mode == "segmented" and update_horizon < cfg.segment_length:
-            raise ValueError("update_horizon must be at least segment_length.")
-        if cfg.rollout_mode == "segmented" and update_horizon % cfg.segment_length != 0:
-            raise ValueError("update_horizon must be divisible by segment_length.")
-        if update_horizon <= 0:
-            raise ValueError("update_horizon must be positive.")
+        strategy = (
+            build_bptt_strategy(cfg.rollout_mode)
+            if bptt_strategy is None
+            else bptt_strategy
+        )
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
+        strategy.validate_config(cfg, update_horizon)
         if cfg.action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
         if cfg.save_frequency_updates < 0:
@@ -116,6 +112,7 @@ class DifferentiableTrainer:
             raise ValueError("Environment and APG must use the same device.")
 
         self.cfg = cfg
+        self.bptt_strategy = strategy
         self.update_horizon = update_horizon
         self.env = env
         self.policy = policy
@@ -192,9 +189,7 @@ class DifferentiableTrainer:
         if total_updates is not None and total_updates < 0:
             raise ValueError("total_updates cannot be negative.")
 
-        scheduled = self.cfg.rollout_mode == "complete" and isinstance(
-            self.env, ScheduledDifferentiableEnvProtocol
-        )
+        scheduled = self.bptt_strategy.is_scheduled_variable_horizon(self.env)
         if total_updates is not None:
             estimated_updates = total_updates
             remaining_updates = max(0, total_updates - self.num_updates)
@@ -212,15 +207,15 @@ class DifferentiableTrainer:
             )
         else:
             assert total_timesteps is not None
-            steps_per_update = (
-                self.update_horizon
-                * self.env.num_envs
-                * (
-                    self.cfg.gradient_accumulation_steps
-                    if self.cfg.rollout_mode == "complete"
-                    else 1
-                )
+            steps_per_update = self.bptt_strategy.steps_per_update(
+                self.cfg,
+                self.env,
+                self.update_horizon,
             )
+            if steps_per_update is None or steps_per_update <= 0:
+                raise ValueError(
+                    "Fixed-budget training requires a positive steps_per_update."
+                )
             estimated_updates = math.ceil(total_timesteps / steps_per_update)
             remaining_updates = math.ceil(
                 max(0, total_timesteps - self.global_step) / steps_per_update
@@ -280,13 +275,10 @@ class DifferentiableTrainer:
         """
         self.algorithm._check_schedule_horizon(1)
         self.policy.train()
-        if self.cfg.rollout_mode == "complete":
-            collected_steps, metrics = self._complete_rollout_update()
-        else:
-            steps = self.update_horizon if num_steps is None else num_steps
-            if steps <= 0:
-                raise ValueError("num_steps must be positive.")
-            collected_steps, metrics = self._segmented_update(steps)
+        collected_steps, metrics = self.bptt_strategy.run_update(
+            self,
+            update_steps=num_steps,
+        )
         self.global_step += collected_steps * self.env.num_envs
         self.num_updates += 1
         elapsed = max(time.time() - self.start_time, 1e-6)
@@ -309,76 +301,6 @@ class DifferentiableTrainer:
         self.train_history.append(entry)
         self._log(metrics)
         return metrics
-
-    def _segmented_update(self, update_steps: int) -> tuple[int, dict[str, float]]:
-        """Run one backward-compatible TBPTT optimizer update."""
-        collected_steps = 0
-        self.algorithm.begin_update()
-        try:
-            while collected_steps < update_steps:
-                segment_steps = min(
-                    self.cfg.segment_length,
-                    update_steps - collected_steps,
-                )
-                with self.algorithm.rollout_context():
-                    rollout = self.collector.collect(
-                        segment_steps,
-                        deterministic=self.cfg.deterministic_actions,
-                        on_step_callback=self._on_step,
-                    )
-                self.algorithm.accumulate_segment(rollout)
-                self._update_observation_normalizer(rollout)
-                self.collector.detach_state()
-                collected_steps += rollout.num_steps
-                # Retire snapshots before the next collection or critic update.
-                del rollout
-            return collected_steps, self.algorithm.finish_update()
-        except Exception:
-            self.algorithm.cancel_update()
-            raise
-
-    def _complete_rollout_update(self) -> tuple[int, dict[str, float]]:
-        """Accumulate independent full trajectories and apply one APG step."""
-        accumulation_steps = self.cfg.gradient_accumulation_steps
-        collected_steps = 0
-        metadata: dict[str, list[float]] = {}
-        self.algorithm.begin_update()
-        try:
-            for _ in range(accumulation_steps):
-                spec = self._prepare_complete_rollout()
-                seed = self.cfg.rollout_seed if self._rollout_index == 0 else None
-                self.collector.reset(seed=seed)
-                with self.algorithm.rollout_context():
-                    rollout = self.collector.collect(
-                        spec.num_steps,
-                        deterministic=self.cfg.deterministic_actions,
-                        on_step_callback=self._on_step,
-                    )
-                self.algorithm.accumulate_complete_rollout(
-                    rollout,
-                    objective_scale=spec.objective_scale,
-                    accumulation_scale=1.0 / accumulation_steps,
-                )
-                self._update_observation_normalizer(rollout)
-                self.collector.detach_state()
-                collected_steps += rollout.num_steps
-                # Retire snapshots before the next collection or critic update.
-                del rollout
-                for key, value in spec.metadata.items():
-                    metadata.setdefault(str(key), []).append(float(value))
-                self._rollout_index += 1
-            metrics = self.algorithm.finish_update()
-        except Exception:
-            self.algorithm.cancel_update()
-            raise
-        for key, values in metadata.items():
-            metrics[f"rollout_{key}_mean"] = sum(values) / len(values)
-        return collected_steps, metrics
-
-    def _prepare_complete_rollout(self) -> DifferentiableRolloutSpec:
-        if isinstance(self.env, ScheduledDifferentiableEnvProtocol):
-            return self.env.prepare_differentiable_rollout(self._rollout_index)
-        return DifferentiableRolloutSpec(num_steps=self.update_horizon)
 
     def _update_observation_normalizer(
         self,

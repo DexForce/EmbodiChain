@@ -170,7 +170,13 @@ def _metadata(trainer: Any) -> dict[str, Any]:
             "normalize_mask": _plain(normalizer.normalize_mask),
         }
     trainer_config = {}
-    if hasattr(trainer, "_rollout_index"):
+    if hasattr(trainer, "bptt_strategy"):
+        trainer_config = trainer.bptt_strategy.checkpoint_trainer_config(
+            trainer.cfg,
+            trainer.env,
+            trainer.update_horizon,
+        )
+    elif hasattr(trainer, "_rollout_index"):
         trainer_config = {
             name: getattr(trainer.cfg, name)
             for name in (
