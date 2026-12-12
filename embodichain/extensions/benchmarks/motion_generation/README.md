@@ -195,7 +195,9 @@ while the handle overhangs it. The right hand approaches from the end and
 closes across the handle thickness. The scalar `robot.config.hand_max_effort`
 sets a common drive limit. A mapping overrides only the named grippers. The
 placement fixture caps `right_eef` at 1 N·m and retains the 5 N·m Robotiq
-default for `left_eef`. Endpoint and containment checks cannot
+default for `left_eef`. The placing arm approaches 150 mm above the resting
+target and descends 100 mm before release. This keeps the open fingers
+clear of the rim while limiting the drop. Endpoint and containment checks cannot
 detect slip during physical transport. Review the measured alignment and
 release stages before using this fixture as a baseline.
 

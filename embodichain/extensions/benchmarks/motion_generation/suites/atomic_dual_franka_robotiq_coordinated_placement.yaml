@@ -266,9 +266,11 @@ tracks:
     - id: coordinated_placement
       support_mesh_frame: authored_z_up
       sample_count: 120
-      placing_height_offset_m: 0.1
+      # Keep the approach 150 mm above the resting target. Release at 50 mm
+      # to clear the rim while limiting the drop into the basin.
+      placing_height_offset_m: 0.05
       support_height_offset_m: 0.0
-      lift_height_m: 0.05
+      lift_height_m: 0.10
       hand_interp_steps: 10
       hold_steps: 6
       retreat_steps: 18
