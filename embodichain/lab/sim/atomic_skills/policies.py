@@ -138,7 +138,9 @@ class MotionPolicy:
     retains its own Torch-only fork; no outer action counter is reused.
     """
 
-    exclude_touched_obstacles: bool = field(default=False, kw_only=True)
+    exclude_touched_obstacles: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
     """Leave out of each plan the dynamic obstacles this invocation touches.
 
     ``False`` (default) checks every dynamic collision entity. ``True`` leaves
@@ -147,7 +149,9 @@ class MotionPolicy:
     dynamic collision entity stays an obstacle.
     """
 
-    dynamic_obstacle_fallback: bool = field(default=False, kw_only=True)
+    dynamic_obstacle_fallback: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
     """Plan once more without the dynamic obstacles when planning fails.
 
     ``False`` (default) reports the failure. ``True`` keeps a motion that the

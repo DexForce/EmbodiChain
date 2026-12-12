@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 from typing import ClassVar
 
@@ -40,6 +40,7 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     merge_grasp_trajectories,
     offset_pose,
     plan_grasp_trajectory,
+    pre_grasp_pose,
     reachable_path,
     sample_link_grasp,
 )
@@ -50,6 +51,7 @@ from embodichain.lab.sim.motion._left_out_obstacles import (
     _merge_left_out_rows,
     _note_kept_left_out_obstacles,
 )
+from embodichain.lab.sim.affordance.sampling import AffordancePoseCandidates
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -80,6 +82,7 @@ from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     arm_qpos_from_state,
     hold_inactive_cartesian_rows,
+    plan_named_arm_joint_trajectory,
     plan_named_arm_trajectory,
 )
 from embodichain.lab.sim.atomic_skills.requirements import (
@@ -98,10 +101,15 @@ from embodichain.lab.sim.atomic_skills.trajectory_ops import (
 )
 from embodichain.compute.geometry import rotate_rigid_grasp
 
+# Approach postures are scored on a path sampled this many times more densely
+# than planned: a branch jump keeps its size there while a smooth path's
+# largest step shrinks.
+_POSTURE_SCORE_REFINEMENT = 4
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class OpenDoorGoal(ObjectSkillGoal):
-    """Door handle and desired absolute opening state."""
+    """Door handle and desired absolute opening state, reached in either direction."""
 
     target_pose: PoseGoalValue
     """Handle-link pose snapshot or late-bound scene-entity reference."""
@@ -144,17 +152,63 @@ class OpenDoorOptions(SkillOptions):
     """Number of Cartesian keyframes along the handle's circular arc."""
 
     approach_distance: float = 0.1
-    """Pre-grasp distance opposite the automatically inferred approach axis."""
+    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
 
     retract_distance: float = 0.1
     """Post-release retreat distance opposite the rotated approach axis."""
 
     joint_position_tolerance: float = 1.0e-4
-    """Tolerance for legal-limit and already-open comparisons in radians."""
+    """Tolerance for legal-limit and already-satisfied comparisons in radians."""
+
+    handle_grasp_poses: torch.Tensor | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    """Ordered TCP transforms in the handle link frame, shaped ``(K, 4, 4)``.
+
+    Supply known grasps for a mounted handle whose constraints differ from
+    those of a free object. Each candidate is checked against the observed
+    hinge path. Omit to sample with the installed grasp generator.
+    """
+
+    approach_ik_seeds: int = field(
+        default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Extra approach postures tried, spread over the last arm joint's range.
+
+    The approach posture fixes the IK branch that the straight reach, the hinge
+    arc and the retreat must then follow continuously; near a singular posture
+    that path can jump between branches however densely it is sampled. ``0``
+    keeps the posture solved from the start state. Otherwise that posture and
+    one per seed, each solved with the last arm joint held at an evenly spaced
+    value within its limits, are scored by the largest joint step of the
+    continuous path through those three phases at four times the planned
+    sample density. Each environment keeps the posture with the smallest step,
+    the start-state posture on ties, and plans its approach to it in joint
+    space. This option requires continuous batch IK support. A posture whose
+    path fails IK is never selected.
+    """
 
     def __post_init__(self) -> None:
+        if self.handle_grasp_poses is not None:
+            from .pick_up import _validate_single_se3
+
+            poses = self.handle_grasp_poses
+            if (
+                not isinstance(poses, torch.Tensor)
+                or poses.ndim != 3
+                or poses.shape[1:] != (4, 4)
+                or not len(poses)
+            ):
+                raise ValueError(
+                    "handle_grasp_poses must have shape (K, 4, 4) with K > 0."
+                )
+            for transform in poses:
+                _validate_single_se3(transform, "handle_grasp_poses")
+            object.__setattr__(self, "handle_grasp_poses", poses.clone())
         if self.hand_interp_steps < 1:
             raise ValueError("hand_interp_steps must be at least 1.")
+        if type(self.approach_ik_seeds) is not int or self.approach_ik_seeds < 0:
+            raise ValueError("approach_ik_seeds must be a non-negative integer.")
         if self.door_waypoint_count < 1:
             raise ValueError("door_waypoint_count must be at least 1.")
         if not math.isfinite(self.approach_distance):
@@ -201,7 +255,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         request: ResolvedSkillRequest[OpenDoorGoal, OpenDoorOptions],
         context: PlanningContext,
     ) -> SkillPlan:
-        """Plan the complete six-stage door-opening motion without side effects."""
+        """Plan the complete six-stage hinge motion without side effects."""
         if request.motion_policy.strategy != "ik_interp":
             raise ValueError(
                 "OpenDoor requires strategy='ik_interp' because reach, hinge, "
@@ -279,12 +333,6 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             device=self.device,
         )
         approach_direction_local = self._approach_direction_local(affordance)
-        approach_direction_world = torch.matmul(
-            link_pose[:, :3, :3], approach_direction_local
-        )
-        grasp_generator = self.planning_services.grasp_pose_generator(
-            grasp_target.target_id
-        )
 
         def feasible(poses: torch.Tensor) -> torch.Tensor:
             # Apply the handle's hinge motion to every candidate in the same world frame.
@@ -300,10 +348,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             final = opened[:, -1, None] @ relative
             retract_axis = opened[:, -1, :3, :3] @ approach_direction_local
             route = (
-                offset_pose(
-                    poses,
-                    -options.approach_distance * approach_direction_world[:, None],
-                ),
+                pre_grasp_pose(poses, options.approach_distance),
                 poses,
                 opened[:, 0, None] @ relative,
                 final,
@@ -371,23 +416,38 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             # Only in-scope failures may drive selection of another label.
             return (checked[1] | ~retry_active).to(selected.device)
 
-        grasp_sample = sample_link_grasp(
-            affordance,
-            grasp_generator,
-            link_pose,
-            approach_direction_world,
-            context,
-            (request.invocation_id or self.skill_id) + ":grasp",
-            feasible,
-            hand_commands,
-            reference_pose=lambda: self.robot.compute_fk(
-                qpos=start_arm_qpos,
-                name=control_part,
+        sample_key = (request.invocation_id or self.skill_id) + ":grasp"
+        if options.handle_grasp_poses is not None:
+            local = options.handle_grasp_poses.to(link_pose)
+            poses = link_pose[:, None] @ local
+            costs = torch.arange(len(local), device=poses.device, dtype=poses.dtype)
+            grasp_sample = affordance.sample_candidates(
+                AffordancePoseCandidates(
+                    poses, costs.expand(len(link_pose), -1), feasible(poses)
+                ),
+                sampling=context.affordance_sampling,
                 env_ids=context.env_ids,
-                to_matrix=True,
-            ),
-            check_selection=check_selection,
-        )
+                key=sample_key,
+                reference_poses=link_pose,
+            )
+        else:
+            grasp_sample = sample_link_grasp(
+                affordance,
+                self.planning_services.grasp_pose_generator(grasp_target.target_id),
+                link_pose,
+                link_pose[:, :3, :3] @ approach_direction_local,
+                context,
+                (request.invocation_id or self.skill_id) + ":grasp",
+                feasible,
+                hand_commands,
+                reference_pose=lambda: self.robot.compute_fk(
+                    qpos=start_arm_qpos,
+                    name=control_part,
+                    env_ids=context.env_ids,
+                    to_matrix=True,
+                ),
+                check_selection=check_selection,
+            )
         grasp_success = grasp_sample.success
         grasp_success = normalize_success_mask(
             grasp_success,
@@ -485,11 +545,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             options.door_waypoint_count,
         )
         approach_direction_local = self._approach_direction_local(affordance)
-        approach_direction_world = link_pose[:, :3, :3] @ approach_direction_local
-        approach_xpos = translate_pose_world(
-            grasp_xpos,
-            -approach_direction_world * options.approach_distance,
-        )
+        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
         opened_link_poses, opened_grasp_xpos = self._opened_link_and_eef_poses(
             link_pose,
             grasp_xpos,
@@ -508,21 +564,54 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             -rotated_approach_direction * options.retract_distance,
         )
 
-        approach_success, approach_arm = self._plan_pose_segment(
-            approach_xpos,
-            start_arm_qpos,
-            control_part,
-            request,
-            n_approach,
-            interpolation_dt=interpolation_dt,
-        )
+        if options.approach_ik_seeds:
+            approach_qpos, approach_found = self._select_approach_posture(
+                approach_xpos,
+                start_arm_qpos,
+                control_part,
+                self._contact_path_poses(
+                    approach_xpos,
+                    grasp_xpos,
+                    grasp_xpos[:, :3, 2],
+                    link_pose,
+                    affordance,
+                    hinge_rotation,
+                    retract_xpos,
+                    rotated_approach_direction,
+                    counts=(
+                        _POSTURE_SCORE_REFINEMENT * n_reach,
+                        _POSTURE_SCORE_REFINEMENT * n_open,
+                        _POSTURE_SCORE_REFINEMENT * n_retract,
+                    ),
+                ),
+                options.approach_ik_seeds,
+            )
+            approach_success, approach_arm = plan_named_arm_joint_trajectory(
+                self.motion_generator,
+                control_part,
+                start_arm_qpos,
+                approach_qpos,
+                n_approach,
+                request.motion_policy,
+                interpolation_dt,
+            )
+            approach_success = approach_success & approach_found
+        else:
+            approach_success, approach_arm = self._plan_pose_segment(
+                approach_xpos,
+                start_arm_qpos,
+                control_part,
+                request,
+                n_approach,
+                interpolation_dt=interpolation_dt,
+            )
         # Reach and retract remain explicit straight-line Cartesian samples.
         linear_contact = True
         reach_keyframes = (
             axis_translation_keyframes(
                 approach_xpos,
                 grasp_xpos,
-                approach_direction_world,
+                grasp_xpos[:, :3, 2],
                 n_waypoints=n_reach - 1,
             )
             if linear_contact
@@ -533,6 +622,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=approach_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(reach_keyframes)
         reach_keyframes = hold_inactive_cartesian_rows(
             reach_keyframes,
@@ -553,6 +643,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=reach_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(opened_grasp_xpos)
         open_keyframes = hold_inactive_cartesian_rows(
             opened_grasp_xpos,
@@ -600,6 +691,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             qpos=open_arm[:, -1],
             name=control_part,
             to_matrix=True,
+            env_ids=context.env_ids,
         ).to(retract_keyframes)
         retract_keyframes = hold_inactive_cartesian_rows(
             retract_keyframes,
@@ -747,7 +839,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         *,
         tolerance: float,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Resolve an opening-directed row-local delta from an absolute fraction."""
+        """Resolve a signed row-local delta from an absolute opening fraction."""
         if joint_limits is None:
             invalid = torch.zeros(
                 context.batch_size,
@@ -825,11 +917,9 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
         )
         position = position.clamp(lower, upper)
         rotation = target_position - position
-        directed_rotation = rotation * opening_direction
-        forward_or_reached = directed_rotation >= -tolerance
-        semantic_valid = fraction_valid & position_valid & forward_or_reached
-        already_open = semantic_valid & (directed_rotation.abs() <= tolerance)
-        active = semantic_valid & (directed_rotation > tolerance)
+        semantic_valid = fraction_valid & position_valid
+        already_open = semantic_valid & (rotation.abs() <= tolerance)
+        active = semantic_valid & (rotation.abs() > tolerance)
         safe_rotation = torch.where(active, rotation, torch.zeros_like(rotation))
         return safe_rotation, active, already_open, semantic_valid
 
@@ -948,6 +1038,117 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             cartesian_linear=cartesian_linear,
             cartesian_path_sampler=cartesian_path_sampler,
         )
+
+    def _contact_path_poses(
+        self,
+        approach_xpos: torch.Tensor,
+        grasp_xpos: torch.Tensor,
+        approach_direction: torch.Tensor,
+        link_pose: torch.Tensor,
+        affordance: OpenDoorAffordance,
+        hinge_rotation: torch.Tensor,
+        retract_xpos: torch.Tensor,
+        retract_direction: torch.Tensor,
+        *,
+        counts: tuple[int, int, int],
+    ) -> torch.Tensor:
+        """Sample the reach line, hinge arc and retreat line after the approach.
+
+        Args:
+            approach_xpos: Approach poses shaped ``(B, 4, 4)``.
+            grasp_xpos: Handle grasp poses shaped ``(B, 4, 4)``.
+            approach_direction: World approach axes shaped ``(B, 3)``.
+            link_pose: Handle-link poses shaped ``(B, 4, 4)``.
+            affordance: Hinge semantics of the handle.
+            hinge_rotation: Signed hinge rotations shaped ``(B,)``.
+            retract_xpos: Retreat poses shaped ``(B, 4, 4)``.
+            retract_direction: World retreat axes shaped ``(B, 3)``.
+            counts: Reach, arc and retreat sample counts.
+
+        Returns:
+            End-effector poses shaped ``(B, N, 4, 4)``, from the first reach
+            sample after the approach pose to the retreat pose.
+        """
+        n_reach, n_open, n_retract = counts
+        reach = axis_translation_keyframes(
+            approach_xpos, grasp_xpos, approach_direction, n_waypoints=n_reach - 1
+        )
+        arc = self._opened_link_and_eef_poses_at_fractions(
+            link_pose,
+            grasp_xpos,
+            affordance.rotation_axis,
+            affordance.axis_origin,
+            hinge_rotation,
+            torch.linspace(0.0, 1.0, n_open, device=self.device)[1:],
+        )[1]
+        retract = axis_translation_keyframes(
+            arc[:, -1], retract_xpos, retract_direction, n_waypoints=n_retract - 1
+        )
+        return torch.cat((reach, arc.to(reach), retract), dim=1)
+
+    def _select_approach_posture(
+        self,
+        approach_xpos: torch.Tensor,
+        start_qpos: torch.Tensor,
+        control_part: str,
+        path_poses: torch.Tensor,
+        seed_count: int,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Choose each row's approach posture by its continuous contact path.
+
+        Args:
+            approach_xpos: Approach poses shaped ``(B, 4, 4)``.
+            start_qpos: Arm start states shaped ``(B, D)``.
+            control_part: Arm control part.
+            path_poses: Contact path after the approach, ``(B, N, 4, 4)``.
+            seed_count: Number of postures tried besides the start-state one.
+
+        Returns:
+            Selected arm postures shaped ``(B, D)`` and their IK success shaped
+            ``(B,)``. A row whose every path fails IK at this density keeps the
+            start-state posture, and the planned phases decide its success.
+        """
+        env_ids = self.planning_services.env_ids
+        ik_kwargs = {} if env_ids is None else {"env_ids": env_ids}
+        limits = self.robot.get_qpos_limits(name=control_part, **ik_kwargs)
+        limits = limits.to(device=start_qpos.device, dtype=start_qpos.dtype)
+        held = torch.linspace(0.0, 1.0, seed_count + 2, device=start_qpos.device)[1:-1]
+        seeds = [start_qpos]
+        for fraction in held:
+            seed = start_qpos.clone()
+            seed[:, -1] = torch.lerp(limits[:, -1, 0], limits[:, -1, 1], fraction)
+            seeds.append(seed)
+        postures, solved, scores = [], [], []
+        for seed in seeds:
+            # A single pose keeps the seed's last joint, as the planner does.
+            found, posture = self.robot.compute_batch_ik(
+                pose=approach_xpos[:, None],
+                joint_seed=seed,
+                name=control_part,
+                continuous=True,
+                **ik_kwargs,
+            )
+            posture = posture[:, 0].to(start_qpos)
+            reached, path = self.robot.compute_batch_ik(
+                pose=path_poses,
+                joint_seed=posture,
+                name=control_part,
+                continuous=True,
+                **ik_kwargs,
+            )
+            steps = torch.cat((posture[:, None], path.to(posture)), dim=1).diff(dim=1)
+            score = steps.abs().amax(dim=(1, 2))
+            valid = found[:, 0] & reached.all(dim=1) & torch.isfinite(score)
+            postures.append(posture)
+            solved.append(found[:, 0])
+            scores.append(torch.where(valid, score, torch.full_like(score, math.inf)))
+        scores = torch.stack(scores, dim=1)
+        # argmin keeps the first, start-state posture on ties, including rows
+        # where no path is valid.
+        best = scores.argmin(dim=1)
+        rows = torch.arange(start_qpos.shape[0], device=start_qpos.device)
+        selected = torch.stack(postures, dim=1)[rows, best]
+        return selected, torch.stack(solved, dim=1)[rows, best]
 
     def _opened_link_and_eef_poses(
         self,

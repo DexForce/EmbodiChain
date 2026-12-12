@@ -27,6 +27,8 @@ from unittest.mock import Mock
 import pytest
 import torch
 
+from embodichain.compute.geometry.rigid import nearest_half_turn_pose
+from embodichain.lab.sim.affordance.interactions import _orthogonal_xy_from_z
 from embodichain.lab.sim.atomic_skills import (
     SkillBinding,
     SkillInvocation,
@@ -123,8 +125,6 @@ from embodichain.lab.sim.motion.planners import (
     PlanOptions,
     PlanResult,
     PlanState,
-    TrapezoidalPlanOptions,
-    TrapezoidalPlanner,
 )
 from embodichain.utils.math import axis_angle_to_rotation_matrix, pose_inv
 
@@ -178,6 +178,12 @@ def _automatic_twist_geometry() -> dict[str, torch.Tensor]:
     }
 
 
+def _requested_grasp_rotations(approach_direction: torch.Tensor) -> torch.Tensor:
+    z = torch.nn.functional.normalize(approach_direction.reshape(-1, 3), dim=-1)
+    x, y = _orthogonal_xy_from_z(z)
+    return torch.stack((-x, -y, z), dim=-1)
+
+
 class _StubGraspPoseGenerator(ParallelJawGraspPoseGenerator):
     """Deterministic planning-service double used by atomic-skill tests."""
 
@@ -205,19 +211,18 @@ class _StubGraspPoseGenerator(ParallelJawGraspPoseGenerator):
         obj_longest_axis: torch.Tensor | None = None,
         is_positive_part: bool | torch.Tensor = True,
     ) -> list[tuple[torch.Tensor, torch.Tensor]]:
-        del (
-            mesh_vertices,
-            mesh_triangles,
-            approach_direction,
-            obj_longest_axis,
-            is_positive_part,
-        )
-        return [
-            (
-                torch.eye(4, dtype=torch.float32, device=obj_poses.device).unsqueeze(0),
-                torch.zeros(1, dtype=torch.float32, device=obj_poses.device),
+        poses = torch.eye(4, device=obj_poses.device).repeat(len(obj_poses), 1, 1)
+        poses[:, :3, :3] = _requested_grasp_rotations(approach_direction)
+        if obj_longest_axis is not None:
+            sign = (
+                torch.as_tensor(is_positive_part, device=poses.device).to(poses) * 2 - 1
             )
-            for _ in range(obj_poses.shape[0])
+            poses[:, :3, 3] = (
+                obj_poses[:, :3, 3] + 0.04 * sign[..., None] * obj_longest_axis
+            )
+        return [
+            (pose.unsqueeze(0), torch.zeros(1, device=obj_poses.device))
+            for pose in poses
         ]
 
     def get_best_grasp_poses(
@@ -362,8 +367,11 @@ def _robot() -> Mock:
         qpos: torch.Tensor | None = None,
         name: str | None = None,
         to_matrix: bool = True,
+        env_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         count = NUM_ENVS if qpos is None else qpos.shape[0]
+        if env_ids is not None:
+            assert count == len(env_ids)
         return torch.eye(4).repeat(count, 1, 1)
 
     def compute_batch_fk(
@@ -1672,6 +1680,7 @@ def test_refined_grasp_calibration_preserves_eef_and_canonical_geometry(
             return result
 
     options = PickUpOptions(
+        approach_direction=calibration[:3, 2],
         grasp_frame_to_eef=(
             torch.eye(4) if physical_geometry and origin == "sampled" else calibration
         ),
@@ -1732,6 +1741,23 @@ def test_refined_grasp_calibration_preserves_eef_and_canonical_geometry(
             generator.robot.compute_batch_ik.call_args.kwargs["pose"],
             calibration[None, None],
         )
+        generator.robot.compute_batch_ik.reset_mock()
+        with pytest.raises(ValueError, match="no grasp"):
+            _pick_refinement_anchor(
+                replace(
+                    request,
+                    skill_options=replace(
+                        options, approach_direction=-calibration[:3, 2]
+                    ),
+                ),
+                context,
+                np.eye(4),
+                calibration.numpy(),
+                MotionRefinementCfg(max_translation_m=0.001, max_rotation_rad=0.01),
+                {"hand": hand},
+                generator,
+            )
+        generator.robot.compute_batch_ik.assert_not_called()
     else:
         torch.testing.assert_close(
             generator.robot.compute_ik.call_args.args[0], calibration[None]
@@ -2098,7 +2124,12 @@ def test_pick_uses_normalized_prototype_and_rejects_moved_fixed_scene() -> None:
     rng = torch.get_rng_state().clone()
     sampled = _ACTION_ENGINES[id(action)].plan(
         replace(
-            refined_invocation, goal=replace(refined_invocation.goal, grasp_xpos=None)
+            refined_invocation,
+            goal=replace(refined_invocation.goal, grasp_xpos=None),
+            skill_options=replace(
+                refined_invocation.skill_options,
+                approach_direction=torch.tensor([0.0, 0.0, 1.0]),
+            ),
         ),
         changed,
         nominal_source=sampling_provider,
@@ -2482,7 +2513,7 @@ def test_pick_holds_fully_closed_before_lifting_when_configured() -> None:
     target_states = generator.generate.call_args.args[0]
     assert len(target_states) == 3
     assert [state.xpos[0, 2, 3].item() for state in target_states] == pytest.approx(
-        [0.15, 0.0, 0.1]
+        [-0.15, 0.0, 0.1]
     )
     assert generator.generate.call_args.kwargs["options"].sample_count == (
         sample_count - PickUpOptions().hand_interp_steps
@@ -2538,6 +2569,208 @@ def test_pick_combined_motion_gen_preserves_backend_samples_before_split(
     if contact:
         assert plan.expected_effects.is_empty
         assert plan.effect_verification.kind == "contact_grasp"
+
+
+@pytest.mark.parametrize("spacing", [None, 0.03])
+def test_pick_approach_waypoints_lie_on_the_pre_grasp_line(
+    spacing: float | None,
+) -> None:
+    """One combined plan visits evenly spaced poses on the straight approach."""
+    waypoints = 3
+    generator = _motion_generator()
+    generator.generate = Mock(
+        return_value=PlanResult(
+            success=torch.ones(NUM_ENVS, dtype=torch.bool),
+            positions=torch.zeros(NUM_ENVS, 6, ARM_DOF),
+            dt=torch.zeros(NUM_ENVS, 6),
+        )
+    )
+    action = _bind_action(generator, PickUp())
+    grasp = torch.eye(4)
+    # Pre-grasp follows the realized TCP +Z, including for an oblique grasp.
+    grasp[:3, :3] = torch.tensor(
+        [[0.8, 0.0, -0.6], [0.0, -1.0, 0.0], [-0.6, 0.0, -0.8]]
+    )
+    grasp[:3, 3] = torch.tensor([0.4, 0.1, 0.2])
+
+    _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="pick_up",
+            goal=GraspGoal(semantics=_semantics(entity_id="target"), grasp_xpos=grasp),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(strategy="motion_gen", sample_count=20),
+            skill_options=PickUpOptions(
+                approach_waypoints=waypoints if spacing is None else 0,
+                approach_waypoint_spacing=spacing,
+                pre_grasp_distance=0.12,
+            ),
+        ),
+        _context(
+            scene=_target_scene(
+                torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0
+            )
+        ),
+    )
+
+    generator.generate.assert_called_once()
+    targets = torch.stack(
+        [state.xpos for state in generator.generate.call_args.args[0]]
+    )
+    assert targets.shape[:2] == (waypoints + 3, NUM_ENVS)
+    pre_grasp = grasp[:3, 3] + 0.12 * torch.tensor([0.6, 0.0, 0.8])
+    expected = torch.stack(
+        [
+            torch.lerp(pre_grasp, grasp[:3, 3], i / (waypoints + 1))
+            for i in range(waypoints + 2)
+        ]
+    )
+    assert torch.allclose(
+        targets[: waypoints + 2, :, :3, 3], expected[:, None], atol=1e-6
+    )
+    assert torch.equal(targets[waypoints + 1], grasp.expand(NUM_ENVS, -1, -1))
+    assert torch.allclose(
+        targets[:-1, :, :3, :3], grasp[:3, :3].expand_as(targets[:-1, :, :3, :3])
+    )
+
+
+def test_pick_rejects_negative_approach_waypoints() -> None:
+    with pytest.raises(ValueError, match="approach_waypoints"):
+        PickUpOptions(approach_waypoints=-1)
+
+
+def test_pick_reach_waypoints_lie_on_the_line_to_the_pre_grasp() -> None:
+    """One combined plan reaches the pre-grasp through evenly spaced poses."""
+    waypoints = 2
+    generator = _motion_generator()
+    generator.generate = Mock(
+        return_value=PlanResult(
+            success=torch.ones(NUM_ENVS, dtype=torch.bool),
+            positions=torch.zeros(NUM_ENVS, 6, ARM_DOF),
+            dt=torch.zeros(NUM_ENVS, 6),
+        )
+    )
+    action = _bind_action(generator, PickUp())
+    grasp = torch.eye(4)
+    grasp[:3, 3] = torch.tensor([0.4, 0.1, 0.2])
+
+    _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="pick_up",
+            goal=GraspGoal(semantics=_semantics(entity_id="target"), grasp_xpos=grasp),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(strategy="motion_gen", sample_count=20),
+            skill_options=PickUpOptions(
+                reach_waypoints=waypoints,
+                approach_direction=torch.tensor([0.0, 0.0, -1.0]),
+                pre_grasp_distance=0.12,
+            ),
+        ),
+        _context(
+            scene=_target_scene(
+                torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0
+            )
+        ),
+    )
+
+    generator.generate.assert_called_once()
+    targets = torch.stack(
+        [state.xpos for state in generator.generate.call_args.args[0]]
+    )
+    # Reach keyframes, pre-grasp, grasp and lift; the test robot starts at the origin.
+    assert targets.shape[:2] == (waypoints + 3, NUM_ENVS)
+    pre_grasp = grasp[:3, 3] - torch.tensor([0.0, 0.0, 0.12])
+    expected = torch.stack(
+        [pre_grasp * (i + 1) / (waypoints + 1) for i in range(waypoints + 1)]
+    )
+    assert torch.allclose(
+        targets[: waypoints + 1, :, :3, 3], expected[:, None], atol=1e-6
+    )
+    assert torch.equal(targets[waypoints + 1], grasp.expand(NUM_ENVS, -1, -1))
+    with pytest.raises(ValueError, match="reach_waypoints"):
+        PickUpOptions(reach_waypoints=-1)
+    with pytest.raises(ValueError, match="only by PickUp"):
+        AxisAlignOptions(reach_waypoints=1)
+
+
+@pytest.mark.parametrize("lift_waypoints", [0, 2])
+def test_pick_lift_waypoints_rise_vertically_after_the_grasp(
+    lift_waypoints: int,
+) -> None:
+    """Lift poses follow the grasp on world +Z; the close still holds at the grasp."""
+    approach_waypoints = 1
+    grasp_index = approach_waypoints + 1
+    target_count = grasp_index + lift_waypoints + 2
+    generator = _motion_generator()
+    dofs = len(generator.robot.get_joint_ids("arm"))
+    q = (
+        torch.arange(target_count + 1, dtype=torch.float64)[None, :, None].expand(
+            NUM_ENVS, -1, dofs
+        )
+        / 10
+    )
+    generator.generate = Mock(
+        return_value=PlanResult(
+            success=torch.ones(NUM_ENVS, dtype=torch.bool),
+            positions=q,
+            dt=torch.full((NUM_ENVS, target_count + 1), 0.1, dtype=torch.float64),
+            waypoint_indices=torch.arange(1, target_count + 1)[None].expand(
+                NUM_ENVS, -1
+            ),
+        )
+    )
+    action = _bind_action(generator, PickUp())
+    grasp = torch.eye(4)
+    grasp[:3, :3] = axis_angle_to_rotation_matrix(torch.tensor([0.0, 0.0, 0.3]))
+    grasp[:3, 3] = torch.tensor([0.4, 0.1, 0.2])
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="pick_up",
+            goal=GraspGoal(semantics=_semantics(entity_id="target"), grasp_xpos=grasp),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(strategy="motion_gen", sample_count=20),
+            skill_options=PickUpOptions(
+                approach_waypoints=approach_waypoints,
+                lift_waypoints=lift_waypoints,
+                lift_height=0.12,
+            ),
+        ),
+        _context(
+            scene=_target_scene(
+                torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0
+            )
+        ),
+    )
+
+    assert plan.plan_success.tolist() == [True, True]
+    generator.generate.assert_called_once()
+    targets = torch.stack(
+        [state.xpos for state in generator.generate.call_args.args[0]]
+    )
+    # Pre-grasp, one approach pose and the grasp, then the lift poses.
+    assert targets.shape[:2] == (target_count, NUM_ENVS)
+    lift = targets[grasp_index:]
+    heights = 0.2 + 0.12 * torch.arange(lift_waypoints + 2) / (lift_waypoints + 1)
+    expected = grasp[:3, 3].repeat(lift_waypoints + 2, 1)
+    expected[:, 2] = heights
+    torch.testing.assert_close(
+        lift[..., :3, 3], expected[:, None].expand_as(lift[..., :3, 3])
+    )
+    torch.testing.assert_close(
+        lift[..., :3, :3], grasp[:3, :3].expand_as(lift[..., :3, :3])
+    )
+    # The hand closes at the grasp visit, not at a lift keyframe.
+    positions = _joint_command_positions(plan, "arm")
+    close = plan.segment("close")
+    grasp_qpos = q[:, grasp_index + 1].float()
+    torch.testing.assert_close(
+        positions[:, close.start : close.stop],
+        grasp_qpos[:, None].expand(-1, close.stop - close.start, -1),
+    )
+    torch.testing.assert_close(positions[:, -1], q[:, -1].float())
 
 
 def test_pick_failed_candidate_does_not_delay_successful_grasp() -> None:
@@ -3110,6 +3343,84 @@ def test_pour_rotation_duration_stretches_each_native_batch_row() -> None:
         )
 
 
+@pytest.mark.parametrize("waypoints", [0, 2])
+def test_pour_rotation_waypoints_rotate_in_place_on_both_legs(waypoints: int) -> None:
+    """Both legs visit the partial rotations; the pour ends at the poured visit."""
+    generator = _motion_generator()
+    target_count = 2 * waypoints + 2
+    dofs = len(generator.robot.get_joint_ids("arm"))
+    q = (
+        torch.arange(target_count + 1, dtype=torch.float64)[None, :, None].expand(
+            NUM_ENVS, -1, dofs
+        )
+        / 10
+    )
+    generator.generate = Mock(
+        return_value=PlanResult(
+            success=torch.ones(NUM_ENVS, dtype=torch.bool),
+            positions=q,
+            dt=torch.full((NUM_ENVS, target_count + 1), 0.1, dtype=torch.float64),
+            waypoint_indices=torch.arange(1, target_count + 1)[None].expand(
+                NUM_ENVS, -1
+            ),
+        )
+    )
+    current_eef_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    current_eef_pose[:, 0, 3] = torch.tensor([0.4, 0.7])
+    generator.robot.compute_fk.return_value = current_eef_pose
+    generator.robot.compute_fk.side_effect = None
+    action = _bind_action(generator, Pour())
+    semantics = ObjectSemantics(
+        affordance=AxisAlignAffordance(internal_axis=torch.tensor([1.0, 0.0, 0.0])),
+        geometry={},
+        entity_id="pourable-object",
+        label="pourable-object",
+    )
+    task = TaskState(
+        batch_size=NUM_ENVS, device="cpu", held_objects={"arm": _held(semantics)}
+    )
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="pour",
+            goal=PourGoal(),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(strategy="motion_gen", sample_count=10),
+            skill_options=PourOptions(
+                rotate_angle=math.pi / 2.0, rotation_waypoints=waypoints
+            ),
+        ),
+        _context(task),
+    )
+
+    assert plan.plan_success.tolist() == [True, True]
+    generator.generate.assert_called_once()
+    targets = [state.xpos for state in generator.generate.call_args.args[0]]
+    # Pour through the partial rotations, then return through them in reverse.
+    fractions = [*range(1, waypoints + 2), *range(waypoints, -1, -1)]
+    assert len(targets) == target_count == len(fractions)
+    for pose, fraction in zip(targets, fractions):
+        expected = axis_angle_to_rotation_matrix(
+            torch.tensor([fraction * math.pi / 2.0 / (waypoints + 1), 0.0, 0.0])
+        )
+        torch.testing.assert_close(
+            pose[:, :3, :3], expected.expand(NUM_ENVS, -1, -1), atol=1e-6, rtol=0
+        )
+        torch.testing.assert_close(pose[:, :3, 3], current_eef_pose[:, :3, 3])
+    # The pour segment ends, and the dwell holds, at the poured visit rather
+    # than at the first partial rotation.
+    positions = _joint_command_positions(plan, "arm")
+    pour, dwell = plan.segment("pour"), plan.segment("dwell")
+    poured_qpos = q[:, waypoints + 1].float()
+    torch.testing.assert_close(positions[:, pour.stop - 1], poured_qpos)
+    torch.testing.assert_close(
+        positions[:, dwell.start : dwell.stop],
+        poured_qpos[:, None].expand(-1, dwell.stop - dwell.start, -1),
+    )
+    torch.testing.assert_close(positions[:, -1], q[:, -1].float())
+
+
 def test_pour_reads_held_state_from_the_bound_logical_resource() -> None:
     """Profile resource IDs need not match native motion control-part names."""
     generator = _motion_generator()
@@ -3265,6 +3576,25 @@ def test_pour_options_validate_rotation_and_dwell_duration() -> None:
         PourOptions(mouth_height=0.2, max_mouth_height=0.1)
     with pytest.raises(ValueError, match="max_rotation_step"):
         PourOptions(max_rotation_step=math.pi / 2)
+
+
+@pytest.mark.parametrize("waypoints", [True, -1, 2.0, "2"])
+def test_waypoint_options_require_non_negative_integers(waypoints: object) -> None:
+    assert PourOptions().rotation_waypoints == 0
+    assert AxisAlignOptions().alignment_waypoints == 0
+    assert PickUpOptions().lift_waypoints == AxisAlignOptions().lift_waypoints == 0
+    assert PickUpOptions().reach_waypoints == HandOverOptions().approach_waypoints == 0
+    with pytest.raises(ValueError, match="reach_waypoints"):
+        PickUpOptions(reach_waypoints=waypoints)
+    with pytest.raises(ValueError, match="approach_waypoints"):
+        HandOverOptions(approach_waypoints=waypoints)
+    with pytest.raises(ValueError, match="rotation_waypoints"):
+        PourOptions(rotation_waypoints=waypoints)
+    with pytest.raises(ValueError, match="alignment_waypoints"):
+        AxisAlignOptions(alignment_waypoints=waypoints)
+    for options_type in (PickUpOptions, AxisAlignOptions):
+        with pytest.raises(ValueError, match="lift_waypoints"):
+            options_type(lift_waypoints=waypoints)
 
 
 @pytest.mark.parametrize("inverted_receiver", [False, True])
@@ -3651,6 +3981,10 @@ def test_pick_explicit_grasp_bypasses_sampling_and_records_grasp(
     )
     grasp = torch.eye(4).repeat(NUM_ENVS, 1, 1)
     grasp[:, 0, 3] = torch.tensor([0.1, 0.2])
+    # The second row approaches along world +X; its supplied pose is authoritative.
+    grasp[1, :3, :3] = torch.tensor(
+        [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]
+    )
     action = _bind_action(generator, PickUp())
     grasp_generator = _GRASP_GENERATORS[id(action)]
     grasp_generator.get_valid_grasp_poses = Mock()
@@ -3708,11 +4042,7 @@ def test_pick_explicit_grasp_bypasses_sampling_and_records_grasp(
         "target": math.ceil(plan.segment("approach").stop * 0.6)
     }
 
-    expected_pregrasp = torch.tensor(
-        [[0.1, 0.0, 0.15], [0.2 + 0.15 / math.sqrt(2), 0.0, 0.15 / math.sqrt(2)]]
-        if per_row_approach
-        else [[0.1, 0.0, 0.15], [0.2, 0.0, 0.15]]
-    )
+    expected_pregrasp = torch.tensor([[0.1, 0.0, -0.15], [0.05, 0.0, 0.0]])
     torch.testing.assert_close(
         _cartesian_targets(generator)[0][:, :3, 3], expected_pregrasp
     )
@@ -3953,7 +4283,7 @@ def test_pick_screen_rejects_a_downstream_pose_in_the_planning_world(
             downstream_object_target_poses=(torch.eye(4),),
             screen_downstream_approach=screen,
         ),
-        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+        None,
     )
     # The second variant's placement configuration meets the planning world.
     assert feasible.tolist() == [[[True, not screen]]] * NUM_ENVS
@@ -3984,9 +4314,8 @@ def test_pick_approach_passes_through_evenly_spaced_poses() -> None:
     )
     targets = generator.generate.call_args.args[0]
     heights = [round(float(target.xpos[0, 2, 3]), 6) for target in targets]
-    # Pre-grasp 15 cm above, two poses 5 cm apart on the way down, the grasp
-    # and the lift.
-    assert heights[:4] == pytest.approx([0.15, 0.10, 0.05, 0.0])
+    # With identity TCP the pre-grasp is 15 cm below, along negative Z.
+    assert heights[:4] == pytest.approx([-0.15, -0.10, -0.05, 0.0])
     assert len(targets) == 5
 
 
@@ -4081,8 +4410,7 @@ def test_pick_fixed_object_to_eef_bypasses_sampling_and_adjustments(
     torch.testing.assert_close(
         generator.generate.call_args.args[0][0].xpos[:, :3, 3],
         expected_grasp[:, :3, 3]
-        - options.pre_grasp_distance
-        * (expected_grasp[:, :3, 2] if follow_axis else torch.tensor([0.0, 0.0, -1.0])),
+        - options.pre_grasp_distance * expected_grasp[:, :3, 2],
     )
     torch.testing.assert_close(held.grasp_xpos, expected_grasp)
     torch.testing.assert_close(
@@ -4111,31 +4439,58 @@ def test_sampled_grasp_screen_approaches_along_each_label_axis(
     grasp[:3, :3] = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
     variants = grasp.repeat(NUM_ENVS, 1, 1, 1, 1)
 
-    def screen(max_angle: float | None) -> torch.Tensor:
-        return action._grasp_path_feasibility(
-            variants,
-            torch.eye(4).repeat(NUM_ENVS, 1, 1),
-            torch.zeros(NUM_ENVS, ARM_DOF),
-            JointPositionTarget("arm", tuple(range(ARM_DOF))),
-            PickUpOptions(
-                approach_along_grasp_axis=along_axis,
-                approach_alignment_max_angle=max_angle,
-                pre_grasp_distance=0.1,
-            ),
-            torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
-        )
+    # The TCP cone is applied before path IK. Screen one eligible and one
+    # ineligible row to check that IK cannot restore a rejected label.
+    eligible = torch.tensor([True, False]).reshape(NUM_ENVS, 1, 1)
+    result = action._grasp_path_feasibility(
+        variants,
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(approach_along_grasp_axis=along_axis, pre_grasp_distance=0.1),
+        eligible,
+    )
+    assert torch.equal(result, eligible)
+    torch.testing.assert_close(
+        screened[0][0, 0, 0, :3, 3], torch.tensor([-0.1, 0.0, 0.0])
+    )
 
-    # The side approach lies outside a 0.1 rad cone about the configured
-    # approach, whether the label is reached along its own axis or not.
-    assert not screen(0.1).any()
-    pre_grasp = screened[0][0, 0, 0, :3, 3]
-    if along_axis:
-        # Validated along its own axis, the label is reached from 10 cm back
-        # along it; without a cone that approach is accepted.
-        torch.testing.assert_close(pre_grasp, torch.tensor([-0.1, 0.0, 0.0]))
-        assert screen(None).all()
-    else:
-        torch.testing.assert_close(pre_grasp, torch.tensor([0.0, 0.0, 0.1]))
+
+@pytest.mark.parametrize("tolerance,expected", [(None, [1, -1]), (math.pi / 4, [0, 0])])
+def test_pick_filters_legacy_provider_labels_by_final_tcp(
+    tolerance: float | None, expected: list[int]
+) -> None:
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    labels = torch.eye(4).repeat(2, 1, 1)
+    # These TCPs deviate by 40 and 0 degrees from the default downward request.
+    labels[:, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([[math.radians(140), 0.0, 0.0], [math.pi, 0.0, 0.0]])
+    )
+
+    def legacy_labels(*args, on_support, pose_adjustment):
+        return labels, torch.tensor([[0, 1], [0, -1]]), "legacy-labels"
+
+    _GRASP_GENERATORS[id(action)].validated_labels = legacy_labels
+    semantics = ObjectSemantics(
+        affordance=AntipodalAffordance(), geometry={}, entity_id="target"
+    )
+    invocation = replace(
+        _invocation(action, GraspGoal(semantics=semantics, object_pose=torch.eye(4))),
+        skill_options=PickUpOptions(approach_alignment_max_angle=tolerance),
+    )
+    plan = _plan_action(action, invocation, _context())
+    assert plan.plan_success.tolist() == [True, expected[1] >= 0]
+    sample = plan.diagnostics.metadata["affordance_sample"]["grasp"]
+    assert sample["candidate_ids"] == expected
+    pregrasp, grasp = _cartesian_targets(generator)[:2]
+    expected_offset = (
+        invocation.skill_options.pre_grasp_distance * labels[expected, :3, 2]
+    )
+    torch.testing.assert_close(
+        (grasp[:, :3, 3] - pregrasp[:, :3, 3])[plan.plan_success],
+        expected_offset[plan.plan_success],
+    )
 
 
 @pytest.mark.parametrize(
@@ -4226,11 +4581,7 @@ def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
     ]
     assert generator.generate.call_count == 2
     assert len(solved_poses) == 4
-    expected_pregrasp = torch.tensor(
-        [[0.0, 0.0, 0.15], [0.15 / math.sqrt(2), 0.0, 0.15 / math.sqrt(2)]]
-        if translated
-        else [[0.0, 0.0, 0.15], [0.0, 0.0, 0.15]]
-    )
+    expected_pregrasp = torch.tensor([0.0, 0.0, -0.15]).expand(NUM_ENVS, -1)
     torch.testing.assert_close(solved_poses[0][:, :3, 3], expected_pregrasp)
     projected = plan.expected_effects.apply(context.task, plan.plan_success)
     held = projected.get_held_object("arm")
@@ -4266,9 +4617,158 @@ def test_axis_align_plans_two_arm_phases_and_aligns_the_object_axis(
     assert torch.all(trajectory.positions[:, -1, ARM_DOF:] == 1.0)
 
 
-@pytest.mark.parametrize("physical", [False, True])
+def test_axis_align_approach_waypoints_follow_the_pre_grasp_line() -> None:
+    """The open-hand phase visits straight-line poses before the grasp."""
+    generator = _motion_generator()
+
+    def compute_ik(
+        pose: torch.Tensor,
+        name: str,
+        joint_seed: torch.Tensor,
+        **_: object,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return torch.ones(NUM_ENVS, dtype=torch.bool), joint_seed + 0.1
+
+    generator.robot.compute_ik.side_effect = compute_ik
+    action = _bind_action(generator, AxisAlign())
+    semantics = ObjectSemantics(
+        affordance=AxisAlignAffordance(internal_axis=torch.tensor([0.0, 0.0, 1.0])),
+        geometry={},
+        label="axis-object",
+        entity_id="target",
+    )
+    scene = _target_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0)
+    context = _context(
+        scene=replace(
+            scene,
+            entities={
+                **scene.entities,
+                "grasp_target": EntityState(torch.eye(4).repeat(NUM_ENVS, 1, 1)),
+            },
+        )
+    )
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="axis_align",
+            goal=AxisAlignGoal(
+                semantics=semantics, grasp_xpos=SceneEntityPose("grasp_target")
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=20),
+            skill_options=AxisAlignOptions(
+                target_axis=torch.tensor([1.0, 0.0, 0.0]),
+                approach_waypoints=2,
+                lift_height=0.1,
+            ),
+        ),
+        context,
+    )
+
+    solved_poses = _cartesian_targets(generator)
+    assert plan.plan_success.tolist() == [True, True]
+    # Pre-grasp, two line poses and the grasp, then lift and alignment.
+    assert len(solved_poses) == 6
+    heights = torch.stack([pose[:, 2, 3] for pose in solved_poses[:4]])
+    torch.testing.assert_close(
+        heights, torch.tensor([-0.15, -0.10, -0.05, 0.0])[:, None].expand(-1, NUM_ENVS)
+    )
+    for pose in solved_poses[:4]:
+        torch.testing.assert_close(pose[:, :2, 3], torch.zeros(NUM_ENVS, 2))
+
+
+@pytest.mark.parametrize("lift_waypoints", [0, 2])
+@pytest.mark.parametrize("waypoints", [0, 2])
+def test_axis_align_lift_and_alignment_waypoints_keep_the_held_path(
+    waypoints: int, lift_waypoints: int
+) -> None:
+    """The held phase rises vertically, then rotates in place to the aligned pose."""
+    generator = _motion_generator()
+    generator.generate = Mock(wraps=generator.generate)
+
+    def compute_ik(
+        pose: torch.Tensor,
+        name: str,
+        joint_seed: torch.Tensor,
+        **_: object,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return torch.ones(NUM_ENVS, dtype=torch.bool), joint_seed + 0.1
+
+    generator.robot.compute_ik.side_effect = compute_ik
+    action = _bind_action(generator, AxisAlign())
+    semantics = ObjectSemantics(
+        affordance=AxisAlignAffordance(internal_axis=torch.tensor([0.0, 0.0, 1.0])),
+        geometry={},
+        label="axis-object",
+        entity_id="target",
+    )
+    context = _context(
+        scene=_target_scene(
+            torch.eye(4).repeat(NUM_ENVS, 1, 1), timestamp=0.0, version=0
+        )
+    )
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="axis_align",
+            goal=AxisAlignGoal(semantics=semantics, grasp_xpos=torch.eye(4)),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=20),
+            skill_options=AxisAlignOptions(
+                target_axis=torch.tensor([1.0, 0.0, 0.0]),
+                alignment_waypoints=waypoints,
+                lift_waypoints=lift_waypoints,
+                lift_height=0.1,
+            ),
+        ),
+        context,
+    )
+
+    solved_poses = _cartesian_targets(generator)
+    assert plan.plan_success.tolist() == [True, True]
+    assert generator.generate.call_count == 2
+    # Pre-grasp and grasp, then lift keyframes, lift, rotation keyframes and
+    # alignment.
+    assert len(solved_poses) == 4 + lift_waypoints + waypoints
+    for index, pose in enumerate(solved_poses[2 : 2 + lift_waypoints], start=1):
+        height = 0.1 * index / (lift_waypoints + 1)
+        torch.testing.assert_close(
+            pose[:, :3, 3], torch.tensor([0.0, 0.0, height]).expand(NUM_ENVS, -1)
+        )
+        torch.testing.assert_close(
+            pose[:, :3, :3], torch.eye(3).expand(NUM_ENVS, -1, -1)
+        )
+    held_poses = solved_poses[2 + lift_waypoints :]
+    angles = torch.arange(waypoints + 2) * (math.pi / 2) / (waypoints + 1)
+    for pose, angle in zip(held_poses, angles.tolist()):
+        torch.testing.assert_close(
+            pose[:, :3, 3], torch.tensor([0.0, 0.0, 0.1]).expand(NUM_ENVS, -1)
+        )
+        torch.testing.assert_close(
+            pose[:, :3, 2],
+            torch.tensor([math.sin(angle), 0.0, math.cos(angle)]).expand(NUM_ENVS, -1),
+            atol=1e-6,
+            rtol=0,
+        )
+    held = plan.expected_effects.apply(context.task, plan.plan_success).get_held_object(
+        "arm"
+    )
+    assert held is not None
+    torch.testing.assert_close(held.grasp_xpos, solved_poses[-1])
+
+
+@pytest.mark.parametrize(
+    ("physical", "approach", "expected_success"),
+    [
+        (False, (0.0, -1.0, 0.0), True),
+        (True, (0.0, 0.0, 1.0), True),
+        (False, (0.0, 0.0, 1.0), False),
+    ],
+)
 def test_axis_align_upright_uses_exact_physical_label_or_geometric_pre_rotation(
-    physical: bool,
+    physical: bool, approach: tuple[float, float, float], expected_success: bool
 ) -> None:
     generator = _motion_generator()
 
@@ -4318,14 +4818,18 @@ def test_axis_align_upright_uses_exact_physical_label_or_geometric_pre_rotation(
             binding=_binding(action),
             motion_policy=MotionPolicy(sample_count=20),
             skill_options=AxisAlignOptions(
+                approach_direction=torch.tensor(approach),
                 target_axis=torch.tensor([0.0, 0.0, 1.0]),
             ),
         ),
         _context(scene=_target_scene(object_pose, timestamp=0.0, version=0)),
     )
 
+    assert plan.plan_success.tolist() == [expected_success] * NUM_ENVS
+    if not expected_success:
+        # The initially aligned geometric TCP exceeds 20° after the upright bias.
+        return
     solved_poses = _cartesian_targets(generator)
-    assert plan.plan_success.all()
     expected_rotation = (
         axis_angle_to_rotation_matrix(torch.tensor([0.0, math.pi / 4.0, 0.0]))
         @ perpendicular_grasp[:3, :3]
@@ -4393,7 +4897,8 @@ def test_axis_align_retries_a_validated_side_after_alignment_planning_fails() ->
             binding=_binding(action),
             motion_policy=MotionPolicy(sample_count=20),
             skill_options=AxisAlignOptions(
-                alignment_offset_m=torch.tensor([0.2, 0, 0])
+                approach_direction=torch.tensor([0.0, 0.0, 1.0]),
+                alignment_offset_m=torch.tensor([0.2, 0, 0]),
             ),
         ),
         context,
@@ -4855,7 +5360,11 @@ def test_pickup_override_cannot_borrow_closed_hand_labels(
         retained = gripper["close_qpos"] != gripper["open_qpos"]
         jobs[retained] = gripper
         torch.save(
-            {"grasp_pose": torch.eye(4).repeat(int(retained), 1, 1)}, work / "labels.pt"
+            {
+                "grasp_pose": torch.eye(4).repeat(int(retained), 1, 1),
+                "variant_pairs": torch.tensor([[0, -1]])[: int(retained)],
+            },
+            work / "labels.pt",
         )
 
     monkeypatch.setattr(cache_module, "_LABEL_CACHE_DIR", tmp_path / "validated")
@@ -4870,7 +5379,14 @@ def test_pickup_override_cannot_borrow_closed_hand_labels(
     )
     invocation = replace(
         _invocation(action, GraspGoal(semantics=semantics)),
-        skill_options=PickUpOptions(grasp_frame_to_eef=calibration),
+        skill_options=PickUpOptions(
+            grasp_frame_to_eef=calibration,
+            # The cached TCP is 40 degrees off this request and needs the override.
+            approach_direction=torch.tensor(
+                [math.sin(math.radians(40)), 0.0, math.cos(math.radians(40))]
+            ),
+            approach_alignment_max_angle=math.radians(45),
+        ),
         control_overrides=SkillControlOverrides(
             endpoints={
                 "primary": {
@@ -4918,7 +5434,7 @@ def test_validated_pick_checks_the_next_50_without_replacing_a_feasible_row() ->
         torch.zeros(2, ARM_DOF),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         PickUpOptions(),
-        torch.tensor([0.0, 0.0, 1.0]),
+        objects[:, :3, 2],
         SimpleNamespace(env_ids=torch.arange(2), affordance_sampling=None),
         "pick",
     )
@@ -4928,43 +5444,18 @@ def test_validated_pick_checks_the_next_50_without_replacing_a_feasible_row() ->
     assert sample.metadata["candidate_ids"] == [50, 100]
     torch.testing.assert_close(sample.poses, objects @ local[[50, 100]])
     assert sample.metadata["candidate_ranks"] == [50, 0]
-    empty = action._select_validated_grasp(local[:0], order[:, :0], *args)
-    assert empty.success.tolist() == [False, False]
-    assert empty.metadata["candidate_ids"] == [-1, -1]
-
-
-def test_validated_pick_screens_no_label_past_its_limit() -> None:
-    """A row whose only feasible label ranks past the limit fails unscreened."""
-    action = _bind_action(_motion_generator(), PickUp())
-    local = torch.eye(4).repeat(101, 1, 1)
-    local[:, 0, 3] = torch.arange(len(local))
-    objects = torch.eye(4).repeat(2, 1, 1)
-    objects[1, 0, 0] = objects[1, 2, 2] = -1
-    counts = []
-
-    def feasible(poses, *args):
-        counts.append(poses.shape[1])
-        return (poses[..., 0, 3] == 50) | (poses[..., 0, 3] <= -99)
-
-    action._grasp_path_feasibility = feasible
-    sample = action._select_validated_grasp(
-        local,
-        torch.stack((torch.arange(101), torch.arange(100, -1, -1))),
-        "cache",
-        objects,
-        torch.zeros(2, ARM_DOF),
-        JointPositionTarget("arm", tuple(range(ARM_DOF))),
-        PickUpOptions(max_screened_labels=50),
-        torch.tensor([0.0, 0.0, 1.0]),
-        SimpleNamespace(env_ids=torch.arange(2), affordance_sampling=None),
-        "pick",
-    )
+    counts.clear()
+    limited = (*args[:4], PickUpOptions(max_screened_labels=50), *args[5:])
+    bounded = action._select_validated_grasp(local, order, *limited)
     assert counts == [50]
-    assert sample.success.tolist() == [False, True]
-    assert sample.metadata["candidate_ids"] == [-1, 100]
+    assert bounded.success.tolist() == [False, True]
+    assert bounded.metadata["candidate_ids"] == [-1, 100]
     for limit in (0, True):
         with pytest.raises(ValueError, match="max_screened_labels"):
             PickUpOptions(max_screened_labels=limit)
+    empty = action._select_validated_grasp(local[:0], order[:, :0], *args)
+    assert empty.success.tolist() == [False, False]
+    assert empty.metadata["candidate_ids"] == [-1, -1]
 
 
 def test_validated_labels_preserve_affordance_branches_and_preferred_pose():
@@ -5104,9 +5595,10 @@ def test_validated_grasp_pairs_use_reachable_sides_and_retry_the_same_group() ->
         check_selection=clear,
         reference_pose=lambda: ref,
     )
-    assert selected.metadata["candidate_ids"] == [1, 0, 1, 1, -1, 2]
-    assert selected.metadata["candidate_ranks"] == [0, 0, 0, 0, -1, 1]
-    assert selected.metadata["candidate_sides"] == [1, 0, 1, 1, -1, 0]
+    # Row 2 has only the far side at rank zero and a reachable near side at rank one.
+    assert selected.metadata["candidate_ids"] == [1, 0, 2, 1, -1, 2]
+    assert selected.metadata["candidate_ranks"] == [0, 0, 1, 0, -1, 1]
+    assert selected.metadata["candidate_sides"] == [1, 0, 0, 1, -1, 0]
     assert selected.metadata["valid_candidate_counts"] == [2, 2, 2, 2, 0, 1]
     assert selected.success.tolist() == [True, True, True, True, False, True]
     # While row 5 changes groups, row 3 must keep the surviving mirrored side.
@@ -5139,6 +5631,9 @@ def test_validated_grasp_least_motion_keeps_cache_order_within_tolerance() -> No
         return cost
 
     assert select_ranked_grasp(*args).metadata["candidate_ids"] == [0, 0]
+    counted = select_ranked_grasp(*args, count_reachable=True)
+    assert counted.metadata["reachable_group_counts"] == [3, 3]
+    assert counted.metadata["candidate_ids"] == [0, 0]
     least = select_ranked_grasp(*args, motion_cost=motion)
     assert least.metadata["candidate_ids"] == [3, 0]
     # Within the tolerance of the least travel the cache order decides, so row
@@ -5176,7 +5671,7 @@ def test_pick_least_motion_can_count_the_swing_of_the_transport(
         torch.zeros(NUM_ENVS, ARM_DOF),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         options,
-        torch.tensor([0.0, 0.0, -1.0]).expand(NUM_ENVS, 3),
+        None,
         return_travel=True,
     )
     # Up to the pre-grasp and down to the grasp; through the transport also up
@@ -5314,6 +5809,7 @@ def test_pick_gives_a_grasp_the_planner_rejects_way_to_the_next_label(
 
     action = _bind_action(_motion_generator(), PickUp())
     local = torch.eye(4).repeat(3, 1, 1)
+    local[:, 1:3, 1:3] *= -1  # downward-facing label TCPs
     local[:, 0, 3] = torch.tensor([0.0, 0.01, 0.02])
     order = torch.arange(3).expand(NUM_ENVS, -1)
     monkeypatch.setattr(
@@ -5377,6 +5873,7 @@ def test_pick_notes_only_what_the_plan_of_its_chosen_grasp_left_out(
 
     action = _bind_action(_motion_generator(), PickUp())
     local = torch.eye(4).repeat(3, 1, 1)
+    local[:, 1:3, 1:3] *= -1  # downward-facing label TCPs
     local[:, 0, 3] = torch.tensor([0.0, 0.01, 0.02])
     order = torch.arange(3).expand(NUM_ENVS, -1)
     monkeypatch.setattr(
@@ -5477,6 +5974,40 @@ def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
     )
 
 
+def test_near_roll_search_keeps_far_fallback_across_ik_blocks() -> None:
+    from embodichain.lab.sim.atomic_skills._grasp_selection import select_ranked_grasp
+
+    count = 52
+    labels = torch.eye(4).repeat(count, 1, 1)
+    labels[:50, :3, :2] *= -1
+    labels[:, 0, 3] = torch.arange(count)
+    # Each group has just one physically certified side. In the second row
+    # neither near side passes IK; in the first row only the final one does.
+    order = torch.full((2, count, 2), -1)
+    order[:, :, 1] = torch.arange(count)
+    objects = torch.eye(4).repeat(2, 1, 1)
+    objects[0, :3, :2] *= -1
+    # Distinct command groups own separate blocks in the concatenated pool.
+    labels = torch.cat((labels, labels.clone()))
+    order[1, :, 1] += count
+
+    def reachable(world: torch.Tensor) -> torch.Tensor:
+        x = world[..., 0, 3].abs()
+        return torch.stack((x[0] != 50, x[1] < 50))
+
+    result = select_ranked_grasp(
+        (labels, order, "paired"),
+        objects,
+        torch.arange(2),
+        "grasp",
+        reachable,
+        reference_pose=lambda: objects,
+    )
+    assert result.metadata["candidate_ids"] == [51, count]
+    assert result.metadata["candidate_ranks"] == [51, 0]
+    assert result.metadata["candidate_sides"] == [1, 1]
+
+
 def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:
     """Endpoint calibration is applied after canonical grasp generation."""
     generator = _motion_generator()
@@ -5507,13 +6038,13 @@ def test_pick_maps_canonical_grasp_frames_to_the_robot_eef() -> None:
 
     action._compute_batch_candidate_ik = Mock(side_effect=feasible_ik)
 
-    selected, success = action._select_feasible_grasp_variants(
+    selected, success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
         manipulator,
         PickUpOptions(grasp_frame_to_eef=grasp_frame_to_eef),
-        torch.tensor((0.0, 0.0, -1.0)),
+        torch.tensor((0.0, 0.0, 1.0)),
     )
 
     assert success.all()
@@ -5653,13 +6184,13 @@ def test_pick_least_motion_chooses_roll_variant_by_joint_travel(
         return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
 
     action._compute_batch_candidate_ik = Mock(side_effect=ik)
-    selected, success = action._select_feasible_grasp_variants(
+    selected, success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         torch.zeros(NUM_ENVS, ARM_DOF),
         torch.eye(4).repeat(NUM_ENVS, 1, 1),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         PickUpOptions(prefer_least_joint_motion=least_motion),
-        torch.tensor((0.0, 0.0, -1.0)),
+        torch.tensor((0.0, 0.0, 1.0)),
     )
 
     assert success.all()
@@ -5697,7 +6228,6 @@ def test_pick_least_motion_takes_the_fixed_grasp_half_turn_twin(
         torch.zeros(NUM_ENVS, ARM_DOF),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         PickUpOptions(prefer_least_joint_motion=True),
-        torch.tensor((0.0, 0.0, -1.0)),
     )
 
     assert torch.allclose(selected, mirrored if twin_feasible else grasp_xpos)
@@ -5806,7 +6336,6 @@ def test_pick_least_motion_travel_starts_after_the_initial_lift(lift: float) -> 
         torch.zeros(NUM_ENVS, ARM_DOF),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         PickUpOptions(prefer_least_joint_motion=True, initial_lift_height=lift),
-        torch.tensor((0.0, 0.0, -1.0)),
     )
 
     if lift:
@@ -5817,7 +6346,7 @@ def test_pick_least_motion_travel_starts_after_the_initial_lift(lift: float) -> 
 
 
 def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:
-    """With approach_along_grasp_axis the twin comparison pre-grasps along TCP +Z."""
+    """Twin comparison and execution share the sideways TCP approach."""
     generator = _motion_generator()
     action = _bind_action(generator, PickUp())
     # A sideways grasp: TCP +Z along world +X.
@@ -5847,7 +6376,6 @@ def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:
     options = PickUpOptions(
         prefer_least_joint_motion=True,
         fixed_object_to_eef=torch.eye(4),
-        approach_along_grasp_axis=True,
         pre_grasp_distance=0.1,
     )
     action._least_motion_fixed_grasp(
@@ -5856,7 +6384,6 @@ def test_pick_least_motion_fixed_grasp_uses_the_grasp_axis_approach() -> None:
         torch.zeros(NUM_ENVS, ARM_DOF),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         options,
-        torch.tensor((0.0, 0.0, -1.0)).expand(NUM_ENVS, -1),
     )
 
     pre_grasp = seen[0]
@@ -5901,13 +6428,13 @@ def test_pick_default_grasp_variant_preserves_closest_feasible_selection(
     options = (
         PickUpOptions() if variant is None else PickUpOptions(grasp_variant=variant)
     )
-    selected, success = action._select_feasible_grasp_variants(
+    selected, success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         torch.zeros(NUM_ENVS, ARM_DOF),
         torch.eye(4).repeat(NUM_ENVS, 1, 1),
         JointPositionTarget("arm", tuple(range(ARM_DOF))),
         options,
-        torch.tensor((0.0, 0.0, -1.0)),
+        torch.tensor((0.0, 0.0, 1.0)),
     )
 
     assert options.grasp_variant == "closest"
@@ -5953,8 +6480,8 @@ def test_pick_forced_grasp_variant_selects_requested_symmetric_frame() -> None:
         )
 
     action._compute_batch_candidate_ik = Mock(side_effect=feasible_ik)
-    approach_direction = torch.tensor((0.0, 0.0, -1.0))
-    original, original_success = action._select_feasible_grasp_variants(
+    approach_direction = torch.tensor((0.0, 0.0, 1.0))
+    original, original_success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
@@ -5962,7 +6489,7 @@ def test_pick_forced_grasp_variant_selects_requested_symmetric_frame() -> None:
         PickUpOptions(grasp_variant="original"),
         approach_direction,
     )
-    mirrored, mirrored_success = action._select_feasible_grasp_variants(
+    mirrored, mirrored_success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
@@ -6003,8 +6530,8 @@ def test_pick_forced_infeasible_variant_does_not_use_feasible_counterpart(
         return success, torch.zeros(*poses.shape[:3], ARM_DOF)
 
     action._compute_batch_candidate_ik = Mock(side_effect=counterpart_only_ik)
-    approach_direction = torch.tensor((0.0, 0.0, -1.0))
-    forced_pose, forced_success = action._select_feasible_grasp_variants(
+    approach_direction = torch.tensor((0.0, 0.0, 1.0))
+    forced_pose, forced_success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
@@ -6012,7 +6539,7 @@ def test_pick_forced_infeasible_variant_does_not_use_feasible_counterpart(
         PickUpOptions(grasp_variant=requested_variant),
         approach_direction,
     )
-    default_pose, default_success = action._select_feasible_grasp_variants(
+    default_pose, default_success, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
@@ -6033,7 +6560,7 @@ def test_pick_forced_infeasible_variant_does_not_use_feasible_counterpart(
 
 
 @pytest.mark.parametrize("per_row_approach", [False, True])
-def test_pick_candidate_pregrasp_uses_configured_world_approach_direction(
+def test_pick_candidate_pregrasp_uses_tcp_axis_and_filters_by_world_request(
     per_row_approach,
 ) -> None:
     """Candidate screening and trajectory generation share one approach frame."""
@@ -6074,7 +6601,7 @@ def test_pick_candidate_pregrasp_uses_configured_world_approach_direction(
         else torch.tensor((0.0, 0.0, -1.0))
     )
 
-    action._select_feasible_grasp_variants(
+    _, valid, *_ = action._select_feasible_grasp_variants(
         grasp_xpos,
         start_qpos,
         object_pose,
@@ -6086,94 +6613,13 @@ def test_pick_candidate_pregrasp_uses_configured_world_approach_direction(
     pre_grasp_poses = action._compute_batch_candidate_ik.call_args_list[0].args[0]
     torch.testing.assert_close(
         pre_grasp_poses[..., :3, 3],
-        (
-            torch.tensor([[0.0, 0.0, 0.15], [-0.15, 0.0, 0.0]])[
-                :, None, None, :
-            ].expand(-1, 1, 2, -1)
-            if per_row_approach
-            else torch.tensor((0.0, 0.0, 0.15)).expand(NUM_ENVS, 1, 2, -1)
-        ),
+        torch.tensor((0.0, 0.0, 0.15)).expand(NUM_ENVS, 1, 2, -1),
     )
 
-    grasp_variants = action._compute_batch_candidate_ik.call_args_list[1].args[0]
-    aligned = action._approach_alignment_mask(
-        grasp_variants,
-        replace(options, approach_alignment_max_angle=math.radians(10)),
-        approach_direction,
-    )
-    expected = torch.ones(NUM_ENVS, 1, 2, dtype=torch.bool)
+    expected = torch.ones(NUM_ENVS, 1, dtype=torch.bool)
     if per_row_approach:
         expected[1] = False
-    assert torch.equal(aligned, expected)
-
-
-@pytest.mark.parametrize("screen", [False, True])
-def test_pick_downstream_screen_retries_from_neighbouring_seeds(screen: bool) -> None:
-    """A pose missed from the previous pose is tried from the lift and the next pose."""
-    generator = _motion_generator()
-    action = _bind_action(generator, PickUp())
-    approach, target = torch.eye(4), torch.eye(4)
-    approach[2, 3] = 0.1
-    shape = (NUM_ENVS, 1, 2)
-    solved = torch.ones(shape, dtype=torch.bool)
-    lift_qpos = torch.full((*shape, ARM_DOF), 0.3)
-    target_qpos = torch.full((*shape, ARM_DOF), 0.7)
-    zeros = torch.zeros(*shape, ARM_DOF)
-    results = [
-        (solved, zeros),  # pre-grasp
-        (solved, zeros),  # grasp
-        (solved, lift_qpos),  # lift
-        (~solved, zeros),  # approach pose from the lift pose
-        *([(~solved, zeros)] if screen else []),  # ... retried from the lift pose
-        (~solved, zeros),  # target from the unsolved approach pose
-        *(
-            [
-                (solved, target_qpos),  # target from the lift pose
-                (solved, zeros),  # approach pose from the target
-            ]
-            if screen
-            else []
-        ),
-    ]
-    action._compute_batch_candidate_ik = Mock(side_effect=results)
-
-    _, ik_success = action._select_feasible_grasp_variants(
-        torch.eye(4).repeat(NUM_ENVS, 1, 1, 1),
-        torch.zeros(NUM_ENVS, ARM_DOF),
-        torch.eye(4).repeat(NUM_ENVS, 1, 1),
-        JointPositionTarget("arm", tuple(range(ARM_DOF))),
-        PickUpOptions(
-            downstream_object_target_poses=(approach, target),
-            screen_downstream_approach=screen,
-        ),
-        torch.tensor((0.0, 0.0, -1.0)),
-    )
-
-    calls = action._compute_batch_candidate_ik.call_args_list
-    assert len(calls) == len(results)
-    assert bool(ik_success.all()) is screen
-    if screen:
-        torch.testing.assert_close(calls[6].args[1], lift_qpos)
-        torch.testing.assert_close(calls[7].args[1], target_qpos)
-
-
-def test_place_approach_clearance_matches_the_approach_height() -> None:
-    """A pickup screens the raised pose that Place actually approaches from."""
-    assert PlaceOptions(lift_height=0.1).approach_clearance == pytest.approx(0.1)
-    assert PlaceOptions(
-        lift_height=0.1, approach_lift_height=0.25
-    ).approach_clearance == pytest.approx(0.25)
-    assert (
-        PlaceOptions(lift_height=0.1, approach_lift_height=0.0).approach_clearance
-        == 0.0
-    )
-    # A capped approach depends on the release pose itself.
-    assert (
-        PlaceOptions(
-            lift_height=0.1, approach_lift_height=0.25, max_approach_retract_z=1.0
-        ).approach_clearance
-        == 0.0
-    )
+    assert torch.equal(valid, expected)
 
 
 def test_pick_resolves_late_bound_scene_grasp_and_declares_dependency() -> None:
@@ -6799,7 +7245,7 @@ def test_slide_plans_expected_segments(
     )
     planned_targets = _cartesian_targets(generator)
     expected_axis = torch.tensor([0.0, -1.0, 0.0])
-    approach_axis = torch.tensor([0.0, 0.0, 1.0]) if calibrated else expected_axis
+    approach_axis = torch.tensor([0.0, 0.0, 1.0])
     motion_lengths = Slide._motion_segment_lengths(
         24,
         options.hand_interp_steps,
@@ -6849,10 +7295,71 @@ def test_slide_plans_expected_segments(
             release_end,
         )
     if direction == "push":
+        return_axis = approach_axis if calibrated else expected_axis
         assert torch.allclose(
             planned_targets[-1][:, :3, 3],
-            -approach_axis.expand(NUM_ENVS, -1) * options.approach_distance,
+            -return_axis.expand(NUM_ENVS, -1) * options.approach_distance,
         )
+
+
+def test_slide_push_screens_rail_return_after_release_before_selecting_grasp() -> None:
+    motion = _motion_generator()
+    action = _bind_action(motion, Slide())
+    rail = torch.tensor([0.0, 0.0, 1.0])
+    grasps = torch.eye(4).repeat(2, 1, 1)
+    grasps[:, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([0.0, math.radians(15.0), 0.0])
+    )
+    grasps[1, 0, 3] = 0.05
+    _GRASP_GENERATORS[id(action)].validated_labels = Mock(
+        return_value=(grasps, torch.arange(2).expand(NUM_ENVS, -1), "handle")
+    )
+    options = SlideOptions(
+        direction="push", hand_interp_steps=3, release_retreat_distance=0.04
+    )
+    release_z = (
+        options.translation_distance
+        - options.release_retreat_distance * grasps[0, 2, 2]
+    )
+
+    def ik(pose, joint_seed, **kwargs):
+        xyz = pose[:, :3, 3]
+        joints = joint_seed.clone()
+        # The retreat puts the arm on the IK branch needed for the return.
+        # Only the second handle grasp can reach its rail-axis return on that branch.
+        joints[torch.isclose(xyz[:, 2], release_z), 0] = 1.0
+        at_return = torch.isclose(xyz[:, 2], xyz.new_tensor(-options.approach_distance))
+        second_grasp = torch.isclose(xyz[:, 0], grasps[1, 0, 3])
+        valid = ~at_return | (second_grasp & (joint_seed[:, 0] == 1.0))
+        return valid, joints
+
+    motion.robot.compute_ik.side_effect = ik
+    affordance = SlideAffordance(
+        mesh_vertices=torch.zeros(3, 3),
+        mesh_triangles=torch.tensor([[0, 1, 2]]),
+        translation_axis=rail,
+    )
+    goal = SlideGoal(
+        ObjectSemantics(affordance=affordance, geometry={}, entity_id="handle"),
+        torch.eye(4),
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="slide",
+            goal=goal,
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=24),
+            skill_options=options,
+        ),
+        _context(),
+    )
+
+    assert plan.plan_success.all()
+    assert (
+        plan.diagnostics.metadata["affordance_sample"]["grasp"]["candidate_ids"]
+        == [1] * NUM_ENVS
+    )
 
 
 def test_slide_expands_hand_opening_to_match_longer_release_trajectory() -> None:
@@ -7347,6 +7854,67 @@ def test_push_object_plans_contact_and_target_directed_planar_motion() -> None:
     )
 
 
+def test_push_object_contact_can_follow_the_nearest_target_face() -> None:
+    generator = _motion_generator()
+    action = _bind_action(generator, PushObject())
+    yaw = math.radians(20.0)
+    rotation = torch.tensor(
+        [
+            [math.cos(yaw), -math.sin(yaw), 0.0],
+            [math.sin(yaw), math.cos(yaw), 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    object_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    object_pose[:, :3, :3] = rotation
+    object_pose[:, 0, 3] = 0.4
+    target_pose = object_pose.clone()
+    target_pose[:, 1, 3] += 0.12
+    scene = SceneSnapshot(
+        timestamp=0.0,
+        version=0,
+        entities={
+            "utensil": EntityState(object_pose),
+            "slot": EntityState(target_pose),
+        },
+    )
+    options = PushObjectOptions(
+        hand_interp_steps=3,
+        contact_distance=0.03,
+        contact_along_target_face=True,
+    )
+
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="push_object",
+            goal=PushObjectGoal(
+                _semantics(entity_id="utensil"),
+                SceneEntityPose("slot"),
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=24),
+            skill_options=options,
+        ),
+        _context(scene=scene),
+    )
+
+    assert plan.plan_success.tolist() == [True, True]
+    planned_targets = _cartesian_targets(generator)
+    motion_lengths = PushObject._motion_segment_lengths(24, options.hand_interp_steps)
+    contact_stop = 1 + motion_lengths[1] - 1
+    push_stop = contact_stop + motion_lengths[2] - 1
+    # Behind the rotated face nearest the push, not straight back along it.
+    expected_contact = object_pose[:, :3, 3] - rotation[:, 1] * 0.03
+    assert torch.allclose(planned_targets[contact_stop - 1][:, :3, 3], expected_contact)
+    assert torch.allclose(
+        planned_targets[push_stop - 1][:, :3, 3],
+        expected_contact + torch.tensor([0.0, 0.12, 0.0]),
+    )
+    with pytest.raises(TypeError, match="contact_along_target_face"):
+        PushObjectOptions(contact_along_target_face=1)
+
+
 def test_push_object_holds_rows_without_a_planar_displacement() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, PushObject())
@@ -7485,8 +8053,9 @@ def _door_affordance(*, opening_direction: int = 1) -> OpenDoorAffordance:
     [(24, 3, 4), (300, 30, 50)],
     ids=["compact", "microwave"],
 )
+@pytest.mark.parametrize("closing", [False, True])
 def test_open_door_plans_approach_grasp_arc_release_and_rotated_retract(
-    sample_count: int, hand_interp_steps: int, door_waypoint_count: int
+    sample_count: int, hand_interp_steps: int, door_waypoint_count: int, closing: bool
 ) -> None:
     affordance = _door_affordance()
     semantics = ObjectSemantics(
@@ -7534,7 +8103,14 @@ def test_open_door_plans_approach_grasp_arc_release_and_rotated_retract(
             motion_policy=MotionPolicy(sample_count=sample_count),
             skill_options=options,
         ),
-        _context(scene=_door_scene(link_pose)),
+        _context(
+            scene=_door_scene(
+                link_pose,
+                hinge_position=torch.full(
+                    (NUM_ENVS, 1), math.pi / 2 if closing else 0.0
+                ),
+            )
+        ),
     )
 
     trajectory = _joint_trajectory(plan)
@@ -7564,10 +8140,10 @@ def test_open_door_plans_approach_grasp_arc_release_and_rotated_retract(
     planned_targets = _cartesian_targets(generator)
     assert torch.allclose(
         planned_targets[0][:, :3, 3],
-        torch.tensor([1.0, 0.1, 0.0]).expand(NUM_ENVS, -1),
+        torch.tensor([1.0, 0.0, -0.1]).expand(NUM_ENVS, -1),
         atol=1.0e-6,
     )
-    angle = math.pi / 6
+    angle = -math.pi / 3 if closing else math.pi / 6
     expected_retract = torch.tensor(
         [
             math.cos(angle) - options.retract_distance * math.sin(angle),
@@ -7582,6 +8158,124 @@ def test_open_door_plans_approach_grasp_arc_release_and_rotated_retract(
     )
 
 
+def test_open_door_screens_link_local_grasps_without_free_object_labels() -> None:
+    from embodichain.lab.sim.atomic_skills import prepare_grasp_request
+
+    motion = _motion_generator()
+    action = _bind_action(motion, OpenDoor())
+    local = torch.eye(4).repeat(2, 1, 1)
+    local[:, 0, 3] = torch.tensor([2.0, 1.0])
+    options = OpenDoorOptions(handle_grasp_poses=local, hand_interp_steps=3)
+    local.zero_()
+    link = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    link[1, 2, 3] = 0.25
+    context = _context(scene=_door_scene(link))
+    request = action.resolve_request(
+        SkillInvocation(
+            skill_id="open_door",
+            goal=OpenDoorGoal(
+                ObjectSemantics(
+                    affordance=_door_affordance(), geometry={}, entity_id=DOOR_ENTITY_ID
+                ),
+                SceneEntityPose("target"),
+                open_fraction=1 / 3,
+            ),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=60),
+            skill_options=options,
+        )
+    )
+    assert prepare_grasp_request(request, {}, context, require_all_hands=True) == {}
+    original = motion.robot.compute_batch_ik.side_effect
+
+    def ik(pose, **kwargs):
+        valid, joints = original(pose, **kwargs)
+        # At 30 degrees only the longer grasp in the first arena exceeds reach.
+        valid[0] &= pose[0, :, 1, 3] < 0.8
+        return valid, joints
+
+    motion.robot.compute_batch_ik.side_effect = ik
+    plan = action.plan(request, context)
+    assert plan.plan_success.all()
+    torch.testing.assert_close(
+        _cartesian_targets(motion)[0][:, :3, 3],
+        torch.tensor([[1.0, 0.0, -0.1], [2.0, 0.0, 0.15]]),
+    )
+    with pytest.raises(ValueError, match="handle_grasp_poses"):
+        OpenDoorOptions(handle_grasp_poses=torch.empty(0, 4, 4))
+    with pytest.raises(ValueError, match="handle_grasp_poses"):
+        OpenDoorOptions(handle_grasp_poses=torch.zeros(1, 4, 4))
+
+
+def test_open_door_approach_seeds_keep_the_most_continuous_contact_path() -> None:
+    semantics = ObjectSemantics(
+        affordance=_door_affordance(),
+        geometry={},
+        entity_id=DOOR_ENTITY_ID,
+        label="door_handle",
+    )
+    generator = _motion_generator()
+    robot = generator.robot
+    action = _bind_action(generator, OpenDoor())
+    grasp_pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    grasp_pose[:, 0, 3] = 1.0
+    _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(
+        return_value=[
+            (grasp_pose[index : index + 1], torch.zeros(1)) for index in range(NUM_ENVS)
+        ]
+    )
+    limits = torch.tensor([-3.0, 3.0]).expand(NUM_ENVS, ARM_DOF, 2).clone()
+    robot.get_qpos_limits.return_value = limits
+    planned_batch_ik = robot.compute_batch_ik.side_effect
+    continuous_calls: list[tuple[int, torch.Tensor]] = []
+
+    def compute_batch_ik(
+        pose: torch.Tensor,
+        name: str,
+        joint_seed: torch.Tensor,
+        continuous: bool = False,
+        **kwargs: object,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        if not continuous:
+            return planned_batch_ik(pose=pose, name=name, joint_seed=joint_seed)
+        continuous_calls.append((pose.shape[1], joint_seed.clone()))
+        path = joint_seed[:, None].expand(-1, pose.shape[1], -1).clone()
+        if pose.shape[1] > 1:
+            # Row 0 jumps branches mid-path unless its last joint starts at -1;
+            # row 1 is smooth from every posture.
+            jump = (joint_seed[0, -1] - -1.0).abs() > 1.0e-6
+            path[0, pose.shape[1] // 2 :, 0] += 1.0 if bool(jump) else 0.0
+        return torch.ones(path.shape[:2], dtype=torch.bool), path
+
+    robot.compute_batch_ik.side_effect = compute_batch_ik
+    options = OpenDoorOptions(hand_interp_steps=3, door_waypoint_count=4)
+    seeded = replace(options, approach_ik_seeds=2)
+    invocation = SkillInvocation(
+        skill_id="open_door",
+        goal=OpenDoorGoal(semantics, SceneEntityPose("target"), open_fraction=0.5),
+        binding=_binding(action),
+        motion_policy=MotionPolicy(sample_count=24),
+        skill_options=seeded,
+    )
+
+    plan = _plan_action(action, invocation, _context(scene=_door_scene()))
+
+    assert plan.plan_success.tolist() == [True, True]
+    approach_end = _joint_trajectory(plan).positions[
+        :, plan.segment("approach").stop - 1, :ARM_DOF
+    ]
+    # Seeds hold the last joint at -1 and 1 inside its limits. Row 0 takes the
+    # only posture with a continuous path; row 1 keeps the start-state posture.
+    assert approach_end[:, -1].tolist() == pytest.approx([-1.0, 0.0])
+    n_reach, n_open, n_retract = OpenDoor._motion_segment_lengths(24, 3, 4)[1:]
+    path_length = 4 * (n_reach + n_open + n_retract) - 3
+    assert [count for count, _ in continuous_calls] == [1, path_length] * 3
+    with pytest.raises(ValueError, match="approach_ik_seeds"):
+        OpenDoorOptions(approach_ik_seeds=-1)
+    with pytest.raises(ValueError, match="approach_ik_seeds"):
+        OpenDoorOptions(approach_ik_seeds=True)
+
+
 @pytest.mark.parametrize("paired", [False, True])
 def test_open_door_checks_ranked_handle_labels_against_hinge_path(paired: bool) -> None:
     from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
@@ -7590,6 +8284,7 @@ def test_open_door_checks_ranked_handle_labels_against_hinge_path(paired: bool) 
     action = _bind_action(motion, OpenDoor())
     service = _GRASP_GENERATORS[id(action)]
     poses = torch.eye(4).repeat(51, 1, 1)
+    poses[:, :3, :3] = _requested_grasp_rotations(torch.tensor([0.0, -1.0, 0.0]))
     poses[:50, 0, 3] = 2.0
     poses[-1, 0, 3] = 1.0
     order = torch.arange(len(poses)).expand(NUM_ENVS, -1)
@@ -7600,12 +8295,17 @@ def test_open_door_checks_ranked_handle_labels_against_hinge_path(paired: bool) 
         poses = torch.cat((poses, mirrored))
         order = torch.stack((order, torch.full_like(order, -1)), dim=-1)
         order[:, -1, 1] = 51
-        starts = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+        starts = poses[50:51].repeat(NUM_ENVS, 1, 1)
         starts[1, :3, :2] *= -1
         motion.robot.compute_fk.side_effect = None
         motion.robot.compute_fk.return_value = starts
+    else:
+        # The external provider's first label is reachable but points away.
+        poses[0] = torch.eye(4)
+        poses[0, 0, 3] = 1.0
     service.validated_labels = Mock(
-        spec=ValidatedGraspCache, return_value=(poses, order, "handle")
+        spec=ValidatedGraspCache if paired else None,
+        return_value=(poses, order, "handle"),
     )
     original = motion.robot.compute_batch_ik.side_effect
 
@@ -7633,7 +8333,8 @@ def test_open_door_checks_ranked_handle_labels_against_hinge_path(paired: bool) 
         _context(scene=_door_scene(torch.eye(4).repeat(NUM_ENVS, 1, 1))),
     )
     assert service.validated_labels.call_args.kwargs["on_support"] is False
-    assert service.validated_labels.call_args.kwargs["group_variants"] is True
+    if paired:
+        assert service.validated_labels.call_args.kwargs["group_variants"] is True
     assert plan.plan_success.all()
     assert plan.diagnostics.metadata["affordance_sample"]["grasp"]["candidate_ids"] == [
         50,
@@ -7778,6 +8479,9 @@ def test_grasp_retry_notes_only_what_the_plans_it_keeps_left_out() -> None:
     assert adopted.poses[:, 1, 3].tolist() == pytest.approx([0.2, 0.2])
     assert bool((motion["approach"] == 1.0).all())
     assert left_out == {"cup"}
+    with _collect_left_out_obstacles() as partial:
+        _note_left_out_obstacles(("cup",), torch.tensor([True, False]))
+    assert not partial
 
 
 @pytest.mark.parametrize(
@@ -7844,7 +8548,10 @@ def test_paired_grasps_retry_an_interior_ik_failure_on_the_other_side(
             object_pose=link,
         )
         options = PickUpOptions(
-            cartesian_lift=True, lift_height=0.1, hand_interp_steps=3
+            approach_direction=torch.tensor([0.0, 0.0, 1.0]),
+            cartesian_lift=True,
+            lift_height=0.1,
+            hand_interp_steps=3,
         )
     service = _GRASP_GENERATORS[id(action)]
     service.validated_labels = Mock(
@@ -7953,23 +8660,30 @@ def test_open_door_interpolates_link_arc_and_recovers_eef_poses() -> None:
     )
 
 
-def test_open_door_uses_affordance_owned_negative_opening_direction() -> None:
+@pytest.mark.parametrize(
+    ("direction", "fraction", "positions", "expected"),
+    [
+        (-1, 0.5, [math.pi / 2, 0.0], [-math.pi / 4, math.pi / 4]),
+        (1, 0.0, [math.pi / 2, math.pi / 4], [-math.pi / 2, -math.pi / 4]),
+        (-1, 0.0, [0.0, math.pi / 4], [math.pi / 2, math.pi / 4]),
+    ],
+)
+def test_open_door_resolves_absolute_target_in_either_direction(
+    direction: int, fraction: float, positions: list[float], expected: list[float]
+) -> None:
     action = _bind_action(_motion_generator(), OpenDoor())
-    context = _context()
-
-    rotation, active, already_open, valid = action._resolve_hinge_rotation(
-        0.5,
-        torch.full((NUM_ENVS, 1), math.pi / 2),
+    rotation, active, reached, valid = action._resolve_hinge_rotation(
+        fraction,
+        torch.tensor(positions)[:, None],
         None,
         (0.0, math.pi / 2),
-        -1,
-        context,
+        direction,
+        _context(),
         tolerance=1.0e-4,
     )
-
-    assert torch.allclose(rotation, torch.full((NUM_ENVS,), -math.pi / 4))
+    assert torch.allclose(rotation, torch.tensor(expected))
     assert active.tolist() == [True, True]
-    assert already_open.tolist() == [False, False]
+    assert reached.tolist() == [False, False]
     assert valid.tolist() == [True, True]
 
 
@@ -7990,6 +8704,30 @@ def test_open_door_reads_a_hinge_resting_just_past_its_limit_as_the_limit() -> N
     assert valid.tolist() == [True, False]
     assert active.tolist() == [True, False]
     assert rotation[0].item() == pytest.approx(2.26)
+
+
+@pytest.mark.parametrize(
+    "positions,valid_mask",
+    [
+        ([float("nan"), 0.0], [True, False]),
+        ([0.0, math.pi / 2], [False, False]),
+    ],
+)
+def test_open_door_rejects_invalid_observations(
+    positions: list[float], valid_mask: list[bool]
+) -> None:
+    action = _bind_action(_motion_generator(), OpenDoor())
+    rotation, active, reached, valid = action._resolve_hinge_rotation(
+        0.5,
+        torch.tensor(positions)[:, None],
+        torch.tensor(valid_mask),
+        (0.0, math.pi / 2),
+        1,
+        _context(),
+        tolerance=1.0e-4,
+    )
+    assert rotation.tolist() == [0.0, 0.0]
+    assert not (active | reached | valid).any()
 
 
 def test_open_door_holds_failed_grasp_environment() -> None:
@@ -8056,6 +8794,7 @@ def test_exact_contact_path_holds_row_after_partial_ik_failure(
         qpos: torch.Tensor,
         name: str,
         to_matrix: bool,
+        env_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         del name, to_matrix
         pose = torch.eye(4).repeat(qpos.shape[0], 1, 1)
@@ -8067,8 +8806,9 @@ def test_exact_contact_path_holds_row_after_partial_ik_failure(
         target_poses: torch.Tensor,
         solved_keyframes: torch.Tensor,
         options,
+        row_success: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        del target_poses
+        del target_poses, row_success
         if options.cartesian_path_sampler is not None:
             sampled = options.cartesian_path_sampler(torch.tensor([0.0, 1.0]))
             start_pose = self.robot.compute_fk(
@@ -8143,9 +8883,12 @@ def test_exact_contact_path_holds_row_after_partial_ik_failure(
     )
 
 
-def test_open_door_fails_row_whose_target_would_close_hinge() -> None:
+@pytest.mark.parametrize("opening_direction", [1, -1])
+def test_open_door_accepts_mixed_opening_and_closing_rows(
+    opening_direction: int,
+) -> None:
     semantics = ObjectSemantics(
-        affordance=_door_affordance(),
+        affordance=_door_affordance(opening_direction=opening_direction),
         geometry={},
         entity_id=DOOR_ENTITY_ID,
         label="door_handle",
@@ -8176,13 +8919,18 @@ def test_open_door_fails_row_whose_target_would_close_hinge() -> None:
         context,
     )
 
-    assert plan.plan_success.tolist() == [True, False]
-    assert torch.allclose(
-        _joint_trajectory(plan).positions[1],
-        context.robot.qpos[1]
-        .unsqueeze(0)
-        .expand(_joint_trajectory(plan).waypoint_count, -1),
+    assert plan.plan_success.tolist() == [True, True]
+    trajectory = _joint_trajectory(plan)
+    assert torch.all(
+        trajectory.positions[:, plan.segment("close").stop - 1, ARM_DOF:] == 1.0
     )
+    assert torch.all(
+        trajectory.positions[:, plan.segment("release").stop - 1, ARM_DOF:] == 0.0
+    )
+    # Planning leaves the measured hinge and robot state untouched.
+    assert context.scene.articulation_joints[
+        (DOOR_ENTITY_ID, "door_hinge")
+    ].position.tolist() == [[0.0], [pytest.approx(math.pi / 2)]]
 
 
 def test_open_door_fails_rows_with_invalid_fraction_or_out_of_limit_hinge() -> None:
@@ -8679,7 +9427,15 @@ def test_press_plans_from_rigid_object_pose_snapshot_with_option_position() -> N
     )
 
 
-def test_press_fk_path_passes_contact_and_remains_on_press_axis() -> None:
+@pytest.mark.parametrize(
+    ("dwell_duration", "expected_steps", "control_dt"),
+    [(0.0, 0, CONTROL_DT), (0.001, 1, 0.02), (0.05, 3, 0.02), (0.14, 7, 0.02)],
+)
+def test_press_fk_path_passes_contact_and_remains_on_press_axis(
+    dwell_duration: float,
+    expected_steps: int,
+    control_dt: float,
+) -> None:
     generator = _motion_generator()
 
     def position_ik(
@@ -8712,17 +9468,17 @@ def test_press_fk_path_passes_contact_and_remains_on_press_axis() -> None:
         entity_id="button",
     )
     action = _bind_action(generator, Press())
-    plan = _plan_action(
-        action,
-        SkillInvocation(
-            skill_id="press",
-            goal=PressGoal(semantics, torch.eye(4)),
-            binding=_binding(action),
-            motion_policy=MotionPolicy(sample_count=24),
-            skill_options=PressOptions(hand_interp_steps=3, press_distance=0.04),
+    invocation = SkillInvocation(
+        skill_id="press",
+        goal=PressGoal(semantics, torch.eye(4)),
+        binding=_binding(action),
+        motion_policy=MotionPolicy(sample_count=24),
+        skill_options=PressOptions(
+            hand_interp_steps=3, press_distance=0.04, dwell_duration=dwell_duration
         ),
-        _context(),
     )
+    context = replace(_context(), control_dt=control_dt)
+    plan = _plan_action(action, invocation, context)
 
     trajectory = _joint_trajectory(plan)
     contact_arm = trajectory.positions[:, plan.segment("contact").stop - 1, :ARM_DOF]
@@ -8740,6 +9496,68 @@ def test_press_fk_path_passes_contact_and_remains_on_press_axis() -> None:
     orthogonal = positions - (positions * axis).sum(dim=-1, keepdim=True) * axis
     assert torch.allclose(orthogonal, torch.zeros_like(orthogonal), atol=1.0e-6)
     assert torch.allclose(positions[:, -1], torch.tensor([0.04, 0.0, 0.0]))
+
+    assert all(
+        previous.stop == current.start
+        for previous, current in zip(plan.segments, plan.segments[1:])
+    )
+    assert plan.segments[-1].stop == plan.commands.frame_count
+    if expected_steps:
+        dwell = plan.segment("dwell")
+        retract = plan.segment("retract")
+        assert dwell.start == press_segment.stop
+        assert dwell.stop == retract.start
+        assert dwell.stop - dwell.start == expected_steps
+        terminal = trajectory.positions[:, press_segment.stop - 1 : press_segment.stop]
+        torch.testing.assert_close(
+            trajectory.positions[:, dwell.start : dwell.stop],
+            terminal.expand(-1, expected_steps, -1),
+        )
+        assert (
+            torch.count_nonzero(trajectory.velocities[:, dwell.start : dwell.stop]) == 0
+        )
+        assert torch.all(
+            trajectory.positions[:, dwell.start : dwell.stop, ARM_DOF:] == 1.0
+        )
+        for index in range(dwell.start, dwell.stop):
+            assert plan.segment_at(index).name == "dwell"
+            frame = plan.commands.frames[index]
+            torch.testing.assert_close(
+                frame.hold_duration, torch.full((NUM_ENVS,), control_dt)
+            )
+            for command in frame.commands:
+                assert torch.count_nonzero(command.payload.velocities) == 0
+        # Compare to the zero-dwell public contract: only the terminal hold was
+        # inserted; native motion samples/timing and the retreat stay identical.
+        baseline = _plan_action(
+            action,
+            replace(
+                invocation,
+                skill_options=replace(invocation.skill_options, dwell_duration=0.0),
+            ),
+            context,
+        )
+        baseline_trajectory = _joint_trajectory(baseline)
+        torch.testing.assert_close(
+            torch.cat(
+                (
+                    trajectory.positions[:, : dwell.start],
+                    trajectory.positions[:, dwell.stop :],
+                ),
+                dim=1,
+            ),
+            baseline_trajectory.positions,
+        )
+        torch.testing.assert_close(
+            trajectory.duration - baseline_trajectory.duration,
+            torch.full((NUM_ENVS,), expected_steps * control_dt),
+        )
+        torch.testing.assert_close(
+            trajectory.dt[:, dwell.start : dwell.stop].sum(dim=1),
+            torch.full((NUM_ENVS,), expected_steps * control_dt),
+        )
+    else:
+        assert "dwell" not in [segment.name for segment in plan.segments]
 
 
 def test_press_preserves_failed_environment_at_observed_qpos() -> None:
@@ -8806,6 +9624,12 @@ def test_press_rejects_non_press_affordance() -> None:
             _invocation(action, PressGoal(semantics, torch.eye(4))),
             _context(),
         )
+
+
+@pytest.mark.parametrize("duration", [-0.01, float("nan"), float("inf"), True, "0.1"])
+def test_press_rejects_invalid_dwell_duration(duration: object) -> None:
+    with pytest.raises((TypeError, ValueError), match="dwell_duration"):
+        PressOptions(dwell_duration=duration)
 
 
 def test_press_requires_primary_arm_and_end_effector_bindings() -> None:
@@ -8928,7 +9752,12 @@ def test_slide_options_reject_invalid_direction() -> None:
 def _handover_semantics(
     longest_axis: torch.Tensor = torch.tensor([0.0, 0.0, 1.0]),
 ) -> tuple[ObjectSemantics, AntipodalAffordance]:
-    affordance = AntipodalAffordance()
+    affordance = AntipodalAffordance(
+        mesh_vertices=torch.tensor(
+            [[-0.05, -0.05, -0.05], [0.05, 0.05, 0.05], [0.0, 0.05, 0.05]]
+        ),
+        mesh_triangles=torch.tensor([[0, 1, 2]]),
+    )
 
     def get_object_longest_axis(
         obj_poses: torch.Tensor,
@@ -9080,13 +9909,20 @@ def test_handover_midpoint_preserves_coincident_roots_per_row() -> None:
 
 
 @pytest.mark.parametrize(
-    "planner_type,packed",
-    [("stub", False), ("curobo", False), ("stub", True), ("toppra", "sequential")],
+    "planner_type,packed,approach_waypoints",
+    [
+        ("stub", False, 0),
+        ("curobo", False, 0),
+        ("curobo", False, 2),
+        ("stub", True, 0),
+        ("toppra", "sequential", 0),
+    ],
 )
 def test_handover_picks_with_nearer_arm_and_preserves_waypoint_rotations(
     monkeypatch: pytest.MonkeyPatch,
     planner_type: str,
     packed: bool | str,
+    approach_waypoints: int,
 ) -> None:
     generator = _dual_motion_generator()
     generator.planner.cfg.planner_type = planner_type
@@ -9174,6 +10010,7 @@ def test_handover_picks_with_nearer_arm_and_preserves_waypoint_rotations(
             pre_grasp_distance=0.1,
             lift_height=0.2,
             hand_interp_steps=2,
+            approach_waypoints=approach_waypoints,
         ),
     )
     context = _handover_context(object_pose)
@@ -9218,7 +10055,20 @@ def test_handover_picks_with_nearer_arm_and_preserves_waypoint_rotations(
         planned_targets[2][:, :, :3, :3],
         pickup_grasp_rotation[:, None].expand(-1, 2, -1, -1),
     )
-    receive_grasp_rotation = planned_targets[3][:, 1, :3, :3]
+    # Each empty hand reaches its pre-grasp on a straight line from its start
+    # TCP pose, which the test robot reports at the origin.
+    fractions = torch.arange(1, approach_waypoints + 2) / (approach_waypoints + 1)
+    for approach, pre_grasp_index in (
+        (planned_targets[0], -1),
+        (planned_targets[3], -2),
+    ):
+        keyframes = approach[:, : approach_waypoints + 1, :3, 3]
+        assert approach.shape[1] == approach_waypoints - pre_grasp_index
+        torch.testing.assert_close(
+            keyframes,
+            approach[:, pre_grasp_index, None, :3, 3] * fractions[None, :, None],
+        )
+    receive_grasp_rotation = planned_targets[3][:, -1, :3, :3]
     assert torch.allclose(
         planned_targets[5][:, :, :3, :3],
         receive_grasp_rotation[:, None].expand(-1, 2, -1, -1),
@@ -9233,7 +10083,7 @@ def test_handover_picks_with_nearer_arm_and_preserves_waypoint_rotations(
     )
     assert torch.allclose(
         planned_targets[5][:, 0, 2, 3],
-        planned_targets[3][:, 1, 2, 3],
+        planned_targets[3][:, -1, 2, 3],
     )
 
     pickup_close_end = plan.segment("pickup_close").stop - 1
@@ -9611,17 +10461,19 @@ def test_handover_can_end_with_receiving_resource_holding_object(
 
 
 @pytest.mark.parametrize(
-    ("packed", "source_hand_hold"),
+    ("packed", "fallback", "source_hand_hold"),
     [
-        (False, "observed"),
-        (True, "observed"),
-        ("sequential", "observed"),
-        (False, "grasp"),
+        (False, False, "observed"),
+        (True, False, "observed"),
+        ("sequential", False, "observed"),
+        (False, True, "observed"),
+        (False, False, "grasp"),
     ],
 )
 def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     monkeypatch: pytest.MonkeyPatch,
     packed: bool | str,
+    fallback: bool,
     source_hand_hold: str,
 ) -> None:
     """The receiver enters diagonally from its embodiment side."""
@@ -9634,10 +10486,11 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         device="cpu",
         held_objects={"left_arm": held},
     )
+    jaw_swap = torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0]))
     action._resolve_grasp = Mock(
         side_effect=lambda _affordance, sampled_pose, *_args, **kwargs: AffordanceSample(
             success=torch.ones(NUM_ENVS, dtype=torch.bool),
-            poses=sampled_pose.clone(),
+            poses=sampled_pose @ jaw_swap,
             metadata={"key": kwargs["sample_key"]},
         )
     )
@@ -9652,10 +10505,13 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         motion_policy: MotionPolicy,
         interpolation_dt: float | None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        del motion_generator, control_part, motion_policy, interpolation_dt
+        del motion_generator, motion_policy, interpolation_dt
         planned_targets.append(target_poses.clone())
         trajectory = start_qpos.unsqueeze(1).repeat(1, n_waypoints, 1)
-        return torch.ones(NUM_ENVS, dtype=torch.bool), trajectory
+        ok = torch.ones(NUM_ENVS, dtype=torch.bool)
+        if fallback and control_part == "right_arm":
+            ok[1] = target_poses[1, -1, 0, 0] < 0
+        return ok, trajectory
 
     monkeypatch.setattr(
         "embodichain.lab.sim.atomic_skills.primitives.hand_over."
@@ -9716,7 +10572,14 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     plan = action.plan(request, context)
 
     assert plan.plan_success.tolist() == [True, True]
-    # The receiving grasp must also reach the placement that follows.
+    # Even a geometric provider must reject an unreachable next placement.
+    if not packed and not fallback and source_hand_hold == "observed":
+        with monkeypatch.context() as blocked:
+            blocked.setattr(
+                "embodichain.lab.sim.atomic_skills.primitives.hand_over.reachable_path",
+                lambda *args: torch.tensor([[True], [False]]),
+            )
+            assert action.plan(request, context).plan_success.tolist() == [True, False]
     (follow,) = action._resolve_grasp.call_args.kwargs["follow_targets"]
     torch.testing.assert_close(follow, placement.expand(NUM_ENVS, -1, -1))
     if packed:
@@ -9729,6 +10592,15 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
         else:
             assert "packed_motion_groups" not in plan.diagnostics.metadata
     grasp_call = action._resolve_grasp.call_args
+    received = plan.effect_candidates.held_object_updates["right_arm"]
+    rotations = torch.eye(3).repeat(NUM_ENVS, 1, 1)
+    if fallback:
+        rotations[1] = jaw_swap[:3, :3]
+    torch.testing.assert_close(received.object_to_eef[:, :3, :3], rotations)
+    reported = plan.diagnostics.metadata["affordance_sample"]["receive_grasp"][
+        "selected_poses"
+    ]
+    torch.testing.assert_close(torch.tensor(reported), received.grasp_xpos)
     expected = torch.tensor([-math.sin(math.pi / 3), 0.0, -0.5]).expand(NUM_ENVS, -1)
     torch.testing.assert_close(grasp_call.args[2], expected)
     preview = action._preview_grasp_approaches(request, context, from_held=True)
@@ -10003,9 +10875,14 @@ def test_handover_center_grasp_rejects_lower_cost_outer_candidates(
         mesh_vertices=vertices,
         mesh_triangles=torch.tensor([[0, 1, 2], [0, 2, 3]]),
     )
-    candidates = torch.eye(4).repeat(3, 1, 1)
-    candidates[:, 2, 3] = torch.tensor([0.8, 0.0, -0.8])
-    costs = torch.tensor([0.0, 1.0, 0.5])
+    candidates = torch.eye(4).repeat(5, 1, 1)
+    candidates[:, 2, 3] = torch.tensor([0.8, 0.0, -0.8, 0.0, 0.0])
+    # Two cheaper center grasps face backwards or lie at the 20° boundary.
+    candidates[3, :3, 1:3] *= -1
+    candidates[4, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([math.radians(20), 0.0, 0.0])
+    )
+    costs = torch.tensor([0.0, 1.0, 0.5, 0.0, 0.2])
     _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(
         return_value=[(candidates, costs) for _ in range(NUM_ENVS)]
     )
@@ -10019,7 +10896,7 @@ def test_handover_center_grasp_rejects_lower_cost_outer_candidates(
     sample = action._resolve_grasp(
         affordance,
         torch.eye(4).repeat(NUM_ENVS, 1, 1),
-        torch.tensor([[1.0, 0.0, -1.0]]).expand(NUM_ENVS, -1),
+        torch.tensor([[0.0, 0.0, 1.0]]).expand(NUM_ENVS, -1),
         "right_hand",
         obj_longest_axis=None,
         is_positive_part=torch.ones(NUM_ENVS, dtype=torch.bool),
@@ -10034,8 +10911,59 @@ def test_handover_center_grasp_rejects_lower_cost_outer_candidates(
 
     assert sample.success.tolist() == [True, True]
     torch.testing.assert_close(sample.poses[:, 2, 3], torch.zeros(NUM_ENVS))
-    assert sample.metadata["candidate_ids"] == [1, 1]
-    assert sample.metadata["valid_candidate_counts"] == [1, 1]
+    assert sample.metadata["candidate_ids"] == [4, 1 if sampling_enabled else 4]
+    assert sample.metadata["valid_candidate_counts"] == [2, 2]
+
+
+@pytest.mark.parametrize("center", [True, False])
+def test_handover_legacy_label_callback_retains_requested_region(center: bool) -> None:
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    objects = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    axis = objects[:, :3, 2]
+    poses = torch.eye(4).repeat(3, 1, 1)
+    poses[:, 2, 3] = torch.tensor([0.1, -0.8, 0.8])
+
+    def legacy(
+        vertices,
+        triangles,
+        attrs,
+        objects,
+        direction,
+        *,
+        axis,
+        positive,
+        middle_only,
+        tcp_tolerance_deg,
+        on_support,
+        pose_adjustment,
+    ):
+        order = torch.tensor([0]) if middle_only else torch.arange(3)
+        return poses, order.expand(NUM_ENVS, -1), "legacy"
+
+    _GRASP_GENERATORS[id(action)].validated_labels = legacy
+    sample = action._resolve_grasp(
+        AntipodalAffordance(
+            mesh_vertices=torch.tensor(
+                [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [0.0, 0.1, 0.0]]
+            ),
+            mesh_triangles=torch.tensor([[0, 1, 2]]),
+        ),
+        objects,
+        axis,
+        "right_hand",
+        obj_longest_axis=None if center else axis,
+        center_axis=axis if center else None,
+        middle_gap=0.6,
+        is_positive_part=torch.tensor([True, False]),
+        context=_handover_context(objects),
+        sample_key="receive",
+        hand_commands=(torch.zeros(NUM_ENVS, 1), torch.ones(NUM_ENVS, 1)),
+        arm=JointPositionTarget("right_arm", (0,)),
+        start_eef=objects,
+        pre_grasp_distance=0.05,
+    )
+    assert sample.success.all()
+    assert sample.metadata["candidate_ids"] == ([0, 0] if center else [2, 1])
 
 
 def test_handover_uses_source_side_for_pickup_under_the_gripper() -> None:
@@ -10145,8 +11073,13 @@ def test_handover_selects_arm_per_environment(
     generator = _dual_motion_generator()
     action = _bind_action(generator, HandOver())
     physical = _StubGraspPoseGenerator()
-    tested = torch.eye(4).repeat(2, 1, 1)
+    tested = torch.eye(4).repeat(3, 1, 1)
     tested[0, :3, :2] *= -1
+    tested[2, :3, 1:3] *= -1
+    # Isolate wrist-side selection with two upright requests for this label pair.
+    direction = tested[:2, :3, 2]
+    valid = torch.ones(NUM_ENVS, dtype=torch.bool)
+    action._downward_diagonal_approach_direction = Mock(return_value=(direction, valid))
     default_ik = generator.robot.compute_batch_ik.side_effect
 
     def ik(pose, **kwargs):
@@ -10159,7 +11092,7 @@ def test_handover_selects_arm_per_environment(
     physical.validated_labels = Mock(
         return_value=(
             tested,
-            torch.tensor([0, 1]).expand(NUM_ENVS, 1, 2),
+            torch.tensor([[2, -1], [0, 1]]).expand(NUM_ENVS, -1, -1),
             "pgi",
         )
     )
@@ -10201,6 +11134,7 @@ def test_handover_selects_arm_per_environment(
         geometric_row = 1 - physical_row
         assert sample["validated_cache"][physical_row] == "pgi"
         assert sample["validated_cache"][geometric_row] is None
+        # The forward-facing pair comes first after ranking the provider's labels.
         assert sample["candidate_ranks"][physical_row] == 0
         assert sample["candidate_ranks"][geometric_row] is None
         assert sample["valid_candidate_counts"][physical_row] == 1
@@ -10410,16 +11344,25 @@ def test_handover_samples_both_grasps_and_selects_active_arm_metadata(
     grasp_offset = 0.02
 
     def candidates(
-        *, obj_poses: torch.Tensor, is_positive_part: torch.Tensor, **_: object
+        *,
+        obj_poses: torch.Tensor,
+        is_positive_part: torch.Tensor,
+        approach_direction: torch.Tensor,
+        **_: object,
     ) -> list[tuple[torch.Tensor, torch.Tensor]]:
         rows = []
+        rotations = _requested_grasp_rotations(approach_direction)
         for row, pose in enumerate(obj_poses):
-            poses = pose.repeat(3, 1, 1)
+            poses = pose.repeat(4, 1, 1)
+            poses[:, :3, :3] = rotations[row]
             # A lower-cost but nonfinite pose must never displace a legal grasp.
             poses[0, 0, 3] = torch.nan
             poses[2, 1, 3] += grasp_offset
-            poses[:, 2, 3] += 0.04 if is_positive_part[row] else -0.04
-            rows.append((poses, torch.tensor([-1.0, 0.0, 0.1])))
+            # For this 100 mm fixture the default dead band ends 10 mm from center.
+            sign = 1 if is_positive_part[row] else -1
+            poses[1:3, 2, 3] += sign * 0.011
+            poses[3, 2, 3] += sign * 0.009
+            rows.append((poses, torch.tensor([-1.0, 0.0, 0.1, -0.5])))
         return rows
 
     service = _GRASP_GENERATORS[id(action)]
@@ -10463,8 +11406,13 @@ def test_handover_samples_both_grasps_and_selects_active_arm_metadata(
             held = plan.effect_candidates.held_object_updates[part]
             reference = torch.tensor(sample["reference_poses"][row])
             selected_pose = torch.tensor(sample["selected_poses"][row])
+            # The geometric sampler reports the candidate before the planner
+            # chooses its nearest parallel-jaw half turn from the initial EEF.
+            planned_pose = nearest_half_turn_pose(
+                selected_pose[None], torch.eye(4)[None]
+            )[0]
             torch.testing.assert_close(
-                selected_pose, reference @ held.object_to_eef[row]
+                planned_pose, reference @ held.object_to_eef[row]
             )
 
     # The selected candidates also reach the plan's actual held-object frames.
@@ -10503,9 +11451,20 @@ def test_handover_sampling_preserves_failed_rows_and_reports_reuse(
         if empty_row
         else (torch.eye(4).unsqueeze(0), torch.tensor([torch.inf]))
     )
-    _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(
-        return_value=[invalid, (object_pose[1:2], torch.zeros(1))]
-    )
+
+    def candidates(
+        *,
+        obj_poses: torch.Tensor,
+        approach_direction: torch.Tensor,
+        is_positive_part: torch.Tensor,
+        **_: object,
+    ) -> list[tuple[torch.Tensor, torch.Tensor]]:
+        pose = obj_poses[1:2].clone()
+        pose[:, :3, :3] = _requested_grasp_rotations(approach_direction)[1:2]
+        pose[:, 2, 3] += 0.04 if is_positive_part[1] else -0.04
+        return [invalid, (pose, torch.zeros(1))]
+
+    _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(side_effect=candidates)
     invocation = SkillInvocation(
         skill_id="hand_over",
         goal=HandOverGoal(semantics, target_pose=torch.eye(4)),
@@ -10739,6 +11698,286 @@ def test_coordinated_pick_returns_full_dof_plan_and_omits_empty_hold(
     assert plan.segments[-1].stop == plan.commands.frame_count
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"resume_held": 1},
+        {"resume_held": True, "object_initial_pose": torch.eye(4)},
+        {"object_target_pose": torch.eye(4).repeat(NUM_ENVS, 2, 1, 1)},
+    ],
+)
+def test_coordinated_pick_validates_explicit_resume_contract(
+    kwargs: dict[str, object],
+) -> None:
+    values = {"object_target_pose": torch.eye(4), **kwargs}
+    with pytest.raises((TypeError, ValueError)):
+        CoordinatedPickGoal(_semantics(entity_id="tray"), **values)
+
+
+@pytest.mark.parametrize("release", [False, True])
+@pytest.mark.parametrize(
+    ("left_dtype", "right_dtype"),
+    [
+        (torch.float32, torch.float32),
+        (torch.float32, torch.float64),
+        (torch.float64, torch.float32),
+    ],
+)
+def test_coordinated_pick_resumes_two_grasps_through_waypoints(
+    release: bool, left_dtype: torch.dtype, right_dtype: torch.dtype
+) -> None:
+    generator = _dual_motion_generator()
+    action = _bind_action(generator, CoordinatedPickment())
+    # These transforms are deliberately different: transport must retain both.
+    left_relation = torch.eye(4, dtype=left_dtype).repeat(NUM_ENVS, 1, 1)
+    right_relation = left_relation.to(dtype=right_dtype).clone()
+    left_relation[:, 0, 3] = -0.2
+    right_relation[:, 0, 3] = 0.2
+    initial = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    initial[:, 1, 3] = 0.1
+    semantics = _semantics(entity_id="tray")
+    task = TaskState(
+        batch_size=NUM_ENVS,
+        device="cpu",
+        held_objects={
+            "left_arm": HeldObjectState(
+                semantics, left_relation, initial.to(left_relation) @ left_relation
+            ),
+            "right_arm": HeldObjectState(
+                semantics, right_relation, initial.to(right_relation) @ right_relation
+            ),
+        },
+    )
+
+    def observed_fk(*, qpos, name, to_matrix, env_ids):
+        relation = left_relation if name == "left_arm" else right_relation
+        return initial.to(relation) @ relation
+
+    generator.robot.compute_fk.side_effect = observed_fk
+    action._resolve_dual_arm_grasp_poses = Mock(
+        side_effect=AssertionError("must not resample held grasps")
+    )
+    waypoints = initial[:, None].repeat(1, 2, 1, 1)
+    waypoints[:, 0, 2, 3] = 0.3
+    waypoints[:, 1, 1, 3] = 0.4
+    options = CoordinatedPickmentOptions(
+        hold_steps=2, release=release, release_steps=4, retreat_steps=4
+    )
+    invocation = SkillInvocation(
+        skill_id=action.skill_id,
+        goal=CoordinatedPickGoal(semantics, waypoints, resume_held=True),
+        binding=_dual_binding(action, "left", "right"),
+        skill_options=options,
+        motion_policy=MotionPolicy(sample_count=40),
+    )
+    from embodichain.lab.sim.atomic_skills import prepare_grasp_request
+
+    context = _dual_context(task)
+    request = action.resolve_request(invocation)
+    assert prepare_grasp_request(request, {}, context, require_all_hands=True) == {}
+    plan = action.plan(request, context)
+    assert plan.plan_success.tolist() == [True, True]
+    assert [segment.name for segment in plan.segments] == (
+        ["move", "hold", "release", "retreat"] if release else ["move", "hold"]
+    )
+    assert plan.commands.frame_count == 40
+    assert (
+        plan.scene_dependencies == ()
+    )  # no stale scene pose needed for the held object
+    move = plan.segment("move")
+    assert torch.all(
+        _joint_trajectory(plan).positions[:, : move.stop, DUAL_ARM_DOF:] == 1.0
+    )
+    dense_calls = generator.robot.compute_batch_ik.call_args_list
+    for call, relation in zip(dense_calls, (left_relation, right_relation)):
+        poses = call.kwargs["pose"]
+        # The shared object follows each requested waypoint in order, for both hands.
+        torch.testing.assert_close(poses[:, 0], initial @ relation.to(initial))
+        torch.testing.assert_close(
+            poses[:, move.stop // 2 - 1], waypoints[:, 0] @ relation.to(waypoints)
+        )
+        torch.testing.assert_close(
+            poses[:, -1], waypoints[:, -1] @ relation.to(waypoints)
+        )
+    projected = plan.expected_effects.apply(context.task, plan.plan_success)
+    for key, relation in (("left_arm", left_relation), ("right_arm", right_relation)):
+        held = projected.get_held_object(key)
+        if release:
+            assert held is None
+            assert torch.all(
+                _joint_trajectory(plan).positions[:, -1, DUAL_ARM_DOF:] == 0.0
+            )
+        else:
+            assert held is not None
+            torch.testing.assert_close(held.object_to_eef, relation)
+            torch.testing.assert_close(
+                held.grasp_xpos,
+                (waypoints[:, -1] @ relation.to(waypoints)).to(held.grasp_xpos),
+            )
+        torch.testing.assert_close(context.get_held_object(key).object_to_eef, relation)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["missing", "other_object", "third_holder", "inactive", "inconsistent", "ik"],
+)
+def test_coordinated_pick_resume_rejects_invalid_hold_without_regrasp(
+    failure: str,
+) -> None:
+    generator = _dual_motion_generator()
+    action = _bind_action(generator, CoordinatedPickment())
+    semantics = _semantics(entity_id="tray")
+    right = _held(semantics)
+    held = {"left_arm": _held(semantics), "right_arm": right}
+    if failure == "missing":
+        del held["right_arm"]
+    elif failure == "other_object":
+        held["right_arm"] = _held(_semantics(entity_id="other_tray"))
+    elif failure == "third_holder":
+        held["third_arm"] = _held(semantics)
+    elif failure == "inactive":
+        held["right_arm"] = replace(right, env_mask=torch.tensor([True, False]))
+    elif failure == "inconsistent":
+        relation = right.object_to_eef.clone()
+        relation[1, 0, 3] = 0.1
+        held["right_arm"] = replace(right, object_to_eef=relation)
+    elif failure == "ik":
+        original = generator.robot.compute_ik.side_effect
+
+        def fail_row(**kwargs):
+            valid, qpos = original(**kwargs)
+            valid[1] = False
+            return valid, qpos
+
+        generator.robot.compute_ik.side_effect = fail_row
+    task = TaskState(batch_size=NUM_ENVS, device="cpu", held_objects=held)
+    context = _dual_context(task)
+    action._resolve_dual_arm_grasp_poses = Mock(
+        side_effect=AssertionError("must not resample held grasps")
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=CoordinatedPickGoal(semantics, torch.eye(4), resume_held=True),
+            binding=_dual_binding(action, "left", "right"),
+            skill_options=CoordinatedPickmentOptions(
+                release=True, hold_steps=0, release_steps=4, retreat_steps=4
+            ),
+            motion_policy=MotionPolicy(sample_count=30),
+        ),
+        context,
+    )
+    expected = (
+        [True, False]
+        if failure in {"inactive", "inconsistent", "ik"}
+        else [False, False]
+    )
+    assert plan.plan_success.tolist() == expected
+    failed = ~plan.plan_success
+    positions = _joint_trajectory(plan).positions
+    torch.testing.assert_close(
+        positions[failed],
+        context.robot.qpos[failed, None].expand(-1, positions.shape[1], -1),
+    )
+    assert all(not frame.active_mask[failed].any() for frame in plan.commands.frames)
+    projected = plan.expected_effects.apply(task, plan.plan_success)
+    # Failed rows keep their original attachment even when successful rows release.
+    for key in ("left_arm", "right_arm"):
+        before, after = task.get_held_object(key), projected.get_held_object(key)
+        torch.testing.assert_close(
+            projected.held_object_mask(key)[failed], task.held_object_mask(key)[failed]
+        )
+        if before is not None and before.env_mask[failed].any():
+            assert after is not None
+            torch.testing.assert_close(
+                after.object_to_eef[failed], before.object_to_eef[failed]
+            )
+
+
+def test_coordinated_pick_default_requires_free_participants() -> None:
+    action = _bind_action(_dual_motion_generator(), CoordinatedPickment())
+    semantics = _semantics(entity_id="tray")
+    action._resolve_dual_arm_grasp_poses = Mock(
+        side_effect=AssertionError("occupied hands must not sample")
+    )
+    task = TaskState(
+        batch_size=NUM_ENVS, device="cpu", held_objects={"left_arm": _held(semantics)}
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=CoordinatedPickGoal(semantics, torch.eye(4)),
+            binding=_dual_binding(action, "left", "right"),
+        ),
+        _dual_context(task),
+    )
+    assert not plan.plan_success.any()
+
+
+@pytest.mark.parametrize("occupied_key", ["left_arm", "right_arm"])
+@pytest.mark.parametrize("release", [False, True])
+@pytest.mark.parametrize("same_object", [False, True])
+def test_coordinated_pick_mixed_occupancy_returns_applicable_effects(
+    occupied_key: str, release: bool, same_object: bool
+) -> None:
+    action = _bind_action(_dual_motion_generator(), CoordinatedPickment())
+    _stub_dual_arm_grasp_poses(action)
+    semantics = replace(_semantics(entity_id="tray"), affordance=AntipodalAffordance())
+    retained = _held(
+        semantics if same_object else _semantics(entity_id="cup"),
+        env_mask=torch.tensor([False, True]),
+    )
+    task = TaskState(
+        batch_size=NUM_ENVS,
+        device="cpu",
+        held_objects={occupied_key: retained},
+    )
+    context = _dual_context(task)
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=CoordinatedPickGoal(semantics, torch.eye(4), torch.eye(4)),
+            binding=_dual_binding(action, "left", "right"),
+            skill_options=CoordinatedPickmentOptions(
+                release=release,
+                hand_interp_steps=4,
+                hold_steps=0,
+                release_steps=4,
+                retreat_steps=4,
+            ),
+            motion_policy=MotionPolicy(sample_count=40),
+        ),
+        context,
+    )
+    # One identity per resource can represent a released pickup or the same
+    # object across rows, but cannot retain a tray beside a different held cup.
+    accepts_free_row = release or same_object
+    assert plan.plan_success.tolist() == [accepts_free_row, False]
+    projected = plan.expected_effects.apply(task, plan.plan_success)
+    kept = projected.get_held_object(occupied_key)
+    assert kept is not None
+    assert kept.semantics.entity_id == retained.semantics.entity_id
+    torch.testing.assert_close(kept.object_to_eef[1], retained.object_to_eef[1])
+    for key in ("left_arm", "right_arm"):
+        assert projected.held_object_mask(key).tolist() == [
+            accepts_free_row and not release,
+            key == occupied_key,
+        ]
+    failed = ~plan.plan_success
+    positions = _joint_trajectory(plan).positions
+    torch.testing.assert_close(
+        positions[failed],
+        context.robot.qpos[failed, None].expand(-1, positions.shape[1], -1),
+    )
+    assert all(not frame.active_mask[failed].any() for frame in plan.commands.frames)
+    torch.testing.assert_close(
+        task.held_object_mask(occupied_key), torch.tensor([False, True])
+    )
+
+
 @pytest.mark.parametrize("difference", ["tcp", "surfaces", "unknown_provider"])
 def test_coordinated_pick_rejects_unequal_physical_paired_queries(
     monkeypatch, difference
@@ -10899,7 +12138,9 @@ def test_coordinated_pick_implicit_initial_pose_uses_scene_snapshot() -> None:
     ],
 )
 def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
-    monkeypatch: pytest.MonkeyPatch, service: str, partition: str
+    monkeypatch: pytest.MonkeyPatch,
+    service: str,
+    partition: str,
 ) -> None:
     monkeypatch.setattr(
         CoordinatedPickment,
@@ -10936,9 +12177,10 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
             ),
         ),
     )
-    distant = torch.eye(4, dtype=torch.float32)
-    distant[0, 3] = 5.0
     reachable = torch.eye(4, dtype=torch.float32)
+    reachable[:3, 1:3] *= -1
+    distant = reachable.clone()
+    distant[0, 3] = 5.0
     candidates = torch.stack((distant, reachable))
     arm_result = {
         "is_success": True,
@@ -10954,13 +12196,15 @@ def test_coordinated_pick_selects_reachable_candidate_over_lower_cost(
     expected_right = reachable
     if service != "geometric":
         calls = []
-        order = torch.arange(2).expand(NUM_ENVS, -1)
+        # This provider ranks a reachable, backward-facing TCP first.
+        candidates = torch.cat((torch.eye(4)[None], candidates))
+        order = torch.arange(3).expand(NUM_ENVS, -1)
         if service == "paired":
             # Opposite current wrist rolls require different choices for each hand.
             expected_right = reachable.clone()
             expected_right[:3, :2] *= -1
             candidates = torch.cat((candidates, expected_right.unsqueeze(0)))
-            order = torch.tensor([[0, -1], [1, 2]]).expand(NUM_ENVS, -1, -1)
+            order = torch.tensor([[0, -1], [1, -1], [2, 3]]).expand(NUM_ENVS, -1, -1)
 
             def fk(qpos, name, **kwargs):
                 pose = expected_right if name == "right_arm" else reachable
@@ -11062,6 +12306,7 @@ def test_coordinated_pick_retries_tested_pair_on_dense_path_failure(
         ),
     )
     poses = torch.eye(4).repeat(2, 1, 1)
+    poses[:, :3, 1:3] *= -1
     poses[1, :3, :2] *= -1
 
     def labels(*args, positive, **kwargs):
@@ -12136,10 +13381,16 @@ def test_pickup_samples_distinct_feasible_grasps_through_affordance(
 def test_axis_align_samples_preferred_grasps_through_affordance() -> None:
     action = _bind_action(_motion_generator(), AxisAlign())
     candidate = torch.eye(4)
-    candidate[:3, :3] = torch.tensor(
-        [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]
+    candidate[:3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([math.radians(70), 0.0, 0.0])
     )
     candidates = candidate.repeat(2, 1, 1)
+    # Candidate zero is aligned before the upright bias. Candidate one is
+    # aligned after that rotation and costs more in the geometric sampler.
+    candidates[1, :3, :3] = (
+        axis_angle_to_rotation_matrix(torch.tensor([0.0, -math.pi / 4, 0.0]))
+        @ candidate[:3, :3]
+    )
     candidates[:, 0, 3] = torch.tensor([0.0, 0.02])
     _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(
         return_value=[
@@ -12163,7 +13414,10 @@ def test_axis_align_samples_preferred_grasps_through_affordance() -> None:
             goal=AxisAlignGoal(semantics=semantics),
             binding=_binding(action),
             motion_policy=MotionPolicy(sample_count=20),
-            skill_options=AxisAlignOptions(target_axis=torch.tensor([0.0, 0.0, 1.0])),
+            skill_options=AxisAlignOptions(
+                target_axis=torch.tensor([0.0, 0.0, 1.0]),
+                approach_direction=candidate[:3, 2],
+            ),
         ),
         _expanded_context(
             scene=_target_scene(
@@ -12187,6 +13441,12 @@ def test_articulated_actions_sample_handle_grasps_through_affordance(
 ) -> None:
     action = _bind_action(_motion_generator(), action_type())
     candidates = _expanded_antipodal_candidates()
+    candidates[0, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([math.radians(70), 0.0, 0.0])
+    )
+    candidates[1, :3, :3] = axis_angle_to_rotation_matrix(
+        torch.tensor([math.pi / 2, 0.0, 0.0])
+    )
     _GRASP_GENERATORS[id(action)].get_valid_grasp_poses = Mock(
         return_value=[
             (candidates.clone(), torch.tensor([0.0, 0.1])) for _ in range(NUM_ENVS)
@@ -12485,6 +13745,74 @@ def test_failed_pick_approach_does_not_plan_a_cartesian_lift() -> None:
     )
     assert not plan.plan_success.any()
     generator.generate.assert_called_once()
+
+
+@pytest.mark.parametrize("screen", [False, True])
+def test_pick_downstream_screen_retries_from_neighbouring_seeds(screen: bool) -> None:
+    """A pose missed from the previous pose is tried from the lift and the next pose."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    approach, target = torch.eye(4), torch.eye(4)
+    approach[2, 3] = 0.1
+    shape = (NUM_ENVS, 1, 2)
+    solved = torch.ones(shape, dtype=torch.bool)
+    lift_qpos = torch.full((*shape, ARM_DOF), 0.3)
+    target_qpos = torch.full((*shape, ARM_DOF), 0.7)
+    zeros = torch.zeros(*shape, ARM_DOF)
+    results = [
+        (solved, zeros),  # pre-grasp
+        (solved, zeros),  # grasp
+        (solved, lift_qpos),  # lift
+        (~solved, zeros),  # approach pose from the lift pose
+        (~solved, zeros),  # target from the unsolved approach pose
+        *(
+            [
+                (solved, target_qpos),  # target from the lift pose
+                (solved, zeros),  # approach pose from the target
+            ]
+            if screen
+            else []
+        ),
+    ]
+    action._compute_batch_candidate_ik = Mock(side_effect=results)
+
+    _, ik_success, _ = action._select_feasible_grasp_variants(
+        torch.eye(4).repeat(NUM_ENVS, 1, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            downstream_object_target_poses=(approach, target),
+            screen_downstream_approach=screen,
+        ),
+        torch.tensor((0.0, 0.0, 1.0)),
+    )
+
+    calls = action._compute_batch_candidate_ik.call_args_list
+    assert len(calls) == len(results)
+    assert bool(ik_success.all()) is screen
+    if screen:
+        torch.testing.assert_close(calls[5].args[1], lift_qpos)
+        torch.testing.assert_close(calls[6].args[1], target_qpos)
+
+
+def test_place_approach_clearance_matches_the_approach_height() -> None:
+    """A pickup screens the raised pose that Place actually approaches from."""
+    assert PlaceOptions(lift_height=0.1).approach_clearance == pytest.approx(0.1)
+    assert PlaceOptions(
+        lift_height=0.1, approach_lift_height=0.25
+    ).approach_clearance == pytest.approx(0.25)
+    assert (
+        PlaceOptions(lift_height=0.1, approach_lift_height=0.0).approach_clearance
+        == 0.0
+    )
+    # A capped approach depends on the release pose itself.
+    assert (
+        PlaceOptions(
+            lift_height=0.1, approach_lift_height=0.25, max_approach_retract_z=1.0
+        ).approach_clearance
+        == 0.0
+    )
 
 
 def test_place_descent_passes_through_evenly_spaced_poses() -> None:
@@ -13329,7 +14657,7 @@ def test_pick_validated_pair_joint_travel_preserves_grasp_quality_order(
             prefer_least_joint_motion_within_pair=within_pair,
             prefer_least_joint_motion=rerank,
         ),
-        torch.tensor([0.0, 0.0, -1.0]),
+        torch.tensor([0.0, 0.0, 1.0]),
         _context(),
         "pick",
     )
@@ -13351,6 +14679,10 @@ def test_handover_retries_certified_sides_after_interior_path_failure(
     semantics, _ = _handover_semantics()
     local = torch.eye(4).repeat(2, 1, 1)
     local[1, :3, :2] *= -1
+    # Both roles request the sample label pair's +Z while switching wrist sides.
+    action._downward_diagonal_approach_direction = Mock(
+        return_value=(local[:, :3, 2], torch.ones(NUM_ENVS, dtype=torch.bool))
+    )
     labels = Mock(
         return_value=(local, torch.tensor([0, 1]).expand(NUM_ENVS, 1, 2), "paired")
     )
@@ -13470,3 +14802,259 @@ def test_hand_motion_steps_follow_the_hand_velocity_limit() -> None:
     assert steps(0.1, requested=20) == 20
     # The hand phase takes at most a quarter of the sample budget.
     assert steps(0.01, sample_count=40) == 10
+
+
+def _install_pregrasp_wrist(robot: Mock, nominal: torch.Tensor) -> None:
+    """Cartesian test arm with a bounded Euler wrist and exact inverse kinematics."""
+    from embodichain.utils.math import (
+        euler_xyz_from_quat,
+        matrix_from_quat,
+        quat_from_euler_xyz,
+        quat_from_matrix,
+    )
+
+    # In the wrist frame the original grasp has yaw -90°, its symmetric side
+    # +90°, and the initial yaw ±140°. Opposite initial wrist orientations
+    # distinguish the two arms. The two feasible paths travel 230° and 50°.
+    frame = nominal @ axis_angle_to_rotation_matrix(
+        torch.tensor([0.0, 0.0, math.pi / 2])
+    )
+
+    def home_yaw(name: str) -> float:
+        return math.radians(-140 if name == "left_arm" else 140)
+
+    def fk(qpos: torch.Tensor, name: str, **_: object) -> torch.Tensor:
+        roll, pitch, yaw = qpos[..., 3:].unbind(-1)
+        pose = torch.eye(4).expand(*qpos.shape[:-1], 4, 4).clone()
+        pose[..., :3, 3] = qpos[..., :3]
+        pose[..., :3, :3] = frame @ matrix_from_quat(
+            quat_from_euler_xyz(roll, pitch, yaw + home_yaw(name))
+        )
+        return pose
+
+    def ik(
+        pose: torch.Tensor, name: str, **_: object
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        roll, pitch, yaw = euler_xyz_from_quat(
+            quat_from_matrix(frame.T @ pose[:, :3, :3])
+        )
+        joints = torch.cat(
+            (pose[:, :3, 3], torch.stack((roll, pitch, yaw - home_yaw(name)), dim=-1)),
+            dim=-1,
+        )
+        return torch.ones(len(pose), dtype=torch.bool), joints
+
+    robot.compute_fk.side_effect = fk
+    robot.compute_batch_fk.side_effect = fk
+    robot.compute_ik.side_effect = ik
+
+
+def _pregrasp_labels(action: AtomicSkill, nominal: torch.Tensor) -> None:
+    poses = torch.eye(4).repeat(3, 1, 1)
+    poses[:, :3, :3] = nominal
+    poses[1:, 0, 3] = 0.015
+    poses[2, :3, :2] *= -1
+    # Only the original side was certified for rank zero. An arm starting at
+    # +140° needs the second grasp's mirrored side to avoid the 230° sweep.
+    order = torch.tensor([[[0, -1], [1, 2]]]).expand(NUM_ENVS, -1, -1)
+    _GRASP_GENERATORS[id(action)].validated_labels = Mock(
+        return_value=(poses, order, "paired")
+    )
+
+
+def _assert_pregrasp_rotation(
+    robot: Mock, context: PlanningContext, plan: SkillPlan, arm: str, phase: str
+) -> None:
+    from embodichain.utils.math import quat_from_matrix
+
+    assert plan.success_all
+    ids = robot.get_joint_ids(name=arm)
+    # Include the observed initial pose, even when the first command already
+    # moves the wrist. For combined pre-grasp/reach phases the final reach is
+    # a translation at the same orientation in these fixtures.
+    commands = _joint_trajectory(plan).positions[:, : plan.segment(phase).stop, ids]
+    path = torch.cat((context.last_qpos[:, None, ids], commands), dim=1)
+    # Resolve the direction of joint-linear motion even across a sparse
+    # command interval whose wrist displacement exceeds half a revolution.
+    midpoints = (path[:, 1:] + path[:, :-1]) / 2
+    samples = torch.cat(
+        (torch.stack((path[:, :-1], midpoints), dim=2).flatten(1, 2), path[:, -1:]),
+        dim=1,
+    )
+    rotations = robot.compute_batch_fk(qpos=samples, name=arm, to_matrix=True)[
+        ..., :3, :3
+    ].double()
+    delta = quat_from_matrix(rotations[:, :-1].mT @ rotations[:, 1:])
+    angles = 2 * torch.atan2(delta[..., :3].norm(dim=-1), delta[..., 3].abs())
+    travel_deg = angles.sum(dim=1).rad2deg()
+    assert (
+        travel_deg <= 180.0 + 1e-4
+    ).all(), f"{arm} through {phase}: {travel_deg.tolist()} degrees"
+    # A stationary arm cannot pass. Check the endpoint independently so that
+    # a curved path to the same pre-grasp is free to use the full 180° budget.
+    relative = rotations[:, 0].mT @ rotations[:, -1]
+    cos_endpoint = (relative.diagonal(dim1=-2, dim2=-1).sum(-1) - 1) / 2
+    torch.testing.assert_close(
+        cos_endpoint,
+        torch.full_like(cos_endpoint, math.cos(math.radians(50))),
+        rtol=0,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.parametrize(
+    "skill", ["pick_up", "axis_align", "slide", "open_door", "twist"]
+)
+def test_single_arm_pregrasp_rotation_stays_within_half_turn(skill: str) -> None:
+    motion = _motion_generator()
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    door = _door_affordance()
+    context = _context(scene=_target_scene(obj, timestamp=0.0, version=0))
+    z = torch.tensor([0.0, 0.0, 1.0])
+    direction = (
+        torch.tensor([0.0, -1.0, 0.0]) if skill in {"slide", "open_door"} else -z
+    )
+    nominal = _requested_grasp_rotations(direction)[0]
+    if skill == "open_door":
+        context = _context(scene=_door_scene(obj))
+        action = _bind_action(motion, OpenDoor())
+        goal = OpenDoorGoal(
+            ObjectSemantics(affordance=door, geometry={}, entity_id=DOOR_ENTITY_ID),
+            SceneEntityPose("target"),
+            open_fraction=1 / 3,
+        )
+    elif skill == "slide":
+        action = _bind_action(motion, Slide())
+        affordance = SlideAffordance(
+            mesh_vertices=door.mesh_vertices,
+            mesh_triangles=door.mesh_triangles,
+            translation_axis=direction,
+        )
+        goal = SlideGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"), obj
+        )
+    elif skill == "twist":
+        action = _bind_action(motion, Twist())
+        affordance = TwistAffordance(
+            grasp_position=(0.1, 0.0, 0.0), twist_axis=z, axis_origin=(0.0, 0.0, 0.0)
+        )
+        nominal = affordance.get_grasp_pose(obj)[0, :3, :3]
+        goal = TwistGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"), obj
+        )
+    elif skill == "axis_align":
+        action = _bind_action(motion, AxisAlign())
+        affordance = AxisAlignAffordance(internal_axis=z)
+        goal = AxisAlignGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target")
+        )
+    else:
+        action = _bind_action(motion, PickUp())
+        affordance = AntipodalAffordance(
+            mesh_vertices=door.mesh_vertices, mesh_triangles=door.mesh_triangles
+        )
+        goal = GraspGoal(
+            ObjectSemantics(affordance=affordance, geometry={}, entity_id="target"),
+            object_pose=obj,
+        )
+    if skill != "twist":
+        _pregrasp_labels(action, nominal)
+    _install_pregrasp_wrist(motion.robot, nominal)
+    plan = _plan_action(action, _invocation(action, goal, sample_count=90), context)
+    _assert_pregrasp_rotation(motion.robot, context, plan, "arm", "approach")
+
+
+@pytest.mark.parametrize(
+    "right_picks", [False, True], ids=["left-to-right", "right-to-left"]
+)
+@pytest.mark.parametrize(
+    "held", [False, True], ids=["pick-and-transfer", "already-held"]
+)
+def test_handover_pregrasp_rotation_stays_within_half_turn(
+    right_picks: bool, held: bool
+) -> None:
+    motion = _dual_motion_generator()
+    action = _bind_action(motion, HandOver())
+    semantics, _ = _handover_semantics()
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    obj[:, 1, 3] = 0.4
+    source, receiver = (
+        ("right_arm", "left_arm") if right_picks else ("left_arm", "right_arm")
+    )
+    # A free pickup and transfer approach along +Y. When the source already
+    # holds the object, the receiver approaches from its base toward the source.
+    horizontal = math.sqrt(3) / 2
+    direction = (
+        torch.tensor([horizontal if right_picks else -horizontal, 0.0, -0.5])
+        if held
+        else torch.tensor([0.0, horizontal, -0.5])
+    )
+    nominal = _requested_grasp_rotations(direction)[0]
+    _install_pregrasp_wrist(motion.robot, nominal)
+    _pregrasp_labels(action, nominal)
+    context = _handover_context(obj)
+    if held:
+        initial_tcp = motion.robot.compute_fk(
+            qpos=context.last_qpos[:, motion.robot.get_joint_ids(name=source)],
+            name=source,
+        )
+        attachment = replace(
+            _held(semantics), object_to_eef=pose_inv(obj) @ initial_tcp
+        )
+        context = _handover_context(
+            obj,
+            TaskState(
+                batch_size=NUM_ENVS, device="cpu", held_objects={source: attachment}
+            ),
+        )
+    binding = (
+        _dual_binding(action, "destination", "source")
+        if right_picks
+        else _dual_binding(action, "source", "destination")
+    )
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="hand_over",
+            goal=HandOverGoal(semantics, target_pose=obj),
+            binding=binding,
+            motion_policy=MotionPolicy(sample_count=90),
+            skill_options=HandOverOptions(
+                arm_selection="bound", release_at_target=False, hand_interp_steps=2
+            ),
+        ),
+        context,
+    )
+    if not held:
+        _assert_pregrasp_rotation(
+            motion.robot, context, plan, source, "pickup_approach"
+        )
+    _assert_pregrasp_rotation(motion.robot, context, plan, receiver, "receive_approach")
+
+
+def test_coordinated_pick_pregrasp_rotation_stays_within_half_turn() -> None:
+    motion = _dual_motion_generator()
+    action = _bind_action(motion, CoordinatedPickment())
+    _stub_dual_arm_grasp_poses(action)
+    _install_pregrasp_wrist(motion.robot, torch.eye(3))
+    obj = torch.eye(4)
+    goal = CoordinatedPickGoal(
+        ObjectSemantics(
+            affordance=AntipodalAffordance(), geometry={}, entity_id="tray"
+        ),
+        object_initial_pose=obj,
+        object_target_pose=obj,
+    )
+    context = _dual_context()
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=goal,
+            binding=_dual_binding(action, "left", "right"),
+            motion_policy=MotionPolicy(sample_count=90),
+        ),
+        context,
+    )
+    for arm in ("left_arm", "right_arm"):
+        _assert_pregrasp_rotation(motion.robot, context, plan, arm, "approach")

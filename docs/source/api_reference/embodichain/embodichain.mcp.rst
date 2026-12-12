@@ -53,3 +53,82 @@ Python and Runtime invocation paths.
 
    read_robot_state
    run
+
+Session robot controllers
+-------------------------
+
+Policy Adapters that DexSim's ``ControlHub`` runs on one robot of a Runtime
+session; see :doc:`../../guides/dexsim_session_controllers`. The host imports
+each adapter by its full ``module:Class`` path; capability YAMLs declare which
+ones a deployment enables.
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.capabilities
+
+.. autosummary::
+
+   attach_capability
+   capability_controls
+   load_capability
+   run
+
+.. autofunction:: attach_capability
+.. autofunction:: capability_controls
+.. autofunction:: load_capability
+.. autofunction:: run
+
+The DexPilot plugin in ``embodichain/lab/sim/dexsim_session/dexpilot_plugin``
+serves the capability YAMLs as MCP tools through this server.
+
+.. currentmodule:: embodichain.mcp.capabilities
+
+.. autosummary::
+
+   create_server
+   main
+
+.. autofunction:: create_server
+.. autofunction:: main
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.policies
+
+.. autosummary::
+
+   attach_motion_profile
+   run
+
+.. autofunction:: attach_motion_profile
+.. autofunction:: run
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.skills
+
+.. autosummary::
+
+   AtomicSkillAdapter
+   SessionRigidObject
+   assemble_robot_urdf
+   bind_session_robot
+   resolve_session_robot_cfg
+   session_rigid_objects
+
+.. autoclass:: AtomicSkillAdapter
+.. autoclass:: SessionRigidObject
+.. autofunction:: assemble_robot_urdf
+.. autofunction:: bind_session_robot
+.. autofunction:: resolve_session_robot_cfg
+.. autofunction:: session_rigid_objects
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.act
+
+.. autosummary::
+
+   ACTAdapter
+
+.. autoclass:: ACTAdapter
+
+.. currentmodule:: embodichain.lab.sim.dexsim_session.rp1
+
+.. autosummary::
+
+   RP1ClipAdapter
+
+.. autoclass:: RP1ClipAdapter

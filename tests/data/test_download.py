@@ -71,6 +71,7 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
         )
         if name in {
             "AgibotG1",
+            "AgilexNero",
             "AgilexPiperX",
             "DexforceH1",
             "FlexivRizon4SMenagerie",

@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import MISSING, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -45,6 +45,7 @@ from embodichain.lab.sim.motion.planners import (
     CuroboPlannerCfg,
     CuroboPlanOptions,
 )
+from embodichain.lab.sim.motion.planners.base_planner import planner_robot
 from embodichain.compute.trajectory import (
     interpolate_with_distance,
     interpolate_with_nums,
@@ -80,6 +81,9 @@ from .planners.utils import (
     interpolate_xpos_batched,
     normalize_success_mask,
 )
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.objects import Robot
 
 __all__ = ["MotionGenerator", "MotionGenCfg", "MotionGenOptions"]
 
@@ -344,6 +348,10 @@ class MotionGenerator:
 
     Args:
         cfg: Configuration object for motion generation, must include 'planner_cfg' attribute
+        env_ids: Optional planning rows of the robot batch.
+        robot: Optional robot used by the planner instead of resolving
+            ``planner_cfg.robot_uid`` in a ``SimulationManager``; see
+            :func:`~embodichain.lab.sim.motion.planners.base_planner.planner_robot`.
     """
 
     _support_planner_dict = {
@@ -354,11 +362,16 @@ class MotionGenerator:
     }
 
     def __init__(
-        self, cfg: MotionGenCfg, *, env_ids: tuple[int, ...] | None = None
+        self,
+        cfg: MotionGenCfg,
+        *,
+        env_ids: tuple[int, ...] | None = None,
+        robot: Robot | None = None,
     ) -> None:
 
         # Create planner based on planner_type
-        self.planner: BasePlanner = self._create_planner(cfg.planner_cfg)
+        with planner_robot(robot):
+            self.planner: BasePlanner = self._create_planner(cfg.planner_cfg)
 
         self.robot = self.planner.robot
         self.device = self.robot.device

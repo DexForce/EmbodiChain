@@ -174,6 +174,15 @@ def test_a_grasp_holds_only_with_pads_touching_from_opposite_sides():
     data["normal"][0, 1] = torch.tensor([-1.0, 0, 0])
     assert validator._opposed().tolist() == [False]
 
+    # Only one of 17 contacts opposes the other pad, at any buffer index.
+    data["user_ids"] = torch.tensor([[[1, 2]] * 17 + [[1, 3]]]).expand(17, -1, -1)
+    normals = torch.zeros(17, 18, 3)
+    normals[:, :, 0] = 1
+    normals[torch.arange(17), torch.arange(17), 0] = -1
+    data["normal"] = normals
+    validator._pad_rows = (data["user_ids"][:, :, 1], torch.ones(17, 18, dtype=bool))
+    assert validator._opposed().all()
+
 
 @pytest.mark.parametrize("keeps_tipping", [False, True])
 def test_targets_settle_in_the_same_half_second(keeps_tipping: bool) -> None:

@@ -29,6 +29,7 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
     offset_pose,
     plan_grasp_trajectory,
+    pre_grasp_pose,
     reachable_path,
     sample_link_grasp,
 )
@@ -156,7 +157,7 @@ class SlideOptions(SkillOptions):
     """Number of waypoints used for each close/open hand segment."""
 
     approach_distance: float = 0.1
-    """Pre-grasp distance opposite the approach/push axis."""
+    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
 
     translation_distance: float = 0.15
     """Distance traveled along the pull or push direction."""
@@ -165,7 +166,7 @@ class SlideOptions(SkillOptions):
     """Fraction from the bound open to grasp command during approach and reach."""
 
     approach_along_grasp_axis: bool = False
-    """Approach along grasp Z instead of the rail axis; rail motion is unchanged."""
+    """Select TCP-axis clearance for the push return. The grasp approach always uses TCP +Z."""
 
     release_retreat_distance: float = 0.0
     """Distance opposite grasp Z while opening; zero holds the arm still."""
@@ -337,12 +338,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         )
 
         def feasible(poses: torch.Tensor) -> torch.Tensor:
-            approach_axis = (
-                poses[..., :3, 2]
-                if options.approach_along_grasp_axis
-                else translation_axis_world[:, None]
-            )
-            approach = offset_pose(poses, -options.approach_distance * approach_axis)
+            approach = pre_grasp_pose(poses, options.approach_distance)
             distance = (
                 displacement[:, None]
                 if displacement is not None
@@ -368,6 +364,12 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                     offset_pose(
                         translated,
                         -options.release_retreat_distance * poses[..., :3, 2],
+                    )
+                )
+            if direction == "push":
+                route.append(
+                    self._push_return_pose(
+                        poses, approach, translation_axis_world[:, None], options
                     )
                 )
             return reachable_path(
@@ -496,15 +498,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         hand_open_qpos, hand_grasp_qpos = hand_commands
         interpolation_dt = context.require_control_dt()
         grasp_xpos = grasp_xpos.to(device=self.device, dtype=torch.float32)
-        approach_axis = (
-            grasp_xpos[:, :3, 2]
-            if options.approach_along_grasp_axis
-            else translation_axis_world
-        )
-        approach_xpos = translate_pose_world(
-            grasp_xpos,
-            -approach_axis * options.approach_distance,
-        )
+        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
         translation_sign = -1.0 if direction == "pull" else 1.0
         translated_xpos = translate_pose_world(
             grasp_xpos,
@@ -538,7 +532,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         reach_keyframes = axis_translation_keyframes(
             approach_xpos,
             grasp_xpos,
-            approach_axis,
+            grasp_xpos[:, :3, 2],
             n_waypoints=motion_lengths[1] - 1,
         )
         reach_success, reach_arm = self._plan_pose_segment(
@@ -593,18 +587,18 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
 
         return_arm: torch.Tensor | None = None
         if direction == "push":
-            return_axis = translation_axis_world
-            if options.approach_along_grasp_axis or release_arm is not None:
-                return_axis = approach_xpos[:, :3, 3] - released_xpos[:, :3, 3]
-                return_axis = torch.where(
-                    torch.linalg.vector_norm(return_axis, dim=-1, keepdim=True)
-                    > 1.0e-6,
-                    return_axis,
-                    translation_axis_world,
-                )
+            return_target = self._push_return_pose(
+                grasp_xpos, approach_xpos, translation_axis_world, options
+            )
+            return_axis = return_target[:, :3, 3] - released_xpos[:, :3, 3]
+            return_axis = torch.where(
+                torch.linalg.vector_norm(return_axis, dim=-1, keepdim=True) > 1.0e-6,
+                return_axis,
+                translation_axis_world,
+            )
             return_keyframes = axis_translation_keyframes(
                 released_xpos,
-                approach_xpos,
+                return_target,
                 return_axis,
                 n_waypoints=motion_lengths[3] - 1,
             )
@@ -693,6 +687,18 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             full[:, offset:, hand_joint_ids] = hand_open_qpos.unsqueeze(1)
 
         return success, full, segment_lengths
+
+    @staticmethod
+    def _push_return_pose(
+        grasp: torch.Tensor,
+        pre_grasp: torch.Tensor,
+        rail_axis: torch.Tensor,
+        options: SlideOptions,
+    ) -> torch.Tensor:
+        """Resolve the post-release endpoint for candidate or selected grasps."""
+        if options.approach_along_grasp_axis:
+            return pre_grasp
+        return offset_pose(grasp, -options.approach_distance * rail_axis)
 
     @staticmethod
     def _joint_displacement(

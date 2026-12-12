@@ -255,6 +255,7 @@ def test_curobo_planner_cfg_defaults():
         (False, True, {"box", "pot"}),
         (False, False, set()),
         (True, None, set()),
+        ([True, False], None, set()),
     ],
 )
 def test_obstacle_fallback_notes_only_obstacles_a_successful_plan_left_out(
@@ -274,7 +275,9 @@ def test_obstacle_fallback_notes_only_obstacles_a_successful_plan_left_out(
 
     def plan_carrying(held, targets, start, backends, options, base_inv):
         planned_without.append(options.disabled_obstacles)
-        return PlanResult(success=torch.tensor([outcomes[len(planned_without) - 1]]))
+        return PlanResult(
+            success=torch.as_tensor(outcomes[len(planned_without) - 1]).reshape(-1)
+        )
 
     monkeypatch.setattr(planner, "_plan_carrying", plan_carrying)
     monkeypatch.setattr(planner, "_switch_dynamic_obstacles", lambda *args: None)
@@ -290,6 +293,8 @@ def test_obstacle_fallback_notes_only_obstacles_a_successful_plan_left_out(
     assert planned_without[0] == ("can",)
     assert len(planned_without) == (1 if first else 2)
     assert left_out == noted
+    if first:
+        assert options.disabled_obstacles == ("can",)
 
 
 def test_collision_change_resolution_is_opt_in():
@@ -2764,7 +2769,13 @@ def test_validate_joint_trajectory_checks_every_exact_sample_in_curobo_order(
         ),
     )
     planner._backend_cache = (
-        {("dual_arm", 2, False, MoveType.EEF_MOVE): backend} if cached_backend else {}
+        {("dual_arm", 2, False, MoveType.EEF_MOVE): backend}
+        if cached_backend
+        else {
+            ("dual_arm", 2, False, MoveType.EEF_MOVE): SimpleNamespace(
+                passive_locks={"other": 0.1}
+            )
+        }
     )
 
     def get_backend(control_part, batch_size, move_type):
@@ -2777,6 +2788,7 @@ def test_validate_joint_trajectory_checks_every_exact_sample_in_curobo_order(
         return backend
 
     planner._get_backend = get_backend
+    planner._observed_passive_locks = lambda part: {"other": 1.0}
     trajectory = torch.tensor(
         (
             ((0.0, 1.0), (0.1, 1.1), (0.2, 1.2)),
@@ -3341,11 +3353,14 @@ def test_static_obstacles_are_expressed_in_the_robot_base_frame() -> None:
         placed["table__shape_0"][0, :3, 3], torch.tensor([0.0, 0.65, -0.09])
     )
 
-    # A base at the world origin leaves the generated world as it is.
+    # Reusing this backend after returning to the origin restores the table.
     placed.clear()
     planner._get_sim_base_pose = lambda backend, batch: torch.eye(4)[None].expand(
         batch, 4, 4
     )
+    CuroboPlanner._place_static_obstacles(planner, backend)
+    torch.testing.assert_close(placed["table__shape_0"], table_pose)
+    placed.clear()
     CuroboPlanner._place_static_obstacles(planner, backend)
     assert placed == {}
 

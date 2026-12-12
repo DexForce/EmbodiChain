@@ -54,32 +54,17 @@ def _lowest_feasible(
 ) -> int | None:
     """Return the index of the lowest height ``feasible`` accepts.
 
-    The release over the floor landing, the first height, is probed first and
-    the one over the container top, the last, next; between them the heights
-    are bisected, as the hand that clears the container walls at one height
-    clears them at every height above.
+    A higher release may lose IK reachability or hit a different obstacle,
+    even after the hand clears the rim. Probe in ascending order.
 
     Args:
         heights: Raises of the release over the floor landing, lowest first.
         feasible: Whether the object can be let go at a height.
 
     Returns:
-        The index of the lowest feasible height, or None when even the top is
-        not feasible.
+        The first feasible index, or None if no listed height works.
     """
-    if feasible(heights[0]):
-        return 0
-    top = len(heights) - 1
-    if top == 0 or not feasible(heights[top]):
-        return None
-    low, high = 0, top
-    while high - low > 1:
-        middle = (low + high) // 2
-        if feasible(heights[middle]):
-            high = middle
-        else:
-            low = middle
-    return high
+    return next((i for i, height in enumerate(heights) if feasible(height)), None)
 
 
 def _probed(
@@ -257,6 +242,7 @@ def _release_probe(
         resolve_pose_goal,
     )
     from embodichain.lab.sim.atomic_skills.primitives.pick_up import PickUpOptions
+    from embodichain.lab.sim.atomic_skills.policies import DynamicCollisionMode
 
     options = invocation.skill_options
 
@@ -272,6 +258,24 @@ def _release_probe(
         return None, "its pick is not the program's first call"
     if not options.screen_downstream_approach:
         return None, "its pick does not screen the approach of the place"
+    # Per-skill overrides can replace the binding policy. Check the resolved
+    # request and the runtime world before certifying any release height.
+    policy = assembly.engine.resolve(invocation).motion_policy
+    generator = assembly.engine.motion_generator
+    container = placement["container"]
+    if (
+        policy.strategy != "motion_gen"
+        or not policy.exclude_touched_obstacles
+        or policy.dynamic_collision_mode is DynamicCollisionMode.OFF
+        or not generator.supports_dynamic_collision_world
+        or not generator.supports_joint_trajectory_validation
+        or container not in generator.dynamic_collision_entity_ids
+        or container not in context.scene.collision_entity_ids
+    ):
+        raise ValueError(
+            f"Release selection for {container!r} requires a motion_gen pick with "
+            "exclude_touched_obstacles and live container collision checks."
+        )
     up = resolve_pose_goal(
         SceneEntityPose(placement["container"]), context, name="Release container"
     )[:, :3, 2]

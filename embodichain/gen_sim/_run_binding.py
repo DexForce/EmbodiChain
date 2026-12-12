@@ -702,7 +702,9 @@ def _continued_held_pose(
         if distance > radius:
             position[:2] = center + offset * (radius / distance)
     elif direction in ("up", "down"):
-        if previous is not None or direction == "down":
+        if intent.get("lift_height_m") is not None:
+            position[2] = max(position[2], pose["position"][2])
+        elif previous is not None or direction == "down":
             position[2] += step if direction == "up" else -step
     elif direction in _HELD_DIRECTIONS:
         for axis, sign in relation_axes[_HELD_DIRECTIONS[direction]]:
@@ -1092,12 +1094,14 @@ def _relative_displacement(
     gap: float = 0.02,
     clearance: float = 0.005,
     axes: Any = None,
+    object_rotation: Any = None,
 ) -> list[float]:
     """Return the world offset of the object origin from the reference origin.
 
     Side relations use ``axes`` (default: the shared world-axis convention) and
     keep both bottoms level; ``on``/``above`` center the object over the
-    reference top.
+    reference top. The object is measured in ``object_rotation``, the world
+    orientation it is set down in, or else in its scene orientation.
     """
     import numpy as np
     from scipy.spatial.transform import Rotation
@@ -1105,16 +1109,20 @@ def _relative_displacement(
 
     axes = DIRECTIONAL_RELATION_AXES if axes is None else axes
 
-    def bounds(entry: dict[str, Any]) -> Any:
-        rotation = Rotation.from_euler(
-            _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
-        ).as_matrix()
-        vertices = np.asarray(_z_up_mesh(entry, export).vertices) @ rotation.T
+    def bounds(entry: dict[str, Any], rotation: Any = None) -> Any:
+        if rotation is None:
+            rotation = Rotation.from_euler(
+                _EULER, entry.get("init_rot", [0, 0, 0]), degrees=True
+            ).as_matrix()
+        vertices = (
+            np.asarray(_z_up_mesh(entry, export).vertices)
+            @ np.asarray(rotation, dtype=float).T
+        )
         return vertices.min(axis=0), vertices.max(axis=0)
 
-    (obj_min, obj_max), (ref_min, ref_max) = bounds(object_entry), bounds(
-        reference_entry
-    )
+    (obj_min, obj_max), (ref_min, ref_max) = bounds(
+        object_entry, object_rotation
+    ), bounds(reference_entry)
     displacement = np.zeros(3)
     if relation in axes:
         for axis, sign in axes[relation]:
@@ -2220,6 +2228,9 @@ def _bind_deployment(
     runtime_services = deepcopy(cfg.binding.get("runtime_services", {}))
     relative_routes: list[dict[str, Any]] = []
     aligned_objects: list[str] = []
+    # Objects an axis alignment stood up that no later move has laid flat; a
+    # carry keeps them standing.
+    stood_up: set[str] = set()
     held_routes: list[dict[str, Any]] = []
     calibration = None
     if cfg.source_calibration is not None:
@@ -2816,9 +2827,10 @@ def _bind_deployment(
                             direction
                         ):
                             raise ValueError(
-                                "Slide options are shared by every slide call; "
-                                "a plan that both opens and closes needs "
-                                "configured slide options"
+                                "Slide options, with their pull or push "
+                                "direction, are shared by every slide call: "
+                                "one plan cannot both open and close sliding "
+                                "parts"
                             )
 
         grasped = (
@@ -3066,12 +3078,25 @@ def _bind_deployment(
                     "Automatic relative placement requires measured rigid "
                     "source/reference geometry"
                 )
+            if lowered is not None:
+                # The object is set down as it is held, turned by an earlier
+                # call or not, rather than in the reference's orientation, and
+                # its offset is measured in that orientation.
+                options[key].setdefault("preserve_current_object_orientation", True)
+                if options[key]["preserve_current_object_orientation"] is not True:
+                    raise ValueError(
+                        "A lowered relative placement keeps the held object's "
+                        "orientation"
+                    )
             displacement = _relative_displacement(
                 entries[bindings["objects"][subject]],
                 entries[bindings["objects"][reference]],
                 arguments["relation"],
                 export,
                 axes=relation_axes,
+                object_rotation=(
+                    held_rotations.get(subject) if lowered is not None else None
+                ),
             )
             if lowered is not None:
                 held_poses.pop(subject, None)
@@ -3121,7 +3146,9 @@ def _bind_deployment(
                 pointed[subject] = alignment
                 aligned_directions[subject] = alignment["target"]
                 held_rotations[subject] = alignment["rotation"]
-            elif lowered is not None:
+            else:
+                stood_up.add(subject)
+            if alignment is None and lowered is not None:
                 from scipy.spatial.transform import Rotation
 
                 # AxisAlign takes the shortest arc to local +Z up, untwisted.
@@ -3178,7 +3205,7 @@ def _bind_deployment(
                     pointed[subject] = alignment
                     rotation = alignment["rotation"]
             turned = lowered is not None and subject in pointed
-            aligned = subject in aligned_objects and not turned
+            aligned = subject in stood_up and not turned
             upright = not turned and (
                 aligned or intent.get("orientation_goal") == "upright"
             )
@@ -3229,6 +3256,10 @@ def _bind_deployment(
                     ),
                     over=over,
                 )
+                if intent.get("orientation_goal") == "horizontal":
+                    # Laid flat, it is no longer carried standing.
+                    stood_up.discard(subject)
+                    upright = False
                 if alignment is not None:
                     pose["quaternion_xyzw"] = _matrix_quaternion(alignment["rotation"])
                 held_poses[subject] = dict(pose)

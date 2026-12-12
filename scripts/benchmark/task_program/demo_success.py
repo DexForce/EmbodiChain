@@ -1083,13 +1083,8 @@ def _create_gym_demo_success_environment(
 
     discover_task_packages()
     execute_init_hooks()
-    env_cfg, gym_config, action_config = build_env_cfg_from_args(launcher_args)
-    if action_config:
-        raise RuntimeError(
-            "The Task Program benchmark environment builder produced an "
-            "unexpected action configuration."
-        )
-    return gymnasium.make(id=gym_config["id"], cfg=env_cfg)
+    env_cfg, gym_config, make_kwargs = build_env_cfg_from_args(launcher_args)
+    return gymnasium.make(id=gym_config["id"], cfg=env_cfg, **make_kwargs)
 
 
 def _flush_simulation_cleanup_queue() -> None:

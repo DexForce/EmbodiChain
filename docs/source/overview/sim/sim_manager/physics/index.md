@@ -28,6 +28,7 @@ upstream solver does not imply that every asset or operation exposes it here.
 | :--- | :--- | :--- |
 | Rigid objects and articulations | Supported | Supported |
 | Cloth and soft bodies | Unsupported | Supported on GPU |
+| Material-point volumes | Unsupported | {doc}`Supported on CUDA with DexUni <newton/material_points>` |
 | Manager rigid constraints | Supported | Unsupported |
 | Camera and stereo camera | Supported | Supported |
 | `ContactSensor` | Supported on CPU and GPU | Solver/device dependent |

@@ -804,7 +804,8 @@ class CuroboPlanOptions(PlanOptions):
     dynamic_obstacle_fallback: bool = False
     """Plan once more without any dynamic obstacle when the plan fails.
 
-    The retried plan records every dynamic obstacle in
+    A mixed batch keeps its successful rows. A wholly failed batch retries
+    and records every dynamic obstacle in
     :attr:`disabled_obstacles`, so later validation of its samples agrees.
     """
 
@@ -1292,18 +1293,25 @@ class CuroboPlanner(BasePlanner):
             raise ValueError("trajectory must be finite floating shape (B, T, D).")
         batch_size, horizon, dof = trajectory.shape
         self._validate_query_backend(control_part, batch_size)
+        observed = self._observed_passive_locks(control_part)
         backend = next(
             (
                 cached
                 for (part, batch, _graph, _mode), cached in getattr(
                     self, "_backend_cache", {}
                 ).items()
-                if part == control_part and batch == batch_size
+                if part == control_part
+                and batch == batch_size
+                and self._passive_locks_match(
+                    getattr(cached, "passive_locks", None), observed
+                )
             ),
             None,
         )
         if backend is None:
             backend = self._get_backend(control_part, batch_size, MoveType.JOINT_MOVE)
+        else:
+            self._place_static_obstacles(backend)
         if dof != len(backend.sim_joint_names):
             raise ValueError(
                 f"Trajectory for {control_part!r} has {dof} joints, expected "
@@ -1709,7 +1717,9 @@ class CuroboPlanner(BasePlanner):
         dynamic_names = tuple(self.cfg.world.dynamic_obstacle_names)
         if (
             not options.dynamic_obstacle_fallback
-            or bool(torch.as_tensor(result.success).all())
+            # Disabled obstacles and validation are shared by all rows.
+            # Do not replace valid paths with a weaker whole-batch retry.
+            or bool(torch.as_tensor(result.success).any())
             or set(dynamic_names) <= set(options.disabled_obstacles)
         ):
             return result
@@ -2049,6 +2059,7 @@ class CuroboPlanner(BasePlanner):
                     getattr(cached, "passive_locks", None), passive_locks
                 )
             ):
+                self._place_static_obstacles(cached)
                 return cached
             if getattr(self, "_query_snapshot", None) is not None:
                 detach_error = self._detach_payload(cached)
@@ -4437,7 +4448,7 @@ class CuroboPlanner(BasePlanner):
             CollisionObjectSnapshot,
         )
 
-        rigid_objects = self.cfg.world.rigid_objects
+        rigid_objects = getattr(self.cfg.world, "rigid_objects", None)
         if not rigid_objects:
             return
         snapshot = getattr(self, "_query_snapshot", None)
@@ -4453,7 +4464,12 @@ class CuroboPlanner(BasePlanner):
         probe = self._sim_world_to_curobo_base_pose(
             identity.expand(batch, 4, 4).contiguous(), backend, base_inv
         )
-        if torch.allclose(probe, identity.expand_as(probe), atol=1.0e-6):
+        previous = getattr(backend, "static_world_transform", None)
+        if previous is None:
+            previous = identity.expand_as(probe)
+        if previous.shape == probe.shape and torch.allclose(
+            probe, previous, atol=1.0e-6, rtol=0
+        ):
             return
         dynamic = set(self.cfg.world.dynamic_obstacle_names)
         placed = 0
@@ -4481,6 +4497,7 @@ class CuroboPlanner(BasePlanner):
                     obstacle_name, converted if multi_env else converted[:1], backend
                 )
                 placed += 1
+        backend.static_world_transform = probe.detach().clone()
         if placed:
             logger.log_info(
                 f"cuRobo expressed {placed} static obstacle shape(s) in the "
@@ -4636,6 +4653,7 @@ class _CuroboBackend:
     gravity: tuple[float, float, float] | None = None
     motion_limits_key: str | None = None
     passive_locks: dict[str, float] | None = None
+    static_world_transform: torch.Tensor | None = None
     collision_checker: "Any | None" = None
     pose_criteria_cache: tuple[tuple[object, ...], _CuroboPoseCriteria] | None = None
     # Lazily-built device-tensor caches for the shared post-processing. The

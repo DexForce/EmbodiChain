@@ -3201,6 +3201,134 @@ def test_lowered_held_move_keeps_an_earlier_level_turn(
     )
 
 
+def test_lowered_held_move_keeps_a_level_turn_made_after_an_upright_one(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stand the bar up, lay it flat, then carry it above the plate: it stays flat.
+
+    The pick stands the bar up by axis alignment; the later flat turn, not the
+    alignment, gives the posture the carry keeps.
+    """
+    from scipy.spatial.transform import Rotation
+
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "plate": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="upright")]},
+            ),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "move_held",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect("relation", "bar", references=["plate"], value="above")
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "plate": "plate_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("plate_native", [0.12, 0.02, 0.12], [0.50, 0.12, 0.33], "static"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    assert not any(
+        validator["kind"] == "object_upright"
+        for item in program["program"]["items"][-2:]
+        for validator in item.get("validators", [])
+    )
+    flat, above = (route["pose"] for route in lowerer["routes"])
+    turned = Rotation.from_quat(flat["quaternion_xyzw"]).as_matrix()
+    assert abs(turned[2, 2]) < 0.05
+    assert np.asarray(above["world_orientation"]).reshape(3, 3) == pytest.approx(
+        turned, abs=1e-6
+    )
+
+
+def test_lowered_relative_placement_keeps_an_earlier_turn(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lay a standing bar flat, then put it left of the block: it stays flat.
+
+    The placement keeps the held orientation instead of taking the block's,
+    and its offset is measured on the flat bar, laid along the view's
+    left-right axis: half its 15 cm length, the 2 cm gap and half the 4 cm
+    block to the side, its bottom 5 mm above the block's.
+    """
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            "block": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+            (
+                "place",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "relation", "bar", references=["block"], value="left_of"
+                        )
+                    ]
+                },
+            ),
+        ],
+        {"bar": "bar_native", "block": "block_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", [0.04, 0.15, 0.04], [0.40, -0.12, 0.395], "dynamic"),
+            ("block_native", [0.04, 0.04, 0.04], [0.50, 0.12, 0.34], "dynamic"),
+        ),
+    )
+
+    options = integration["profile"]["action_options"]["simulation.place_relative"]
+    assert options["preserve_current_object_orientation"] is True
+    (place,) = [
+        item
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.place_relative"
+    ]
+    (near,) = [
+        validator
+        for validator in place["validators"]
+        if validator["kind"] == "object_near_relative_target"
+    ]
+    # The flat turn levels the bar's measured length axis, to within a
+    # fraction of a degree; standing, the offset would be [0, -0.06, 0.06].
+    assert near["displacement"] == pytest.approx([0.0, -0.115, 0.005], abs=2e-3)
+
+
 def test_lowered_repeated_relative_placements_bind_one_route_each(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3806,31 +3934,27 @@ def test_container_placement_lists_heights_to_let_go_at(
 
 
 @pytest.mark.parametrize(
-    "lowest,probed",
-    [
-        (0, [0]),
-        (1, [0, 7, 3, 1]),
-        (4, [0, 7, 3, 5, 4]),
-        (7, [0, 7, 3, 5, 6]),
-        (None, [0, 7]),
-    ],
+    "accepted,lowest",
+    [({0}, 0), ({1, 4, 7}, 1), ({4}, 4), ({7}, 7), (set(), None)],
 )
-def test_release_height_is_bisected_between_the_floor_and_the_top(
-    lowest: int | None, probed: list[int]
+def test_release_height_probes_in_order_even_when_reachability_has_gaps(
+    accepted: set[int], lowest: int | None
 ) -> None:
-    """The floor is probed first, then the top, then the heights between."""
+    """A reachable middle height may be followed by an unreachable top."""
     from embodichain.gen_sim._run_release import _probed
 
     heights = [0.02 * k for k in range(8)]
     index, rows = _probed(
         lambda height: (
-            lowest is not None and height >= heights[lowest],
+            heights.index(height) in accepted,
             ["no grasp clears the walls"],
         ),
         heights,
     )
     assert index == lowest
-    assert [row["height"] for row in rows] == [heights[k] for k in probed]
+    assert [row["height"] for row in rows] == heights[
+        : None if lowest is None else lowest + 1
+    ]
     # Why a height failed is kept with it.
     assert all(("messages" in row) is not row["planned"] for row in rows)
 
@@ -3858,7 +3982,11 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     @dataclass(frozen=True)
     class Invocation:
         skill_options: PickUpOptions
-        motion_policy: MotionPolicy = MotionPolicy(dynamic_obstacle_fallback=True)
+        motion_policy: MotionPolicy = MotionPolicy(
+            strategy="motion_gen",
+            exclude_touched_obstacles=True,
+            dynamic_obstacle_fallback=True,
+        )
 
     # The bin is turned a quarter turn about x, so its vertical is world -y.
     turned = torch.eye(4).unsqueeze(0)
@@ -3867,6 +3995,12 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
     planned = []
 
     class Engine:
+        motion_generator = SimpleNamespace(
+            supports_dynamic_collision_world=True,
+            supports_joint_trajectory_validation=True,
+            dynamic_collision_entity_ids=("bin",),
+        )
+
         def resolve(self, invocation: Invocation) -> Invocation:
             return invocation
 
@@ -3887,10 +4021,22 @@ def test_release_probe_raises_the_place_target_along_the_container_vertical(
         screen_downstream_approach=True,
     )
     placement = {"affordance": target, "container": "bin"}
+    context = SimpleNamespace(scene=SimpleNamespace(collision_entity_ids=("bin",)))
+    with pytest.raises(ValueError, match="live container collision"):
+        _run_release._release_probe(
+            SimpleNamespace(engine=Engine()),
+            Invocation(
+                options,
+                MotionPolicy(strategy="motion_gen", exclude_touched_obstacles=False),
+            ),
+            context,
+            placement,
+            labels=40,
+        )
     probe, _ = _run_release._release_probe(
         SimpleNamespace(engine=Engine()),
         Invocation(options),
-        None,
+        context,
         placement,
         labels=40,
     )

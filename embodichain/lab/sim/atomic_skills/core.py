@@ -1116,6 +1116,7 @@ class AtomicSkill(Generic[GoalT, OptionsT], ABC):
         generator = self.motion_generator
         if (
             not request.motion_policy.exclude_touched_obstacles
+            or not self._uses_collision_world(request, context)
             or not getattr(generator, "dynamic_collision_entity_ids", ())
             or getattr(generator, "supports_joint_trajectory_validation", False)
             is not True

@@ -329,8 +329,10 @@ lists how much higher it may be let go, in 2 cm steps up to where it clears the
 container top, in `release_heights.json` beside the deployment. After grasp
 preparation, a `release_selection` stage (its output in `release_selection.log`)
 builds the environment as execution does, in a process of its own, and plans the
-program's first pick with its place target raised by these heights: no raise
-first, then the highest, then halving the range between them. Each probe screens
+program's first pick in ascending order from the floor landing until a height
+succeeds. Higher targets may be unreachable even after the hand clears the rim.
+The effective pick must use `motion_gen`, `exclude_touched_obstacles` and live
+collision checks that include the container. Each probe screens
 the pick's own `max_screened_labels`, or else at most the first 100 ranked grasp
 labels along each approach direction, and plans without the policy's
 `dynamic_obstacle_fallback`, so a height counts only when the hand keeps clear of
@@ -341,7 +343,7 @@ is, the deployment's picks screen the same grasp labels as the probe, and
 `intent_lowering.json` notes both. Without that limit the executed pick goes on
 screening every label for more candidates: the can of `place_can_basket` has
 18,732, about two hours of screening when only a few reach the raised target. If
-even the highest cannot be planned, the run stops before execution and says why.
+no listed height can be planned, the run stops before execution and says why.
 An object the hand can set on the floor keeps an unchanged deployment. Only the
 first call of a program is probed, because only its start state is known before
 execution, and only a pick that screens the place approach
@@ -406,7 +408,9 @@ closing a hinged or sliding part becomes `simulation.open_door` or
 joints, takes the one joint of the operated mechanism (or asks the task model to
 match the part to one of several), declares its link, and presses where the part
 gives way, along the motion the push drives, as far as it moves. A placement
-inside such a part, such as an opened drawer, lands on the part's link. A
+inside such a part, such as an opened drawer, lands on the part's link. The
+slides of one plan share one pull or push direction, so a plan that both opens
+and closes sliding parts stops at lowering. A
 two-arm pick becomes `simulation.coordinated_transport` to the object's next
 placement, or back where it started when the plan keeps holding it; a pour
 becomes `simulation.pour` from the held source's top opening into the
@@ -429,7 +433,10 @@ about the vertical, first to square it with the support or container, unless the
 points it; the turn is reported. An object put inside a container that cannot hold it on a measured floor,
 such as a bin whose liner covers its floor, is let go over the top and falls in. Its check is then that it
 ends inside the container, in a box within the region its plan states, and lower than it could rest on the
-container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. Pointing a part needs its starting direction, from the instruction or,
+container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. A
+relative placement sets the object down as it is held, turned by an earlier step or not, rather than in the
+orientation of the object it is placed beside, and measures its offset in that orientation; a held move
+keeps the latest turn, so an object laid flat after a pick stood it up is carried flat. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 

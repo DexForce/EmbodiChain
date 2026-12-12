@@ -77,10 +77,10 @@ later, and turn an object that does not fit unless the plan aligns it. An object
 a container cannot hold on a measured floor is let go over its top and checked to
 end inside it, not where it was let go. With opt-in
 `binding.lowest_reachable_release`, `_run_release.py` plans the program's first
-pick before execution with the floor landing raised toward the container top, and
-lets the object go at the lowest height the pick can be planned to, checked the
-same way, with the picks limited to the grasp labels it was planned with; held moves continue
-from the last held pose and orientation, and pointed parts use per-object
+pick before execution at increasing release heights with live container
+collision checks. It stops at the first feasible height and uses the same grasp
+label limit for execution. Held moves continue from the last held pose and
+orientation, relative placements keep it, and pointed parts use per-object
 AxisAlign target axes (a later turn toward another direction is made held).
 Returning the arms parks each arm whose embodiment defines a parked posture. Press,
 hinge and slide steps bind to the operated link and joint of a generated

@@ -490,6 +490,9 @@ def lower_authoring_plan(
     part_grasp: dict[str, tuple[str, ...]] = {}
     # Parts a joint call moved; the call also let go of them.
     moved_parts: set[str] = set()
+    # The state the slides of the plan move their parts to: the binder gives
+    # every slide call one pull or push direction.
+    slide_state: str | None = None
     # The turn the axis alignment of each object makes. A deployment
     # configures one alignment direction per object.
     aligned_turns: dict[str, Any] = {}
@@ -872,6 +875,19 @@ def lower_authoring_plan(
         arms = list(arguments.get("arms", []))
         raw_subject = (arguments.get("subjects") or [None])[0]
         subject = None if raw_subject is None else owner(raw_subject)
+        if verb in {"pick", "grasp"} and subject is not None and arms == ["auto"]:
+            # Preserve the arm required later in this hold. A handover
+            # constrains the giver and ends the original hold.
+            for _, later_verb, later in steps[index + 1 :]:
+                args = later["arguments"]
+                if subject not in {owner(item) for item in args.get("subjects", [])}:
+                    continue
+                assigned = args.get("arms", [])
+                if assigned and assigned[0] != "auto":
+                    arms = assigned[:1]
+                    break
+                if later_verb == "handover" or lets_go(later_verb, later):
+                    break
         emitted: list[dict[str, Any]] = []
         approximations: list[str] = []
         notes: list[str] = []
@@ -1271,6 +1287,22 @@ def lower_authoring_plan(
                             "reference": point["entity"],
                             "closer": change["comparison"] == "lt",
                         }
+                for fact in arguments.get("effects", []):
+                    if fact.get("kind") != "vertical_rise":
+                        continue
+                    if (
+                        intent.get("direction") == "up"
+                        and reference is None
+                        and fact["comparison"] in ("ge", "gt")
+                        and subject in fact["subjects"]
+                    ):
+                        intent["lift_height_m"] = max(
+                            intent.get("lift_height_m", 0.0), fact["meters"]
+                        )
+                    else:
+                        approximations.append(
+                            "the held move cannot enforce this vertical rise constraint"
+                        )
                 emit(
                     {
                         "kind": "registered",
@@ -1395,6 +1427,14 @@ def lower_authoring_plan(
             elif verb in {"press", "push", "actuate"}:
                 # The binder measures where the part gives way along the stated
                 # direction, or presses the top of an owner without joints.
+                if any(
+                    fact.get("kind") == "actuated"
+                    and fact.get("value") == "other_from_initial"
+                    for fact in arguments.get("effects", [])
+                ):
+                    approximations.append(
+                        "a press cannot verify a persistent change from the initial switch state"
+                    )
                 hint = {"control": "press", "part": raw_subject, "owner": subject}
                 if arguments.get("direction") in _STEP_DIRECTIONS:
                     hint["direction"] = dict(_STEP_DIRECTIONS[arguments["direction"]])
@@ -1430,6 +1470,12 @@ def lower_authoring_plan(
                         f"turning {raw_subject!r} {state!r} about a {mechanism!r} "
                         "has no joint call"
                     )
+                if mechanism == "slide" and slide_state not in (None, state):
+                    raise _Unsupported(
+                        f"sliding {raw_subject!r} {state} after a slide made a "
+                        f"part {slide_state} has no call: every slide of one plan "
+                        "shares one pull or push direction"
+                    )
                 hint = {"control": mechanism, "part": raw_subject, "owner": subject}
                 arm = resources(arms or list(part_grasp.get(raw_subject, ())))
                 if mechanism == "hinge":
@@ -1453,6 +1499,7 @@ def lower_authoring_plan(
                         intent={"state": state},
                         hint=hint,
                     )
+                    slide_state = state
                 if raw_subject in part_grasp and not released_later(index, raw_subject):
                     approximations.append(
                         f"the joint call lets go of {raw_subject!r} after moving it; "

@@ -85,6 +85,7 @@ class AtomicSkillRunCfg:
     output_dir: str = "/tmp/atomic-skill/pickup"
     save_video: bool = False
     save_trajectories: bool = True
+    tcp_symmetry: str = "z_roll_180"
     grasp_approach_samples: int = 1
     n_sample: int = 10000
     force_reannotate: bool = False

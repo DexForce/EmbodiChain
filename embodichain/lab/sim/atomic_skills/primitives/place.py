@@ -199,7 +199,9 @@ class PlaceOptions(SkillOptions):
     preserve_current_object_orientation: bool = False
     """Keep the held object's observed world orientation at the place target."""
 
-    approach_waypoint_spacing: float | None = field(default=None, kw_only=True)
+    approach_waypoint_spacing: float | None = field(
+        default=None, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
     """Optional largest distance between poses from approach to release [m].
 
     The descent then passes through poses spaced along it, so a free-space
