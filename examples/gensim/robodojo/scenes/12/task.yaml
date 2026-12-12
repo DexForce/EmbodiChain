@@ -1,0 +1,194 @@
+physics: newton
+physics_config:
+  device: cuda:0
+  physics_dt: 0.02
+  num_substeps: 14
+  use_cuda_graph: true
+  solver_cfg:
+    solver_type: dexuni
+    joint_mode: dynamic
+    contact_mode: soft
+    coupling: two_way
+    mujoco_options:
+      solver: newton
+      integrator: implicitfast
+      iterations: 25
+      ls_iterations: 30
+      cone: elliptic
+    vbd_preset: surface-fast
+    vbd_options:
+      iterations: 23
+      friction_epsilon: 0.001
+      rigid_contact_hard: false
+      rigid_contact_history: false
+      particle_enable_self_contact: true
+      particle_self_contact_radius: 0.0017
+      particle_self_contact_margin: 0.0035
+      particle_rest_shape_contact_exclusion_radius: 0.0022
+      particle_conservative_bound_relaxation: 0.7
+      particle_enable_tile_solve: true
+      rigid_body_contact_buffer_size: 4096
+      rigid_body_particle_contact_buffer_size: 4096
+    collision_options:
+      soft_contact_margin: 0.002
+      enable_rigid_soft_full_surface_contact: false
+  collision_cfg: null
+env:
+  sim_steps_per_control: 2
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+    prepare_scene_at_home:
+      func: pre_roll_with_robot_home
+      mode: reset
+      params:
+        steps: 36
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1600
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    collision_props:
+      backend: newton
+      margin: 0.00215
+      gap: 0.0006
+      has_particle_collision: true
+    material_props:
+      backend: newton
+      ke: 450000.0
+      kd: 55.0
+      dynamic_friction: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/table/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs:
+    collision_props:
+      backend: newton
+      margin: 0.001
+      gap: 0.002
+    material_props:
+      backend: newton
+      ke: 20000.0
+      kd: 100.0
+      dynamic_friction: 0.8
+rigid_object: []
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/room/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_gen_sim_cardigan_task_program-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+usd_scene:
+  name: cardigan_source
+  source:
+    file_path: ./assets/cardigan/cardigan-native-vbd.usdc
+  asset_cfgs:
+    /Cardigan:
+      uid: cardigan
+      particle_radius: 0.0014
+collection:
+  max_attempts: 1

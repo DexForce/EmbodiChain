@@ -1,0 +1,214 @@
+{
+  "program_id": "gensim_cover_blocks_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "green_cup",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "green_cup",
+            "on": "green_cover_site",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "blue_cup",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "blue_cup",
+            "on": "blue_cover_site",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "red_cup",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "red_cup",
+            "on": "red_cover_site",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "red_cup",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "red_cup",
+            "on": "red_return_site",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "green_cup",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "green_cup",
+            "on": "green_return_site",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "blue_cup",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "blue_cup",
+            "on": "blue_return_site",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Cover the left green block with the left cup using the left arm. Cover the center blue block with the middle cup using the left arm. Cover the right red block with the right cup using the right arm. Uncover the red block by returning its cup to its front spot with the right arm. Uncover the green block by returning its cup to its front spot with the left arm. Uncover the blue block by returning its cup to its front spot with the right arm. Return both arms to their starting poses."
+}

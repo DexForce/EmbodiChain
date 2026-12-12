@@ -1,0 +1,94 @@
+{
+  "program_id": "gensim_e768da0c74c77068",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.push_object",
+            "arguments": {
+              "object": "evidence_001",
+              "target": "evidence_002"
+            },
+            "resources": {}
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "evidence_001",
+            "preset": "planar_push"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.push_object",
+            "arguments": {
+              "object": "evidence_001",
+              "target": "evidence_002"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "evidence_001",
+            "preset": "planar_push"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Push the T-shaped block to align it precisely with the gray T-shaped pad. Keep the block on the table throughout, and return both arms to their initial poses after alignment."
+}

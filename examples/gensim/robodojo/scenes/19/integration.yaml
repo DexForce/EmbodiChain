@@ -1,0 +1,137 @@
+integration_id: gensim_match_and_pick_from_conveyor_dexuni
+program_id: gensim_match_and_pick_from_conveyor_dexuni
+requires:
+  scene_contract: gensim_match_and_pick_from_conveyor_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_match_and_pick_from_conveyor_dexuni
+  registry_id: gensim_match_and_pick_from_conveyor_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: matching_green_object
+    simulation_uid: target1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: matching_green_object_grasp
+  - entity_id: target0
+    simulation_uid: target0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: other0
+    simulation_uid: other0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: other1
+    simulation_uid: other1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: other2
+    simulation_uid: other2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.084
+      hand_interp_steps: 8
+      grasp_settle_steps: 11
+      pick_object_part: top
+      approach_alignment_max_angle: 1.15
+      approach_direction:
+      - -0.3
+      - 0
+      - -0.95
+      fixed_object_to_eef:
+      - -1.0
+      - -1.2246467991473532e-16
+      - 0.0
+      - 0.0
+      - 6.307397298776126e-17
+      - -0.5150380749100542
+      - 0.8571673007021123
+      - -0.009
+      - -1.0497271911386187e-16
+      - 0.8571673007021123
+      - 0.5150380749100542
+      - 0.023
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: true
+      cartesian_lift: true
+    place:
+      kind: place
+      lift_height: 0.062
+      release_settle_duration: 0.21
+      approach_lift_height: 0.055
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: matching_green_object
+      target_id: above_belt
+      pose:
+        kind: pose
+        position:
+        - 0.2480106408596039
+        - 0.042657585918903354
+        - 0.8913134274482727
+        quaternion_xyzw:
+        - 0.6909249807475399
+        - -0.15040834743793835
+        - 0.15040834743793835
+        - -0.6909249807475399
+  settle_presets:
+    conveyor_arrival:
+      linear_velocity_threshold: 0.009
+      angular_velocity_threshold: 0.025
+      min_steps: 222
+      max_steps: 400
+      check_interval_steps: 1
+      required_stable_checks: 4
+    rigid_object:
+      linear_velocity_threshold: 0.014
+      angular_velocity_threshold: 0.035
+      min_steps: 5
+      max_steps: 75
+      check_interval_steps: 1
+      required_stable_checks: 4

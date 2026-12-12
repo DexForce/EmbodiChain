@@ -1,0 +1,662 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 3750
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/94a114f92d2d/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: checkerboard
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.075
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.223360016
+        - 0.223360016
+        - 0.01600000039011614
+      position:
+      - 0.0
+      - 0.0
+      - 0.007999998704941929
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: checkerboard_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/checkerboard/nine-square-board.obj
+      compute_uv: false
+rigid_object:
+- uid: player_piece0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.2
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts: &id001
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector00.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector01.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector02.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector03.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector04.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector05.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector06.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector07.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector08.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector09.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector10.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector11.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector12.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/player_ring_collision/sector13.obj
+        collision:
+          approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.033
+    material_props:
+      static_friction: 1.17
+      dynamic_friction: 0.98
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: player_piece0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/player_piece0/game_piece_008.obj
+      compute_uv: false
+- uid: player_piece1
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.1
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts: *id001
+  attrs:
+    mass_props:
+      mass: 0.033
+    material_props:
+      static_friction: 1.17
+      dynamic_friction: 0.98
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: player_piece1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/player_piece1/game_piece_008.obj
+      compute_uv: false
+- uid: player_piece2
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts: *id001
+  attrs:
+    mass_props:
+      mass: 0.033
+    material_props:
+      static_friction: 1.17
+      dynamic_friction: 0.98
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: player_piece2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/player_piece2/game_piece_008.obj
+      compute_uv: false
+- uid: player_piece3
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.1
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts: *id001
+  attrs:
+    mass_props:
+      mass: 0.033
+    material_props:
+      static_friction: 1.17
+      dynamic_friction: 0.98
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: player_piece3_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/player_piece3/game_piece_008.obj
+      compute_uv: false
+- uid: player_piece4
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.2
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts: *id001
+  attrs:
+    mass_props:
+      mass: 0.033
+    material_props:
+      static_friction: 1.17
+      dynamic_friction: 0.98
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: player_piece4_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/player_piece4/game_piece_008.obj
+      compute_uv: false
+- uid: opponent_piece0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.14977745839067783
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2046299488778492
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/opponent_piece0/game_piece_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.72
+      dynamic_friction: 0.6
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: opponent_piece0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/opponent_piece0/game_piece_002.obj
+      compute_uv: false
+- uid: opponent_piece1
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.05081735195397998
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2046299488778492
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/opponent_piece1/game_piece_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.72
+      dynamic_friction: 0.6
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: opponent_piece1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/opponent_piece1/game_piece_002.obj
+      compute_uv: false
+- uid: opponent_piece2
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.048142754482717875
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2046299488778492
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/opponent_piece2/game_piece_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.72
+      dynamic_friction: 0.6
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: opponent_piece2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/opponent_piece2/game_piece_002.obj
+      compute_uv: false
+- uid: opponent_piece3
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.14977745839067783
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2046299488778492
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/opponent_piece3/game_piece_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.72
+      dynamic_friction: 0.6
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: opponent_piece3_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/opponent_piece3/game_piece_002.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/10c7dd002732/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_play_tic_tac_toe_0_0_qualified-v1-generated-r30-board-official-moves
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

@@ -1,0 +1,579 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_wrist_above_green_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_clear_of_bin_wall_clearance_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_clear_of_bin_wall_clearance_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_clear_to_the_pink_bottle_clearance_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_clear_to_the_pink_bottle_clearance_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_bottle_white_without_touching:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_ready_outside_the_pink_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id001
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id001
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 40.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_wrist_above_green_bottle
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_above_green_bottle
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_above_green_bottle
+    members:
+    - left
+  - resource_id: left_wrist_clear_of_bin_wall_clearance_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_clear_of_bin_wall_clearance_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_clear_of_bin_wall_clearance_1
+  - resource_id: left_wrist_clear_of_bin_wall_clearance_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_clear_of_bin_wall_clearance_2
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_clear_of_bin_wall_clearance_2
+  - resource_id: left_wrist_clear_to_the_pink_bottle_clearance_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_clear_to_the_pink_bottle_clearance_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_clear_to_the_pink_bottle_clearance_1
+  - resource_id: left_wrist_clear_to_the_pink_bottle_clearance_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_clear_to_the_pink_bottle_clearance_2
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_clear_to_the_pink_bottle_clearance_2
+  - resource_id: left_approaches_bottle_white_without_touching
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_bottle_white_without_touching
+      command_preset: left_approaches_bottle_white_without_touching
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_wrist_ready_outside_the_pink_bottle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_ready_outside_the_pink_bottle
+      command_preset: left_wrist_ready_outside_the_pink_bottle
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_wrist_above_green_bottle
+    control_part: left_wrist_above_green_bottle
+    commands:
+      park:
+      - -0.10307884216308594
+      - 1.6284728050231934
+      - 2.1317927837371826
+      - -1.7396025657653809
+      - -0.06592544168233871
+      - -0.5515316724777222
+  - preset_id: left_wrist_clear_of_bin_wall_clearance_1
+    control_part: left_wrist_clear_of_bin_wall_clearance_1
+    commands:
+      park:
+      - 0.6186808943748474
+      - 1.8370909690856934
+      - 2.3256335258483887
+      - -2.071932617818014
+      - -0.004476540721952915
+      - -1.4199787378311157
+  - preset_id: left_wrist_clear_of_bin_wall_clearance_2
+    control_part: left_wrist_clear_of_bin_wall_clearance_2
+    commands:
+      park:
+      - 0.3285544812679291
+      - 1.5469664335250854
+      - 1.8622286319732666
+      - -1.8994057814227503
+      - -0.0006848546327091753
+      - -1.7100818157196045
+  - preset_id: left_wrist_clear_to_the_pink_bottle_clearance_1
+    control_part: left_wrist_clear_to_the_pink_bottle_clearance_1
+    commands:
+      park:
+      - 0.6186808943748474
+      - 1.8370909690856934
+      - 2.3256335258483887
+      - -2.071932617818014
+      - -0.004476540721952915
+      - -1.4199787378311157
+  - preset_id: left_wrist_clear_to_the_pink_bottle_clearance_2
+    control_part: left_wrist_clear_to_the_pink_bottle_clearance_2
+    commands:
+      park:
+      - -1.0280816555023193
+      - 2.0226423740386963
+      - 2.069854974746704
+      - -0.8789694309234619
+      - -0.26676011085510254
+      - -0.5272560119628906
+  - preset_id: left_approaches_bottle_white_without_touching
+    control_part: left_approaches_bottle_white_without_touching
+    commands:
+      park:
+      - -0.12570888379458017
+      - 2.2205296536782835
+      - 1.9706575252473417
+      - -1.1813378668053245
+      - 0.4515774821695534
+      - -0.5558189961950997
+  - preset_id: left_wrist_ready_outside_the_pink_bottle
+    control_part: left_wrist_ready_outside_the_pink_bottle
+    commands:
+      park:
+      - -1.1474705267071934
+      - 2.116577263438026
+      - 2.0425048355593702
+      - -1.0086208867198874
+      - -0.5209929460879049
+      - -0.7531124304398437
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id003
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 7
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id002
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+        sample_count: 4000
+      right_eef: *id003
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

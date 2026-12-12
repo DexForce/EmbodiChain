@@ -1,0 +1,470 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_above_the_bottle_body:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id001
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id001
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: false
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 3600.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 145.0
+    max_effort:
+      (left|right)_joint[1-6]: 160.0
+      left_joint[78]: 38.0
+      right_joint[78]: 55.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/ARX5-D435-full-newton.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+  link_attrs:
+    bottle_neck_pads:
+      link_names_expr:
+      - (left|right)_link[78]
+      attrs:
+        collision_props:
+          backend: newton
+          condim: 6
+        material_props:
+          backend: newton
+          dynamic_friction: 1.4
+          torsional_friction: 0.031
+          rolling_friction: 0.003
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_above_the_bottle_body
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_above_the_bottle_body
+      capabilities:
+      - motion.joint_position
+      command_preset: left_above_the_bottle_body
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.026
+      - 0.026
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_above_the_bottle_body
+    control_part: left_above_the_bottle_body
+    commands:
+      park:
+      - -0.051132749766111374
+      - 1.7679637670516968
+      - 0.7498765587806702
+      - 0.861862063407898
+      - 0.8341268301010132
+      - 0.11615139245986938
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id002
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame: *id002
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.044
+              right_joint8: 0.044
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

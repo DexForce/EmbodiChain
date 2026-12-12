@@ -1,0 +1,669 @@
+integration_id: gensim_make_toast_episode0
+program_id: gensim_make_toast_episode0
+requires:
+  scene_contract: gensim_make_toast_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_make_toast_episode0
+  registry_id: gensim_make_toast_episode0
+  rigid_objects:
+  - entity_id: bread_0
+    simulation_uid: bread_0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: bread_1
+    simulation_uid: bread_1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: next_slice
+    simulation_uid: bread_2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: next_slice_grasp
+      internal_axis:
+      - -1.0
+      - 0.0
+      - 0.0
+      receive_object_to_eef:
+      - -0.08695044468582003
+      - 0.2731934756422081
+      - 0.958021393056696
+      - -0.005743248328566552
+      - 0.1542282039819742
+      - 0.9537608279412685
+      - -0.2579807414239039
+      - 0.016962347093969585
+      - -0.9842019081115722
+      - 0.12532240152359006
+      - -0.12506401538848874
+      - 0.0011255062418058515
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      pick_object_to_eef: &id001
+      - 0.0
+      - -0.7431448254773942
+      - 0.6691306063588582
+      - -0.034
+      - 0.0
+      - 0.6691306063588582
+      - 0.7431448254773942
+      - -0.007
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.002
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: outer_slice
+    simulation_uid: bread_3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: outer_slice_grasp
+      internal_axis:
+      - -1.0
+      - 0.0
+      - 0.0
+      receive_object_to_eef:
+      - -0.1075686663389206
+      - 0.13779692351818085
+      - 0.9846019744873047
+      - -0.01674324832856655
+      - 0.14062610268592834
+      - 0.9825000762939453
+      - -0.12213928252458572
+      - -3.765290603041649e-05
+      - -0.9842019081115723
+      - 0.1253224015235901
+      - -0.12506401538848877
+      - 0.0011255062418058515
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      pick_object_to_eef: *id001
+  - entity_id: bread_shelf
+    simulation_uid: bread_shelf
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: first_toaster_slot_release
+      native_name: first_toaster_slot_release
+      object_target_frame: parent
+      object_target_pose:
+      - 0.17428632849059084
+      - -0.29159210667580265
+      - -0.940530807100274
+      - -0.1388017232069734
+      - 0.9331929291514618
+      - -0.2559440445382412
+      - 0.2522767645884573
+      - -0.004455815427068181
+      - -0.31428506693370223
+      - -0.9216649803292623
+      - 0.22750413875035563
+      - 0.29522622313097546
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: support_surface
+      entity_id: second_toaster_slot_release
+      native_name: second_toaster_slot_release
+      object_target_frame: parent
+      object_target_pose:
+      - 0.17428632849059084
+      - -0.29159210667580265
+      - -0.940530807100274
+      - -0.19341103227942957
+      - 0.9331929291514618
+      - -0.2559440445382412
+      - 0.2522767645884573
+      - 0.0020881407638727338
+      - -0.31428506693370223
+      - -0.9216649803292623
+      - 0.22750413875035563
+      - 0.29822622313097547
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations:
+  - entity_id: toaster
+    simulation_uid: toaster
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: toaster
+    affordances:
+    - kind: container
+      entity_id: outer_toaster_slot
+      native_name: outer_toaster_slot
+      object_target_pose:
+      - 0
+      - 1
+      - 0
+      - -0.0265
+      - 0
+      - 0
+      - -1
+      - 0.026500000000000003
+      - -1
+      - 0
+      - 0
+      - 0.117
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: container
+      entity_id: inner_toaster_slot
+      native_name: inner_toaster_slot
+      object_target_pose:
+      - 0
+      - 1
+      - 0
+      - -0.0265
+      - 0
+      - 0
+      - -1
+      - -0.028499999999999998
+      - -1
+      - 0
+      - 0
+      - 0.117
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  links:
+  - entity_id: toaster_lever
+    articulation_id: toaster
+    native_link_name: lever
+    dynamics: dynamic
+    semantic_type: button
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.235
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.026
+        attached_rotation_threshold: 0.35
+        consecutive_samples: 3
+        detached_translation_threshold: 0.035
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 1.4030776237452978
+        detached_rotation_threshold: 1.7430776237452978
+        consecutive_samples: 2
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.9
+        detached_rotation_threshold: 1.18
+        attached_translation_threshold: 0.023
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.235
+  skill_presets:
+    press: safe
+    pick_up: safe
+    move_held_object: safe
+    hand_over: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.051
+      lift_height: 0.067
+      hand_interp_steps: 10
+      grasp_settle_steps: 12
+      prefer_least_joint_motion: true
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      approach_alignment_max_angle: 0.85
+      initial_lift_height: 0.015
+      approach_along_grasp_axis: true
+      cartesian_lift: true
+      least_motion_candidates: 42
+      fixed_object_to_eef: *id001
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.032
+      hold_steps: 5
+      hand_interp_steps: 10
+      retreat_distance: 0.061
+      retreat_steps: 14
+      lift_height: 0.008
+      pickup_prefer_least_joint_motion_within_pair: true
+      receive_prefer_least_joint_motion: true
+      pickup_approach_tolerance_deg: 74.0
+      grasp_retract_distance: 0.009
+      receive_approach_tolerance_deg: 116.0
+    place:
+      kind: place
+      release_settle_duration: 0.22
+      lift_height: 0.0
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.0
+      cartesian_approach: false
+      cartesian_waypoint_count: 1
+      hand_interp_steps: 7
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+      preserve_cartesian_samples: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.place_relative:
+      kind: place
+      cartesian_approach: true
+      cartesian_waypoint_count: 5
+      lift_height: 0.045
+      approach_lift_height: 0.02
+      release_settle_duration: 0.29
+      preserve_current_object_orientation: true
+    simulation.axis_align:
+      kind: axis_align
+      lift_height: 0.059
+      pre_grasp_distance: 0.038
+      approach_direction:
+      - -0.16397540041092223
+      - 0.5329200513354972
+      - -0.8301254645802938
+      target_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_alignment_max_angle: 0.92
+      pick_object_part: center
+      grasp_settle_steps: 8
+      hand_interp_steps: 7
+      fixed_object_to_eef:
+      - -0.13798790058482227
+      - -0.5402324058657946
+      - 0.8301254645802938
+      - -0.03500000000000003
+      - -0.08858482506679949
+      - 0.841515862983257
+      - 0.5329200513354974
+      - 0.004000000000000004
+      - -0.9864644281777616
+      - -9.858802668508633e-18
+      - -0.16397540041092226
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: left_wrist_over_toaster_lever
+      poses:
+      - - -0.9940855503082275
+        - 0.0
+        - 0.1085999384522438
+        - -0.1950191706418991
+        - 0.01799401082098484
+        - 0.9861777424812317
+        - 0.16471083462238312
+        - -0.19939418137073517
+        - -0.10709884017705917
+        - 0.1656908094882965
+        - -0.9803450703620911
+        - 0.9337830543518066
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: press_toaster_lever
+      poses:
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.9214
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.8914
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.8469
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.8104
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.8914
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -1.0
+        - -0.0
+        - 0.0
+        - -0.1951801899016738
+        - 0.0
+        - 1.0
+        - 0.0
+        - -0.20938766173455203
+        - -0.0
+        - 0.0
+        - -1.0
+        - 0.9214
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_held_object
+    routes:
+    - object_id: outer_slice
+      target_id: outer_slice_upright_above_its_slot
+      pose:
+        kind: pose
+        position:
+        - -0.15182440054217605
+        - -0.07030823108783539
+        - 1.017
+        quaternion_xyzw:
+        - 0.042141047121207864
+        - 0.7058499359973961
+        - -0.042141047121207885
+        - 0.7058499359973961
+      waypoints:
+      - kind: pose
+        position:
+        - -0.06843737242813587
+        - -0.14245574387508758
+        - 1.0438768906124605
+        quaternion_xyzw:
+        - 0.034203089965486246
+        - 0.309434746274491
+        - 0.08665966522520527
+        - 0.9463458082846405
+      - kind: pose
+        position:
+        - -0.09623304846614926
+        - -0.11840657294600351
+        - 1.0560617462433326
+        quaternion_xyzw:
+        - 0.03786414508935713
+        - 0.454645380170576
+        - 0.04451388283852203
+        - 0.8887532835612159
+      - kind: pose
+        position:
+        - -0.12402872450416266
+        - -0.09435740201691944
+        - 1.044815144369128
+        quaternion_xyzw:
+        - 0.04053343611866373
+        - 0.5879476252003967
+        - 0.0012021617886336913
+        - 0.8078819130198807
+    - object_id: next_slice
+      target_id: next_slice_upright_above_its_slot
+      pose:
+        kind: pose
+        position:
+        - -0.20643370961463225
+        - -0.06376427489689447
+        - 1.017
+        quaternion_xyzw:
+        - 0.042141047121207864
+        - 0.7058499359973961
+        - -0.042141047121207885
+        - 0.7058499359973961
+      waypoints:
+      - kind: pose
+        position:
+        - -0.08208969969624992
+        - -0.14081975482735237
+        - 1.0438768906124605
+        quaternion_xyzw:
+        - 0.034203089965486246
+        - 0.309434746274491
+        - 0.08665966522520527
+        - 0.9463458082846405
+      - kind: pose
+        position:
+        - -0.12353770300237736
+        - -0.11513459485053307
+        - 1.0560617462433326
+        quaternion_xyzw:
+        - 0.03786414508935713
+        - 0.454645380170576
+        - 0.04451388283852203
+        - 0.8887532835612159
+      - kind: pose
+        position:
+        - -0.16498570630850481
+        - -0.08944943487371376
+        - 1.044815144369128
+        quaternion_xyzw:
+        - 0.04053343611866373
+        - 0.5879476252003967
+        - 0.0012021617886336913
+        - 0.8078819130198807
+    - object_id: outer_slice
+      target_id: right_presents_outer_slice_at_exchange
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.137
+        - 0.975
+        quaternion_xyzw:
+        - -0.09155736513576732
+        - 0.05585689532194959
+        - 0.19040389603536892
+        - 0.9758297046662092
+      waypoints:
+      - kind: pose
+        position:
+        - 0.037
+        - -0.05487256497144699
+        - 0.9410000000000001
+        quaternion_xyzw:
+        - -0.002490372473656021
+        - 0.6814745734575683
+        - -0.00413447252712615
+        - 0.7318258740388252
+    - object_id: next_slice
+      target_id: right_presents_next_slice_at_exchange
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.137
+        - 0.975
+        quaternion_xyzw:
+        - -0.09155736513576732
+        - 0.05585689532194959
+        - 0.19040389603536892
+        - 0.9758297046662092
+      waypoints:
+      - kind: pose
+        position:
+        - 0.037
+        - -0.05487256497144699
+        - 0.9410000000000001
+        quaternion_xyzw:
+        - -0.002490372473656021
+        - 0.6814745734575683
+        - -0.00413447252712615
+        - 0.7318258740388252
+    - object_id: outer_slice
+      target_id: outer_slice_moves_clear_at_the_received_grip_angle
+      pose:
+        kind: pose
+        position:
+        - -0.041
+        - -0.172
+        - 1.025
+        quaternion_xyzw:
+        - -0.05154825593061552
+        - 0.12044739639177217
+        - 0.047125560604662185
+        - 0.9902597555947892
+    - object_id: next_slice
+      target_id: next_slice_moves_clear_at_the_received_grip_angle
+      pose:
+        kind: pose
+        position:
+        - -0.041
+        - -0.172
+        - 1.025
+        quaternion_xyzw:
+        - -0.05154825593061552
+        - 0.12044739639177217
+        - 0.047125560604662185
+        - 0.9902597555947892
+  - kind: place_relative
+    routes:
+    - object_id: outer_slice
+      reference_entity_id: table
+      relation: above
+      world_displacement:
+      - -0.15482440054217605
+      - -0.017308231087835385
+      - 0.23399999999999999
+    - object_id: next_slice
+      reference_entity_id: table
+      relation: above
+      world_displacement:
+      - -0.20643370961463225
+      - -0.013764274896894468
+      - 0.19499999999999995
+  - kind: axis_align
+    object_ids:
+    - outer_slice
+    - next_slice
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.003
+      angular_velocity_threshold: 0.012
+      min_steps: 11
+      max_steps: 115
+      check_interval_steps: 2
+      required_stable_checks: 4
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.0
+    - -0.137
+    - 0.975
+    final_quaternion_xyzw:
+    - -0.09155736513576732
+    - 0.05585689532194959
+    - 0.19040389603536892
+    - 0.9758297046662092

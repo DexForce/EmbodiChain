@@ -1,0 +1,296 @@
+{
+  "program_id": "gensim_swap_blocks_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "center_start_block",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "center_start_block",
+            "on": "left_mat",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_depresses_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "right_start_block",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "right_start_block",
+            "on": "center_mat",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_depresses_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "center_start_block",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "center_start_block",
+            "on": "right_mat",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_depresses_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_confirmation_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Swap the two blocks using the empty mat, pressing the button after each move."
+}

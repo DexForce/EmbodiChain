@@ -1,0 +1,2344 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    right_open_above_red_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_open_above_turquoise_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_wrist_above_turquoise_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_wrist_above_violet_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_wrist_clears_the_red_bottle_toward_the_front:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_gripper_maintains_contact_as_bottle_straightens:
+    - right_joint7
+    - right_joint8
+    right_lifts_cyan_nozzle_clear_of_brown_bowl:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_pads_keep_the_bottle_secure:
+    - right_joint7
+    - right_joint8
+    right_rights_the_bottle_toward_its_spot_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rights_the_bottle_toward_its_spot_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rights_the_bottle_toward_its_spot_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rights_the_bottle_toward_its_spot_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stands_the_bottle_on_the_table:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_upright_bottle:
+    - right_joint7
+    - right_joint8
+    right_clears_the_upright_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stabilizes_and_returns_cyan_bottle_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stabilizes_and_returns_cyan_bottle_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stabilizes_and_returns_cyan_bottle_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stabilizes_and_returns_cyan_bottle_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_base_to_original_support:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_upright_cyan_bottle:
+    - right_joint7
+    - right_joint8
+    right_clears_the_upright_cyan_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_cyan_clear_and_begins_righting:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_turns_cyan_in_the_clear_lane:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_brings_cyan_back_to_the_bottle_row:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_aligns_cyan_upright_with_original_spot:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_brings_the_upright_cyan_down:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_seats_cyan_base_at_the_original_spot:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_opens_when_cyan_base_is_supported:
+    - right_joint7
+    - right_joint8
+    right_clears_the_released_cyan_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_returns_the_upright_cyan_bottle_to_its_own_spot_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_returns_the_upright_cyan_bottle_to_its_own_spot_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_returns_the_upright_cyan_bottle_to_its_own_spot_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_returns_the_upright_cyan_bottle_to_its_own_spot_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_returns_the_upright_cyan_bottle_to_its_own_spot_5:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_cyan_bottle_once_it_is_supported:
+    - right_joint7
+    - right_joint8
+    right_lifts_away_from_the_returned_cyan_bottle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_rights_and_lowers_empty_violet_bottle_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_and_lowers_empty_violet_bottle_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_and_lowers_empty_violet_bottle_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_returns_the_upright_violet_bottle_to_its_own_spot_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_returns_the_upright_violet_bottle_to_its_own_spot_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_returns_the_upright_violet_bottle_to_its_own_spot_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_returns_the_upright_violet_bottle_to_its_own_spot_4:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_returns_the_upright_violet_bottle_to_its_own_spot_5:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_the_violet_bottle_once_it_is_supported:
+    - left_joint7
+    - left_joint8
+    left_lifts_away_from_the_returned_violet_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_the_emptied_violet_bottle_while_returning_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_the_emptied_violet_bottle_while_returning_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_the_emptied_violet_bottle_while_returning_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rights_the_emptied_violet_bottle_while_returning_4:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_sets_violet_down_upright:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_violet_on_its_original_support:
+    - left_joint7
+    - left_joint8
+    left_withdraws_from_the_returned_violet_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_clears_violet_bottle_straight_after_release:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_cyan_eef:
+    - right_joint7
+    - right_joint8
+    right_carries_upright_cyan_above_its_starting_spot:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_cyan_clear_of_the_bowl_rims:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_cyan_base_on_the_table:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_the_upright_cyan_clear_of_bowl_rims:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_carries_the_cyan_clear_of_the_receivers:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_keeps_the_cyan_base_clear_until_past_the_bowls:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_moves_upright_violet_above_its_start:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lowers_violet_towards_its_support:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_seats_violet_on_the_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_parks_as_left_approaches_the_violet_bottle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_retains_the_emptied_bottle_between_both_pads:
+    - left_joint7
+    - left_joint8
+    left_violet_body_contact_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_cyan_body_clearance_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_open_arms_move_to_their_first_clear_approaches:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_open_arms_return_home_after_violet:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.1515
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_violet_body_contact_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - -1.1634790171321792e-17
+        - 0.0
+        - 1.0
+        - 0.146
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.0735444939480814e-20
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.007999999999999997
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_cyan_body_clearance_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - -1.7452185256982687e-17
+        - 0.0
+        - 1.0
+        - 0.14722888198582584
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.005995632830366151
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.025999999999999995
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: false
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 4020.0
+    damping:
+      (left|right)_joint[78]: 168.0
+      right_joint[1-6]: 850.0
+      left_joint[1-6]: 175.0
+    max_effort:
+      (left|right)_joint[1-6]: 160.0
+      left_joint[78]: 57.0
+      right_joint[78]: 59.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.35
+      (left|right)_joint[78]: 0.146
+  source:
+    file_path: ./assets/robot/ARX5-D435-full-newton.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+  link_attrs:
+    bottle_neck_pads:
+      link_names_expr:
+      - (left|right)_link[78]
+      attrs:
+        collision_props:
+          backend: newton
+          condim: 6
+        material_props:
+          backend: newton
+          dynamic_friction: 1.4
+          torsional_friction: 0.031
+          rolling_friction: 0.003
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: right_open_above_turquoise_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_open_above_turquoise_bottle
+      capabilities:
+      - motion.joint_position
+      command_preset: right_open_above_turquoise_bottle
+  - resource_id: right_wrist_clears_the_red_bottle_toward_the_front
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_clears_the_red_bottle_toward_the_front
+      command_preset: right_wrist_clears_the_red_bottle_toward_the_front
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_above_turquoise_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_above_turquoise_bottle
+      capabilities:
+      - motion.joint_position
+      command_preset: right_wrist_above_turquoise_bottle
+  - resource_id: right_gripper_maintains_contact_as_bottle_straightens
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_gripper_maintains_contact_as_bottle_straightens
+      command_preset: right_gripper_maintains_contact_as_bottle_straightens
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_cyan_nozzle_clear_of_brown_bowl
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_cyan_nozzle_clear_of_brown_bowl
+      command_preset: right_lifts_cyan_nozzle_clear_of_brown_bowl
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_pads_keep_the_bottle_secure
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_pads_keep_the_bottle_secure
+      command_preset: right_pads_keep_the_bottle_secure
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rights_the_bottle_toward_its_spot_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rights_the_bottle_toward_its_spot_1
+      command_preset: right_rights_the_bottle_toward_its_spot_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rights_the_bottle_toward_its_spot_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rights_the_bottle_toward_its_spot_2
+      command_preset: right_rights_the_bottle_toward_its_spot_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rights_the_bottle_toward_its_spot_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rights_the_bottle_toward_its_spot_3
+      command_preset: right_rights_the_bottle_toward_its_spot_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rights_the_bottle_toward_its_spot_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rights_the_bottle_toward_its_spot_4
+      command_preset: right_rights_the_bottle_toward_its_spot_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stands_the_bottle_on_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stands_the_bottle_on_the_table
+      command_preset: right_stands_the_bottle_on_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_upright_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_upright_bottle
+      command_preset: right_releases_the_upright_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_upright_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_upright_bottle
+      command_preset: right_clears_the_upright_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stabilizes_and_returns_cyan_bottle_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stabilizes_and_returns_cyan_bottle_1
+      command_preset: right_stabilizes_and_returns_cyan_bottle_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stabilizes_and_returns_cyan_bottle_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stabilizes_and_returns_cyan_bottle_2
+      command_preset: right_stabilizes_and_returns_cyan_bottle_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stabilizes_and_returns_cyan_bottle_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stabilizes_and_returns_cyan_bottle_3
+      command_preset: right_stabilizes_and_returns_cyan_bottle_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stabilizes_and_returns_cyan_bottle_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stabilizes_and_returns_cyan_bottle_4
+      command_preset: right_stabilizes_and_returns_cyan_bottle_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lowers_base_to_original_support
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_base_to_original_support
+      command_preset: right_lowers_base_to_original_support
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_upright_cyan_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_upright_cyan_bottle
+      command_preset: right_releases_the_upright_cyan_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_upright_cyan_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_upright_cyan_bottle
+      command_preset: right_clears_the_upright_cyan_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_open_above_red_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_open_above_red_bottle
+      capabilities:
+      - motion.joint_position
+      command_preset: right_open_above_red_bottle
+  - resource_id: right_lifts_cyan_clear_and_begins_righting
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_cyan_clear_and_begins_righting
+      command_preset: right_lifts_cyan_clear_and_begins_righting
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_cyan_in_the_clear_lane
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_cyan_in_the_clear_lane
+      command_preset: right_turns_cyan_in_the_clear_lane
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_cyan_back_to_the_bottle_row
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_cyan_back_to_the_bottle_row
+      command_preset: right_brings_cyan_back_to_the_bottle_row
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aligns_cyan_upright_with_original_spot
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_cyan_upright_with_original_spot
+      command_preset: right_aligns_cyan_upright_with_original_spot
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_upright_cyan_down
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_upright_cyan_down
+      command_preset: right_brings_the_upright_cyan_down
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_cyan_base_at_the_original_spot
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_cyan_base_at_the_original_spot
+      command_preset: right_seats_cyan_base_at_the_original_spot
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_when_cyan_base_is_supported
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_when_cyan_base_is_supported
+      command_preset: right_opens_when_cyan_base_is_supported
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_released_cyan_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_released_cyan_bottle
+      command_preset: right_clears_the_released_cyan_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_1
+      command_preset: right_returns_the_upright_cyan_bottle_to_its_own_spot_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_2
+      command_preset: right_returns_the_upright_cyan_bottle_to_its_own_spot_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_3
+      command_preset: right_returns_the_upright_cyan_bottle_to_its_own_spot_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_4
+      command_preset: right_returns_the_upright_cyan_bottle_to_its_own_spot_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_5
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_5
+      command_preset: right_returns_the_upright_cyan_bottle_to_its_own_spot_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_and_lowers_empty_violet_bottle_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_and_lowers_empty_violet_bottle_1
+      command_preset: left_rights_and_lowers_empty_violet_bottle_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_and_lowers_empty_violet_bottle_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_and_lowers_empty_violet_bottle_2
+      command_preset: left_rights_and_lowers_empty_violet_bottle_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_and_lowers_empty_violet_bottle_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_and_lowers_empty_violet_bottle_3
+      command_preset: left_rights_and_lowers_empty_violet_bottle_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_returns_the_upright_violet_bottle_to_its_own_spot_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_1
+      command_preset: left_returns_the_upright_violet_bottle_to_its_own_spot_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_returns_the_upright_violet_bottle_to_its_own_spot_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_2
+      command_preset: left_returns_the_upright_violet_bottle_to_its_own_spot_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_returns_the_upright_violet_bottle_to_its_own_spot_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_3
+      command_preset: left_returns_the_upright_violet_bottle_to_its_own_spot_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_returns_the_upright_violet_bottle_to_its_own_spot_4
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_4
+      command_preset: left_returns_the_upright_violet_bottle_to_its_own_spot_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_returns_the_upright_violet_bottle_to_its_own_spot_5
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_5
+      command_preset: left_returns_the_upright_violet_bottle_to_its_own_spot_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_the_violet_bottle_once_it_is_supported
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_the_violet_bottle_once_it_is_supported
+      command_preset: left_releases_the_violet_bottle_once_it_is_supported
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_away_from_the_returned_violet_bottle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_away_from_the_returned_violet_bottle
+      command_preset: left_lifts_away_from_the_returned_violet_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_the_emptied_violet_bottle_while_returning_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_the_emptied_violet_bottle_while_returning_1
+      command_preset: left_rights_the_emptied_violet_bottle_while_returning_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_the_emptied_violet_bottle_while_returning_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_the_emptied_violet_bottle_while_returning_2
+      command_preset: left_rights_the_emptied_violet_bottle_while_returning_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_the_emptied_violet_bottle_while_returning_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_the_emptied_violet_bottle_while_returning_3
+      command_preset: left_rights_the_emptied_violet_bottle_while_returning_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rights_the_emptied_violet_bottle_while_returning_4
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rights_the_emptied_violet_bottle_while_returning_4
+      command_preset: left_rights_the_emptied_violet_bottle_while_returning_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_sets_violet_down_upright
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_sets_violet_down_upright
+      command_preset: left_sets_violet_down_upright
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_withdraws_from_the_returned_violet_bottle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_withdraws_from_the_returned_violet_bottle
+      command_preset: left_withdraws_from_the_returned_violet_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: right_releases_the_cyan_bottle_once_it_is_supported
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_cyan_bottle_once_it_is_supported
+      command_preset: right_releases_the_cyan_bottle_once_it_is_supported
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_away_from_the_returned_cyan_bottle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_away_from_the_returned_cyan_bottle
+      command_preset: right_lifts_away_from_the_returned_cyan_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_cyan_collar
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_cyan_body_clearance_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_cyan_clearance_postures
+    - endpoint_id: grasp
+      control_part: right_cyan_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_cyan_collar_gripper
+    members:
+    - right
+  - resource_id: right_lifts_the_upright_cyan_clear_of_bowl_rims
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_upright_cyan_clear_of_bowl_rims
+      command_preset: right_lifts_the_upright_cyan_clear_of_bowl_rims
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_the_cyan_clear_of_the_receivers
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_the_cyan_clear_of_the_receivers
+      command_preset: right_carries_the_cyan_clear_of_the_receivers
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_upright_cyan_above_its_starting_spot
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_upright_cyan_above_its_starting_spot
+      command_preset: right_carries_upright_cyan_above_its_starting_spot
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lowers_cyan_clear_of_the_bowl_rims
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_cyan_clear_of_the_bowl_rims
+      command_preset: right_lowers_cyan_clear_of_the_bowl_rims
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_cyan_base_on_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_cyan_base_on_the_table
+      command_preset: right_seats_the_cyan_base_on_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_keeps_the_cyan_base_clear_until_past_the_bowls
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_keeps_the_cyan_base_clear_until_past_the_bowls
+      command_preset: right_keeps_the_cyan_base_clear_until_past_the_bowls
+      capabilities:
+      - motion.joint_position
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_violet_body_contact_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_violet_body_contact_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: left_wrist_above_violet_bottle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_above_violet_bottle
+      capabilities:
+      - motion.joint_position
+      command_preset: left_wrist_above_violet_bottle
+  - resource_id: left_releases_violet_on_its_original_support
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_violet_on_its_original_support
+      command_preset: left_releases_violet_on_its_original_support
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_clears_violet_bottle_straight_after_release
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_violet_bottle_straight_after_release
+      command_preset: left_clears_violet_bottle_straight_after_release
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_moves_upright_violet_above_its_start
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_moves_upright_violet_above_its_start
+      command_preset: left_moves_upright_violet_above_its_start
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_violet_towards_its_support
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_violet_towards_its_support
+      command_preset: left_lowers_violet_towards_its_support
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_seats_violet_on_the_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_violet_on_the_table
+      command_preset: left_seats_violet_on_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_parks_as_left_approaches_the_violet_bottle
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_parks_as_left_approaches_the_violet_bottle
+      command_preset: right_parks_as_left_approaches_the_violet_bottle
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_retains_the_emptied_bottle_between_both_pads
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retains_the_emptied_bottle_between_both_pads
+      command_preset: left_retains_the_emptied_bottle_between_both_pads
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_open_arms_move_to_their_first_clear_approaches
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_open_arms_move_to_their_first_clear_approaches
+      command_preset: both_open_arms_move_to_their_first_clear_approaches
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_open_arms_return_home_after_violet
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_open_arms_return_home_after_violet
+      command_preset: both_open_arms_return_home_after_violet
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_open_above_turquoise_bottle
+    control_part: right_open_above_turquoise_bottle
+    commands:
+      park:
+      - 0.5102978348731995
+      - 1.935304880142212
+      - 0.6611378192901611
+      - 1.2733879089355469
+      - -0.2229444533586502
+      - -0.007283001206815243
+  - preset_id: right_wrist_clears_the_red_bottle_toward_the_front
+    control_part: right_wrist_clears_the_red_bottle_toward_the_front
+    commands:
+      park:
+      - -0.0727061778306961
+      - 0.9920796751976013
+      - 0.6003930568695068
+      - 0.40734437108039856
+      - -0.6326196193695068
+      - 0.011790490709245205
+  - preset_id: right_wrist_above_turquoise_bottle
+    control_part: right_wrist_above_turquoise_bottle
+    commands:
+      park:
+      - 0.868165135383606
+      - 1.892675757408142
+      - 0.7933017015457153
+      - 1.1030410528182983
+      - 0.6585060358047485
+      - -0.008781680837273598
+  - preset_id: right_gripper_maintains_contact_as_bottle_straightens
+    control_part: right_gripper_maintains_contact_as_bottle_straightens
+    commands:
+      park:
+      - 0.006
+      - 0.01
+  - preset_id: right_lifts_cyan_nozzle_clear_of_brown_bowl
+    control_part: right_lifts_cyan_nozzle_clear_of_brown_bowl
+    commands:
+      park:
+      - 1.278967261314392
+      - 1.9853696823120117
+      - 1.7140196561813354
+      - -1.695000171661377
+      - 1.3629616498947144
+      - -0.24294652044773102
+  - preset_id: right_pads_keep_the_bottle_secure
+    control_part: right_pads_keep_the_bottle_secure
+    commands:
+      park:
+      - 0.0325
+      - 0.019
+  - preset_id: right_rights_the_bottle_toward_its_spot_1
+    control_part: right_rights_the_bottle_toward_its_spot_1
+    commands:
+      park:
+      - 1.196831226348877
+      - 1.7769230604171753
+      - 1.700266718864441
+      - -1.0943620204925537
+      - 1.3262996673583984
+      - -0.6016114354133606
+  - preset_id: right_rights_the_bottle_toward_its_spot_2
+    control_part: right_rights_the_bottle_toward_its_spot_2
+    commands:
+      park:
+      - 0.9947682023048401
+      - 1.6942930221557617
+      - 1.4600774049758911
+      - -0.17919650673866272
+      - 1.0853042602539062
+      - -0.6845362782478333
+  - preset_id: right_rights_the_bottle_toward_its_spot_3
+    control_part: right_rights_the_bottle_toward_its_spot_3
+    commands:
+      park:
+      - 0.8605667948722839
+      - 1.7677520513534546
+      - 1.4035708904266357
+      - 0.24370573461055756
+      - 0.8951559066772461
+      - -0.316722571849823
+  - preset_id: right_rights_the_bottle_toward_its_spot_4
+    control_part: right_rights_the_bottle_toward_its_spot_4
+    commands:
+      park:
+      - 0.7966098189353943
+      - 1.862889289855957
+      - 1.4118890762329102
+      - 0.48557838797569275
+      - 0.8229819536209106
+      - -0.0003773550852201879
+  - preset_id: right_stands_the_bottle_on_the_table
+    control_part: right_stands_the_bottle_on_the_table
+    commands:
+      park:
+      - 0.7966094017028809
+      - 2.2942616939544678
+      - 1.1194525957107544
+      - 1.209384560585022
+      - 0.8229831457138062
+      - -0.00037343325675465167
+  - preset_id: right_releases_the_upright_bottle
+    control_part: right_releases_the_upright_bottle
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_clears_the_upright_bottle
+    control_part: right_clears_the_upright_bottle
+    commands:
+      park:
+      - 0.9024479985237122
+      - 2.080691337585449
+      - 0.9531610608100891
+      - 1.166797399520874
+      - 0.9287490844726562
+      - -0.0064737265929579735
+  - preset_id: right_stabilizes_and_returns_cyan_bottle_1
+    control_part: right_stabilizes_and_returns_cyan_bottle_1
+    commands:
+      park:
+      - 0.9711258411407471
+      - 1.6814240217208862
+      - 1.4319170713424683
+      - -0.01830696128308773
+      - 1.0477968454360962
+      - -0.6114016175270081
+  - preset_id: right_stabilizes_and_returns_cyan_bottle_2
+    control_part: right_stabilizes_and_returns_cyan_bottle_2
+    commands:
+      park:
+      - 0.8920274972915649
+      - 1.7615482807159424
+      - 1.3437130451202393
+      - 0.37035584449768066
+      - 0.9560244083404541
+      - -0.4630330502986908
+  - preset_id: right_stabilizes_and_returns_cyan_bottle_3
+    control_part: right_stabilizes_and_returns_cyan_bottle_3
+    commands:
+      park:
+      - 0.8394964337348938
+      - 1.9363951683044434
+      - 1.2168973684310913
+      - 0.8301892280578613
+      - 0.9071987867355347
+      - -0.28966018557548523
+  - preset_id: right_stabilizes_and_returns_cyan_bottle_4
+    control_part: right_stabilizes_and_returns_cyan_bottle_4
+    commands:
+      park:
+      - 0.814368724822998
+      - 2.0956907272338867
+      - 1.199199914932251
+      - 1.0964359045028687
+      - 0.8933575749397278
+      - -0.1714545488357544
+  - preset_id: right_lowers_base_to_original_support
+    control_part: right_lowers_base_to_original_support
+    commands:
+      park:
+      - 0.8143685460090637
+      - 2.227447271347046
+      - 1.1632583141326904
+      - 1.2641329765319824
+      - 0.8933581113815308
+      - -0.17145343124866486
+  - preset_id: right_releases_the_upright_cyan_bottle
+    control_part: right_releases_the_upright_cyan_bottle
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_clears_the_upright_cyan_bottle
+    control_part: right_clears_the_upright_cyan_bottle
+    commands:
+      park:
+      - 0.8624585270881653
+      - 1.978423833847046
+      - 1.0152372121810913
+      - 1.1759929656982422
+      - 0.9404277205467224
+      - -0.18765422701835632
+  - preset_id: right_open_above_red_bottle
+    control_part: right_open_above_red_bottle
+    commands:
+      park:
+      - -0.34322038292884827
+      - 1.8375214338302612
+      - 0.865170955657959
+      - 1.015358567237854
+      - -1.3840396404266357
+      - 0.046447157859802246
+  - preset_id: right_lifts_cyan_clear_and_begins_righting
+    control_part: right_lifts_cyan_clear_and_begins_righting
+    commands:
+      park:
+      - 1.2167744636535645
+      - 1.7092806100845337
+      - 1.6058968305587769
+      - -0.9827250838279724
+      - 1.3752514123916626
+      - -0.7399141192436218
+      - 0.037
+      - 0.02
+  - preset_id: right_turns_cyan_in_the_clear_lane
+    control_part: right_turns_cyan_in_the_clear_lane
+    commands:
+      park:
+      - 1.0954002141952515
+      - 1.5634709596633911
+      - 1.2159169912338257
+      - 0.046547457575798035
+      - 1.2125442028045654
+      - -0.9867807030677795
+      - 0.037
+      - 0.02
+  - preset_id: right_brings_cyan_back_to_the_bottle_row
+    control_part: right_brings_cyan_back_to_the_bottle_row
+    commands:
+      park:
+      - 0.9508406519889832
+      - 1.7111797332763672
+      - 1.0339943170547485
+      - 0.7048985958099365
+      - 0.9899756908416748
+      - -0.6461735963821411
+      - 0.037
+      - 0.02
+  - preset_id: right_aligns_cyan_upright_with_original_spot
+    control_part: right_aligns_cyan_upright_with_original_spot
+    commands:
+      park:
+      - 0.8547325730323792
+      - 2.042131185531616
+      - 1.0326975584030151
+      - 1.161963701248169
+      - 0.8704258799552917
+      - -0.2870502471923828
+      - 0.037
+      - 0.02
+  - preset_id: right_brings_the_upright_cyan_down
+    control_part: right_brings_the_upright_cyan_down
+    commands:
+      park:
+      - 0.8006060123443604
+      - 2.2509405612945557
+      - 1.1278817653656006
+      - 1.2968974113464355
+      - 0.8160455226898193
+      - -0.16683216392993927
+      - 0.037
+      - 0.02
+  - preset_id: right_seats_cyan_base_at_the_original_spot
+    control_part: right_seats_cyan_base_at_the_original_spot
+    commands:
+      park:
+      - 0.800605833530426
+      - 2.4279513359069824
+      - 1.1438602209091187
+      - 1.4579287767410278
+      - 0.8160462379455566
+      - -0.16683097183704376
+      - 0.037
+      - 0.02
+  - preset_id: right_opens_when_cyan_base_is_supported
+    control_part: right_opens_when_cyan_base_is_supported
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_clears_the_released_cyan_bottle
+    control_part: right_clears_the_released_cyan_bottle
+    commands:
+      park:
+      - 0.7929762005805969
+      - 2.092965602874756
+      - 0.8711909651756287
+      - 1.3942270278930664
+      - 0.8085289597511292
+      - -0.1649223268032074
+  - preset_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_1
+    control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_1
+    commands:
+      park:
+      - 0.844391405582428
+      - 1.9922927618026733
+      - 1.0347352027893066
+      - 1.171524167060852
+      - 0.85825115442276
+      - -0.30085456371307373
+  - preset_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_2
+    control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_2
+    commands:
+      park:
+      - 0.8314247131347656
+      - 2.0451765060424805
+      - 1.0515389442443848
+      - 1.3285647630691528
+      - 0.8401316404342651
+      - -0.3259419798851013
+  - preset_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_3
+    control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_3
+    commands:
+      park:
+      - 0.7836474776268005
+      - 2.2005603313446045
+      - 1.0759283304214478
+      - 1.5737197399139404
+      - 0.7885170578956604
+      - -0.3259507715702057
+  - preset_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_4
+    control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_4
+    commands:
+      park:
+      - 0.7443197965621948
+      - 2.295241594314575
+      - 1.1119861602783203
+      - 1.6348971128463745
+      - 0.7521482706069946
+      - -0.3048742115497589
+  - preset_id: right_returns_the_upright_cyan_bottle_to_its_own_spot_5
+    control_part: right_returns_the_upright_cyan_bottle_to_its_own_spot_5
+    commands:
+      park:
+      - 0.7208064198493958
+      - 2.4223740100860596
+      - 1.128788948059082
+      - 1.7359168529510498
+      - 0.7309454679489136
+      - -0.29109135270118713
+  - preset_id: left_rights_and_lowers_empty_violet_bottle_1
+    control_part: left_rights_and_lowers_empty_violet_bottle_1
+    commands:
+      park:
+      - -0.11042717844247818
+      - 1.9022902250289917
+      - 0.7093102335929871
+      - 2.06018328666687
+      - 0.7453055381774902
+      - 0.41897380352020264
+  - preset_id: left_rights_and_lowers_empty_violet_bottle_2
+    control_part: left_rights_and_lowers_empty_violet_bottle_2
+    commands:
+      park:
+      - -0.0450969822704792
+      - 2.081484794616699
+      - 0.7202328443527222
+      - 2.080332040786743
+      - 0.7262870073318481
+      - 0.2710592746734619
+  - preset_id: left_rights_and_lowers_empty_violet_bottle_3
+    control_part: left_rights_and_lowers_empty_violet_bottle_3
+    commands:
+      park:
+      - -0.002907973015680909
+      - 2.1007227897644043
+      - 0.6904220581054688
+      - 1.9327781200408936
+      - 0.7107368111610413
+      - 0.14682543277740479
+  - preset_id: left_returns_the_upright_violet_bottle_to_its_own_spot_1
+    control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_1
+    commands:
+      park:
+      - 0.00041600692202337086
+      - 1.8273667097091675
+      - 0.7255372405052185
+      - 1.6257416009902954
+      - 0.7136146426200867
+      - 0.14462971687316895
+  - preset_id: left_returns_the_upright_violet_bottle_to_its_own_spot_2
+    control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_2
+    commands:
+      park:
+      - 0.028639579191803932
+      - 1.6430994272232056
+      - 0.8254150748252869
+      - 1.1143519878387451
+      - 0.7157173752784729
+      - 0.058303605765104294
+  - preset_id: left_returns_the_upright_violet_bottle_to_its_own_spot_3
+    control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_3
+    commands:
+      park:
+      - 0.06597554683685303
+      - 1.639249324798584
+      - 0.9105034470558167
+      - 0.8064919114112854
+      - 0.7434863448143005
+      - -0.01183428056538105
+  - preset_id: left_returns_the_upright_violet_bottle_to_its_own_spot_4
+    control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_4
+    commands:
+      park:
+      - 0.09479168802499771
+      - 1.7090461254119873
+      - 0.8944417238235474
+      - 0.7947299480438232
+      - 0.7717838287353516
+      - -0.03491242602467537
+  - preset_id: left_returns_the_upright_violet_bottle_to_its_own_spot_5
+    control_part: left_returns_the_upright_violet_bottle_to_its_own_spot_5
+    commands:
+      park:
+      - 0.09479141980409622
+      - 1.860657811164856
+      - 0.8068225383758545
+      - 1.0339598655700684
+      - 0.7717837691307068
+      - -0.034910932183265686
+  - preset_id: left_releases_the_violet_bottle_once_it_is_supported
+    control_part: left_releases_the_violet_bottle_once_it_is_supported
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: left_lifts_away_from_the_returned_violet_bottle
+    control_part: left_lifts_away_from_the_returned_violet_bottle
+    commands:
+      park:
+      - 0.2038888931274414
+      - 1.6074198484420776
+      - 0.7564381957054138
+      - 0.8286040425300598
+      - 0.8808568120002747
+      - -0.03151398524641991
+  - preset_id: left_rights_the_emptied_violet_bottle_while_returning_1
+    control_part: left_rights_the_emptied_violet_bottle_while_returning_1
+    commands:
+      park:
+      - -0.18164433538913727
+      - 2.0667171478271484
+      - 0.8261861205101013
+      - 1.8742685317993164
+      - 0.49933502078056335
+      - 0.1782722920179367
+  - preset_id: left_rights_the_emptied_violet_bottle_while_returning_2
+    control_part: left_rights_the_emptied_violet_bottle_while_returning_2
+    commands:
+      park:
+      - -0.14586517214775085
+      - 1.990131139755249
+      - 0.7760059237480164
+      - 1.6749812364578247
+      - 0.4538256824016571
+      - 0.017751293256878853
+  - preset_id: left_rights_the_emptied_violet_bottle_while_returning_3
+    control_part: left_rights_the_emptied_violet_bottle_while_returning_3
+    commands:
+      park:
+      - -0.0890529602766037
+      - 1.9203559160232544
+      - 0.7406970858573914
+      - 1.4441416263580322
+      - 0.4553707540035248
+      - -0.1540582776069641
+  - preset_id: left_rights_the_emptied_violet_bottle_while_returning_4
+    control_part: left_rights_the_emptied_violet_bottle_while_returning_4
+    commands:
+      park:
+      - -0.010265819728374481
+      - 2.0471880435943604
+      - 0.6977071166038513
+      - 1.4806156158447266
+      - 0.5161848068237305
+      - -0.2625001072883606
+  - preset_id: left_sets_violet_down_upright
+    control_part: left_sets_violet_down_upright
+    commands:
+      park:
+      - -0.01026596687734127
+      - 2.2291276454925537
+      - 0.7074604034423828
+      - 1.652801513671875
+      - 0.5161855220794678
+      - -0.2624989449977875
+  - preset_id: left_withdraws_from_the_returned_violet_bottle
+    control_part: left_withdraws_from_the_returned_violet_bottle
+    commands:
+      park:
+      - 0.07028654962778091
+      - 1.983094334602356
+      - 0.5215265154838562
+      - 1.599419355392456
+      - 0.596010684967041
+      - -0.2752145528793335
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.017
+      - 0.017
+  - preset_id: right_releases_the_cyan_bottle_once_it_is_supported
+    control_part: right_releases_the_cyan_bottle_once_it_is_supported
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_lifts_away_from_the_returned_cyan_bottle
+    control_part: right_lifts_away_from_the_returned_cyan_bottle
+    commands:
+      park:
+      - 0.692887544631958
+      - 2.0678274631500244
+      - 1.022294282913208
+      - 1.108060359954834
+      - 0.4431619942188263
+      - -0.020779946818947792
+  - preset_id: right_cyan_collar_gripper
+    control_part: right_cyan_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.013
+      - 0.013
+  - preset_id: right_lifts_the_upright_cyan_clear_of_bowl_rims
+    control_part: right_lifts_the_upright_cyan_clear_of_bowl_rims
+    commands:
+      park:
+      - 1.2688978910446167
+      - 1.298313021659851
+      - 0.9926097989082336
+      - 0.2716696560382843
+      - 1.0087761878967285
+      - 0.03687633201479912
+  - preset_id: right_carries_the_cyan_clear_of_the_receivers
+    control_part: right_carries_the_cyan_clear_of_the_receivers
+    commands:
+      park:
+      - 1.0151193141937256
+      - 1.4649591445922852
+      - 1.1103870868682861
+      - 0.4083402156829834
+      - 0.7523796558380127
+      - -0.23228110373020172
+  - preset_id: right_carries_upright_cyan_above_its_starting_spot
+    control_part: right_carries_upright_cyan_above_its_starting_spot
+    commands:
+      park:
+      - 0.7873048782348633
+      - 1.8760052919387817
+      - 1.1558961868286133
+      - 0.7846894860267639
+      - 0.5148649215698242
+      - -0.42987799644470215
+  - preset_id: right_lowers_cyan_clear_of_the_bowl_rims
+    control_part: right_lowers_cyan_clear_of_the_bowl_rims
+    commands:
+      park:
+      - 0.7095184922218323
+      - 2.098123550415039
+      - 1.0161761045455933
+      - 1.1449804306030273
+      - 0.45976030826568604
+      - -0.021939311176538467
+  - preset_id: right_seats_the_cyan_base_on_the_table
+    control_part: right_seats_the_cyan_base_on_the_table
+    commands:
+      park:
+      - 0.7095183730125427
+      - 2.264153480529785
+      - 1.0058952569961548
+      - 1.3212904930114746
+      - 0.4597609043121338
+      - -0.021938253194093704
+  - preset_id: right_keeps_the_cyan_base_clear_until_past_the_bowls
+    control_part: right_keeps_the_cyan_base_clear_until_past_the_bowls
+    commands:
+      park:
+      - 0.8994165658950806
+      - 1.5956567525863647
+      - 1.1465696096420288
+      - 0.5184925198554993
+      - 0.6267254948616028
+      - -0.43879467248916626
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.016
+      - 0.009
+  - preset_id: left_wrist_above_violet_bottle
+    control_part: left_wrist_above_violet_bottle
+    commands:
+      park:
+      - 0.269227534532547
+      - 1.7561053037643433
+      - 0.5501608848571777
+      - 1.194520354270935
+      - 1.0291128158569336
+      - 0.016614463180303574
+  - preset_id: left_releases_violet_on_its_original_support
+    control_part: left_releases_violet_on_its_original_support
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: left_clears_violet_bottle_straight_after_release
+    control_part: left_clears_violet_bottle_straight_after_release
+    commands:
+      park:
+      - -0.3387947380542755
+      - 1.7840739488601685
+      - 0.6242071390151978
+      - 1.1760554313659668
+      - -0.4134490489959717
+      - 0.00728096766397357
+  - preset_id: left_moves_upright_violet_above_its_start
+    control_part: left_moves_upright_violet_above_its_start
+    commands:
+      park:
+      - -0.30525773763656616
+      - 1.9518530368804932
+      - 0.6228542923927307
+      - 1.3750269412994385
+      - -0.38061803579330444
+      - -0.01834327168762684
+  - preset_id: left_lowers_violet_towards_its_support
+    control_part: left_lowers_violet_towards_its_support
+    commands:
+      park:
+      - -0.3052579164505005
+      - 2.164820671081543
+      - 0.6245718002319336
+      - 1.5862774848937988
+      - -0.3806174099445343
+      - -0.01834183558821678
+  - preset_id: left_seats_violet_on_the_table
+    control_part: left_seats_violet_on_the_table
+    commands:
+      park:
+      - -0.34699535369873047
+      - 2.0369486808776855
+      - 0.6142835021018982
+      - 1.4389134645462036
+      - -0.42164796590805054
+      - 0.007428335025906563
+  - preset_id: right_parks_as_left_approaches_the_violet_bottle
+    control_part: right_parks_as_left_approaches_the_violet_bottle
+    commands:
+      park:
+      - 0.269227534532547
+      - 1.7561053037643433
+      - 0.5501608848571777
+      - 1.194520354270935
+      - 1.0291128158569336
+      - 0.016614463180303574
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_retains_the_emptied_bottle_between_both_pads
+    control_part: left_retains_the_emptied_bottle_between_both_pads
+    commands:
+      park:
+      - 0.013
+      - 0.023
+  - preset_id: left_violet_body_contact_postures
+    control_part: left_violet_body_contact_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_cyan_clearance_postures
+    control_part: right_cyan_body_clearance_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: both_open_arms_move_to_their_first_clear_approaches
+    control_part: both_open_arms_move_to_their_first_clear_approaches
+    commands:
+      park:
+      - 0.269227534532547
+      - 1.7561053037643433
+      - 0.5501608848571777
+      - 1.194520354270935
+      - 1.0291128158569336
+      - 0.016614463180303574
+      - -0.34322038292884827
+      - 1.8375214338302612
+      - 0.865170955657959
+      - 1.015358567237854
+      - -1.3840396404266357
+      - 0.046447157859802246
+  - preset_id: both_open_arms_return_home_after_violet
+    control_part: both_open_arms_return_home_after_violet
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id001
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id001
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id001
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame: *id001
+          default_root_from_tcp: *id001
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.044
+              right_joint8: 0.044
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id001
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      - right_cyan_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_violet_body_contact_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_cyan_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_cyan_body_clearance_arm
+        hand_part: right_cyan_eef
+        command_preset: right_cyan_collar_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

@@ -1,0 +1,133 @@
+{
+  "program_id": "gensim_pour_liquid_into_cup_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_above_the_bottle_body"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "bottle",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "target": "pour_bottle_into_cup"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "bottle",
+            "preset": "bottle_is_steady_over_the_cup"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle",
+              "target": "original_support_bottle"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "bottle",
+            "on": "original_support_bottle",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "bottle"
+          }
+        ],
+        "validators": [
+          {
+            "kind": "object_upright",
+            "object": "bottle",
+            "maximum_tilt_degrees": 15.0
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Pour the liquid from the bottle into the cup."
+}

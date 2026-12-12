@@ -1,0 +1,261 @@
+{
+  "program_id": "gensim_play_xylophone_dexuni",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "mallet",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "red_key"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "orange_key"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "yellow_key"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "green_key"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "left_lifts_mallet_clear_of_green_key"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_to_the_exposed_mallet_handle"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "hand_over",
+            "object": "mallet",
+            "resources": {
+              "source": "left",
+              "destination": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_brings_the_held_mallet_clear_of_the_left_hand"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_retracts_its_open_pad_alongside_the_held_mallet"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_taps_and_lifts_from_the_cyan_key",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "cyan_key"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_taps_and_lifts_from_the_blue_key",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "blue_key"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_taps_and_lifts_from_the_violet_key",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "violet_key"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_taps_and_lifts_from_the_purple_key",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mallet",
+              "target": "purple_key"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Pick up the mallet with the left arm. Lift the mallet and strike the red key with the left arm. Lift the mallet and strike the orange key with the left arm. Lift the mallet and strike the yellow key with the left arm. Lift the mallet and strike the green key with the left arm. Pass the held mallet directly from the left arm to the right arm. Lift the mallet and strike the cyan key with the right arm. Lift the mallet and strike the blue key with the right arm. Lift the mallet and strike the violet key with the right arm. Lift the mallet and strike the purple key with the right arm. Lift the mallet clear of the purple key. Clear the left wrist after passing the mallet and then strike the fifth key with the right arm. Use a short outward wrist clearance after the verified handover. Return the left arm once it is clear so the right arm can reach the remaining keys. Briefly lift the mallet after every right-hand strike."
+}

@@ -1,0 +1,70 @@
+integration_id: gensim_press_by_number_episode0
+program_id: gensim_press_by_number_episode0
+requires:
+  scene_contract: gensim_press_by_number_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_press_by_number_episode0
+  registry_id: gensim_press_by_number_episode0
+  rigid_objects:
+  - entity_id: source_num0
+    simulation_uid: num0
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: source_num1
+    simulation_uid: num1
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: source_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: source_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations:
+  - entity_id: button0
+    simulation_uid: button0
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: spring_button
+  - entity_id: button1
+    simulation_uid: button1
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: spring_button
+  - entity_id: button2
+    simulation_uid: button2
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: spring_button
+  links:
+  - entity_id: left_red_button
+    articulation_id: button0
+    native_link_name: Cap
+    dynamics: dynamic
+    semantic_type: button
+  - entity_id: center_red_button
+    articulation_id: button1
+    native_link_name: Cap
+    dynamics: dynamic
+    semantic_type: button
+  - entity_id: blue_button
+    articulation_id: button2
+    native_link_name: Cap
+    dynamics: dynamic
+    semantic_type: button
+profile:
+  defaults: {}
+  effect_monitors: {}
+  skill_options:
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

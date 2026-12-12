@@ -1,0 +1,591 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1390
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.98
+      dynamic_friction: 0.9
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs: {}
+rigid_object:
+- uid: dustpan_001
+  body_type: dynamic
+  init_local_pose:
+  - - 0.4772282621385051
+    - -0.8787793726620252
+    - 0.0
+    - -0.29279664842646835
+  - - 0.8787793726620253
+    - 0.4772282621385051
+    - 0.0
+    - 0.08876239917647595
+  - - 0.0
+    - 0.0
+    - 1.0000000000000002
+    - 0.78934512239907
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-0.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-1.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-2.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-3.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-4.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/pan-ramp-5.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-5.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-6.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side--1-7.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-5.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-6.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/7a2b0e928581/generated-pan-side-1-7.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.06
+        - 0.008
+        - 0.041
+      position:
+      - -0.058
+      - 0.007
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.06
+        - 0.008
+        - 0.041
+      position:
+      - 0.058
+      - 0.007
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.031
+        - 0.108
+        - 0.0155
+      position:
+      - -0.0034
+      - 0.086
+      - 0.0162
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.026
+        - 0.028
+        - 0.032
+      position:
+      - 0.0
+      - 0.038
+      - -0.001
+  attrs:
+    mass_props:
+      mass: 0.15
+    material_props:
+      static_friction: 0.65
+      dynamic_friction: 0.52
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.00045
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: dustpan_001_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/7a2b0e928581/dustpan_001.obj
+      compute_uv: false
+- uid: broom_001
+  body_type: dynamic
+  init_local_pose:
+  - - 0.10208900777735526
+    - 0.9199872716655763
+    - -0.378419416077405
+    - -0.06849952408234677
+  - - 0.04184935333416355
+    - 0.3760982547070825
+    - 0.9256342336105546
+    - -0.13657751501380808
+  - - 0.9938945950736161
+    - -0.11033368832598532
+    - -0.0001053747450247
+    - 0.7801482301049997
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0208
+        - 0.029199999999999997
+        - 0.03109999999999999
+      position:
+      - 0.0
+      - 0.0268
+      - -0.10955
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0218
+        - 0.0328
+        - 0.032
+      position:
+      - 0.0
+      - 0.0214
+      - -0.078
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0218
+        - 0.032799999999999996
+        - 0.031
+      position:
+      - 0.0
+      - 0.0141
+      - -0.0465
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0218
+        - 0.0318
+        - 0.031
+      position:
+      - 0.0
+      - 0.0070999999999999995
+      - -0.0155
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/cee83a1ff74c/fitted_bristles/generated-brush-section-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/cee83a1ff74c/fitted_bristles/generated-brush-section-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/cee83a1ff74c/fitted_bristles/generated-brush-section-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/cee83a1ff74c/fitted_bristles/generated-brush-section-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.04
+    material_props:
+      static_friction: 1.27
+      dynamic_friction: 1.13
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.0085
+      min_torsional_patch_radius: 0.0032
+  visuals:
+  - id: broom_001_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/cee83a1ff74c/broom_001.obj
+      compute_uv: false
+- uid: block_001
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9375873900603301
+    - 0.34774974622544097
+    - 0.0
+    - 0.1522193781578849
+  - - -0.3477497462254409
+    - 0.93758739006033
+    - 0.0
+    - -0.07004698738241487
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7750738193464357
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Cube
+    size:
+    - 0.0192
+    - 0.0192
+    - 0.0192
+  attrs:
+    mass_props:
+      mass: 0.03
+    material_props:
+      static_friction: 0.34
+      dynamic_friction: 0.29
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0001
+  visuals:
+  - id: block_001_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/9f7168a30648/block_001.obj
+      compute_uv: false
+- uid: block_002
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9835422244015768
+    - 0.18067842377881801
+    - 0.0
+    - 0.1997084057584609
+  - - -0.18067842377881801
+    - 0.9835422244015767
+    - 0.0
+    - -0.04530679200262535
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7749395551675248
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Cube
+    size:
+    - 0.0192
+    - 0.0192
+    - 0.0192
+  attrs:
+    mass_props:
+      mass: 0.03
+    material_props:
+      static_friction: 0.34
+      dynamic_friction: 0.29
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0001
+  visuals:
+  - id: block_002_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/1b9fc5f8f94c/block_002.obj
+      compute_uv: false
+- uid: block_003
+  body_type: dynamic
+  init_local_pose:
+  - - 0.8931963951309119
+    - -0.4496667651996796
+    - 0.0
+    - 0.3217380914456038
+  - - 0.4496667651996796
+    - 0.8931963951309119
+    - 0.0
+    - -0.03222192678624618
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7749218382387424
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Cube
+    size:
+    - 0.0192
+    - 0.0192
+    - 0.0192
+  attrs:
+    mass_props:
+      mass: 0.03
+    material_props:
+      static_friction: 0.34
+      dynamic_friction: 0.29
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0001
+  visuals:
+  - id: block_003_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/1a5ed8a26329/block_003.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/cdefc9ee8ed2/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_sweep_blocks_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

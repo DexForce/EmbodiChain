@@ -1,0 +1,545 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 3850
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/25cdd50d1964/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+rigid_object:
+- uid: target0
+  body_type: dynamic
+  init_local_pose:
+  - - 0.18817096373161485
+    - 0.0
+    - -0.9821362881027843
+    - 0.24199243336622583
+  - - 0.9821362881027844
+    - 0.0
+    - 0.18817096373161482
+    - 0.026522823021755237
+  - - 0.0
+    - -1.0
+    - 0.0
+    - 0.776
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/1b6bbbb0cbc6/target0_contact.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.013
+    collision_props:
+      contact_offset: 0.0011
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 0.75
+      dynamic_friction: 0.63
+      restitution: 0.003
+  visuals:
+  - id: target0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/1b6bbbb0cbc6/pen_003.obj
+      compute_uv: false
+- uid: target1
+  body_type: dynamic
+  init_local_pose:
+  - - -0.698219702691402
+    - -0.3640481725479296
+    - 0.6164074771470659
+    - 0.0418317540742731
+  - - -0.12297545882654307
+    - 0.9092386464122351
+    - 0.39769587116408994
+    - -0.09865350638322176
+  - - -0.7052419676012947
+    - 0.2018760783682903
+    - -0.679617306362425
+    - 0.8002729057304977
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/target1/fitted_collision/green_pen_hull_0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+      position:
+      - 0.0035013613774021106
+      - -0.03876760827977895
+      - 0.035833704535747794
+      quaternion:
+      - 0.5267793564032213
+      - 0.6379248062289894
+      - -0.3036260584830523
+      - -0.4726168298687218
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/target1/fitted_collision/green_pen_grip_barrel.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+      position:
+      - 0.0035013613774021106
+      - -0.03876760827977895
+      - 0.035833704535747794
+      quaternion:
+      - 0.5267793564032213
+      - 0.6379248062289894
+      - -0.3036260584830523
+      - -0.4726168298687218
+  attrs:
+    mass_props:
+      mass: 0.03
+    collision_props:
+      contact_offset: 0.0011
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.06
+      dynamic_friction: 0.87
+      restitution: 0.003
+  visuals:
+  - id: target1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/93f9d2b2833e/pen_001-green-barrel-grasp-frame.obj
+      compute_uv: false
+- uid: target2
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9324557587961853
+    - -0.001967435745742221
+    - -0.361278821804457
+    - 0.20667677267084467
+  - - 0.36127969522542164
+    - 9.585937818912686e-05
+    - 0.9324574910572632
+    - -0.08392832988293442
+  - - -0.0017999182360800563
+    - -0.9999980600019012
+    - 0.0008001792158243428
+    - 0.7821911407486821
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.028
+        - 0.017
+        - 0.1391
+      position:
+      - -0.00011249999999999932
+      - 0.0013000000000000004
+      - -5.000000000000143e-05
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.023
+        - 0.014
+        - 0.008
+      position:
+      - -0.00011249999999999932
+      - 0.0013000000000000004
+      - -0.0706
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.025
+        - 0.015
+        - 0.008
+      position:
+      - -0.00011249999999999932
+      - 0.0013000000000000004
+      - 0.07050000000000001
+  attrs:
+    mass_props:
+      mass: 0.02
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 0.99
+      dynamic_friction: 0.81
+      restitution: 0.003
+  visuals:
+  - id: target2_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/target2_aligned_color/pen_002.obj
+      compute_uv: false
+- uid: target3
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9307020187899692
+    - -0.3521405071818632
+    - 0.098948601285593
+    - 0.1034922397797608
+  - - 0.26511183827065277
+    - 0.8357886655343063
+    - 0.4808044472194003
+    - -0.028340514535406258
+  - - -0.2520108437179749
+    - -0.42125326130376084
+    - 0.8712269035804033
+    - 0.7540379667437054
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.028
+        - 0.017
+        - 0.1291
+      position:
+      - 0.00381799840482315
+      - 0.0021201000480372376
+      - 0.0292740281838953
+      quaternion:
+      - -0.5328283004348235
+      - -0.06917273014841656
+      - -0.11008467709618582
+      - 0.8361761175303801
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.023
+        - 0.014
+        - 0.008
+      position:
+      - 0.0037110663281790584
+      - -0.05728828171400793
+      - 0.0015713990143615755
+      quaternion:
+      - -0.5328283004348235
+      - -0.06917273014841656
+      - -0.11008467709618582
+      - 0.8361761175303801
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.025
+        - 0.015
+        - 0.008
+      position:
+      - 0.003924930481467241
+      - 0.061528481810082414
+      - 0.05697665735342903
+      quaternion:
+      - -0.5328283004348235
+      - -0.06917273014841656
+      - -0.11008467709618582
+      - 0.8361761175303801
+  attrs:
+    mass_props:
+      mass: 0.012
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.005
+      min_torsional_patch_radius: 0.0025
+    material_props:
+      static_friction: 1.22
+      dynamic_friction: 0.98
+      restitution: 0.003
+  visuals:
+  - id: target3_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/target3_aligned_color/pen_004-calibrated-barrel-frame.obj
+      compute_uv: false
+- uid: pen_holder
+  body_type: dynamic
+  init_local_pose:
+  - - -0.16985813728423427
+    - 0.9854685247121442
+    - 0.0
+    - -0.059247722673140386
+  - - -0.9854685247121442
+    - -0.16985813728423427
+    - 0.0
+    - -0.19285394503065814
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7658104380508465
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        radius: 0.034
+        half_height: 0.003
+      position:
+      - 0.0
+      - 0.0
+      - 0.003
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - 0.028752043405643364
+      - 0.016599999999999997
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.25881904510252074
+      - 0.9659258262890683
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - 2.0329136865846062e-18
+      - 0.0332
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.7071067811865475
+      - 0.7071067811865476
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - -0.028752043405643357
+      - 0.01660000000000001
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.9659258262890682
+      - 0.25881904510252096
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - -0.028752043405643368
+      - -0.01659999999999999
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.9659258262890683
+      - -0.25881904510252063
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - -6.098741059753818e-18
+      - -0.0332
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.7071067811865476
+      - -0.7071067811865475
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0034
+        - 0.0398
+        - 0.114
+      position:
+      - 0.028752043405643368
+      - -0.01659999999999999
+      - 0.063
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.2588190451025206
+      - -0.9659258262890683
+  attrs:
+    mass_props:
+      mass: 0.14
+    collision_props:
+      contact_offset: 0.0011
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.19
+      dynamic_friction: 0.95
+      restitution: 0.003
+  visuals:
+  - id: dexgen_fitted_hexagonal_holder
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/faceted_wood_holder/source_fit_open_tapered_holder.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/6aea3a8641dc/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_native_pen_holder_episode0_qualified-v1-aligned-physx-native-source-20261126b
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+evaluation:
+  component: evaluation.yaml
+collection:
+  max_attempts: 1

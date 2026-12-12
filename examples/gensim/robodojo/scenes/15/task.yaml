@@ -1,0 +1,546 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 3650
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/2800b678628f/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: bread_shelf
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.027
+        - 0.112
+        - 0.005
+      position:
+      - -0.04381701937153473
+      - -0.003593675109318406
+      - -0.01679999999999999
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - -0.053817019371534734
+      - -0.003593675109318406
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - -0.03381701937153473
+      - -0.003593675109318406
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.027
+        - 0.112
+        - 0.005
+      position:
+      - -0.01739221547568445
+      - -0.00868758562321631
+      - -0.01679999999999999
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - -0.027392215475684448
+      - -0.00868758562321631
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - -0.007392215475684449
+      - -0.00868758562321631
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.027
+        - 0.112
+        - 0.005
+      position:
+      - 0.010803832047032657
+      - -0.013737398761829278
+      - -0.01679999999999999
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - 0.0008038320470326564
+      - -0.013737398761829278
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - 0.020803832047032657
+      - -0.013737398761829278
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.027
+        - 0.112
+        - 0.005
+      position:
+      - 0.04377408086943144
+      - -0.018743684675865402
+      - -0.01679999999999999
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - 0.03377408086943144
+      - -0.018743684675865402
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0024
+        - 0.11
+        - 0.02
+      position:
+      - 0.053774080869431445
+      - -0.018743684675865402
+      - -0.006799999999999988
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.019416733135437257
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.041269640379855144
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8031
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: source_bread_shelf_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reviewed_bread_shelf/bread_shelf.obj
+      compute_uv: false
+rigid_object:
+- uid: bread_0
+  init_local_pose:
+  - - 0.0
+    - 1.1715528015785943e-17
+    - 0.9999999999999999
+    - -0.02440028623609747
+  - - 0.0
+    - 0.9999999999999999
+    - 1.1715528015785943e-17
+    - -0.04486331548917355
+  - - -1.0
+    - 0.0
+    - 0.0
+    - 0.8423
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: bread_0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/source_toast_0/bread_0.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size:
+    - 0.114
+    - 0.115
+    - 0.014
+  attrs:
+    mass_props:
+      mass: 0.031
+    collision_props:
+      contact_offset: 0.0007
+      rest_offset: 9.0e-05
+    material_props:
+      static_friction: 0.77
+      dynamic_friction: 0.58
+      restitution: 0.002
+- uid: bread_1
+  init_local_pose:
+  - - 0.0
+    - 1.1715528015785943e-17
+    - 0.9999999999999999
+    - 0.0020245176597528075
+  - - 0.0
+    - 0.9999999999999999
+    - 1.1715528015785943e-17
+    - -0.04995722600307145
+  - - -1.0
+    - 0.0
+    - 0.0
+    - 0.8423
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: bread_1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/source_toast_1/bread_1.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size:
+    - 0.114
+    - 0.115
+    - 0.014
+  attrs:
+    mass_props:
+      mass: 0.031
+    collision_props:
+      contact_offset: 0.0007
+      rest_offset: 9.0e-05
+    material_props:
+      static_friction: 0.77
+      dynamic_friction: 0.58
+      restitution: 0.002
+- uid: bread_2
+  init_local_pose:
+  - - 0.0
+    - 1.1715528015785943e-17
+    - 0.9999999999999999
+    - 0.030220565182469912
+  - - 0.0
+    - 0.9999999999999999
+    - 1.1715528015785943e-17
+    - -0.05500703914168442
+  - - -1.0
+    - 0.0
+    - 0.0
+    - 0.8423
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: bread_2_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/source_toast_2/bread_2.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size:
+    - 0.114
+    - 0.115
+    - 0.014
+  attrs:
+    mass_props:
+      mass: 0.031
+    collision_props:
+      contact_offset: 0.0007
+      rest_offset: 9.0e-05
+    material_props:
+      static_friction: 0.77
+      dynamic_friction: 0.58
+      restitution: 0.002
+- uid: bread_3
+  init_local_pose:
+  - - 0.0
+    - 1.1715528015785943e-17
+    - 0.9999999999999999
+    - 0.0631908140048687
+  - - 0.0
+    - 0.9999999999999999
+    - 1.1715528015785943e-17
+    - -0.060013325055720546
+  - - -1.0
+    - 0.0
+    - 0.0
+    - 0.8423
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: bread_3_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/source_toast_3/bread_3.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size:
+    - 0.114
+    - 0.115
+    - 0.014
+  attrs:
+    mass_props:
+      mass: 0.031
+    collision_props:
+      contact_offset: 0.0007
+      rest_offset: 9.0e-05
+    material_props:
+      static_friction: 0.77
+      dynamic_friction: 0.58
+      restitution: 0.002
+articulation:
+- uid: toaster
+  asset_physics_mode: overlay
+  source_pose_mode: config
+  init_local_pose:
+  - - -0.11898102165347119
+    - 0.9928965285901126
+    - 0.0
+    - -0.1794746950434156
+  - - -0.9928965285901126
+    - -0.11898102165347119
+    - -0.0
+    - -0.07832531996065717
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.845
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  fpath: ./assets/resolved/0d75f689c4e5/generated_toaster.urdf
+  init_qpos:
+  - -0.0234
+  init_qpos_joint_names:
+  - joint_1
+  joint_drive_props:
+    stiffness: 0.0
+    damping: 0.2
+    friction: 0.28
+    target_mode: none
+  link_attrs:
+    balanced_lever:
+      link_names_expr:
+      - lever
+      attrs:
+        rigid_props:
+          has_gravity: false
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/def20eef4f7c/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_exact_toaster_visible_slots_qualified-v1-aligned-physx-native-source-20261126b
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

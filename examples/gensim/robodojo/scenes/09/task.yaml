@@ -1,0 +1,538 @@
+physics: default
+physics_config:
+  physics_dt: 0.006666666666666667
+  num_substeps: 1
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 6
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 2273
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.98
+      dynamic_friction: 0.9
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs: {}
+rigid_object:
+- uid: doll_001
+  init_pos:
+  - -0.20958662978157008
+  - -0.23587691513998738
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - 0.0
+  - -135.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.7071067811865475
+    - 0.7071067811865477
+    - 0.0
+    - -0.20958662978157008
+  - - -0.7071067811865477
+    - -0.7071067811865475
+    - -2.220446049250313e-16
+    - -0.23587691513998738
+  - - -1.5700924586837754e-16
+    - -1.570092458683775e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.05670881440000001
+      inertia:
+      - 6.588457836066541e-05
+      - 6.583892646500494e-05
+      - 3.4801051490411904e-05
+      com_position:
+      - 0.0
+      - 0.0
+      - 0.0364556664
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.9299999999999999
+      dynamic_friction: 0.85
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/113cd0c895b2/doll_001.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cylinder
+        radius: 0.02560452003806453
+        half_height: 0.0013
+      position:
+      - 0.0002930274000000014
+      - -8.132460000000001e-05
+      - 0.0013
+  visuals:
+  - id: doll_001_appearance
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/113cd0c895b2/doll_001.obj
+      compute_uv: false
+- uid: doll_002
+  init_pos:
+  - 0.17667498702740075
+  - -0.23274221553893845
+  - 0.809
+  init_rot:
+  - 6.3611093629270335e-15
+  - 1.2722218725854067e-14
+  - -59.999999999999986
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.5000000000000002
+    - 0.8660254037844384
+    - 2.2204460492503128e-16
+    - 0.17667498702740075
+  - - -0.8660254037844384
+    - 0.5000000000000002
+    - -1.1102230246251563e-16
+    - -0.23274221553893845
+  - - -2.071704367816939e-16
+    - -1.3678511740709848e-16
+    - 1.0
+    - 0.809
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.0665921144
+      inertia:
+      - 0.00010495619799224806
+      - 0.00010510858427590827
+      - 5.31220860161354e-05
+      com_position:
+      - 0.0
+      - 0.0
+      - -0.000190783600000001
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.9299999999999999
+      dynamic_friction: 0.85
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/cf3212976172/doll_002_shoulder_origin.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+    - shape:
+        shape_type: Cylinder
+        radius: 0.03176702159031596
+        half_height: 0.0013
+      position:
+      - -1.6080999999997653e-05
+      - 7.74220000000006e-05
+      - -0.041699999999999994
+  visuals:
+  - id: doll_002_appearance
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/cf3212976172/doll_002_shoulder_origin.obj
+      compute_uv: false
+- uid: doll_003
+  init_pos:
+  - 0.20578234079333185
+  - -0.05064010522237138
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - 1.2722218725854067e-14
+  - 120.00000000000001
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.5000000000000002
+    - -0.8660254037844385
+    - 2.220446049250313e-16
+    - 0.20578234079333185
+  - - 0.8660254037844385
+    - -0.5000000000000002
+    - -2.220446049250313e-16
+    - -0.05064010522237138
+  - - 3.033185711008721e-16
+    - 8.127396617584067e-17
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.0469293048
+      inertia:
+      - 3.152318868363644e-05
+      - 3.151691714086062e-05
+      - 8.110680203922837e-06
+      com_position:
+      - 0.0
+      - 0.0
+      - 0.030168838799999997
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.9299999999999999
+      dynamic_friction: 0.85
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/f7f334d35a84/doll_003.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cylinder
+        radius: 0.014092247779832713
+        half_height: 0.0013
+      position:
+      - 0.00018960999999999978
+      - -2.68899999999999e-05
+      - 0.0013
+  visuals:
+  - id: doll_003_appearance
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/f7f334d35a84/doll_003.obj
+      compute_uv: false
+- uid: doll_004
+  init_pos:
+  - 0.39192955327747947
+  - -0.07605132643641059
+  - 0.766
+  init_rot:
+  - 2.5444437451708134e-14
+  - 0.0
+  - -119.99999999999997
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.49999999999999933
+    - 0.866025403784439
+    - 0.0
+    - 0.39192955327747947
+  - - -0.866025403784439
+    - -0.49999999999999933
+    - -4.440892098500626e-16
+    - -0.07605132643641059
+  - - -3.8459253727671296e-16
+    - -2.22044604925031e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.048664151200000005
+      inertia:
+      - 4.1003352305029124e-05
+      - 4.100085774248591e-05
+      - 2.0755047637358566e-05
+      com_position:
+      - 0.0
+      - 0.0
+      - 0.0312840972
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.9299999999999999
+      dynamic_friction: 0.85
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/9a0dd43bdde2/doll_004.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cylinder
+        radius: 0.019704911661866054
+        half_height: 0.0013
+      position:
+      - 0.0003654888000000009
+      - 0.00028661299999999806
+      - 0.0013
+  visuals:
+  - id: doll_004_appearance
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/9a0dd43bdde2/doll_004.obj
+      compute_uv: false
+- uid: doll_005
+  init_pos:
+  - 0.41449721986780924
+  - -0.18290832314286268
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.41449721986780924
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.18290832314286268
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.0271896968
+      inertia:
+      - 7.119700744175109e-06
+      - 7.291790391361116e-06
+      - 3.728674116634143e-06
+      com_position:
+      - 0.0
+      - 0.0
+      - 0.0174790908
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.9299999999999999
+      dynamic_friction: 0.85
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/2191143482da/doll_005.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cylinder
+        radius: 0.011363660715502707
+        half_height: 0.0013
+      position:
+      - 2.9944000000002233e-06
+      - -0.0005132497999999997
+      - 0.0013
+  visuals:
+  - id: doll_005_appearance
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/2191143482da/doll_005.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/19c0f983954d/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_sort_nesting_dolls_by_size_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

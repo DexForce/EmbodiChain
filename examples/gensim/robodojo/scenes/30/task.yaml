@@ -1,0 +1,501 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1650
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.09449999999999997
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.09449999999999997
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.989
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/table/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: dustbin
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.63
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.35
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.4703
+        - 0.4704
+        - 0.012000000000000007
+      position:
+      - 4.999999999999449e-05
+      - 0.0002999999999999947
+      - -0.319
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.006000000000000005
+        - 0.4704
+        - 0.65
+      position:
+      - -0.2321
+      - 0.0002999999999999947
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.006000000000000005
+        - 0.4704
+        - 0.65
+      position:
+      - 0.2322
+      - 0.0002999999999999947
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.4703
+        - 0.006000000000000005
+        - 0.65
+      position:
+      - 4.999999999999449e-05
+      - -0.2319
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.4703
+        - 0.006000000000000005
+        - 0.65
+      position:
+      - 4.999999999999449e-05
+      - 0.23249999999999998
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: dustbin_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/dustbin/dustbin.obj
+      compute_uv: false
+  attrs:
+    material_props:
+      static_friction: 0.87
+      dynamic_friction: 0.78
+      restitution: 0.0
+rigid_object:
+- uid: green_bottle
+  init_local_pose:
+  - - 0.09653319487319631
+    - 0.9953297493863135
+    - -0.00017965008328867834
+    - -0.2754047181983345
+  - - -0.9953297454851762
+    - 0.0965331550638976
+    - -0.0002184624095225027
+    - -0.14083736377115447
+  - - -0.00020009994597301465
+    - 0.00019989994602701464
+    - 0.999999960000011
+    - 0.8875073179422478
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: green_bottle_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen_bottle_surfaces/green_bottle/green_bottle.obj
+      compute_uv: false
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.03856720596537199
+        half_height: 0.00915
+      position:
+      - 0.0008545899999999988
+      - -0.0011128349999999995
+      - -0.11374999999999999
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.04367104604697488
+        half_height: 0.015399999999999999
+      position:
+      - 0.0
+      - -4.999999999999796e-05
+      - -0.09
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.04127156770215665
+        half_height: 0.0164
+      position:
+      - -0.00018920000000000048
+      - 0.0002294300000000027
+      - -0.059
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.04365046373518299
+        half_height: 0.014399999999999998
+      position:
+      - -0.00025216000000000127
+      - 0.0001840949999999987
+      - -0.028999999999999998
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.04368888475297178
+        half_height: 0.0159
+      position:
+      - -0.0002867149999999999
+      - -1.8165000000000542e-05
+      - 0.0005000000000000004
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.04207036546202623
+        half_height: 0.011899999999999999
+      position:
+      - -1.4155000000001805e-05
+      - 0.00013369499999999965
+      - 0.0275
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.029494765867226345
+        half_height: 0.010899999999999998
+      position:
+      - -1.3720000000000052e-05
+      - 0.001152789999999999
+      - 0.0495
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.028440302624019753
+        half_height: 0.0094
+      position:
+      - -0.00023601500000000088
+      - 0.0005620099999999999
+      - 0.069
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.02025496944369764
+        half_height: 0.006899999999999999
+      position:
+      - -0.00020253500000000021
+      - 0.00032977000000000006
+      - 0.08449999999999999
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.01783033971774304
+        half_height: 0.0073999999999999995
+      position:
+      - -0.00029069999999999964
+      - -0.0001604750000000002
+      - 0.098
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.021779686921370677
+        half_height: 0.00915
+      position:
+      - -0.0004851600000000001
+      - 8.792499999999911e-05
+      - 0.11374999999999999
+  attrs:
+    mass_props:
+      mass: 0.043
+    material_props:
+      dynamic_friction: 0.69
+      static_friction: 1.05
+      restitution: 0.0
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0
+    rigid_props:
+      backend: default
+      angular_damping: 0.62
+- uid: yellow_bottle
+  init_local_pose:
+  - - 0.7683020904187032
+    - -0.6400874142320334
+    - 0.0
+    - -0.15008832852858253
+  - - 0.6400874142320334
+    - 0.7683020904187032
+    - 0.0
+    - -0.2193128699625263
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8576007628440857
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: yellow_bottle_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/yellow_bottle/yellow_bottle.obj
+      compute_uv: false
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/yellow_bottle/yellow_bottle.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.043
+    material_props:
+      dynamic_friction: 0.75
+      static_friction: 0.85
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0
+- uid: white_bottle
+  init_local_pose:
+  - - 0.0003952874609289676
+    - -0.9882186127938686
+    - -0.15304841415573286
+    - -0.14765602937698363
+  - - 6.121936321350648e-05
+    - -0.1530484019118602
+    - 0.9882186918513608
+    - 0.015973085075581137
+  - - -0.9999999200000028
+    - -0.00039999998399992126
+    - -5.551115123125782e-17
+    - 0.7925009561571543
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: white_bottle_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen_bottle_surfaces/white_bottle/white_bottle.obj
+      compute_uv: false
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/white_bottle/white_bottle.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.043
+    material_props:
+      dynamic_friction: 0.75
+      static_friction: 0.85
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0
+- uid: pink_bottle
+  init_local_pose:
+  - - 0.3417308324333654
+    - -0.9397978709086328
+    - 0.0
+    - 0.13581361190562097
+  - - 0.9397978709086328
+    - 0.3417308324333654
+    - 0.0
+    - -0.13301875057311033
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8500000008940697
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: pink_bottle_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/pink_bottle/pink_bottle.obj
+      compute_uv: false
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/pink_bottle/pink_bottle.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.043
+    material_props:
+      dynamic_friction: 0.75
+      static_friction: 0.85
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/room/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_bottle_disposal_stock_scene_qualified-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

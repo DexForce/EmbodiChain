@@ -1,0 +1,1391 @@
+physics: default
+physics_config:
+  physics_dt: 0.002
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 20
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1660
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/286a9d60138f/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+rigid_object:
+- uid: mahjong0_0
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.233
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong0_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong0_1
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.279
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong0_1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong0_2
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.325
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong0_2/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong1_0
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.187
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong1_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong1_1
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.095
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong1_1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong1_2
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.141
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong1_2/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong2_0
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.003
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong2_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong2_1
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - -0.049
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong2_1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong2_2
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.043
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong2_2/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong3_0
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.181
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong3_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong3_1
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.135
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong3_1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong3_2
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.089
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong3_2/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong4_0
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.227
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong4_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong4_1
+  init_local_pose:
+  - - 1.0000000000000002
+    - 0.0
+    - 0.0
+    - 0.273
+  - - 0.0
+    - 0.0
+    - -1.0000000000000002
+    - -0.15
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7974
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong4_1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: other0
+  init_local_pose:
+  - - -0.0016969408647146689
+    - 0.9999985600841198
+    - 1.487913076118029e-05
+    - -0.39999973939922434
+  - - 0.9998448090662543
+    - 0.0016969408647146689
+    - -0.01753505560205173
+    - -0.050007118014165616
+  - - -0.01753505560205173
+    - -1.487913076118029e-05
+    - -0.9998462489821343
+    - 0.7817026928746823
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/other0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: other1
+  init_local_pose:
+  - - -0.0016969408647146689
+    - 0.9999985600841198
+    - 1.487913076118029e-05
+    - -0.39999973939922434
+  - - 0.9998448090662543
+    - 0.0016969408647146689
+    - -0.01753505560205173
+    - -0.0020071180141656123
+  - - -0.01753505560205173
+    - -1.487913076118029e-05
+    - -0.9998462489821343
+    - 0.7817026928746823
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/other1/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: other2
+  init_local_pose:
+  - - -2.1677054113300107e-10
+    - 0.9998459880778603
+    - 0.01754993232485764
+    - -0.39999996652708225
+  - - 0.9998465098885185
+    - 0.0003074781682443399
+    - -0.017517480438823136
+    - -0.0014232558456840079
+  - - -0.017520178759033767
+    - 0.017547238579991336
+    - -0.9996925216057528
+    - 0.815400332646932
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/other2/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong5_0
+  init_local_pose:
+  - - -0.9999999799996167
+    - -0.0001414227110733713
+    - -0.0001414227110733713
+    - -4.58209583877723e-06
+  - - -0.0001414227110733713
+    - -1.0000191730252794e-08
+    - 0.9999999899998084
+    - 0.04999999967599379
+  - - -0.0001414227110733713
+    - 0.9999999899998084
+    - -1.0000191674741643e-08
+    - 0.7973999996759938
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong5_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong6_0
+  init_local_pose:
+  - - -0.9999999799996167
+    - -0.0001414227110733713
+    - -0.0001414227110733713
+    - 0.04599541790416122
+  - - -0.0001414227110733713
+    - -1.0000191730252794e-08
+    - 0.9999999899998084
+    - 0.04999999967599379
+  - - -0.0001414227110733713
+    - 0.9999999899998084
+    - -1.0000191674741643e-08
+    - 0.7973999996759938
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong6_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong7_0
+  init_local_pose:
+  - - -0.9999999799996167
+    - -0.0001414227110733713
+    - -0.0001414227110733713
+    - -0.04600458209583878
+  - - -0.0001414227110733713
+    - -1.0000191730252794e-08
+    - 0.9999999899998084
+    - 0.04999999967599379
+  - - -0.0001414227110733713
+    - 0.9999999899998084
+    - -1.0000191674741643e-08
+    - 0.7973999996759938
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 1.26
+      dynamic_friction: 1.0584
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong7_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong8_0
+  init_local_pose:
+  - - -0.9999999799996167
+    - -0.0001414227110733713
+    - -0.0001414227110733713
+    - -0.09200458209583877
+  - - -0.0001414227110733713
+    - -1.0000191730252794e-08
+    - 0.9999999899998084
+    - 0.04999999967599379
+  - - -0.0001414227110733713
+    - 0.9999999899998084
+    - -1.0000191674741643e-08
+    - 0.7973999996759938
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 0.66
+      dynamic_friction: 0.53
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong8_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+- uid: mahjong9_0
+  init_local_pose:
+  - - -2.1677054113300107e-10
+    - 0.9998459880778603
+    - 0.01754993232485764
+    - -0.39999996652708225
+  - - 0.9998465098885185
+    - 0.0003074781682443399
+    - -0.017517480438823136
+    - -0.04942325765990038
+  - - -0.017520178759033767
+    - 0.017547238579991336
+    - -0.9996925216057528
+    - 0.815400332646932
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04488011449575424
+        - 0.06473886594176292
+        - 0.03279678523540497
+      position:
+      - 0.0
+      - 3.5390257835388184e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.025
+    material_props:
+      static_friction: 1.19
+      dynamic_friction: 1.04
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0006
+      rest_offset: 5.0e-05
+  visuals:
+  - id: mahjong2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mahjong9_0/marked/reviewed_face_tile.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/576dd1b69e3e/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_make_kong_0_0_qualified-v1-generated-r29-kong-source
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

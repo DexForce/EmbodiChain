@@ -1,0 +1,1470 @@
+integration_id: gensim_pour_liquid_into_cup_episode0
+program_id: gensim_pour_liquid_into_cup_episode0
+requires:
+  scene_contract: gensim_pour_liquid_into_cup_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pour_liquid_into_cup_episode0
+  registry_id: gensim_pour_liquid_into_cup_episode0
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: kinematic
+    collision_role: none
+    semantic_type: support
+    affordances:
+    - entity_id: original_support_red_bottle
+      kind: support_surface
+      native_name: original_support_red_bottle
+      object_target_pose:
+      - 0.4665998001648777
+      - -0.8844685559623341
+      - 0.0
+      - 0.24008143919310646
+      - 0.8844685559623341
+      - 0.46659980016487757
+      - 0.0
+      - 0.023163778743334567
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0958
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - entity_id: original_support_turquoise_bottle
+      kind: support_surface
+      native_name: original_support_turquoise_bottle
+      object_target_pose:
+      - 0.9981425822493982
+      - 0.06086079108729443
+      - -0.0027110161807412016
+      - 0.006616246061700139
+      - -0.060809770897031434
+      - 0.9980204429683612
+      - 0.01604266750533793
+      - 0.0245
+      - 0.003682019005123027
+      - -0.015848013297097497
+      - 0.9998676328447588
+      - 0.14415218067011004
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - entity_id: original_support_violet_bottle
+      kind: support_surface
+      native_name: original_support_violet_bottle
+      object_target_pose:
+      - 0.7506223671540873
+      - 0.6607314597686375
+      - 0.0
+      - -0.21888390080678896
+      - -0.6607314597686373
+      - 0.7506223671540873
+      - 0.0
+      - 0.028861074603569514
+      - 0.0
+      - 0.0
+      - 0.9999999999999998
+      - 0.09303505182604122
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    collision_role: none
+    semantic_type: support
+    affordances: []
+  - entity_id: red_bottle
+    simulation_uid: bottle_2
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: bottle
+    affordances:
+    - entity_id: grasp_red_bottle
+      kind: antipodal_grasp
+  - entity_id: white_bowl
+    simulation_uid: bowl_2
+    dynamics: static
+    collision_role: none
+    semantic_type: bowl
+  - entity_id: turquoise_bottle
+    simulation_uid: bottle_0
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: bottle
+    affordances:
+    - entity_id: grasp_turquoise_bottle
+      kind: antipodal_grasp
+      internal_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: brown_bowl
+    simulation_uid: bowl_0
+    dynamics: static
+    collision_role: none
+    semantic_type: bowl
+  - entity_id: violet_bottle
+    simulation_uid: bottle_1
+    dynamics: dynamic
+    collision_role: none
+    semantic_type: bottle
+    affordances:
+    - entity_id: grasp_violet_bottle
+      kind: antipodal_grasp
+      internal_axis:
+      - -0.6607240684867034
+      - 0.7506287512711708
+      - -0.00042788720617253223
+  - entity_id: black_bowl
+    simulation_uid: bowl_1
+    dynamics: static
+    collision_role: none
+    semantic_type: bowl
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.024
+        attached_rotation_threshold: 0.32
+        detached_rotation_threshold: 0.57
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.058
+        attached_rotation_threshold: 0.76
+        detached_translation_threshold: 0.073
+        detached_rotation_threshold: 0.92
+        consecutive_samples: 5
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.024
+        attached_rotation_threshold: 0.32
+        detached_rotation_threshold: 0.57
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.066
+      pre_grasp_distance: 0.06
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - -0.9992721383943586
+      - 0.0
+      - 0.03814699763764043
+      - 0.0008773809456657304
+      - 0.038146997637640394
+      - 0.0
+      - 0.9992721383943587
+      - 0.02298325918307025
+      - 0.0
+      - 1.0000000000000002
+      - 0.0
+      - 0.014
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      hand_interp_steps: 10
+      grasp_settle_steps: 8
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.0
+    place:
+      kind: place
+      release_settle_duration: 0.18
+      lift_height: 0.072
+      hand_interp_steps: 6
+      approach_lift_height: 0.0
+      cartesian_approach: true
+      cartesian_waypoint_count: 2
+      max_approach_retract_z: 1.14
+      preserve_current_object_orientation: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.axis_align:
+      fixed_object_to_eef:
+      - -0.7431448254773942
+      - 0.0
+      - -0.6691306063588583
+      - -0.006022175457229725
+      - -0.6691306063588583
+      - 0.0
+      - 0.7431448254773942
+      - 0.006688303429296548
+      - 0.0
+      - 1.0000000000000002
+      - -0.0
+      - 0.019
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      pre_grasp_distance: 0.032
+      grasp_commit_fraction: 0.54
+      lift_height: 0.066
+      hand_interp_steps: 12
+      grasp_settle_steps: 10
+      kind: axis_align
+      target_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      obj_upright_direction:
+      - 0.0
+      - 0.0
+      - 1.0
+    simulation.pour:
+      kind: pour
+      rotate_angle: 2.190388211252884
+      dwell_duration: 0.38
+      rotation_duration: 1.04
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: red_bottle
+      target_id: original_support_red_bottle
+      pose:
+        kind: pose
+        position:
+        - 0.23328853321559068
+        - -0.02164058100101501
+        - 0.929
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5164301500857219
+        - 0.8563293175422869
+      waypoints:
+      - kind: pose
+        position:
+        - 0.21834944070749374
+        - -0.0555850512918054
+        - 0.9008942061230224
+        quaternion_xyzw:
+        - 0.002495164236467705
+        - 0.0037501398347516953
+        - 0.5137678484294202
+        - 0.8579174252379173
+      - kind: pose
+        position:
+        - 0.21491129119493124
+        - -0.027548169051837542
+        - 0.8863131217419278
+        quaternion_xyzw:
+        - 0.23552874856439085
+        - -0.11339346816229566
+        - 0.4968199180189042
+        - 0.8275494541340159
+      - kind: pose
+        position:
+        - 0.19407744917596548
+        - -0.016414136692598866
+        - 0.8762787521698514
+        quaternion_xyzw:
+        - 0.42288022820509524
+        - -0.20784958203702605
+        - 0.45480485202810245
+        - 0.7557270740233777
+      - kind: pose
+        position:
+        - 0.1542025613556014
+        - -0.027571605522086592
+        - 0.8714679075046031
+        quaternion_xyzw:
+        - 0.5970911382780744
+        - -0.29597626675145633
+        - 0.38537992900616824
+        - 0.6382495847463318
+      - kind: pose
+        position:
+        - 0.1377715554015786
+        - -0.04805302137931937
+        - 0.8911640172854991
+        quaternion_xyzw:
+        - 0.7374251665811457
+        - -0.3673102838936407
+        - 0.2940898844734923
+        - 0.484560026094921
+      - kind: pose
+        position:
+        - 0.14224127116697213
+        - -0.07759827288916687
+        - 0.9649152765886849
+        quaternion_xyzw:
+        - 0.8507518003588904
+        - -0.4254861338800689
+        - 0.16181796342807434
+        - 0.26267445778737075
+      - kind: pose
+        position:
+        - 0.14486362798567234
+        - -0.09667638030895119
+        - 0.9436028053703834
+        quaternion_xyzw:
+        - 0.7374251665811457
+        - -0.3673102838936407
+        - 0.2940898844734923
+        - 0.484560026094921
+      - kind: pose
+        position:
+        - 0.1997511072432405
+        - -0.055312823836304335
+        - 0.9343299518524337
+        quaternion_xyzw:
+        - 0.42288022820509524
+        - -0.20784958203702605
+        - 0.45480485202810245
+        - 0.7557270740233777
+    - object_id: red_bottle
+      target_id: pour_red_bottle_into_white_bowl
+      pose:
+        kind: pose
+        position:
+        - 0.14224127116697213
+        - -0.07759827288916687
+        - 0.9649152765886849
+        quaternion_xyzw:
+        - 0.8507518003588904
+        - -0.4254861338800689
+        - 0.16181796342807434
+        - 0.26267445778737075
+      waypoints:
+      - kind: pose
+        position:
+        - 0.19407744917596548
+        - -0.016414136692598866
+        - 0.8762787521698514
+        quaternion_xyzw:
+        - 0.42288022820509524
+        - -0.20784958203702605
+        - 0.45480485202810245
+        - 0.7557270740233777
+      - kind: pose
+        position:
+        - 0.1542025613556014
+        - -0.027571605522086592
+        - 0.8714679075046031
+        quaternion_xyzw:
+        - 0.5970911382780744
+        - -0.29597626675145633
+        - 0.38537992900616824
+        - 0.6382495847463318
+      - kind: pose
+        position:
+        - 0.1377715554015786
+        - -0.04805302137931937
+        - 0.8911640172854991
+        quaternion_xyzw:
+        - 0.7374251665811457
+        - -0.3673102838936407
+        - 0.2940898844734923
+        - 0.484560026094921
+    - object_id: red_bottle
+      target_id: red_bottle_begins_tilting_above_its_bowl
+      pose:
+        kind: pose
+        position:
+        - 0.21491129119493124
+        - -0.027548169051837542
+        - 0.8863131217419278
+        quaternion_xyzw:
+        - 0.23552874856439085
+        - -0.11339346816229566
+        - 0.4968199180189042
+        - 0.8275494541340159
+      waypoints:
+      - kind: pose
+        position:
+        - 0.21834944070749374
+        - -0.0555850512918054
+        - 0.9008942061230224
+        quaternion_xyzw:
+        - 0.002495164236467705
+        - 0.0037501398347516953
+        - 0.5137678484294202
+        - 0.8579174252379173
+      - kind: pose
+        position:
+        - 0.2172493295756342
+        - -0.046314294851473495
+        - 0.8951712290888281
+        quaternion_xyzw:
+        - 0.10334153102217714
+        - -0.04690131602562362
+        - 0.510848060485716
+        - 0.852147319199585
+    - object_id: turquoise_bottle
+      target_id: original_support_turquoise_bottle
+      pose:
+        kind: pose
+        position:
+        - 0.00868913433825174
+        - -0.027505195960389035
+        - 1.0069999996417358
+        quaternion_xyzw:
+        - 1.1898807340213759e-08
+        - 8.542866269473488e-09
+        - 0.15181805341515411
+        - 0.9884084573986774
+      waypoints:
+      - kind: pose
+        position:
+        - 0.00868913433825174
+        - -0.027505195960389035
+        - 1.0049999996417358
+        quaternion_xyzw:
+        - 1.1898807340213759e-08
+        - 8.542866269473488e-09
+        - 0.15181805341515411
+        - 0.9884084573986774
+    - object_id: turquoise_bottle
+      target_id: pour_turquoise_bottle_into_brown_bowl
+      pose:
+        kind: pose
+        position:
+        - -0.03704358724205999
+        - -0.2129278223509351
+        - 0.9345150620520403
+        quaternion_xyzw:
+        - 0.26059759196354154
+        - 0.8511526794851038
+        - -0.058579484999254854
+        - -0.4518810188593381
+      waypoints:
+      - kind: pose
+        position:
+        - -0.053828396394307115
+        - -0.2082082457631238
+        - 1.0224452830460056
+        quaternion_xyzw:
+        - -0.1200031408254077
+        - -0.2128525757392031
+        - 0.3322184524772474
+        - 0.9110016064897181
+      - kind: pose
+        position:
+        - -0.01777596963882329
+        - -0.22116358454640941
+        - 1.007656167565793
+        quaternion_xyzw:
+        - -0.23620861012771585
+        - -0.4684394870232324
+        - 0.25017414781744707
+        - 0.8137461737315623
+      - kind: pose
+        position:
+        - -0.0036927112828517294
+        - -0.22608517445201046
+        - 0.9877644004988333
+        quaternion_xyzw:
+        - -0.28400844252267077
+        - -0.6561675067015582
+        - 0.1655708241673426
+        - 0.6792420112960139
+      - kind: pose
+        position:
+        - -0.016045230410521846
+        - -0.21839514740115007
+        - 0.9693823784190467
+        quaternion_xyzw:
+        - 0.28107677765383615
+        - 0.7601772523908005
+        - -0.10777675160962005
+        - -0.5757695388120037
+      - kind: pose
+        position:
+        - -0.031451282081532486
+        - -0.21048425856085437
+        - 0.9484549721200998
+        quaternion_xyzw:
+        - 0.2738005524054305
+        - 0.8319246223788088
+        - -0.07188641982410413
+        - -0.47724943460126823
+      - kind: pose
+        position:
+        - -0.03359270116979664
+        - -0.21159650197906268
+        - 0.94
+        quaternion_xyzw:
+        - 0.258181619612323
+        - 0.8434339756458747
+        - -0.06047003790178763
+        - -0.46723094347090105
+    - object_id: turquoise_bottle
+      target_id: turquoise_bottle_upright_above_brown_bowl
+      pose:
+        kind: pose
+        position:
+        - 0.007408735147179149
+        - -0.2319422931240174
+        - 1.0083307926818097
+        quaternion_xyzw: &id001
+        - 0.0
+        - 0.0
+        - 0.3762109177904778
+        - 0.9265340497441238
+      waypoints:
+      - kind: pose
+        position:
+        - 0.001
+        - -0.018
+        - 0.965
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - 0.0026410434617096263
+        - -0.07853140439171641
+        - 1.043958171972104
+        quaternion_xyzw: *id001
+    - object_id: turquoise_bottle
+      target_id: right_clears_cyan_bottle_from_bowl_rim
+      pose:
+        kind: pose
+        position:
+        - 0.00937053666953708
+        - -0.23063689695374578
+        - 1.0939244249096955
+        quaternion_xyzw:
+        - -0.049662286684427466
+        - -0.014554490168468001
+        - 0.12127470252693899
+        - 0.991269020308923
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_moves_cyan_bottle_toward_original_spot
+      pose:
+        kind: pose
+        position:
+        - 0.011902929420880854
+        - -0.10217688945380028
+        - 1.0939244249096955
+        quaternion_xyzw:
+        - -0.049662286684427466
+        - -0.014554490168468001
+        - 0.12127470252693899
+        - 0.991269020308923
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_lifts_the_angled_cyan_bottle_free_of_the_bowl
+      pose:
+        kind: pose
+        position:
+        - -0.016043587242059988
+        - -0.2389278223509351
+        - 0.9785150620520403
+        quaternion_xyzw:
+        - 0.26059759196354154
+        - 0.8511526794851038
+        - -0.058579484999254854
+        - -0.4518810188593381
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_moves_cyan_bottle_clear_of_receivers
+      pose:
+        kind: pose
+        position:
+        - -0.013616063815962545
+        - -0.20275440311554388
+        - 0.9972570009703192
+        quaternion_xyzw:
+        - 0.20301369570219524
+        - 0.8115735127476905
+        - 0.050541205016791615
+        - -0.545508441143821
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_brings_cyan_bottle_upright_1
+      pose:
+        kind: pose
+        position:
+        - 0.004098160549235324
+        - -0.18497880957289714
+        - 1.0508303986745873
+        quaternion_xyzw:
+        - -0.15374350627040106
+        - -0.6146095563377637
+        - 0.005481312075860593
+        - 0.7736846791528882
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_brings_cyan_bottle_upright_2
+      pose:
+        kind: pose
+        position:
+        - 0.030631809609121142
+        - -0.1685513017054273
+        - 1.0930005955944266
+        quaternion_xyzw:
+        - -0.08514438103071768
+        - -0.34037567842315863
+        - 0.06440888068433478
+        - 0.9342089316667133
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_brings_cyan_bottle_upright_3
+      pose:
+        kind: pose
+        position:
+        - 0.022827613745970827
+        - -0.06871147696288028
+        - 1.068
+        quaternion_xyzw:
+        - -3.804620869203129e-19
+        - -7.473320605543028e-17
+        - 0.12047051649460357
+        - 0.9927169055957108
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_stands_the_cyan_bottle_upright_1
+      pose:
+        kind: pose
+        position:
+        - 0.04844569614484656
+        - -0.1631101987779929
+        - 1.0870878783367257
+        quaternion_xyzw:
+        - -0.10395106276684667
+        - -0.25471756019510977
+        - 0.14595970896255722
+        - 0.950267806693176
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_stands_the_cyan_bottle_upright_2
+      pose:
+        kind: pose
+        position:
+        - 0.05710577404218259
+        - -0.15630392091850345
+        - 1.090438723246651
+        quaternion_xyzw:
+        - -0.06317587733824231
+        - -0.1548036717573854
+        - 0.14968094813595462
+        - 0.9744948668403013
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_stands_the_cyan_bottle_upright_3
+      pose:
+        kind: pose
+        position:
+        - 0.06473525643347686
+        - -0.14986325778828535
+        - 1.093971442103045
+        quaternion_xyzw:
+        - -0.024506821212993784
+        - -0.060050558348960247
+        - 0.15149839438694437
+        - 0.986327320241202
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_stands_the_cyan_bottle_upright_4
+      pose:
+        kind: pose
+        position:
+        - 0.0693647713164147
+        - -0.14576629789416906
+        - 1.0964375972421034
+        quaternion_xyzw:
+        - 1.1898807340213759e-08
+        - 8.542866269473488e-09
+        - 0.15181805341515411
+        - 0.9884084573986774
+      waypoints: []
+    - object_id: turquoise_bottle
+      target_id: right_lowers_the_upright_cyan_bottle_onto_its_original_support
+      waypoints:
+      - kind: pose
+        position:
+        - 0.0003528919985436186
+        - -0.027851021520329432
+        - 0.974823302585683
+        quaternion_xyzw:
+        - -0.0003526465487950814
+        - -0.01745705662980048
+        - -0.29191327843437126
+        - 0.9562853991816108
+      - kind: pose
+        position:
+        - -0.0012849701699488023
+        - -0.02296817098019338
+        - 0.940999999979313
+        quaternion_xyzw:
+        - 8.122361797698343e-10
+        - 8.656358830676522e-11
+        - -0.2919577868908192
+        - 0.9564312054057076
+      pose:
+        kind: pose
+        position:
+        - -0.0012849701699488023
+        - -0.02296817098019338
+        - 0.8822498717809577
+        quaternion_xyzw:
+        - 8.122361797698343e-10
+        - 8.656358830676522e-11
+        - -0.2919577868908192
+        - 0.9564312054057076
+    - object_id: turquoise_bottle
+      target_id: right_rights_and_returns_cyan_to_its_original_spot
+      waypoints:
+      - kind: pose
+        position:
+        - -0.012
+        - -0.108
+        - 1.034
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.3762109177904778
+        - 0.9265340497441238
+      - kind: pose
+        position:
+        - -0.060128396394307115
+        - -0.2158582457631238
+        - 1.0197452830460056
+        quaternion_xyzw:
+        - -0.1200031408254077
+        - -0.2128525757392031
+        - 0.3322184524772474
+        - 0.9110016064897181
+      - kind: pose
+        position:
+        - -0.006642711282851729
+        - -0.22098517445201044
+        - 0.9817644004988333
+        quaternion_xyzw:
+        - -0.28400844252267077
+        - -0.6561675067015582
+        - 0.1655708241673426
+        - 0.6792420112960139
+      - kind: pose
+        position:
+        - -0.017973590409838397
+        - -0.20454577064610224
+        - 0.9703995414541663
+        quaternion_xyzw:
+        - 0.2773563694713452
+        - 0.7862285310983992
+        - -0.09285513753195808
+        - -0.5443308411567818
+      - kind: pose
+        position:
+        - -0.038819207842650444
+        - -0.19395476395839767
+        - 0.9540200804817078
+        quaternion_xyzw:
+        - 0.2635564464731215
+        - 0.8732469292169427
+        - -0.04058084519754755
+        - -0.4078369712749118
+      - kind: pose
+        position:
+        - -0.045982662483273616
+        - -0.19550961683522866
+        - 0.9493143712386846
+        quaternion_xyzw:
+        - 0.2420776719944139
+        - 0.897705782307511
+        - -0.018112147166513687
+        - -0.36768829089113425
+      - kind: pose
+        position:
+        - -0.05003131575413055
+        - -0.1970105215616802
+        - 0.9432669780035813
+        quaternion_xyzw:
+        - 0.24446321093108886
+        - 0.9035300657490343
+        - -0.015574536249206546
+        - -0.35160857869146195
+      - kind: pose
+        position:
+        - -0.04107782265850968
+        - -0.1875483524909879
+        - 0.9926457876793425
+        quaternion_xyzw:
+        - 0.24573969487076594
+        - 0.9002273925941878
+        - -0.018661653933070597
+        - -0.35896293215369096
+      - kind: pose
+        position:
+        - -0.048545133370890246
+        - -0.21983652778824816
+        - 1.0088418104959025
+        quaternion_xyzw:
+        - 0.2389839780402851
+        - 0.8296116200327134
+        - -0.04508521308970629
+        - -0.5025918241549432
+      - kind: pose
+        position:
+        - -0.04915050941724572
+        - -0.2195893787587781
+        - 1.0300165017677196
+        quaternion_xyzw:
+        - 0.2035611164861924
+        - 0.6390032049100055
+        - -0.07598606758280725
+        - -0.7378779665384633
+      - kind: pose
+        position:
+        - -0.044
+        - -0.223
+        - 1.0455
+        quaternion_xyzw:
+        - 0.1364909483694611
+        - 0.3973367730084467
+        - -0.08364982849540997
+        - -0.9036019123602649
+      - kind: pose
+        position:
+        - -0.032
+        - -0.227
+        - 1.054
+        quaternion_xyzw:
+        - 0.09400488547993689
+        - 0.26538067912550195
+        - -0.0820262438691145
+        - -0.9560375892032258
+      - kind: pose
+        position:
+        - -0.018000000000000002
+        - -0.23099999999999998
+        - 1.049
+        quaternion_xyzw:
+        - 0.04748630124959496
+        - 0.13405629729175378
+        - -0.07734426644661858
+        - -0.9868089099708678
+      - kind: pose
+        position:
+        - 0.0038447837086282065
+        - -0.08923575854222122
+        - 1.0415493393427826
+        quaternion_xyzw:
+        - 0.020939532069325806
+        - 0.0003477747669125334
+        - -0.07107051014556977
+        - -0.9972514214765893
+      pose:
+        kind: pose
+        position:
+        - 0.009303001783352985
+        - -0.03922958962801369
+        - 0.9982313963591813
+        quaternion_xyzw:
+        - 0.020939532069325806
+        - 0.0003477747669125334
+        - -0.07107051014556977
+        - -0.9972514214765893
+    - object_id: violet_bottle
+      target_id: original_support_violet_bottle
+      pose:
+        kind: pose
+        position:
+        - -0.20518900696184383
+        - -0.012955976782053734
+        - 0.8775000311104628
+        quaternion_xyzw:
+        - 1.1304729946033398e-08
+        - -3.3269785161193935e-09
+        - -0.05983337833923083
+        - 0.9982083784643938
+      waypoints:
+      - kind: pose
+        position:
+        - -0.16907941477740135
+        - -0.018516434473671465
+        - 0.9306935175413191
+        quaternion_xyzw:
+        - 0.1577068226261443
+        - 0.03992499420232176
+        - -0.059036306500761394
+        - 0.9849107916201641
+    - object_id: violet_bottle
+      target_id: pour_violet_bottle_into_black_bowl
+      pose:
+        kind: pose
+        position:
+        - -0.15463670974883528
+        - -0.14959121387499735
+        - 0.9856253829573055
+        quaternion_xyzw:
+        - 0.13495579972467503
+        - 0.878281553384723
+        - -0.05474926110184488
+        - 0.4554239382307363
+      waypoints:
+      - kind: pose
+        position:
+        - -0.13443789203647188
+        - -0.15432880006850655
+        - 0.911420766731677
+        quaternion_xyzw:
+        - 0.03090060824103976
+        - 0.21762801620528058
+        - -0.12126441319054977
+        - 0.9679763122444884
+      - kind: pose
+        position:
+        - -0.150800500781194
+        - -0.14432284502829615
+        - 0.9060258846324347
+        quaternion_xyzw:
+        - 0.0611560082196137
+        - 0.41131991442523347
+        - -0.11243769885666315
+        - 0.9024597689269476
+      - kind: pose
+        position:
+        - -0.1646154114635892
+        - -0.13922945526343533
+        - 0.9198069382756922
+        quaternion_xyzw:
+        - 0.08879379228352026
+        - 0.5874063870236725
+        - -0.09879839589078375
+        - 0.7983158998198109
+      - kind: pose
+        position:
+        - -0.17078310298948235
+        - -0.14051089491725843
+        - 0.9450685407636596
+        quaternion_xyzw:
+        - 0.11263100056474408
+        - 0.7383505334335086
+        - -0.080930297407404
+        - 0.660002298823108
+      - kind: pose
+        position:
+        - -0.16431244268125753
+        - -0.14570625133769383
+        - 0.9698033142363369
+        quaternion_xyzw:
+        - 0.12808829499352406
+        - 0.8354689852962753
+        - -0.06433368746843628
+        - 0.5305149761791627
+    - object_id: violet_bottle
+      target_id: violet_bottle_upright_above_black_bowl
+      pose:
+        kind: pose
+        position:
+        - -0.13038723087434415
+        - -0.16653723728796377
+        - 0.9876098458594872
+        quaternion_xyzw:
+        - -0.002350525411015129
+        - 0.0038424502129905456
+        - -0.1249443685708877
+        - 0.9921535240924536
+      waypoints:
+      - kind: pose
+        position:
+        - -0.2188840619317652
+        - -0.07113888503753334
+        - 0.9939966824511239
+        quaternion_xyzw:
+        - -0.001388578018731718
+        - 0.004285002267564631
+        - -0.35310578615409366
+        - 0.9355725596612763
+      - kind: pose
+        position:
+        - -0.1708052050901512
+        - -0.1604735899293538
+        - 0.9919616210883395
+        quaternion_xyzw:
+        - -0.0013885780187317181
+        - 0.004285002267564631
+        - -0.35310578615409366
+        - 0.9355725596612763
+    - object_id: violet_bottle
+      target_id: left_lifts_the_emptied_violet_bottle_clear
+      pose:
+        kind: pose
+        position:
+        - -0.0427724024569545
+        - -0.05940108400401568
+        - 1.0696440964280238
+        quaternion_xyzw:
+        - 0.8793902519306117
+        - 0.26153165298894004
+        - -0.02660708490057756
+        - 0.39694589345070846
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: left_turns_the_emptied_violet_bottle_upright_1
+      pose:
+        kind: pose
+        position:
+        - -0.04976685665810339
+        - -0.05087573031467867
+        - 1.0392605419611873
+        quaternion_xyzw:
+        - 0.7810819492631514
+        - 0.23229465012814643
+        - -0.03876411814929789
+        - 0.5783143843976434
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: left_turns_the_emptied_violet_bottle_upright_2
+      pose:
+        kind: pose
+        position:
+        - -0.05426804969824793
+        - -0.05712915251429268
+        - 1.004727779045347
+        quaternion_xyzw:
+        - 0.6237700868525285
+        - 0.18550992173815498
+        - -0.05077979364562457
+        - 0.7575739965455521
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: left_turns_the_emptied_violet_bottle_upright_3
+      pose:
+        kind: pose
+        position:
+        - -0.17619794334854771
+        - -0.041543718623566234
+        - 1.0175956724526842
+        quaternion_xyzw:
+        - 0.36880426074983974
+        - 0.10968279403738584
+        - -0.06173056283203653
+        - 0.9209464911477521
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: left_turns_the_emptied_violet_bottle_upright_4
+      pose:
+        kind: pose
+        position:
+        - -0.21526422638113127
+        - -0.020007690958885865
+        - 0.9490000004091498
+        quaternion_xyzw:
+        - -2.4722579313758908e-08
+        - -1.9476892906368176e-08
+        - -0.06687939889345715
+        - 0.9977610665904182
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: left_carries_emptied_violet_clear_before_final_righting
+      pose:
+        kind: pose
+        position:
+        - -0.13711517637917056
+        - -0.10648281225439445
+        - 1.0545687321800643
+        quaternion_xyzw:
+        - 0.6237700868525285
+        - 0.18550992173815498
+        - -0.05077979364562457
+        - 0.7575739965455521
+      preserve_current_object_orientation: true
+      waypoints: []
+    - object_id: violet_bottle
+      target_id: righted_violet_above_the_original_support
+      pose:
+        kind: pose
+        position:
+        - -0.12675469383788435
+        - -0.02717487469401728
+        - 0.985934133025514
+        quaternion_xyzw:
+        - 0.4262044236367472
+        - 0.10789773173957694
+        - -0.05374050977994148
+        - 0.896559995965978
+      waypoints:
+      - kind: pose
+        position:
+        - -0.08298624934139637
+        - -0.04185260712718657
+        - 0.995381004256742
+        quaternion_xyzw:
+        - 0.6990342462937539
+        - 0.17696718948207
+        - -0.041455239924213565
+        - 0.6916033541258795
+    - object_id: violet_bottle
+      target_id: left_places_the_upright_violet_bottle_using_the_live_grasp
+      waypoints:
+      - kind: pose
+        position:
+        - -0.2188840619317652
+        - -0.07113888503753334
+        - 0.9939966824511239
+        quaternion_xyzw:
+        - -0.001388578018731718
+        - 0.004285002267564631
+        - -0.35310578615409366
+        - 0.9355725596612763
+      - kind: pose
+        position:
+        - -0.13059894561168933
+        - -0.16860224479266805
+        - 0.9876192335803414
+        quaternion_xyzw:
+        - -0.0031825584120962914
+        - 0.003187587693026509
+        - -0.3530987470560438
+        - 0.9355752163423873
+      - kind: pose
+        position:
+        - -0.13713318931846621
+        - -0.15514127352005608
+        - 0.935554182324289
+        quaternion_xyzw:
+        - -0.020755783023570937
+        - 0.21882869669718946
+        - -0.34387658153485917
+        - 0.9129250219184417
+      - kind: pose
+        position:
+        - -0.1528643146325916
+        - -0.14531639343975244
+        - 0.9210165893805696
+        quaternion_xyzw:
+        - -0.03655134763028442
+        - 0.41423197405626355
+        - -0.319999680540143
+        - 0.8512790817998922
+      - kind: pose
+        position:
+        - -0.16576932610101178
+        - -0.14048391307600455
+        - 0.9223177524980911
+        quaternion_xyzw:
+        - -0.05078243162348263
+        - 0.5919051830341578
+        - -0.2824260671396341
+        - 0.7531964654296682
+      - kind: pose
+        position:
+        - -0.1709028186667155
+        - -0.1420619045096185
+        - 0.947674190174921
+        quaternion_xyzw:
+        - -0.06283991231795355
+        - 0.7442435071464405
+        - -0.2327639772413327
+        - 0.6228753313376877
+      - kind: pose
+        position:
+        - -0.16364298413003922
+        - -0.14748355299862217
+        - 0.9721702522388281
+        quaternion_xyzw:
+        - -0.07048081883418542
+        - 0.842287059667189
+        - -0.18639863597988576
+        - 0.5008398065235049
+      - kind: pose
+        position:
+        - -0.15358871082012046
+        - -0.1514770602424962
+        - 0.9877595463008617
+        quaternion_xyzw:
+        - -0.0737971340638407
+        - 0.8855199251847312
+        - -0.15954990592911428
+        - 0.4300607778242539
+      - kind: pose
+        position:
+        - -0.18527617999334225
+        - -0.11829973243152395
+        - 1.027711677938379
+        quaternion_xyzw:
+        - -0.07092525039042943
+        - 0.848048959464388
+        - -0.18311603186759481
+        - 0.4921900954727654
+      - kind: pose
+        position:
+        - -0.22911097324252971
+        - -0.08540001806050833
+        - 1.0509925199015486
+        quaternion_xyzw:
+        - -0.06168928859597365
+        - 0.7296052087354828
+        - -0.23850146109812528
+        - 0.6379558951155125
+      - kind: pose
+        position:
+        - -0.24188622837845228
+        - -0.04515780903076691
+        - 1.0456947253852467
+        quaternion_xyzw:
+        - -0.04649599406570182
+        - 0.5381933173477492
+        - -0.29568463617942103
+        - 0.7878811278521085
+      - kind: pose
+        position:
+        - -0.21324306312390967
+        - -0.014263532885843477
+        - 1.0296952857349098
+        quaternion_xyzw:
+        - -0.024178432954617364
+        - 0.2610335172470315
+        - -0.34004799814957615
+        - 0.9031302592693751
+      - kind: pose
+        position:
+        - -0.2154922489373283
+        - -0.018439563802476532
+        - 0.9981805924498337
+        quaternion_xyzw:
+        - -0.010277198689762528
+        - 0.09004008519742154
+        - -0.3514118900149407
+        - 0.931824471561495
+      pose:
+        kind: pose
+        position:
+        - -0.2208051292765993
+        - -0.020473588708309634
+        - 0.9829710088091937
+        quaternion_xyzw:
+        - -0.0031825584120962914
+        - 0.003187587693026509
+        - -0.3530987470560438
+        - 0.9355752163423873
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: left_open_hand_clearance_after_release
+      poses:
+      - - -0.8346664755331525
+        - -0.22567594536615496
+        - 0.5023964990962391
+        - -0.2327425479888916
+        - 0.5150983153384576
+        - 0.003020681863744226
+        - 0.8571257789942854
+        - -0.025395795702934265
+        - -0.194950250465466
+        - 0.9741977433581799
+        - 0.11372403738560195
+        - 1.031
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: right_open_hand_clearance_after_release
+      poses:
+      - - -0.9950169073281678
+        - 0.022232371255074795
+        - -0.0971960688477924
+        - 0.0013293884694576263
+        - -0.09657064568092137
+        - 0.027662075170528357
+        - 0.9949416666267575
+        - 0.0027
+        - 0.024808557472336415
+        - 0.9993700672251679
+        - -0.025377238039337856
+        - 1.045
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.9950169073281678
+        - 0.022232371255074795
+        - -0.0971960688477924
+        - 0.215
+        - -0.09657064568092137
+        - 0.027662075170528357
+        - 0.9949416666267575
+        - -0.153
+        - 0.024808557472336415
+        - 0.9993700672251679
+        - -0.025377238039337856
+        - 1.045
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: right_clears_the_red_bottle_before_reaching_turquoise
+      poses:
+      - - -0.7521452307701111
+        - -0.00017331758863292634
+        - -0.6589972972869873
+        - 0.20460418930233937
+        - -0.6589974761009216
+        - 0.000332225754391402
+        - 0.7521451711654663
+        - 0.0034178598332688243
+        - 8.855952182784677e-05
+        - 0.9999999403953552
+        - -0.000364077917765826
+        - 1.0362504620552062
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.7521452307701111
+        - -0.00017331758863292634
+        - -0.6589972972869873
+        - 0.20460418930233937
+        - -0.6589974761009216
+        - 0.000332225754391402
+        - 0.7521451711654663
+        - -0.065
+        - 8.855952182784677e-05
+        - 0.9999999403953552
+        - -0.000364077917765826
+        - 1.0382504620552062
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.7429903367685662
+        - -0.005799505592343252
+        - -0.6692770167900713
+        - 0.034051934778000836
+        - -0.6692642669905534
+        - -0.004200526107250045
+        - 0.743012581663339
+        - -0.065
+        - -0.00712042120454705
+        - 0.9999743603289574
+        - -0.0007604515521363566
+        - 1.0322504620552062
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.7429903367685662
+        - -0.005799505592343252
+        - -0.6692770167900713
+        - 0.034051934778000836
+        - -0.6692642669905534
+        - -0.004200526107250045
+        - 0.743012581663339
+        - -0.05259303003134679
+        - -0.00712042120454705
+        - 0.9999743603289574
+        - -0.0007604515521363566
+        - 0.9270384240737642
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: right_wrist_clears_red_bottle_before_the_cyan_grasp
+      poses:
+      - - -0.9493159397994771
+        - 0.025620641886009345
+        - -0.3132773222806346
+        - 0.24327463724453025
+        - -0.31399074483178874
+        - -0.031459562942018716
+        - 0.9489047997410142
+        - -0.03797899017995847
+        - 0.014455967286202668
+        - 0.9991766488119239
+        - 0.037909735010555716
+        - 1.0059931272761462
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.9780870676040649
+        - -0.005799525417387486
+        - -0.20811572670936562
+        - 0.010434108972549538
+        - -0.20809355378150918
+        - -0.004200516734272241
+        - 0.9780999422073364
+        - -0.09265388536453242
+        - -0.006546680349856615
+        - 0.9999744296073914
+        - 0.0029016563203185797
+        - 0.9878512510061264
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.9780870676040649
+        - -0.005799525417387486
+        - -0.20811572670936562
+        - 0.010434108972549538
+        - -0.20809355378150918
+        - -0.004200516734272241
+        - 0.9780999422073364
+        - -0.06465388536453243
+        - -0.006546680349856615
+        - 0.9999744296073914
+        - 0.0029016563203185797
+        - 0.9238512510061264
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: pour
+    object_id: turquoise_bottle
+  - kind: axis_align
+    object_ids:
+    - turquoise_bottle
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 4
+      max_steps: 35
+      check_interval_steps: 2
+      required_stable_checks: 2
+    red_bottle_settle:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 4
+      max_steps: 56
+      check_interval_steps: 2
+      required_stable_checks: 2
+    bottle_flow_dwell:
+      linear_velocity_threshold: 0.028
+      angular_velocity_threshold: 0.48
+      min_steps: 15
+      max_steps: 33
+      check_interval_steps: 2
+      required_stable_checks: 2
+    violet_flow_over_black_bowl:
+      linear_velocity_threshold: 0.028
+      angular_velocity_threshold: 0.48
+      min_steps: 25
+      max_steps: 38
+      check_interval_steps: 2
+      required_stable_checks: 2
+    bottle_supported_on_the_table_before_opening:
+      linear_velocity_threshold: 0.015
+      angular_velocity_threshold: 0.26
+      min_steps: 4
+      max_steps: 12
+      check_interval_steps: 1
+      required_stable_checks: 2

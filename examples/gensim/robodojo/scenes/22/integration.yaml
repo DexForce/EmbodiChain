@@ -1,0 +1,1545 @@
+integration_id: gensim_imitate_sorting_sequence_episode0
+program_id: gensim_imitate_sorting_sequence_episode0
+requires:
+  scene_contract: gensim_imitate_sorting_sequence_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_imitate_sorting_sequence_episode0
+  registry_id: gensim_imitate_sorting_sequence_episode0
+  rigid_objects:
+  - entity_id: aim0
+    simulation_uid: aim0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: aim0_pinch
+      internal_axis:
+      - 0.0017424807883799074
+      - 0.004710197914391755
+      - 0.9999873638153075
+  - entity_id: aim1
+    simulation_uid: aim1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: aim1_pinch
+      internal_axis:
+      - -0.9456381094374712
+      - 0.13663251361806036
+      - -0.29512733219517784
+  - entity_id: aim2
+    simulation_uid: aim2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: aim2_pinch
+      internal_axis:
+      - 8.304011079754062e-08
+      - 1.0000000895957724
+      - 2.5044527741847716e-08
+  - entity_id: aim3
+    simulation_uid: aim3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: aim3_pinch
+  - entity_id: aim4
+    simulation_uid: aim4
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: aim4_pinch
+      internal_axis:
+      - -0.0001237243413925171
+      - 0.0004582519759424031
+      - 0.9999998807907104
+  - entity_id: t0
+    simulation_uid: t0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: t0_pinch
+      internal_axis:
+      - 0.0017420744989067316
+      - 0.0047738561406731606
+      - 0.9999870657920837
+      pick_object_to_eef:
+      - -0.991238104141483
+      - -0.0054741064753228135
+      - -0.13197401381670562
+      - 0.00022488109569761142
+      - -0.0019195334816557855
+      - 0.9996323291380609
+      - -0.027046455889096564
+      - -0.012348294314196546
+      - 0.13207345857134448
+      - -0.026556149888599844
+      - -0.9908841071181876
+      - 0.002732956978681933
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: t1
+    simulation_uid: t1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: t1_pinch
+      internal_axis:
+      - -0.9717246294021606
+      - -0.23611411452293396
+      - -0.001159071922302246
+      pick_object_to_eef:
+      - -0.23380753411673724
+      - -0.032943312448905845
+      - 0.9717246294021605
+      - 0.010080445024186044
+      - 0.9628935790857298
+      - 0.13071381576151805
+      - 0.23611411452293393
+      - -0.0027233405158551462
+      - -0.13479621327189661
+      - 0.9908726527232914
+      - 0.0011590719223022459
+      - 0.005890386330708348
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: t2
+    simulation_uid: t2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: t2_pinch
+      internal_axis:
+      - 1.875777034562125e-08
+      - -0.9999999940724836
+      - -1.7006634415915167e-08
+      pick_object_to_eef:
+      - -0.991238104141483
+      - -0.005474106475322866
+      - -0.13197401381670562
+      - 0.0
+      - -0.1320734585713445
+      - 0.02655614988860007
+      - 0.9908841071181878
+      - -0.001
+      - -0.0019195334816556945
+      - 0.9996323291380608
+      - -0.027046455889096772
+      - 0.062
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: t3
+    simulation_uid: t3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: t3_pinch
+      internal_axis:
+      - -0.0012701451778411863
+      - -0.9961671233177184
+      - 0.0874606966972351
+  - entity_id: t4
+    simulation_uid: t4
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: t4_pinch
+      internal_axis:
+      - -0.00012378390238154677
+      - 0.0004581131506711244
+      - 0.9999998807907103
+  - entity_id: basket0
+    simulation_uid: basket0
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: container
+      entity_id: t3_player_slot
+      native_name: t3_player_slot
+      object_target_pose:
+      - 0.9931937524608149
+      - -0.02592062717215116
+      - 0.11355324829817545
+      - -0.06499999999999999
+      - -0.11124954764598836
+      - 0.07760054678035957
+      - 0.9907581702522329
+      - -0.048999999999999974
+      - -0.03449285030364989
+      - -0.9966475367546078
+      - 0.07418870925903318
+      - 0.12199999999999997
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: t0_player_slot
+      native_name: t0_player_slot
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.084
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.04
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.106
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: t1_player_slot
+      native_name: t1_player_slot
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.002
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.034
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.133
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: t4_player_slot
+      native_name: t4_player_slot
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.06
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.035
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.106
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: t2_player_slot
+      native_name: t2_player_slot
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.091
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.024
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.113
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: basket1
+    simulation_uid: basket1
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: container
+      entity_id: aim3_demonstration_slot
+      native_name: aim3_demonstration_slot
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.063
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.022
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.045
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: aim0_demonstration_slot
+      native_name: aim0_demonstration_slot
+      object_target_pose:
+      - -0.9906012626776197
+      - -0.13438984118549924
+      - -0.025461829009585053
+      - -0.08349375821754959
+      - 0.029494002850968697
+      - -0.028097897228558162
+      - -0.9991698936497728
+      - -0.044616518922915155
+      - 0.13356279137616445
+      - -0.9905301530204221
+      - 0.03179750813159766
+      - 0.07365303003239979
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: aim1_demonstration_slot
+      native_name: aim1_demonstration_slot
+      object_target_pose:
+      - -0.4804093188755319
+      - 0.5323696988019261
+      - -0.6969858545872897
+      - 0.06372925038329688
+      - -0.07246498095414676
+      - -0.8160753967512075
+      - -0.573384510250702
+      - -0.042839949098764624
+      - -0.8740455421303187
+      - -0.2249522343942203
+      - 0.4306284488766829
+      - 0.1608938184451124
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: aim4_demonstration_slot
+      native_name: aim4_demonstration_slot
+      object_target_pose:
+      - -0.05736042676782832
+      - 0.01973014785389417
+      - 0.9981585564182939
+      - 0.05426050137164488
+      - -0.9895323924725342
+      - -0.13373643083532238
+      - -0.0542211627554826
+      - 0.03421559555330719
+      - 0.13242029665243482
+      - -0.990820546903588
+      - 0.02719479834217508
+      - 0.05645874959629859
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: aim2_demonstration_slot
+      native_name: aim2_demonstration_slot
+      object_target_pose:
+      - 0.19180398711703667
+      - 0.10499203156822651
+      - 0.9758011499572786
+      - 0.043230782172819275
+      - -0.9715819195678678
+      - -0.12020723073280723
+      - 0.20390845739111108
+      - 0.014570186129731152
+      - 0.13870710980137266
+      - -0.9871813209178778
+      - 0.07895214006953087
+      - 0.17157377434908191
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: t3_table_relay
+      native_name: t3_table_relay
+      object_target_pose:
+      - 0.607573064109699
+      - -0.06363948488464888
+      - -0.7917101664952702
+      - 0.014020993715083334
+      - 0.7942275943177611
+      - 0.058195254057407886
+      - 0.604827116479921
+      - -0.1142335906535928
+      - 0.007582888141975219
+      - -0.9962747253487918
+      - 0.0859021038078579
+      - 0.06758580136137204
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: t1_table_relay
+      native_name: t1_table_relay
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.035
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.165
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.05799247646331783
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: t2_table_relay
+      native_name: t2_table_relay
+      object_target_pose:
+      - -0.9997480939746437
+      - 1.3517343943701855e-16
+      - -0.02244416145789243
+      - 0.012
+      - 0.022444161211637274
+      - -1.4289828201732658e-17
+      - -0.9997481234856832
+      - -0.098
+      - 1.875777034562125e-08
+      - -0.9999999940724836
+      - -1.7006634415915167e-08
+      - 0.042252536870000024
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.326
+        consecutive_samples: 3
+    place: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.axis_align:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.place_relative: *id001
+  skill_presets:
+    pick_up: safe
+    move_end_effector: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.052
+      pre_grasp_distance: 0.019
+      hand_interp_steps: 8
+      grasp_settle_steps: 13
+      prefer_least_joint_motion: true
+      least_motion_candidates: 36
+      approach_along_grasp_axis: false
+      fixed_object_to_eef:
+      - -0.991238104141483
+      - -0.00547410647532287
+      - -0.13197401381670562
+      - 0.00022488109569763988
+      - -0.1320734585713445
+      - 0.02655614988860007
+      - 0.9908841071181878
+      - -0.002732956978681936
+      - -0.001919533481655697
+      - 0.9996323291380609
+      - -0.027046455889096776
+      - -0.012348294314196546
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      initial_lift_height: 0.0
+      cartesian_lift: false
+      grasp_commit_fraction: 0.7
+    place:
+      kind: place
+      lift_height: 0.062
+      release_settle_duration: 0.16
+      approach_lift_height: 0.057
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.axis_align:
+      kind: axis_align
+      lift_height: 0.062
+      pre_grasp_distance: 0.04
+      target_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      approach_alignment_max_angle: 1.1
+      grasp_settle_steps: 11
+      hand_interp_steps: 9
+      grasp_commit_fraction: 0.91
+    simulation.place_relative:
+      kind: place
+      lift_height: 0.059
+      release_settle_duration: 0.16
+      approach_lift_height: 0.004
+      preserve_current_object_orientation: true
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: above_the_demonstration_piece
+      poses:
+      - - 0.05368845620893026
+        - -0.9972167006657462
+        - 0.051735021053108274
+        - -0.028654957215843067
+        - -0.24059084016269397
+        - -0.06320145427854222
+        - -0.9685667502873864
+        - 0.3006796149350959
+        - 0.9691406407067822
+        - 0.039553861899591425
+        - -0.24331440183411068
+        - 0.852146733530522
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: support_wrist_above_the_demonstration_basket
+      poses:
+      - - -0.09866062551736832
+        - -0.024763643741607666
+        - -0.9948130249977112
+        - 0.32485293912887575
+        - -0.9861233234405518
+        - 0.1365630328655243
+        - 0.09439940005540848
+        - 0.18249356442689896
+        - 0.13351699709892273
+        - 0.9903218150138855
+        - -0.03789341449737549
+        - 1.031534861087799
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.09866062551736832
+        - -0.024763643741607666
+        - -0.9948130249977112
+        - 0.32285293912887575
+        - -0.9861233234405518
+        - 0.1365630328655243
+        - 0.09439940005540848
+        - 0.18449356442689896
+        - 0.13351699709892273
+        - 0.9903218150138855
+        - -0.03789341449737549
+        - 1.063534861087799
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - &id002
+        - -0.09866062551736832
+        - -0.024763643741607666
+        - -0.9948130249977112
+        - 0.30885293912887574
+        - -0.9861233234405518
+        - 0.1365630328655243
+        - 0.09439940005540848
+        - 0.19549356442689897
+        - 0.13351699709892273
+        - 0.9903218150138855
+        - -0.03789341449737549
+        - 1.0965348610877992
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: support_wrist_above_the_next_demonstration_piece
+      poses:
+      - - -0.08986292034387589
+        - 0.030518651008605957
+        - -0.9954864382743835
+        - 0.214
+        - -0.9902191162109375
+        - 0.10437292605638504
+        - 0.09258720278739929
+        - 0.23
+        - 0.1067274808883667
+        - 0.9940698742866516
+        - 0.020840942859649658
+        - 1.035
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - &id003
+        - -0.08986292034387589
+        - 0.030518651008605957
+        - -0.9954864382743835
+        - 0.086
+        - -0.9902191162109375
+        - 0.10437292605638504
+        - 0.09258720278739929
+        - 0.218
+        - 0.1067274808883667
+        - 0.9940698742866516
+        - 0.020840942859649658
+        - 1.025
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.08986292034387589
+        - 0.030518651008605957
+        - -0.9954864382743835
+        - -0.057
+        - -0.9902191162109375
+        - 0.10437292605638504
+        - 0.09258720278739929
+        - 0.198
+        - 0.1067274808883667
+        - 0.9940698742866516
+        - 0.020840942859649658
+        - 1.018
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.08986292034387589
+        - 0.030518651008605957
+        - -0.9954864382743835
+        - -0.18
+        - -0.9902191162109375
+        - 0.10437292605638504
+        - 0.09258720278739929
+        - 0.184
+        - 0.1067274808883667
+        - 0.9940698742866516
+        - 0.020840942859649658
+        - 1.004
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - &id004
+        - -0.08986292034387589
+        - 0.030518651008605957
+        - -0.9954864382743835
+        - -0.282
+        - -0.9902191162109375
+        - 0.10437292605638504
+        - 0.09258720278739929
+        - 0.181
+        - 0.1067274808883667
+        - 0.9940698742866516
+        - 0.020840942859649658
+        - 0.986
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: support_wrist_above_the_third_slot
+      poses:
+      - - -0.3732227087020874
+        - 0.399633526802063
+        - 0.837256133556366
+        - 0.4004629259109497
+        - 0.7262128591537476
+        - -0.4357635974884033
+        - 0.5317188501358032
+        - 0.3048454074859619
+        - 0.577338457107544
+        - 0.8064756989479065
+        - -0.12758207321166992
+        - 1.0675691194534302
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.3732227087020874
+        - 0.399633526802063
+        - 0.837256133556366
+        - 0.4004629259109497
+        - 0.7262128591537476
+        - -0.4357635974884033
+        - 0.5317188501358032
+        - 0.3048454074859619
+        - 0.577338457107544
+        - 0.8064756989479065
+        - -0.12758207321166992
+        - 1.1235691194534303
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.3732227087020874
+        - 0.399633526802063
+        - 0.837256133556366
+        - 0.33346292591094967
+        - 0.7262128591537476
+        - -0.4357635974884033
+        - 0.5317188501358032
+        - 0.3308454074859619
+        - 0.577338457107544
+        - 0.8064756989479065
+        - -0.12758207321166992
+        - 1.1305691194534302
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: left_wrist_approaches_third_table_relay
+      poses:
+      - - 0.8993715001336047
+        - -0.3986223660517839
+        - -0.17953004404131118
+        - -0.032045782072739934
+        - -0.43679869388076814
+        - -0.8365783790124399
+        - -0.33067137193171187
+        - -0.21155604846292508
+        - -0.01837788996576388
+        - 0.3758149064494564
+        - -0.9265124681744679
+        - 0.8401590040625496
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: support_wrist_moves_directly_to_third_piece
+      poses:
+      - *id002
+      - *id003
+      - *id004
+      - - -0.697666570804093
+        - 0.079701382113198
+        - -0.7119754529979972
+        - -0.22522480427300118
+        - -0.4651763041085246
+        - 0.7054121254301011
+        - 0.534794109346878
+        - 0.1849125101915902
+        - 0.5448599472143193
+        - 0.7043020821958665
+        - -0.45506726418868665
+        - 0.9499853554504177
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.8484579858664433
+        - 0.47586698212067846
+        - -0.23166713523246363
+        - -0.17136115704482285
+        - 0.3757921069232678
+        - 0.8498805719479313
+        - 0.36943647058679613
+        - 0.18862437883489372
+        - 0.37269201573635835
+        - 0.22639264288579536
+        - -0.8999150141283093
+        - 0.9158176157495319
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.6427876096865393
+        - 0.7660444431189782
+        - -4.6920052481158565e-17
+        - -0.13642257505897745
+        - 0.7660444431189782
+        - 0.6427876096865393
+        - -1.006203772565162e-16
+        - 0.19103207741433384
+        - -4.6920052481158565e-17
+        - -1.006203772565162e-16
+        - -1.0
+        - 0.8936547575651737
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.6427876096865394
+        - 0.766044443118978
+        - -2.1938359004550997e-17
+        - -0.13642257505897745
+        - 0.7660444431189779
+        - 0.6427876096865393
+        - -5.852802893596335e-18
+        - 0.19103207741433384
+        - -1.687125581363248e-17
+        - 1.7371761050086921e-19
+        - -1.0
+        - 0.8326547575651737
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_held_object
+    routes:
+    - object_id: aim3
+      target_id: above_first_basket_slot
+      pose:
+        kind: pose
+        position:
+        - 0.3361
+        - 0.17314
+        - 0.942
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0.7071067811865476
+        - 0.7071067811865476
+      waypoints:
+      - kind: pose
+        position:
+        - 0.09
+        - 0.178
+        - 1.02
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0.7071067811865476
+        - 0.7071067811865476
+    - object_id: aim0
+      target_id: second_figurine_above_unmoved_neighbors
+      pose:
+        kind: pose
+        position:
+        - -0.2944937585096987
+        - 0.17738348249238672
+        - 0.9666530293863532
+        quaternion_xyzw:
+        - 0.037745928238922505
+        - -0.6947492282448454
+        - 0.7159777893143566
+        - 0.05722377096190383
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: aim0
+      target_id: second_figurine_high_transit_over_the_clear_row
+      pose:
+        kind: pose
+        position:
+        - -0.0372596973848511
+        - 0.17771012779185494
+        - 0.9868436190907608
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      waypoints:
+      - kind: pose
+        position:
+        - -0.2472596973848511
+        - 0.19271012779185495
+        - 0.9698436190907609
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      - kind: pose
+        position:
+        - -0.1822596973848511
+        - 0.18971012779185495
+        - 0.9818436190907609
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      - kind: pose
+        position:
+        - -0.1102596973848511
+        - 0.18271012779185494
+        - 0.9848436190907608
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+    - object_id: aim0
+      target_id: second_figurine_near_the_right_basket
+      pose:
+        kind: pose
+        position:
+        - 0.2297403026151489
+        - 0.17071012779185496
+        - 0.9908436190907608
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      waypoints:
+      - kind: pose
+        position:
+        - 0.024740302615148903
+        - 0.18871012779185495
+        - 0.9888436190907608
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      - kind: pose
+        position:
+        - 0.0967403026151489
+        - 0.18671012779185495
+        - 0.9898436190907609
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+      - kind: pose
+        position:
+        - 0.1677403026151489
+        - 0.17771012779185494
+        - 0.9918436190907609
+        quaternion_xyzw:
+        - -0.6558150084170331
+        - 0.11249662020215977
+        - -0.2441896935344401
+        - 0.7054236874032613
+    - object_id: aim0
+      target_id: second_figurine_over_its_basket_slot
+      pose:
+        kind: pose
+        position:
+        - 0.3996447906196645
+        - 0.173343176045484
+        - 1.0006530293863531
+        quaternion_xyzw:
+        - 0.6843648637166017
+        - -0.12548298113921008
+        - 0.22278436915431812
+        - -0.6828366419686971
+      waypoints:
+      - kind: pose
+        position:
+        - 0.24660786271682644
+        - 0.1789281530309421
+        - 0.9958825835711963
+        quaternion_xyzw:
+        - -0.6524133213962156
+        - 0.11929265814274612
+        - -0.23442673593613483
+        - 0.7107532801586819
+      - kind: pose
+        position:
+        - 0.3011457852442801
+        - 0.16882773866370568
+        - 1.0158564339394347
+        quaternion_xyzw:
+        - -0.6609491117485863
+        - 0.12094502984950359
+        - -0.23140690095838853
+        - 0.7035406296883586
+      - kind: pose
+        position:
+        - 0.3501825346158865
+        - 0.17072697977741044
+        - 1.013805795110843
+        quaternion_xyzw:
+        - -0.6693945293528822
+        - 0.12258086452713253
+        - -0.2283554253033325
+        - 0.6962317828559309
+    - object_id: aim1
+      target_id: third_figurine_over_its_basket_compartment
+      pose:
+        kind: pose
+        position:
+        - 0.398396096960369
+        - 0.29942775546009837
+        - 1.0036992533712374
+        quaternion_xyzw:
+        - 0.14420186760823137
+        - 0.4393360270661818
+        - -0.4687734430874125
+        - 0.7526228376524152
+      waypoints:
+      - kind: pose
+        position:
+        - 0.3110930727317985
+        - 0.27236196240977406
+        - 0.9746301768955484
+        quaternion_xyzw:
+        - 0.07923645678423444
+        - 0.44720423206166415
+        - -0.47908556925700735
+        - 0.7511371220170832
+      - kind: pose
+        position:
+        - 0.35939609696036895
+        - 0.28542775546009835
+        - 0.9966992533712375
+        quaternion_xyzw:
+        - 0.14420186760823137
+        - 0.4393360270661818
+        - -0.4687734430874125
+        - 0.7526228376524152
+      preserve_current_object_orientation: true
+    - object_id: aim1
+      target_id: third_figurine_near_the_basket
+      pose:
+        kind: pose
+        position:
+        - 0.27328965841439595
+        - 0.25854580995636706
+        - 0.9805141514566377
+        quaternion_xyzw:
+        - -0.08097066023604092
+        - -0.048058193329442174
+        - 0.8004263852549703
+        - -0.5919896654693485
+      waypoints:
+      - kind: pose
+        position:
+        - -0.12421127955217957
+        - 0.19485210282170198
+        - 0.8242536451287461
+        quaternion_xyzw:
+        - 0.5915537381116648
+        - -0.3651568555935754
+        - 0.42733168815979616
+        - -0.5780244579891299
+      - kind: pose
+        position:
+        - -0.12469552565905223
+        - 0.21308348950939898
+        - 0.9095141514566377
+        quaternion_xyzw:
+        - -0.08097066023604092
+        - -0.048058193329442174
+        - 0.8004263852549703
+        - -0.5919896654693485
+      - kind: pose
+        position:
+        - -0.06071034158560403
+        - 0.21954580995636705
+        - 0.9335141514566377
+        quaternion_xyzw:
+        - -0.08097066023604092
+        - -0.048058193329442174
+        - 0.8004263852549703
+        - -0.5919896654693485
+      - kind: pose
+        position:
+        - 0.03528965841439597
+        - 0.24454580995636704
+        - 0.9595141514566377
+        quaternion_xyzw:
+        - -0.08097066023604092
+        - -0.048058193329442174
+        - 0.8004263852549703
+        - -0.5919896654693485
+      - kind: pose
+        position:
+        - 0.15828965841439596
+        - 0.25954580995636706
+        - 0.9725141514566377
+        quaternion_xyzw:
+        - -0.08097066023604092
+        - -0.048058193329442174
+        - 0.8004263852549703
+        - -0.5919896654693485
+      preserve_current_object_orientation: true
+    - object_id: aim2
+      target_id: fifth_figurine_above_demonstration_basket
+      pose:
+        kind: pose
+        position:
+        - 0.35488477281353187
+        - 0.23950151758184737
+        - 0.9143068462642167
+        quaternion_xyzw:
+        - -0.6838903719746688
+        - -0.12589020691527217
+        - 0.01728298250928469
+        - 0.7184336527743971
+      waypoints:
+      - kind: pose
+        position:
+        - 0.06452408990881157
+        - 0.1412158240555794
+        - 0.9143068462642167
+        quaternion_xyzw:
+        - -0.6838903719746688
+        - -0.12589020691527217
+        - 0.01728298250928469
+        - 0.7184336527743971
+      - kind: pose
+        position:
+        - 0.20970443136117173
+        - 0.19035867081871338
+        - 0.9143068462642167
+        quaternion_xyzw:
+        - -0.6838903719746688
+        - -0.12589020691527217
+        - 0.01728298250928469
+        - 0.7184336527743971
+    - object_id: t1
+      target_id: third_player_figure_lifts_clear_of_table
+      pose:
+        kind: pose
+        position:
+        - -0.032
+        - -0.215
+        - 0.835
+        quaternion_xyzw:
+        - 0.03630226083984769
+        - 0.7025732905594116
+        - -0.2711800363861045
+        - 0.6569126961124444
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: t1
+      target_id: third_player_figure_advances_without_wrist_turn
+      pose:
+        kind: scene_entity
+        entity_id: t1
+        relative_pose:
+        - 1
+        - 0
+        - 0
+        - -0.02645577031373978
+        - 0
+        - 1
+        - 0
+        - -0.004057310730218888
+        - 0
+        - 0
+        - 1
+        - -0.031122828066349032
+        - 0
+        - 0
+        - 0
+        - 1
+      waypoints:
+      - kind: scene_entity
+        entity_id: t1
+        relative_pose:
+        - 1
+        - 0
+        - 0
+        - -0.010358626902103424
+        - 0
+        - 1
+        - 0
+        - -0.0006199085712432859
+        - 0
+        - 0
+        - 1
+        - -0.009813998281955718
+        - 0
+        - 0
+        - 0
+        - 1
+      - kind: scene_entity
+        entity_id: t1
+        relative_pose:
+        - 1
+        - 0
+        - 0
+        - -0.019003116965293883
+        - 0
+        - 1
+        - 0
+        - -0.002693106412887573
+        - 0
+        - 0
+        - 1
+        - -0.0213454612493515
+        - 0
+        - 0
+        - 0
+        - 1
+    - object_id: t2
+      target_id: fifth_remote_carries_over_left_basket_without_turning_wrist
+      pose:
+        kind: pose
+        position:
+        - -0.23499999940395355
+        - -0.16699998080730438
+        - 1.003999948501587
+        quaternion_xyzw:
+        - -0.007401133466740683
+        - 0.7280021949544923
+        - -0.6853438437543359
+        - -0.016181569543196852
+      waypoints:
+      - kind: pose
+        position:
+        - -0.002841699868440628
+        - -0.12908512353897095
+        - 0.8597524762153625
+        quaternion_xyzw:
+        - -0.007371696271684933
+        - 0.7280189833736922
+        - -0.6853270759966407
+        - -0.016149824999303487
+      - kind: pose
+        position:
+        - -0.0456930547952652
+        - -0.11789320409297943
+        - 0.8907106518745422
+        quaternion_xyzw:
+        - -0.007353405410723136
+        - 0.7280331856997834
+        - -0.6853126518396113
+        - -0.01613000859422783
+      - kind: pose
+        position:
+        - -0.08925142884254456
+        - -0.11446964740753174
+        - 0.9194433093070984
+        quaternion_xyzw:
+        - -0.007346686567837101
+        - 0.7280426188979874
+        - -0.6853028750897404
+        - -0.016122675285747012
+      - kind: pose
+        position:
+        - -0.13208742439746857
+        - -0.11877350509166718
+        - 0.9457429647445679
+        quaternion_xyzw:
+        - -0.007350421977112154
+        - 0.7280451541620373
+        - -0.6853000496506904
+        - -0.016126585090926505
+      - kind: pose
+        position:
+        - -0.16140060126781464
+        - -0.1263987421989441
+        - 0.9628952145576477
+        quaternion_xyzw:
+        - -0.007358662999465304
+        - 0.7280416890101544
+        - -0.6853034356980157
+        - -0.016135369924405382
+      - kind: pose
+        position:
+        - -0.18587149679660797
+        - -0.13605967164039612
+        - 0.976809024810791
+        quaternion_xyzw:
+        - -0.007369100057358892
+        - 0.7280344905126968
+        - -0.6853107046897772
+        - -0.01614667228451847
+      - kind: pose
+        position:
+        - -0.20883773267269135
+        - -0.14832177758216858
+        - 0.9896115660667419
+        quaternion_xyzw:
+        - -0.007382089454454469
+        - 0.7280230056483594
+        - -0.6853224328495965
+        - -0.016160786958728728
+      - kind: pose
+        position:
+        - -0.23001575469970703
+        - -0.16298523545265198
+        - 1.0012683868408203
+        quaternion_xyzw:
+        - -0.00739711900934454
+        - 0.7280069592746848
+        - -0.6853389299214877
+        - -0.01617717565148814
+    - object_id: aim4
+      target_id: support_carries_the_fourth_item_above_its_open_slot
+      waypoints:
+      - kind: pose
+        position:
+        - 0.09352923976812327
+        - 0.24421370102173565
+        - 0.9139885424440698
+        quaternion_xyzw:
+        - -0.5485922530544444
+        - -0.436944764375021
+        - 0.36474146876831715
+        - 0.6124454863370589
+      - kind: pose
+        position:
+        - 0.22022492912259053
+        - 0.2696153073847848
+        - 0.9914587495962986
+        quaternion_xyzw:
+        - -0.5485922530544444
+        - -0.436944764375021
+        - 0.36474146876831715
+        - 0.6124454863370589
+      pose:
+        kind: pose
+        position:
+        - 0.32388503859442735
+        - 0.2903984398636431
+        - 0.9664587495962986
+        quaternion_xyzw:
+        - -0.5485922530544444
+        - -0.436944764375021
+        - 0.36474146876831715
+        - 0.6124454863370589
+    - object_id: t3
+      target_id: right_lifts_first_player_doll_clear_of_its_neighbors
+      pose:
+        kind: pose
+        position:
+        - 0.24031569042241266
+        - -0.13555036662170789
+        - 0.9033902605192998
+        quaternion_xyzw:
+        - -0.5467377337815122
+        - -0.3976516044925853
+        - 0.4288647787125979
+        - 0.5991878282172656
+    - object_id: t3
+      target_id: right_brings_first_player_doll_above_relay
+      pose:
+        kind: pose
+        position:
+        - 0.014020993715083334
+        - -0.1642335906535928
+        - 0.8745858013613721
+        quaternion_xyzw:
+        - -0.6048709999339597
+        - -0.3019602979448834
+        - 0.3240886397425676
+        - 0.6617534325515366
+    - object_id: t3
+      target_id: right_seats_first_player_doll_on_table
+      pose:
+        kind: pose
+        position:
+        - 0.014020993715083334
+        - -0.1642335906535928
+        - 0.805585801361372
+        quaternion_xyzw:
+        - -0.6048709999339597
+        - -0.3019602979448834
+        - 0.3240886397425676
+        - 0.6617534325515366
+    - object_id: t3
+      target_id: left_carries_regrasped_player_doll_to_its_basket
+      pose:
+        kind: pose
+        position:
+        - -0.3900496021463986
+        - -0.2324885161417654
+        - 0.93
+        quaternion_xyzw:
+        - -0.6267420684571448
+        - -0.2655416874434974
+        - 0.3056950756975508
+        - 0.6657570972584432
+      waypoints:
+      - kind: pose
+        position:
+        - 0.012171170328983483
+        - -0.16258072457138248
+        - 0.9234334965937574
+        quaternion_xyzw:
+        - -0.6267420684571448
+        - -0.2655416874434974
+        - 0.3056950756975508
+        - 0.6657570972584432
+      - kind: pose
+        position:
+        - -0.20502804680772285
+        - -0.20033093201938929
+        - 0.9660000000000001
+        quaternion_xyzw:
+        - -0.6267420684571448
+        - -0.2655416874434974
+        - 0.3056950756975508
+        - 0.6657570972584432
+    - object_id: t1
+      target_id: right_lifts_third_player_item_clear_of_the_table
+      pose:
+        kind: pose
+        position:
+        - 0.326
+        - -0.191
+        - 0.927
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      preserve_current_object_orientation: true
+    - object_id: t1
+      target_id: right_brings_third_player_item_into_the_clear_relay_lane
+      pose:
+        kind: pose
+        position:
+        - 0.147
+        - -0.231
+        - 0.924
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      preserve_current_object_orientation: true
+    - object_id: t1
+      target_id: right_aligns_third_player_item_above_its_relay
+      pose:
+        kind: pose
+        position:
+        - -0.0358077809214592
+        - -0.21165022253990173
+        - 0.889
+        quaternion_xyzw: &id005
+        - -0.02537541911561156
+        - 0.7035583774645799
+        - -0.21160771059315436
+        - 0.6779261600772984
+      preserve_current_object_orientation: false
+    - object_id: t1
+      target_id: right_lowers_third_player_item_to_the_relay
+      pose:
+        kind: pose
+        position:
+        - -0.0358077809214592
+        - -0.21165022253990173
+        - 0.802
+        quaternion_xyzw: *id005
+      preserve_current_object_orientation: false
+  - kind: axis_align
+    object_ids:
+    - aim0
+    - aim1
+    - aim2
+    - aim4
+    - t0
+    - t1
+    - t2
+    - t3
+    - t4
+  - kind: place_relative
+    routes:
+    - object_id: t3
+      reference_entity_id: table
+      relation: above
+      world_displacement:
+      - 0.014020993715083334
+      - -0.1142335906535928
+      - 0.06758580136137204
+    - object_id: t1
+      reference_entity_id: table
+      relation: above
+      world_displacement:
+      - -0.035
+      - -0.165
+      - 0.05799247646331783
+    - object_id: t2
+      reference_entity_id: table
+      relation: above
+      world_displacement:
+      - 0.039
+      - -0.098
+      - 0.06975253687000002
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.062
+      min_steps: 3
+      max_steps: 70
+      check_interval_steps: 1
+      required_stable_checks: 3
+    first_figurine_in_basket:
+      linear_velocity_threshold: 0.007
+      angular_velocity_threshold: 0.022
+      min_steps: 9
+      max_steps: 58
+      check_interval_steps: 1
+      required_stable_checks: 3
+    third_figure_in_basket:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.071
+      min_steps: 3
+      max_steps: 80
+      check_interval_steps: 1
+      required_stable_checks: 3

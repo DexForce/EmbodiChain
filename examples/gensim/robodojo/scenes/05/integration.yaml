@@ -1,0 +1,165 @@
+integration_id: gensim_stack_blocks_dexuni
+program_id: gensim_stack_blocks_dexuni
+requires:
+  scene_contract: gensim_stack_blocks_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_stack_blocks_dexuni
+  registry_id: gensim_stack_blocks_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: pale_yellow_block
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: pale_yellow_block_grasp
+    - kind: support_surface
+      entity_id: pale_yellow_block_top
+      native_name: pale_yellow_block_top
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.0
+      - 0
+      - 1
+      - 0
+      - 0.0
+      - 0
+      - 0
+      - 1
+      - 0.036583213360000005
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: purple_block
+    simulation_uid: block_002
+    dynamics: dynamic
+    semantic_type: block
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: purple_block_grasp
+    - kind: support_surface
+      entity_id: purple_block_top
+      native_name: purple_block_top
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.0
+      - 0
+      - 1
+      - 0
+      - 0.0
+      - 0
+      - 0
+      - 1
+      - 0.0340028524
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: wood_grain_block
+    simulation_uid: block_003
+    dynamics: dynamic
+    semantic_type: block
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: wood_grain_block_grasp
+  - entity_id: tabletop
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: center_tabletop
+      native_name: center_tabletop
+      object_target_pose:
+      - 0
+      - -1
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - -0.155
+      - 0
+      - 0
+      - 1
+      - 0.030000000000000002
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: source_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    place: safe
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.045
+      lift_height: 0.059
+      hand_interp_steps: 8
+      grasp_settle_steps: 5
+      fixed_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.024
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      release_settle_duration: 0.14
+      lift_height: 0.052
+      cartesian_approach: true
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.025
+      angular_velocity_threshold: 0.18
+      min_steps: 4
+      max_steps: 70
+      check_interval_steps: 2
+      required_stable_checks: 3

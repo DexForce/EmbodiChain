@@ -1,0 +1,456 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1040
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.98
+      dynamic_friction: 0.9
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs: {}
+- uid: coin_bank_001
+  init_local_pose:
+  - - 0.09414503680435642
+    - -0.9955584925282424
+    - 0.0
+    - -0.33498627649853074
+  - - 0.9955584925282424
+    - 0.09414503680435642
+    - 0.0
+    - -0.16834843882330017
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7658056141387732
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.011
+    collision_props:
+      contact_offset: 0.00035
+      rest_offset: 0.0
+      torsional_patch_radius: 0.0018
+      min_torsional_patch_radius: 0.0006
+    material_props:
+      dynamic_friction: 0.62
+      static_friction: 0.75
+      restitution: 0.002
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.118
+        - 0.13
+        - 0.007
+      position:
+      - 0.0
+      - 0.0
+      - 0.0035
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.006
+        - 0.13
+        - 0.118
+      position:
+      - -0.055999999999999994
+      - 0.0
+      - 0.059
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.118
+        - 0.006
+        - 0.118
+      position:
+      - 0.0
+      - -0.062
+      - 0.059
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.006
+        - 0.13
+        - 0.118
+      position:
+      - 0.055999999999999994
+      - 0.0
+      - 0.059
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.118
+        - 0.006
+        - 0.118
+      position:
+      - 0.0
+      - 0.062
+      - 0.059
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.118
+        - 0.056515
+        - 0.01100000000000001
+      position:
+      - 0.0
+      - -0.0367425
+      - 0.1095
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.118
+        - 0.064485
+        - 0.01100000000000001
+      position:
+      - 0.0
+      - 0.0327575
+      - 0.1095
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.039999999999999994
+        - 0.009
+        - 0.01100000000000001
+      position:
+      - -0.039
+      - -0.003985
+      - 0.1095
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.039999999999999994
+        - 0.009
+        - 0.01100000000000001
+      position:
+      - 0.039
+      - -0.003985
+      - 0.1095
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: coin_bank_001_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/064a9f534648/coin_bank_001.obj
+      compute_uv: false
+- uid: vertical_coin_stand
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.3167791283130646
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.16539354249835014
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.013
+        - 0.031
+        - 0.0024
+        visual_material:
+          base_color:
+          - 0.074
+          - 0.042
+          - 0.025
+          - 1.0
+          roughness: 0.83
+      position:
+      - 0.0
+      - 0.0
+      - 0.0012
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.6162025876473012
+      - 0.7875876909759129
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0025
+        - 0.031
+        - 0.0076
+        visual_material:
+          base_color:
+          - 0.074
+          - 0.042
+          - 0.025
+          - 1.0
+          roughness: 0.83
+      position:
+      - -0.0007578545371536515
+      - -0.00305747551102468
+      - 0.0038
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.6162025876473012
+      - 0.7875876909759129
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0025
+        - 0.031
+        - 0.0076
+        visual_material:
+          base_color:
+          - 0.074
+          - 0.042
+          - 0.025
+          - 1.0
+          roughness: 0.83
+      position:
+      - 0.0007578545371536515
+      - 0.00305747551102468
+      - 0.0038
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.6162025876473012
+      - 0.7875876909759129
+  attrs:
+    collision_props:
+      contact_offset: 0.00025
+      rest_offset: 0.0
+rigid_object:
+- uid: coin_001
+  init_local_pose:
+  - - -0.9706271463570413
+    - 0.0
+    - 0.24058874195354016
+    - 0.3167791283130646
+  - - 0.24058874195354016
+    - 0.0
+    - 0.9706271463570413
+    - -0.16539354249835014
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.7803652749985457
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.011
+    collision_props:
+      contact_offset: 0.00058
+      rest_offset: 0.0
+      torsional_patch_radius: 0.0048
+      min_torsional_patch_radius: 0.0013
+    material_props:
+      dynamic_friction: 1.08
+      static_friction: 1.32
+      restitution: 0.002
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 0.85
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Cylinder
+    radius: 0.0128
+    half_height: 0.0013
+    axis: Z
+  visuals:
+  - id: coin_001_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/25440a209c08/round_coin_surface.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/3f85a0396dc0/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_deposit_coin_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

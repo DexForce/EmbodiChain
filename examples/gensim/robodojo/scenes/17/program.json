@@ -1,0 +1,710 @@
+{
+  "program_id": "gensim_headphones_and_hinge_qualification",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_above_the_headband"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "left"
+            },
+            "object": "headset"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_turns_the_headset_clear_of_the_stand"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "headset",
+              "target": "headband_moves_upright_above_the_stand"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "resources": {
+              "primary": "left"
+            },
+            "object": "headset",
+            "on": "headphone_cradle"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "resources": {
+              "primary": "left"
+            },
+            "call_id": "simulation.park",
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "lid_open"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_the_lid_edge_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_the_lid_edge_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_the_lid_edge_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "lid_grasp"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_4"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_5"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_follows_lid_hinge_6"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "lid_open"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_clears_closed_lid_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_above_the_latched_chassis_edge_joint_target_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_the_latched_chassis_through_the_clear_lane"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_22",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_above_the_latched_chassis_edge_joint_target_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_23",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "closed_laptop",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_24",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "closed_laptop",
+              "target": "laptop_in_the_handover_workspace"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_25",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_stages_outside_the_laptop_support_joint_target_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_26",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "closed_laptop",
+              "target": "latched_laptop_lifts_above_stand_stops"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_27",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "closed_laptop",
+              "target": "left_centers_the_supported_laptop_before_handover"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_supports_closed_laptop_at_the_exchange"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_29",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_rises_clear_of_the_laptop_before_approach"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_30",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_reaches_open_to_the_exposed_laptop_edge"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_31",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_seats_pads_on_the_laptop_edge"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_32",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_closes_on_the_laptop_edge"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_33",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_opens_to_pass_the_laptop_to_right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_34",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lifts_the_received_laptop_a_short_distance"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_35",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_withdraws_outside_the_laptop_while_the_right_holds_it"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_36",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_37",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_carries_the_closed_laptop_towards_its_rack_1_physical"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_38",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_carries_the_closed_laptop_towards_its_rack_2_physical"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_39",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_carries_the_closed_laptop_towards_its_rack_3_physical"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_40",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_carries_the_closed_laptop_towards_its_rack_4_physical"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_41",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_laptop_with_clear_rack_entry"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_42",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_guides_the_laptop_between_the_rack_ribs"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_43",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_seats_the_laptop_onto_its_original_support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_44",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_opens_while_sliding_clear_of_the_supported_lid"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_45",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lifts_after_clearing_the_supported_lid"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_46",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Hang the headphones on the left stand using the left arm. Close the laptop lid with the right arm while it is resting on the black cradle. Pick up the closed laptop with the left hand and pass it to the right hand. Set the closed laptop upright in its storage rack with the right hand. Return both arms to their starting positions. Approach the exposed laptop edge with the open right gripper, keeping its wrist clear of the left wrist before handing over. Carry the closed laptop to the rack with the right hand. Confirm the grip has settled before continuing to the upright opening. Carry the closed laptop clear of the two storage rack uprights, then align it with the upright opening."
+}

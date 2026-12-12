@@ -1,0 +1,121 @@
+integration_id: gensim_e768da0c74c77068
+program_id: gensim_e768da0c74c77068
+requires:
+  scene_contract: gensim_e768da0c74c77068
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_e768da0c74c77068
+  registry_id: gensim_e768da0c74c77068
+  rigid_objects:
+  - entity_id: blue_t_block
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances: []
+    collision_role: none
+  - entity_id: gray_t_pad
+    simulation_uid: pad_001
+    dynamics: static
+    semantic_type: pad
+    affordances: []
+  - entity_id: gensim_obstacle_table
+    simulation_uid: table
+    dynamics: kinematic
+    semantic_type: table
+    collision_role: none
+  - entity_id: gensim_obstacle_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults:
+    push_object:
+      primary: right
+  effect_monitors: {}
+  skill_options:
+    pick:
+      kind: pick_up
+    place:
+      kind: place
+    simulation.push_object:
+      contact_frame_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - -0.0045
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      kind: push_object
+      retract_height: 0.031
+      approach_height: 0.05
+      contact_distance: 0.051
+      hand_interp_steps: 1
+      object_contact_offset:
+      - -0.0
+      - -0.0
+      - 0.004
+      completion_tolerance: 0.004
+      tool_calibrations:
+      - control_part: right_arm_finishing_contact
+        contact_distance: 0.021
+        contact_frame_to_eef:
+        - 1.0
+        - 0.0
+        - 0.0
+        - -0.0045
+        - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+        - -0.0045
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 10
+      max_steps: 240
+      check_interval_steps: 2
+      required_stable_checks: 3
+    articulation:
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.1
+      min_steps: 10
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 3
+    planar_push:
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.12
+      min_steps: 2
+      max_steps: 60
+      check_interval_steps: 1
+      required_stable_checks: 2
+  registered_semantic_lowerers:
+  - kind: push_object
+    routes:
+    - object_id: blue_t_block
+      target_entity_id: gray_t_pad
+  - kind: park

@@ -1,0 +1,258 @@
+integration_id: gensim_solve_equation_episode0
+program_id: gensim_solve_equation_episode0
+requires:
+  scene_contract: gensim_solve_equation_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_solve_equation_episode0
+  registry_id: gensim_solve_equation_episode0
+  rigid_objects:
+  - simulation_uid: table
+    entity_id: table
+    dynamics: kinematic
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: room_floor
+    entity_id: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: mat_0
+    entity_id: mat_0
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: mat_1
+    entity_id: blank_pad
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: on_blank_pad
+      native_name: on_blank_pad
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.00835
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - simulation_uid: mat_2
+    entity_id: mat_2
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: mat_3
+    entity_id: mat_3
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: mat_4
+    entity_id: mat_4
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: first_five
+    entity_id: first_five
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: second_five
+    entity_id: second_five
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: equals
+    entity_id: equals
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: result_zero
+    entity_id: result_zero
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: plus
+    entity_id: plus
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: multiplication
+    entity_id: multiplication
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: division
+    entity_id: division
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_0
+    entity_id: source_digit_0
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_1
+    entity_id: source_digit_1
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_2
+    entity_id: source_digit_2
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_3
+    entity_id: source_digit_3
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_4
+    entity_id: source_digit_4
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_5
+    entity_id: source_digit_5
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_6
+    entity_id: source_digit_6
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_7
+    entity_id: source_digit_7
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_8
+    entity_id: source_digit_8
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: source_digit_9
+    entity_id: source_digit_9
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - simulation_uid: minus
+    entity_id: minus_tile
+    dynamics: dynamic
+    semantic_type: tile
+    collision_role: none
+    affordances:
+    - entity_id: grasp_minus_tile
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.017
+        attached_translation_threshold: 0.01
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    place: safe
+    move_joints: safe
+    move_held_object: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.065
+      fixed_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0
+      - 0
+      - 0.0
+      - -1.0
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0.0115
+      - 0
+      - 0
+      - 0
+      - 1
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      lift_height: 0.023
+      release_settle_duration: 0.2
+      cartesian_approach: true
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.01
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: minus_tile
+      target_id: above_equation_pad
+      pose:
+        kind: pose
+        position:
+        - -0.085
+        - -0.004
+        - 0.8
+        quaternion_xyzw: &id002
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: pose
+        position:
+        - -0.059
+        - -0.22
+        - 0.848
+        quaternion_xyzw: &id001
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: pose
+        position:
+        - -0.071
+        - -0.124
+        - 0.833
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.083
+        - -0.024
+        - 0.813
+        quaternion_xyzw: *id002

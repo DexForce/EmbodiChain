@@ -1,0 +1,2313 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.04
+  - 0.04
+  - 0.04
+  - 0.04
+  - 0.0
+  - 0.1963600069284439
+  - 0.0
+  - -2.6178998947143555
+  - 0.0
+  - 2.941499948501587
+  - 0.7853699922561646
+  - 0.04
+  - 0.04
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    support_arm:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_eef:
+    - panda_finger_joint1
+    - panda_finger_joint2
+    support_wrist_at_figure_side:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_1:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_2:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_3:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_4:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_5:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_moves_above_the_table_6:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    panda_approaches_the_figure_from_above:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    panda_aligns_over_the_exposed_figure:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    right_wrist_approaches_the_player_doll_from_above:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_first_player_doll_on_the_table:
+    - right_joint7
+    - right_joint8
+    right_moves_up_clear_of_the_released_player_doll:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_lifts_player_doll_clear_of_relay:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_passes_over_the_player_side_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_doll_above_original_basket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_approaches_the_second_player_doll_from_above:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_parks_open_above_the_green_figure_relay:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_approaches_the_green_figure_from_above:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_places_pads_around_green_figure:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_grasps_green_figure_on_the_relay:
+    - left_joint7
+    - left_joint8
+    left_lowers_green_figure_to_the_open_basket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_green_figure_over_the_basket_rim:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_green_figure_with_wrist_clear:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lines_open_jaws_up_with_green_figure:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lifts_green_figure_clear_of_relay:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rises_with_open_fingers_past_the_basket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_green_figure_into_basket:
+    - left_joint7
+    - left_joint8
+    left_carries_green_figure_above_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lowers_yellow_figure_to_the_basket_opening:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_grasps_the_yellow_figure:
+    - left_joint7
+    - left_joint8
+    left_retracts_open_from_yellow_figure:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_yellow_figure_with_open_pads:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lifts_the_yellow_figure_clear:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_moves_pads_to_yellow_figure:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_yellow_figure_into_basket:
+    - left_joint7
+    - left_joint8
+    left_carries_yellow_figure_above_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_centers_yellow_figure_above_original_basket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lowers_remote_figure_to_the_basket_opening:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_moves_pads_to_remote:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_remote_figure_above_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_centers_remote_figure_above_original_basket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_retracts_open_from_remote_figure:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_remote_with_open_pads:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_remote_figure_into_basket:
+    - left_joint7
+    - left_joint8
+    left_lifts_the_remote_clear:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_grasps_the_remote:
+    - left_joint7
+    - left_joint8
+    support_wrist_above_the_demonstration_basket_1:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_demonstration_basket_2:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_demonstration_basket_3:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_next_demonstration_piece_1:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_next_demonstration_piece_2:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_next_demonstration_piece_3:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_next_demonstration_piece_4:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_next_demonstration_piece_5:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_1:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_2:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_3:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_4:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_5:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_6:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_moves_directly_to_third_piece_7:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_third_slot_1:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_third_slot_2:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    support_wrist_above_the_third_slot_3:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    right_opens_pads_to_leave_green_figure_on_table:
+    - right_joint7
+    - right_joint8
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id001
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id001
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    support_arm:
+      class_type: FEPSolver
+      root_link_name: panda_link0
+      end_link_name: panda_hand
+      tcp: &id005
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.104
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/three_arm_planning.urdf
+      redundancy_search: true
+      axis_alignment_tolerance: 2.0e-05
+      position_tolerance: 0.0004
+      rotation_tolerance: 0.001
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+      panda_joint[1-4]: 1000.0
+      panda_joint[5-7]: 400.0
+      panda_finger_joint.*: 2000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+      panda_joint[1-4]: 200.0
+      panda_joint[5-7]: 80.0
+      panda_finger_joint.*: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 40.0
+      panda_joint[1-4]: 87.0
+      panda_joint[5-7]: 12.0
+      panda_finger_joint.*: 200.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+      panda_joint[1-4]: 2.15
+      panda_joint[5-7]: 2.45
+      panda_finger_joint.*: 0.12
+  source:
+    file_path: ./assets/robot/ARX5-D435-with-opposing-Panda.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+  - panda_joint1
+  - panda_joint2
+  - panda_joint3
+  - panda_joint4
+  - panda_joint5
+  - panda_joint6
+  - panda_joint7
+  - panda_finger_joint1
+  - panda_finger_joint2
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities: &id002
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities: &id003
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_arm
+      capabilities: *id002
+      command_preset: support_arm_postures
+    - endpoint_id: grasp
+      control_part: support_eef
+      capabilities: *id003
+      command_preset: support_gripper
+  - resource_id: support_wrist_at_figure_side
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_at_figure_side
+      capabilities:
+      - motion.joint_position
+      command_preset: support_wrist_at_figure_side
+  - resource_id: support_moves_above_the_table_1
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_1
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_1
+  - resource_id: support_moves_above_the_table_2
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_2
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_2
+  - resource_id: support_moves_above_the_table_3
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_3
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_3
+  - resource_id: support_moves_above_the_table_4
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_4
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_4
+  - resource_id: support_moves_above_the_table_5
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_5
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_5
+  - resource_id: support_moves_above_the_table_6
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_moves_above_the_table_6
+      capabilities:
+      - motion.joint_position
+      command_preset: support_moves_above_the_table_6
+  - resource_id: panda_approaches_the_figure_from_above
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: panda_approaches_the_figure_from_above
+      command_preset: panda_approaches_the_figure_from_above
+      capabilities:
+      - motion.joint_position
+  - resource_id: panda_aligns_over_the_exposed_figure
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: panda_aligns_over_the_exposed_figure
+      command_preset: panda_aligns_over_the_exposed_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_approaches_the_player_doll_from_above
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_approaches_the_player_doll_from_above
+      command_preset: right_wrist_approaches_the_player_doll_from_above
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_first_player_doll_on_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_first_player_doll_on_the_table
+      command_preset: right_releases_first_player_doll_on_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_moves_up_clear_of_the_released_player_doll
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_moves_up_clear_of_the_released_player_doll
+      command_preset: right_moves_up_clear_of_the_released_player_doll
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_player_doll_clear_of_relay
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_player_doll_clear_of_relay
+      command_preset: left_lifts_player_doll_clear_of_relay
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_passes_over_the_player_side_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_passes_over_the_player_side_table
+      command_preset: left_passes_over_the_player_side_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_doll_above_original_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_doll_above_original_basket
+      command_preset: left_aligns_doll_above_original_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_wrist_approaches_the_second_player_doll_from_above
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_approaches_the_second_player_doll_from_above
+      command_preset: left_wrist_approaches_the_second_player_doll_from_above
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_parks_open_above_the_green_figure_relay
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_parks_open_above_the_green_figure_relay
+      command_preset: left_parks_open_above_the_green_figure_relay
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_places_pads_around_green_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_places_pads_around_green_figure
+      command_preset: left_places_pads_around_green_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_grasps_green_figure_on_the_relay
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_grasps_green_figure_on_the_relay
+      command_preset: left_grasps_green_figure_on_the_relay
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_green_figure_to_the_open_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_green_figure_to_the_open_basket
+      command_preset: left_lowers_green_figure_to_the_open_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_green_figure_over_the_basket_rim
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_green_figure_over_the_basket_rim
+      command_preset: left_aligns_green_figure_over_the_basket_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_green_figure_with_wrist_clear
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_green_figure_with_wrist_clear
+      command_preset: left_carries_green_figure_with_wrist_clear
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lines_open_jaws_up_with_green_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lines_open_jaws_up_with_green_figure
+      command_preset: left_lines_open_jaws_up_with_green_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_green_figure_clear_of_relay
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_green_figure_clear_of_relay
+      command_preset: left_lifts_green_figure_clear_of_relay
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_rises_with_open_fingers_past_the_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rises_with_open_fingers_past_the_basket
+      command_preset: left_rises_with_open_fingers_past_the_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_green_figure_into_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_green_figure_into_basket
+      command_preset: left_releases_green_figure_into_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_green_figure_above_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_green_figure_above_table
+      command_preset: left_carries_green_figure_above_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_wrist_approaches_the_green_figure_from_above
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_approaches_the_green_figure_from_above
+      command_preset: left_wrist_approaches_the_green_figure_from_above
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_yellow_figure_to_the_basket_opening
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_yellow_figure_to_the_basket_opening
+      command_preset: left_lowers_yellow_figure_to_the_basket_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_grasps_the_yellow_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_grasps_the_yellow_figure
+      command_preset: left_grasps_the_yellow_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_retracts_open_from_yellow_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retracts_open_from_yellow_figure
+      command_preset: left_retracts_open_from_yellow_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_approaches_yellow_figure_with_open_pads
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_yellow_figure_with_open_pads
+      command_preset: left_approaches_yellow_figure_with_open_pads
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_the_yellow_figure_clear
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_the_yellow_figure_clear
+      command_preset: left_lifts_the_yellow_figure_clear
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_moves_pads_to_yellow_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_moves_pads_to_yellow_figure
+      command_preset: left_moves_pads_to_yellow_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_yellow_figure_into_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_yellow_figure_into_basket
+      command_preset: left_releases_yellow_figure_into_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_yellow_figure_above_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_yellow_figure_above_table
+      command_preset: left_carries_yellow_figure_above_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_centers_yellow_figure_above_original_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_centers_yellow_figure_above_original_basket
+      command_preset: left_centers_yellow_figure_above_original_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_remote_figure_to_the_basket_opening
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_remote_figure_to_the_basket_opening
+      command_preset: left_lowers_remote_figure_to_the_basket_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_moves_pads_to_remote
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_moves_pads_to_remote
+      command_preset: left_moves_pads_to_remote
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_remote_figure_above_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_remote_figure_above_table
+      command_preset: left_carries_remote_figure_above_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_centers_remote_figure_above_original_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_centers_remote_figure_above_original_basket
+      command_preset: left_centers_remote_figure_above_original_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_retracts_open_from_remote_figure
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retracts_open_from_remote_figure
+      command_preset: left_retracts_open_from_remote_figure
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_approaches_remote_with_open_pads
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_remote_with_open_pads
+      command_preset: left_approaches_remote_with_open_pads
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_remote_figure_into_basket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_remote_figure_into_basket
+      command_preset: left_releases_remote_figure_into_basket
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_the_remote_clear
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_the_remote_clear
+      command_preset: left_lifts_the_remote_clear
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_grasps_the_remote
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_grasps_the_remote
+      command_preset: left_grasps_the_remote
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_demonstration_basket_1
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_demonstration_basket_1
+      command_preset: support_wrist_above_the_demonstration_basket_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_demonstration_basket_2
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_demonstration_basket_2
+      command_preset: support_wrist_above_the_demonstration_basket_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_demonstration_basket_3
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_demonstration_basket_3
+      command_preset: support_wrist_above_the_demonstration_basket_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_next_demonstration_piece_1
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_next_demonstration_piece_1
+      command_preset: support_wrist_above_the_next_demonstration_piece_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_next_demonstration_piece_2
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_next_demonstration_piece_2
+      command_preset: support_wrist_above_the_next_demonstration_piece_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_next_demonstration_piece_3
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_next_demonstration_piece_3
+      command_preset: support_wrist_above_the_next_demonstration_piece_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_next_demonstration_piece_4
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_next_demonstration_piece_4
+      command_preset: support_wrist_above_the_next_demonstration_piece_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_next_demonstration_piece_5
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_next_demonstration_piece_5
+      command_preset: support_wrist_above_the_next_demonstration_piece_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_1
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_1
+      command_preset: support_wrist_moves_directly_to_third_piece_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_2
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_2
+      command_preset: support_wrist_moves_directly_to_third_piece_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_3
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_3
+      command_preset: support_wrist_moves_directly_to_third_piece_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_4
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_4
+      command_preset: support_wrist_moves_directly_to_third_piece_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_5
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_5
+      command_preset: support_wrist_moves_directly_to_third_piece_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_6
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_6
+      command_preset: support_wrist_moves_directly_to_third_piece_6
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_moves_directly_to_third_piece_7
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_moves_directly_to_third_piece_7
+      command_preset: support_wrist_moves_directly_to_third_piece_7
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_third_slot_1
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_third_slot_1
+      command_preset: support_wrist_above_the_third_slot_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_third_slot_2
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_third_slot_2
+      command_preset: support_wrist_above_the_third_slot_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: support_wrist_above_the_third_slot_3
+    members:
+    - support
+    endpoints:
+    - endpoint_id: motion
+      control_part: support_wrist_above_the_third_slot_3
+      command_preset: support_wrist_above_the_third_slot_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_pads_to_leave_green_figure_on_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_pads_to_leave_green_figure_on_table
+      command_preset: right_opens_pads_to_leave_green_figure_on_table
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.04
+      - 0.04
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.04
+      - 0.04
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.04
+      - 0.04
+      - 0.04
+      - 0.04
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: support_arm_postures
+    control_part: support_arm
+    commands:
+      park:
+      - 0.0
+      - 0.1963600069284439
+      - 0.0
+      - -2.6178998947143555
+      - 0.0
+      - 2.941499948501587
+      - 0.7853699922561646
+  - preset_id: support_gripper
+    control_part: support_eef
+    commands:
+      open:
+      - 0.04
+      - 0.04
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: support_wrist_at_figure_side
+    control_part: support_wrist_at_figure_side
+    commands:
+      park:
+      - 0.9292064309120178
+      - -1.2826790809631348
+      - -2.4606001377105713
+      - -2.8853158950805664
+      - 2.114030599594116
+      - 2.4543673992156982
+      - 1.3486500978469849
+  - preset_id: support_moves_above_the_table_1
+    control_part: support_moves_above_the_table_1
+    commands:
+      park:
+      - 0.3240545690059662
+      - 0.12951327860355377
+      - -0.43778225779533386
+      - -2.715865135192871
+      - -0.7666846513748169
+      - 3.11091947555542
+      - 1.267568826675415
+  - preset_id: support_moves_above_the_table_2
+    control_part: support_moves_above_the_table_2
+    commands:
+      park:
+      - 0.16140715777873993
+      - 0.07425815612077713
+      - -0.3246331810951233
+      - -2.6356585025787354
+      - -1.9251095056533813
+      - 3.051844596862793
+      - 2.1729748249053955
+  - preset_id: support_moves_above_the_table_3
+    control_part: support_moves_above_the_table_3
+    commands:
+      park:
+      - 1.1656330823898315
+      - -0.01755532994866371
+      - -1.251325011253357
+      - -2.7104294300079346
+      - -2.4349281787872314
+      - 2.870936632156372
+      - 2.535137414932251
+  - preset_id: support_moves_above_the_table_4
+    control_part: support_moves_above_the_table_4
+    commands:
+      park:
+      - 1.1532357931137085
+      - -0.16576017439365387
+      - -1.2438827753067017
+      - -2.8588755130767822
+      - -2.6493451595306396
+      - 2.585487127304077
+      - 2.4898672103881836
+  - preset_id: support_moves_above_the_table_5
+    control_part: support_moves_above_the_table_5
+    commands:
+      park:
+      - 1.1359142065048218
+      - -0.11632102727890015
+      - -1.1985212564468384
+      - -2.9802417755126953
+      - -2.890357732772827
+      - 2.339026927947998
+      - 2.589867115020752
+  - preset_id: support_moves_above_the_table_6
+    control_part: support_moves_above_the_table_6
+    commands:
+      park:
+      - 1.4567286968231201
+      - 0.23238003253936768
+      - -1.2231717109680176
+      - -3.0617902278900146
+      - -2.89202880859375
+      - 2.0876777172088623
+      - 2.8973000049591064
+  - preset_id: panda_approaches_the_figure_from_above
+    control_part: panda_approaches_the_figure_from_above
+    commands:
+      park:
+      - 2.188343048095703
+      - -0.5456514358520508
+      - -2.1996712684631348
+      - -2.2714030742645264
+      - 2.609313726425171
+      - 3.7492783069610596
+      - 2.3540561199188232
+  - preset_id: panda_aligns_over_the_exposed_figure
+    control_part: panda_aligns_over_the_exposed_figure
+    commands:
+      park:
+      - 2.280766725540161
+      - -0.5962117314338684
+      - -2.2986230850219727
+      - -2.2692928314208984
+      - 2.5476200580596924
+      - 3.685476064682007
+      - 2.4040560722351074
+  - preset_id: right_wrist_approaches_the_player_doll_from_above
+    control_part: right_wrist_approaches_the_player_doll_from_above
+    commands:
+      park:
+      - 0.36994636058807373
+      - 1.6112943887710571
+      - 1.3161735534667969
+      - -1.1605561971664429
+      - 0.4451705813407898
+      - 1.9667938947677612
+  - preset_id: right_releases_first_player_doll_on_the_table
+    control_part: right_releases_first_player_doll_on_the_table
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_moves_up_clear_of_the_released_player_doll
+    control_part: right_moves_up_clear_of_the_released_player_doll
+    commands:
+      park:
+      - 0.9401767253875732
+      - 2.230344533920288
+      - 2.1665518283843994
+      - -1.8088130950927734
+      - 0.3557772934436798
+      - 2.949645757675171
+  - preset_id: left_lifts_player_doll_clear_of_relay
+    control_part: left_lifts_player_doll_clear_of_relay
+    commands:
+      park:
+      - -1.0132973194122314
+      - 2.1007657051086426
+      - 1.9469331502914429
+      - -1.7008192539215088
+      - -0.6298044919967651
+      - -1.7841358184814453
+  - preset_id: left_passes_over_the_player_side_table
+    control_part: left_passes_over_the_player_side_table
+    commands:
+      park:
+      - -0.7757962346076965
+      - 1.7907922267913818
+      - 1.8279589414596558
+      - -1.9271132946014404
+      - -0.6144959926605225
+      - -1.844684362411499
+  - preset_id: left_aligns_doll_above_original_basket
+    control_part: left_aligns_doll_above_original_basket
+    commands:
+      park:
+      - -0.2326280027627945
+      - 1.4785399436950684
+      - 1.3464851379394531
+      - -1.6101796627044678
+      - -0.6643011569976807
+      - -1.5980252027511597
+  - preset_id: left_wrist_approaches_the_second_player_doll_from_above
+    control_part: left_wrist_approaches_the_second_player_doll_from_above
+    commands:
+      park:
+      - -0.2454315423965454
+      - 1.8346251249313354
+      - 1.5627715587615967
+      - -1.0909968614578247
+      - -0.14526337385177612
+      - 2.255565643310547
+  - preset_id: left_parks_open_above_the_green_figure_relay
+    control_part: left_parks_open_above_the_green_figure_relay
+    commands:
+      park:
+      - -0.8113227486610413
+      - 2.3361871242523193
+      - 2.3429338932037354
+      - -1.9461485147476196
+      - 0.11644908785820007
+      - 2.8005361557006836
+  - preset_id: left_places_pads_around_green_figure
+    control_part: left_places_pads_around_green_figure
+    commands:
+      park:
+      - -0.43217265605926514
+      - 1.9855320453643799
+      - 1.071550726890564
+      - -0.6354629397392273
+      - 1.0134310722351074
+      - 1.289752721786499
+  - preset_id: left_grasps_green_figure_on_the_relay
+    control_part: left_grasps_green_figure_on_the_relay
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: left_lowers_green_figure_to_the_open_basket
+    control_part: left_lowers_green_figure_to_the_open_basket
+    commands:
+      park:
+      - 0.6469276547431946
+      - 1.960240364074707
+      - 1.5846288204193115
+      - -1.742126226425171
+      - 0.9022780656814575
+      - 1.9802964925765991
+  - preset_id: left_aligns_green_figure_over_the_basket_rim
+    control_part: left_aligns_green_figure_over_the_basket_rim
+    commands:
+      park:
+      - 0.5075923204421997
+      - 1.79320228099823
+      - 1.5607465505599976
+      - -1.7163727283477783
+      - 0.9647504091262817
+      - 1.7705107927322388
+  - preset_id: left_carries_green_figure_with_wrist_clear
+    control_part: left_carries_green_figure_with_wrist_clear
+    commands:
+      park:
+      - 0.2548450827598572
+      - 1.722581386566162
+      - 1.497969627380371
+      - -1.924669623374939
+      - 0.8863058686256409
+      - 2.020745277404785
+  - preset_id: left_lines_open_jaws_up_with_green_figure
+    control_part: left_lines_open_jaws_up_with_green_figure
+    commands:
+      park:
+      - -0.3505001366138458
+      - 1.9492876529693604
+      - 1.1597520112991333
+      - -0.8904604315757751
+      - 1.0098354816436768
+      - 1.443673849105835
+  - preset_id: left_lifts_green_figure_clear_of_relay
+    control_part: left_lifts_green_figure_clear_of_relay
+    commands:
+      park:
+      - -0.44419318437576294
+      - 1.8427218198776245
+      - 1.1131768226623535
+      - -0.8006295561790466
+      - 1.0130596160888672
+      - 1.267044186592102
+  - preset_id: left_rises_with_open_fingers_past_the_basket
+    control_part: left_rises_with_open_fingers_past_the_basket
+    commands:
+      park:
+      - 0.652960479259491
+      - 1.8629533052444458
+      - 1.7115558385849
+      - -1.9728302955627441
+      - 0.8991245031356812
+      - 1.9885770082473755
+  - preset_id: left_releases_green_figure_into_basket
+    control_part: left_releases_green_figure_into_basket
+    commands:
+      park:
+      - 0.04
+      - 0.04
+  - preset_id: left_carries_green_figure_above_table
+    control_part: left_carries_green_figure_above_table
+    commands:
+      park:
+      - -0.022240862250328064
+      - 1.8686054944992065
+      - 1.4943221807479858
+      - -1.7554105520248413
+      - 0.8969765305519104
+      - 1.993591547012329
+  - preset_id: left_wrist_approaches_the_green_figure_from_above
+    control_part: left_wrist_approaches_the_green_figure_from_above
+    commands:
+      park:
+      - -0.43401938676834106
+      - 1.7997716665267944
+      - 1.228060007095337
+      - -0.9747697710990906
+      - 1.0133898258209229
+      - 1.2862614393234253
+  - preset_id: left_lowers_yellow_figure_to_the_basket_opening
+    control_part: left_lowers_yellow_figure_to_the_basket_opening
+    commands:
+      park:
+      - 0.3093217611312866
+      - 1.7201426029205322
+      - 1.4036102294921875
+      - -1.0250277519226074
+      - -0.14920102059841156
+      - 2.369891405105591
+  - preset_id: left_grasps_the_yellow_figure
+    control_part: left_grasps_the_yellow_figure
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: left_retracts_open_from_yellow_figure
+    control_part: left_retracts_open_from_yellow_figure
+    commands:
+      park:
+      - 0.30425089597702026
+      - 1.7228609323501587
+      - 1.6808803081512451
+      - -1.3003249168395996
+      - -0.15035147964954376
+      - 2.364896774291992
+  - preset_id: left_approaches_yellow_figure_with_open_pads
+    control_part: left_approaches_yellow_figure_with_open_pads
+    commands:
+      park:
+      - -0.5368772149085999
+      - 1.5256274938583374
+      - 1.07182776927948
+      - -1.077928066253662
+      - -0.2700531780719757
+      - 1.5117924213409424
+  - preset_id: left_lifts_the_yellow_figure_clear
+    control_part: left_lifts_the_yellow_figure_clear
+    commands:
+      park:
+      - -0.5783078670501709
+      - 1.4982630014419556
+      - 1.1211957931518555
+      - -1.166155457496643
+      - -0.2714334726333618
+      - 1.4688191413879395
+  - preset_id: left_moves_pads_to_yellow_figure
+    control_part: left_moves_pads_to_yellow_figure
+    commands:
+      park:
+      - -0.4953744113445282
+      - 1.5981345176696777
+      - 0.9257059097290039
+      - -0.8478618264198303
+      - -0.268195241689682
+      - 1.5548020601272583
+  - preset_id: left_releases_yellow_figure_into_basket
+    control_part: left_releases_yellow_figure_into_basket
+    commands:
+      park:
+      - 0.04
+      - 0.04
+  - preset_id: left_carries_yellow_figure_above_table
+    control_part: left_carries_yellow_figure_above_table
+    commands:
+      park:
+      - -0.2498781830072403
+      - 1.4711940288543701
+      - 1.3386698961257935
+      - -1.3228780031204224
+      - -0.24774092435836792
+      - 1.8078664541244507
+  - preset_id: left_centers_yellow_figure_above_original_basket
+    control_part: left_centers_yellow_figure_above_original_basket
+    commands:
+      park:
+      - 0.1409638226032257
+      - 1.6936001777648926
+      - 1.6586644649505615
+      - -1.3344545364379883
+      - -0.1852571964263916
+      - 2.2030978202819824
+  - preset_id: left_lowers_remote_figure_to_the_basket_opening
+    control_part: left_lowers_remote_figure_to_the_basket_opening
+    commands:
+      park:
+      - 0.19949184358119965
+      - 1.7602814435958862
+      - 1.5455414056777954
+      - -1.091130018234253
+      - 0.0023111929185688496
+      - 3.1226115226745605
+  - preset_id: left_moves_pads_to_remote
+    control_part: left_moves_pads_to_remote
+    commands:
+      park:
+      - -0.9150749444961548
+      - 2.1138699054718018
+      - 1.585503101348877
+      - -0.9213462471961975
+      - -0.2362324595451355
+      - 2.0227396488189697
+  - preset_id: left_carries_remote_figure_above_table
+    control_part: left_carries_remote_figure_above_table
+    commands:
+      park:
+      - -0.5975911021232605
+      - 1.7201464176177979
+      - 1.629980444908142
+      - -1.2916141748428345
+      - -0.18676672875881195
+      - 2.3435912132263184
+  - preset_id: left_centers_remote_figure_above_original_basket
+    control_part: left_centers_remote_figure_above_original_basket
+    commands:
+      park:
+      - 0.036547593772411346
+      - 1.779953122138977
+      - 1.8565633296966553
+      - -1.3854678869247437
+      - -0.04020675644278526
+      - 2.9652719497680664
+  - preset_id: left_retracts_open_from_remote_figure
+    control_part: left_retracts_open_from_remote_figure
+    commands:
+      park:
+      - 0.19956709444522858
+      - 1.790724754333496
+      - 1.8597142696380615
+      - -1.3748596906661987
+      - 0.002330699935555458
+      - 3.1226842403411865
+  - preset_id: left_approaches_remote_with_open_pads
+    control_part: left_approaches_remote_with_open_pads
+    commands:
+      park:
+      - -0.9384897947311401
+      - 2.0540964603424072
+      - 1.70474374294281
+      - -1.1059917211532593
+      - -0.2389950156211853
+      - 1.998815894126892
+  - preset_id: left_releases_remote_figure_into_basket
+    control_part: left_releases_remote_figure_into_basket
+    commands:
+      park:
+      - 0.04
+      - 0.04
+  - preset_id: left_lifts_the_remote_clear
+    control_part: left_lifts_the_remote_clear
+    commands:
+      park:
+      - -0.9687103629112244
+      - 2.080136775970459
+      - 1.8175402879714966
+      - -1.2001100778579712
+      - -0.2423660159111023
+      - 1.967895269393921
+  - preset_id: left_grasps_the_remote
+    control_part: left_grasps_the_remote
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: support_wrist_above_the_demonstration_basket_1
+    control_part: support_wrist_above_the_demonstration_basket_1
+    commands:
+      park:
+      - 1.6062734127044678
+      - 1.162434458732605
+      - -1.0309337377548218
+      - -1.3605958223342896
+      - -0.27869877219200134
+      - 1.067926049232483
+      - -0.18108129501342773
+  - preset_id: support_wrist_above_the_demonstration_basket_2
+    control_part: support_wrist_above_the_demonstration_basket_2
+    commands:
+      park:
+      - 1.6339598894119263
+      - 1.1209583282470703
+      - -1.06650972366333
+      - -1.3832827806472778
+      - -0.31513121724128723
+      - 1.05721914768219
+      - -0.21858128905296326
+  - preset_id: support_wrist_above_the_demonstration_basket_3
+    control_part: support_wrist_above_the_demonstration_basket_3
+    commands:
+      park:
+      - 1.697356939315796
+      - 1.0332820415496826
+      - -1.1000800132751465
+      - -1.482907772064209
+      - -0.36920276284217834
+      - 1.0694153308868408
+      - -0.22635160386562347
+  - preset_id: support_wrist_above_the_next_demonstration_piece_1
+    control_part: support_wrist_above_the_next_demonstration_piece_1
+    commands:
+      park:
+      - 1.7140426635742188
+      - 0.7835306525230408
+      - -0.9451845288276672
+      - -1.9197982549667358
+      - -0.4779057800769806
+      - 1.2286144495010376
+      - 0.04527031257748604
+  - preset_id: support_wrist_above_the_next_demonstration_piece_2
+    control_part: support_wrist_above_the_next_demonstration_piece_2
+    commands:
+      park:
+      - 1.7091432809829712
+      - 0.6449846029281616
+      - -1.0655232667922974
+      - -2.2431859970092773
+      - -0.6232588291168213
+      - 1.468658685684204
+      - 0.135810986161232
+  - preset_id: support_wrist_above_the_next_demonstration_piece_3
+    control_part: support_wrist_above_the_next_demonstration_piece_3
+    commands:
+      park:
+      - 1.574203372001648
+      - 0.5941005945205688
+      - -1.2058640718460083
+      - -2.442002534866333
+      - -0.8588952422142029
+      - 1.7346067428588867
+      - 0.21081098914146423
+  - preset_id: support_wrist_above_the_next_demonstration_piece_4
+    control_part: support_wrist_above_the_next_demonstration_piece_4
+    commands:
+      park:
+      - 1.312443494796753
+      - 0.6763964295387268
+      - -1.2508829832077026
+      - -2.48156476020813
+      - -1.0656378269195557
+      - 2.0041732788085938
+      - 0.2858109772205353
+  - preset_id: support_wrist_above_the_next_demonstration_piece_5
+    control_part: support_wrist_above_the_next_demonstration_piece_5
+    commands:
+      park:
+      - 1.0305639505386353
+      - 0.8100423812866211
+      - -1.2366362810134888
+      - -2.42977237701416
+      - -1.2274575233459473
+      - 2.2319533824920654
+      - 0.3858109712600708
+  - preset_id: support_wrist_moves_directly_to_third_piece_1
+    control_part: support_wrist_moves_directly_to_third_piece_1
+    commands:
+      park:
+      - 1.697356939315796
+      - 1.0332820415496826
+      - -1.1000800132751465
+      - -1.482907772064209
+      - -0.36920276284217834
+      - 1.0694153308868408
+      - -0.22635160386562347
+  - preset_id: support_wrist_moves_directly_to_third_piece_2
+    control_part: support_wrist_moves_directly_to_third_piece_2
+    commands:
+      park:
+      - 1.7091432809829712
+      - 0.6449846029281616
+      - -1.0655232667922974
+      - -2.2431859970092773
+      - -0.6232588291168213
+      - 1.468658685684204
+      - 0.135810986161232
+  - preset_id: support_wrist_moves_directly_to_third_piece_3
+    control_part: support_wrist_moves_directly_to_third_piece_3
+    commands:
+      park:
+      - 0.989713191986084
+      - 0.7368479371070862
+      - -1.1930277347564697
+      - -2.424412727355957
+      - -1.280805230140686
+      - 2.165358781814575
+      - 0.4074329137802124
+  - preset_id: support_wrist_moves_directly_to_third_piece_4
+    control_part: support_wrist_moves_directly_to_third_piece_4
+    commands:
+      park:
+      - 0.4565545320510864
+      - 0.39790940284729004
+      - -0.642856776714325
+      - -2.1940581798553467
+      - -0.7465618252754211
+      - 1.8334945440292358
+      - 0.7695952653884888
+  - preset_id: support_wrist_moves_directly_to_third_piece_5
+    control_part: support_wrist_moves_directly_to_third_piece_5
+    commands:
+      park:
+      - 0.28728631138801575
+      - 0.17972782254219055
+      - -0.5704076886177063
+      - -2.358558177947998
+      - -0.2916867733001709
+      - 2.184281587600708
+      - 1.1675688028335571
+  - preset_id: support_wrist_moves_directly_to_third_piece_6
+    control_part: support_wrist_moves_directly_to_third_piece_6
+    commands:
+      park:
+      - 0.46843472123146057
+      - 0.0618494413793087
+      - -0.7746525406837463
+      - -2.628913402557373
+      - 0.09555351734161377
+      - 2.671298027038574
+      - 1.267568826675415
+  - preset_id: support_wrist_moves_directly_to_third_piece_7
+    control_part: support_wrist_moves_directly_to_third_piece_7
+    commands:
+      park:
+      - 0.28553760051727295
+      - 0.27626970410346985
+      - -0.5245684385299683
+      - -2.598994493484497
+      - 0.4342091381549835
+      - 2.8108620643615723
+      - 1.0222984552383423
+  - preset_id: support_wrist_above_the_third_slot_1
+    control_part: support_wrist_above_the_third_slot_1
+    commands:
+      park:
+      - 1.571313738822937
+      - 0.13349983096122742
+      - -1.0784553289413452
+      - -2.392930269241333
+      - 1.5108743906021118
+      - 1.535615086555481
+      - 2.0824341773986816
+  - preset_id: support_wrist_above_the_third_slot_2
+    control_part: support_wrist_above_the_third_slot_2
+    commands:
+      park:
+      - 1.8044298887252808
+      - -0.16959941387176514
+      - -1.2522330284118652
+      - -2.3906214237213135
+      - 1.353448748588562
+      - 1.7629034519195557
+      - 2.2324342727661133
+  - preset_id: support_wrist_above_the_third_slot_3
+    control_part: support_wrist_above_the_third_slot_3
+    commands:
+      park:
+      - 1.451208233833313
+      - -0.41599494218826294
+      - -0.9952792525291443
+      - -2.564181327819824
+      - 1.1686170101165771
+      - 1.8375698328018188
+      - 2.2824342250823975
+  - preset_id: right_opens_pads_to_leave_green_figure_on_table
+    control_part: right_opens_pads_to_leave_green_figure_on_table
+    commands:
+      park:
+      - 0.04
+      - 0.04
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 28
+        approach_deviation_angle: 1.09
+        max_candidates: 56
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id004
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id004
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id004
+        sample_count: 8700
+        point_spacing: 0.0055
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 28
+        approach_deviation_angle: 1.09
+        max_candidates: 56
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame:
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp:
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.044
+              right_joint8: 0.044
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp:
+        - - 0.0
+          - 0.0
+          - 1.0
+          - 0.145
+        - - 1.0
+          - 0.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - 1.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - 0.0
+          - 0.0
+          - 1.0
+        sample_count: 8700
+        point_spacing: 0.0055
+      support_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 28
+        approach_deviation_angle: 1.09
+        max_candidates: 72
+        root_from_tcp: *id005
+        sample_count: 8700
+        gripper:
+          model_id: robodojo_demonstrator_panda
+          fpath: ./assets/robot/planning/three_arm_planning.urdf
+          root_link: panda_hand
+          collision_links:
+          - panda_hand
+          - panda_leftfinger
+          - panda_rightfinger
+          pad_links: &id006
+          - panda_leftfinger
+          - panda_rightfinger
+          root_from_contact_frame: *id005
+          default_root_from_tcp: *id005
+          control_parts:
+            eef:
+            - panda_finger_joint1
+            - panda_finger_joint2
+          joint_commands:
+            open:
+              panda_finger_joint1: 0.0399
+              panda_finger_joint2: 0.0399
+            grasp:
+              panda_finger_joint1: 0.0
+              panda_finger_joint2: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.0798
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+          joint_drive_props:
+            stiffness: 2000.0
+            damping: 100.0
+            max_effort: 200.0
+            target_mode: position_velocity
+        point_spacing: 0.0055
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      - support_eef
+      open_qpos:
+      - 0.04
+      - 0.04
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      support_eef:
+        kind: sampled_parallel_jaw
+        motion_part: support_arm
+        hand_part: support_eef
+        command_preset: support_gripper
+        hand_root_link: panda_hand
+        pad_link_names: *id006
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

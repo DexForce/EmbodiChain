@@ -1,0 +1,567 @@
+physics: newton
+physics_config:
+  physics_dt: 0.005
+  num_substeps: 8
+  collision_cfg:
+    broad_phase: sap
+    reduce_contacts: true
+  solver_cfg:
+    solver_type: dexuni
+    joint_mode: dynamic
+    contact_mode: auto
+    mujoco_options:
+      solver: newton
+      integrator: implicitfast
+      iterations: 50
+      ls_iterations: 100
+      cone: elliptic
+      impratio: 5.0
+      use_mujoco_contacts: false
+      enable_multiccd: true
+      ccd_iterations: 28
+    sph_rigid_substeps: 5
+    sph_rne_mode: disabled
+    sph_cfg:
+      sph_method: dfsph
+      particle_support_radius: 0.010124999999999999
+      max_neighbors: 192
+      viscosity: 0.0006
+      surface_tension_coefficient: 0.002
+      surface_normal_threshold: 0.08
+      pressure_relaxation: 0.2
+      divergence_max_iterations: 10
+      density_max_iterations: 20
+      dfsph_warm_start: false
+      max_velocity: 2.0
+      volume_map_boundary_enabled: true
+      volume_map_resolution: 128
+      volume_map_quadrature_samples: 6
+      volume_map_volume_scale: 0.8
+      sdf_boundary_enabled: false
+  device: cuda:0
+env:
+  sim_steps_per_control: 8
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+  observations:
+    received_volume:
+      func: get_fluid_volume_in_region
+      mode: add
+      name: fluid/wine/cup/volume
+      params:
+        entity_cfgs:
+        - uid: wine
+        - uid: cup
+        lower:
+        - -0.031
+        - -0.031
+        - -0.028
+        upper:
+        - 0.031
+        - 0.031
+        - 0.034
+        radial_profile:
+        - - -0.028
+          - 0.023
+        - - 0.003
+          - 0.0285
+        - - 0.034
+          - 0.031
+      extra:
+        shape:
+        - 1
+    residual_wine:
+      func: get_fluid_volume_in_region
+      mode: add
+      name: fluid/wine/bottle/volume
+      params:
+        entity_cfgs:
+        - uid: wine
+        - uid: bottle
+        lower:
+        - -0.0342
+        - -0.0342
+        - -0.054
+        upper:
+        - 0.0342
+        - 0.0342
+        - 0.1582
+        radial_profile:
+        - - -0.054
+          - 0.0328
+        - - 0.043
+          - 0.0342
+        - - 0.061
+          - 0.021
+        - - 0.075
+          - 0.0118
+        - - 0.1582
+          - 0.0118
+      extra:
+        shape:
+        - 1
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1400
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05000000074505806
+  - 0.7400000095367432
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05000000074505806
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7400000095367432
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    material_props:
+      ke: 240000.0
+      kd: 180.0
+      backend: newton
+    collision_props:
+      backend: newton
+      condim: 6
+      has_particle_collision: true
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs:
+    material_props:
+      ke: 1600000.0
+      kd: 2530.0
+      backend: newton
+    collision_props:
+      backend: newton
+      condim: 6
+      has_particle_collision: false
+- uid: cup
+  init_local_pose:
+  - - 0.01745240643728385
+    - 0.9998476951563913
+    - 0.0
+    - 0.030645464765489974
+  - - -0.9998476951563913
+    - 0.01745240643728385
+    - -0.0
+    - -0.08412169734679248
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.8
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: kinematic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-00.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-01.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-02.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-03.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-04.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-05.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-06.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-07.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-08.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-09.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-10.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-00-11.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-00.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-01.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-02.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-03.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-04.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-05.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-06.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-07.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-08.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-09.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-10.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/resolved/284cacbbacba/wall-01-11.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cylinder
+        radius: 0.029
+        half_height: 0.004
+        axis: Z
+      position:
+      - 0.0
+      - 0.0
+      - -0.0314
+  attrs:
+    mass_props:
+      mass: 0.205
+    material_props:
+      static_friction: 0.89
+      dynamic_friction: 0.69
+      ke: 240000.0
+      kd: 180.0
+      backend: newton
+    collision_props:
+      contact_offset: 0.00026
+      rest_offset: 0.0
+      backend: newton
+      condim: 6
+      has_particle_collision: true
+  visuals:
+  - id: cup_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/75a3d2879703/mug_001.obj
+      compute_uv: false
+  particle_collision_shape:
+    shape_type: Mesh
+    fpath: ./assets/fluid/cup_particle_shell.obj
+    collision:
+      approximation: sdf
+      force_sdf: true
+      sdf_resolution: 128
+      sdf_narrow_band_range:
+      - -0.025
+      - 0.025
+      sdf_padding: 0.012
+      sdf_texture_format: uint16
+rigid_object:
+- uid: bottle
+  init_local_pose:
+  - - -0.6427876096865393
+    - -0.766044443118978
+    - 2.2204460492503128e-16
+    - -0.10704552225587655
+  - - 0.766044443118978
+    - -0.6427876096865393
+    - -2.220446049250313e-16
+    - 0.006937591542383202
+  - - 3.128235565709219e-16
+    - 2.7368514883816243e-17
+    - 1.0
+    - 0.8260000000000001
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/fluid/bottle-native-grip-contact-16.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/fluid/dexgen_bottle_outer_collision_1.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/fluid/dexgen_bottle_outer_collision_2.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/fluid/dexgen_bottle_outer_collision_3.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/fluid/dexgen_bottle_outer_collision_4.obj
+        collision:
+          approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.139
+      inertia:
+      - - 0.0005399475816050077
+        - -0.0
+        - -0.0
+      - - -0.0
+        - 0.0005399475816050077
+        - -0.0
+      - - -0.0
+        - -0.0
+        - 0.00012313635549642384
+      com_position:
+      - 0.0
+      - 0.0
+      - 0.020009663027941042
+    material_props:
+      static_friction: 1.54
+      dynamic_friction: 1.4
+      ke: 240000.0
+      kd: 180.0
+      backend: newton
+      torsional_friction: 0.027
+      rolling_friction: 0.002
+    collision_props:
+      contact_offset: 0.00026
+      rest_offset: 0.0
+      backend: newton
+      condim: 6
+      has_particle_collision: true
+  visuals:
+  - id: bottle_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/ab563570d554/bottle_001.obj
+      compute_uv: false
+  particle_collision_shape:
+    shape_type: Mesh
+    fpath: ./assets/fluid/bottle_particle_shell.obj
+    collision:
+      approximation: sdf
+      force_sdf: true
+      sdf_resolution: 128
+      sdf_narrow_band_range:
+      - -0.025
+      - 0.025
+      sdf_padding: 0.012
+      sdf_texture_format: uint16
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/3f85a0396dc0/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_generated_default_pour_pour-default-d-aligned-physx-default-source-20261126a
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+fluid_object:
+- uid: wine
+  density: 1000.0
+  particle_spacing: 0.0045
+  particle_radius: 0.0013499999999999999
+  spawn:
+    kind: points
+    file_path: ./assets/fluid/wine.npz
+    reference_uid: bottle
+  render:
+    mode: mesh_surface
+    render_radius: 0.0013499999999999999
+    clip_below_z: 0.72
+    material:
+      base_color:
+      - 0.065
+      - 0.52
+      - 0.83
+      - 1.0
+      roughness: 0.12
+      metallic: 0.0
+      ior: 1.333
+    mesh_surface:
+      gpu_enabled: true
+      cell_size: 0.00243
+      kernel_radius: 0.006749999999999999
+      iso_density: 0.57
+collection:
+  qualification:
+    observations:
+      received_volume:
+        min:
+        - 2.921154029999999e-05
+      residual_wine:
+        max:
+        - 6.643012499999998e-06
+  max_attempts: 1
+evaluation:
+  component: evaluation.yaml

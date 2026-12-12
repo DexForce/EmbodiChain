@@ -1,0 +1,12 @@
+graph:
+  roots:
+  - bottle_upright
+  rules:
+    bottle_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/bottle/frame
+      params:
+        maximum_tilt_degrees: 30.0
+final_acceptance:
+- bottle_upright

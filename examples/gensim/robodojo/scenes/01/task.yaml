@@ -1,0 +1,733 @@
+physics: default
+physics_config:
+  physics_dt: 0.005
+  num_substeps: 1
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 8
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+    settle_rabbit_with_arms_at_home:
+      func: pre_roll_with_robot_home
+      mode: reset
+      params:
+        steps: 12
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 411
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.98
+      dynamic_friction: 0.9
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs: {}
+- uid: bust_001
+  init_pos:
+  - -0.24152214953975346
+  - 0.040364275733431064
+  - 0.766
+  init_rot:
+  - 3.1805546814635168e-15
+  - 0.0
+  - 9.000000000000018
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.9876883405951378
+    - -0.15643446504023117
+    - 0.0
+    - -0.24152214953975346
+  - - 0.15643446504023117
+    - 0.9876883405951378
+    - -5.551115123125783e-17
+    - 0.040364275733431064
+  - - 8.683857246629188e-18
+    - 5.482771684412678e-17
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/2fcff5da05cf/bust_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: bust_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/2fcff5da05cf/bust_001.obj
+      compute_uv: false
+- uid: stapler_001
+  init_pos:
+  - -0.4168902902732343
+  - 0.0406691745833372
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - 1.2722218725854067e-14
+  - -82.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.13917310096006547
+    - 0.9902680687415704
+    - 2.220446049250313e-16
+    - -0.4168902902732343
+  - - -0.9902680687415704
+    - 0.13917310096006547
+    - -2.220446049250313e-16
+    - 0.0406691745833372
+  - - -2.5078631831246496e-16
+    - -1.8898104587472652e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/cff301bac592/stapler_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: stapler_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/cff301bac592/stapler_001.obj
+      compute_uv: false
+- uid: packet_001
+  init_pos:
+  - -0.2136571212363118
+  - -0.09494173005758821
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - -3.81666561775622e-14
+  - 166.00000000000006
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.9702957262759967
+    - -0.24192189559966687
+    - -6.661338147750938e-16
+    - -0.2136571212363118
+  - - 0.24192189559966687
+    - -0.9702957262759967
+    - -2.2204460492503136e-16
+    - -0.09494173005758821
+  - - -5.926293418730573e-16
+    - -3.766012863948281e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/0712547a6e13/packet_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: packet_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/0712547a6e13/packet_001.obj
+      compute_uv: false
+- uid: screwdriver_001
+  init_pos:
+  - -0.10033593768694864
+  - -0.200817707516975
+  - 0.766
+  init_rot:
+  - 6.3611093629270335e-15
+  - 2.5444437451708134e-14
+  - -64.00000000000001
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.43837114678907735
+    - 0.898794046299167
+    - 4.440892098500626e-16
+    - -0.10033593768694864
+  - - -0.898794046299167
+    - 0.43837114678907735
+    - -1.1102230246251565e-16
+    - -0.200817707516975
+  - - -2.944620806583616e-16
+    - -3.5047576378928094e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/e22c5ed19f51/screwdriver_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: screwdriver_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/e22c5ed19f51/screwdriver_001.obj
+      compute_uv: false
+- uid: die_001
+  init_pos:
+  - 0.07027925996082936
+  - -0.16975662751007214
+  - 0.766
+  init_rot:
+  - 1.5902773407317584e-15
+  - 1.2722218725854067e-14
+  - -18.999999999999996
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.9455185755993168
+    - 0.32556815445715664
+    - 2.2204460492503136e-16
+    - 0.07027925996082936
+  - - -0.32556815445715664
+    - 0.9455185755993168
+    - -2.775557561562892e-17
+    - -0.16975662751007214
+  - - -2.1898363009730505e-16
+    - -4.604723991158234e-17
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/1da70d5d48ab/die_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: die_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/1da70d5d48ab/die_001.obj
+      compute_uv: false
+- uid: playing_cards_001
+  init_pos:
+  - 0.23418870592165364
+  - 0.018975581287523
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - -166.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.9702957262759964
+    - 0.24192189559966773
+    - 0.0
+    - 0.23418870592165364
+  - - -0.24192189559966773
+    - -0.9702957262759964
+    - -0.0
+    - 0.018975581287523
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/d9ba25045241/playing_cards_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: playing_cards_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/d9ba25045241/playing_cards_001.obj
+      compute_uv: false
+- uid: plate_001
+  init_pos:
+  - 0.4346095737530864
+  - -0.04959007645491967
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - 1.2722218725854067e-14
+  - 180.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -1.0
+    - -1.2246467991473532e-16
+    - 2.2204460492503128e-16
+    - 0.4346095737530864
+  - - 1.2246467991473527e-16
+    - -1.0
+    - -2.220446049250313e-16
+    - -0.04959007645491967
+  - - 2.220446049250313e-16
+    - -2.2204460492503126e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/4afb72e31a06/plate_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: plate_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/4afb72e31a06/plate_001.obj
+      compute_uv: false
+- uid: calculator_001
+  init_pos:
+  - 0.22817787432942901
+  - -0.18838220632474273
+  - 0.766
+  init_rot:
+  - -3.1805546814635168e-15
+  - 1.2722218725854067e-14
+  - -12.000000000000004
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.9781476007338056
+    - 0.20791169081775937
+    - 2.220446049250313e-16
+    - 0.22817787432942901
+  - - -0.20791169081775937
+    - 0.9781476007338056
+    - 5.5511151231257815e-17
+    - -0.18838220632474273
+  - - -2.0565098025157397e-16
+    - -1.0046376863775092e-16
+    - 0.9999999999999999
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/5f71f3d8820f/calculator_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: calculator_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/5f71f3d8820f/calculator_001.obj
+      compute_uv: false
+- uid: hammer_001
+  init_pos:
+  - -0.37131475711757134
+  - -0.1352508923830996
+  - 0.766
+  init_rot:
+  - 3.1805546814635168e-15
+  - 0.0
+  - -12.999999999999979
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.9743700647852355
+    - 0.22495105434386464
+    - 0.0
+    - -0.37131475711757134
+  - - -0.22495105434386464
+    - 0.9743700647852355
+    - -5.551115123125784e-17
+    - -0.1352508923830996
+  - - -1.2487291997313168e-17
+    - 5.408840402150369e-17
+    - 1.0000000000000002
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/9d9006a1f20c/hammer_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: hammer_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/9d9006a1f20c/hammer_001.obj
+      compute_uv: false
+rigid_object:
+- uid: plush_toy_001
+  init_pos:
+  - 0.008707318929737716
+  - -0.013677857120053215
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - -14.999999999999996
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.9659258262890682
+    - 0.2588190451025207
+    - 0.0
+    - 0.008707318929737716
+  - - -0.2588190451025207
+    - 0.9659258262890682
+    - -0.0
+    - -0.013677857120053215
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.052
+      inertia:
+      - 0.0001843189168376751
+      - 0.00022272106253929007
+      - 0.00019939225505961495
+      com_position:
+      - 0.0
+      - 0.015
+      - 0.061915236
+    collision_props:
+      backend: default
+      contact_offset: 0.0015
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.96
+      dynamic_friction: 0.88
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/e8caa92d1632/rabbit_part_0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/e8caa92d1632/rabbit_part_1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/e8caa92d1632/rabbit_part_2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: plush_toy_001_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/cc1d7c996e07/plush_toy_001.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/19c0f983954d/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_general_pickup_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+evaluation:
+  component: evaluation.yaml
+collection:
+  max_attempts: 1

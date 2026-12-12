@@ -1,0 +1,458 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1450
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/b437ca3fe1d4/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: toolbox
+  init_local_pose:
+  - - 0.0
+    - 1.0000000000000002
+    - 0.0
+    - 0.04506513347679292
+  - - -1.0000000000000002
+    - 0.0
+    - -0.0
+    - -0.0376522655703429
+  - - -0.0
+    - 0.0
+    - 1.0000000000000002
+    - 0.79
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.274320006
+        - 0.277320415
+        - 0.005000000000000001
+      position:
+      - 0.0
+      - -0.00020688750000000256
+      - -0.022598726200000002
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.277320415
+        - 0.0500133709
+      position:
+      - -0.134660003
+      - -0.00020688750000000256
+      - -9.204075000000117e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.277320415
+        - 0.0500133709
+      position:
+      - 0.134660003
+      - -0.00020688750000000256
+      - -9.204075000000117e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.274320006
+        - 0.0050000000000000044
+        - 0.0500133709
+      position:
+      - 0.0
+      - -0.136367095
+      - -9.204075000000117e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.274320006
+        - 0.0050000000000000044
+        - 0.0500133709
+      position:
+      - 0.0
+      - 0.13595332
+      - -9.204075000000117e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.154
+        - 0.011
+        - 0.0255
+      position:
+      - -0.007
+      - -0.097
+      - -0.007350000000000001
+      quaternion:
+      - 0
+      - 0
+      - 0
+      - 1
+  visuals:
+  - id: toolbox_dexgen_refit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/toolbox/audited_surface/toolbox_dexgen.obj
+      compute_uv: false
+rigid_object:
+- uid: hammer
+  init_local_pose:
+  - - 0.010275488820928186
+    - 0.008712102718205217
+    - -0.9999092526803213
+    - -0.1899574620217115
+  - - -0.9998000438715388
+    - 0.017244550945479192
+    - -0.010124116611245848
+    - -0.12734743706964652
+  - - 0.01715478370485357
+    - 0.9998133449444033
+    - 0.008887556870337099
+    - 0.7766825073630439
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/corrected_hammer/corrected_hammer.obj
+    compute_uv: false
+    collision:
+      approximation: convex_decomposition
+      max_hulls: 16
+      acd_method: vhacd
+  attrs:
+    mass_props:
+      mass: 0.048
+    material_props:
+      static_friction: 1.2
+      dynamic_friction: 0.99
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00045
+      rest_offset: 0.0
+  visuals:
+  - id: hammer_dexgen_refit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/hammer/audited_surface/hammer_beveled_reference_surface.obj
+      compute_uv: false
+- uid: pliers
+  init_local_pose:
+  - - 0.004748074636959254
+    - 0.001560860972600553
+    - 0.9999875096721289
+    - 0.2384723751667522
+  - - -0.9982543041754846
+    - 0.05887903557468388
+    - 0.00464794200847779
+    - -0.12493756588702548
+  - - -0.058871045364940866
+    - -0.9982639044274912
+    - 0.0018376982395788
+    - 0.7766038478660064
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/corrected_pliers/head_contact.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/corrected_pliers/collar_contact.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/corrected_pliers/left_contact.obj
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/corrected_pliers/right_contact.obj
+        collision:
+          approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.048
+    material_props:
+      static_friction: 1.2
+      dynamic_friction: 0.99
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00045
+      rest_offset: 0.0
+  visuals:
+  - id: pliers_dexgen_refit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/pliers/audited_surface/pliers_beveled_reference_surface.obj
+      compute_uv: false
+- uid: tape_measure
+  init_local_pose:
+  - - 0.0005433172108061934
+    - -0.01590514012479366
+    - 0.9998733576428664
+    - 0.36420705144911714
+  - - -0.9998057217246941
+    - 0.019692261572014175
+    - 0.0008565283085164577
+    - -0.09578010630659622
+  - - -0.019703390900359274
+    - -0.9996795693379905
+    - -0.015891350956969974
+    - 0.7807941057577176
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/tape_measure/reviewed_tape.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.072
+    material_props:
+      static_friction: 1.2
+      dynamic_friction: 0.99
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: tape_measure_dexgen_refit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/tape_measure/audited_surface/tape_measure_beveled_reference_surface.obj
+      compute_uv: false
+- uid: wrench
+  init_local_pose:
+  - - 0.0022643472407093412
+    - -0.009632655559125514
+    - 0.9999510411407415
+    - -0.34363490512134964
+  - - -0.9995995093314327
+    - 0.02818500328942347
+    - 0.002535060933080313
+    - -0.018455383530481373
+  - - -0.028208042752603912
+    - -0.9995563103379692
+    - -0.00956497713603277
+    - 0.7718605916282151
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/wrench/reviewed_wrench.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.048
+    material_props:
+      static_friction: 1.2
+      dynamic_friction: 0.99
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.00045
+      rest_offset: 0.0
+  visuals:
+  - id: wrench_dexgen_refit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/wrench/audited_surface/wrench_beveled_reference_surface.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/6f381664c78e/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_toolbox_original_tool_compartments_qualified-v1-generated-r29-toolbox-source-b
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

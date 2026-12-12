@@ -1,0 +1,120 @@
+integration_id: gensim_e768da0c74c77068
+program_id: gensim_e768da0c74c77068
+requires:
+  scene_contract: gensim_e768da0c74c77068
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_e768da0c74c77068
+  registry_id: gensim_e768da0c74c77068
+  rigid_objects:
+  - entity_id: evidence_001
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances: []
+    collision_role: none
+  - entity_id: evidence_002
+    simulation_uid: pad_001
+    dynamics: static
+    semantic_type: pad
+    affordances: []
+  - entity_id: gensim_obstacle_table
+    simulation_uid: table
+    dynamics: kinematic
+    semantic_type: table
+    collision_role: none
+  - entity_id: gensim_obstacle_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults:
+    push_object:
+      primary: right
+  effect_monitors: {}
+  skill_options:
+    pick:
+      kind: pick_up
+    place:
+      kind: place
+    simulation.push_object:
+      contact_frame_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - -0.0025
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      kind: push_object
+      retract_height: 0.018
+      approach_height: 0.04
+      contact_distance: 0.036
+      hand_interp_steps: 2
+      object_contact_offset:
+      - 0.016
+      - 0.025
+      - 0.011293080227531227
+      tool_calibrations:
+      - control_part: left_arm
+        contact_frame_to_eef:
+        - -0.3328468801754357
+        - 0.7143131836650097
+        - 0.6156050925713963
+        - -0.0164515107760968
+        - -0.9091241629577275
+        - -0.41644187364635055
+        - -0.008331998579499284
+        - 0.020564122155177684
+        - 0.2504120817450529
+        - -0.5624347442292974
+        - 0.788010753606722
+        - -0.004157008730788614
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+        contact_distance: 0.022
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 10
+      max_steps: 240
+      check_interval_steps: 2
+      required_stable_checks: 3
+    articulation:
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.1
+      min_steps: 10
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 3
+    planar_push:
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.12
+      min_steps: 3
+      max_steps: 60
+      check_interval_steps: 1
+      required_stable_checks: 2
+  registered_semantic_lowerers:
+  - kind: push_object
+    routes:
+    - object_id: evidence_001
+      target_entity_id: evidence_002
+  - kind: park

@@ -1,0 +1,456 @@
+{
+  "program_id": "gensim_hang_mugs_random_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_ready_above_the_lavender_mug"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "mug_lavender",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mug_lavender",
+              "target": "lavender_mug_left_of_lower_hook"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_seats_the_lavender_handle_over_the_lower_peg",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_seats_the_lavender_handle_over_the_lower_peg"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_opens_above_the_supported_lavender_handle",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_opens_above_the_supported_lavender_handle"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_withdraws_clear_of_the_lavender_handle",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_withdraws_clear_of_the_lavender_handle"
+            }
+          }
+        },
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_0"
+          }
+        ],
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "mug_lavender",
+            "preset": "supported_mug_swing"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "mug_red",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "carry_the_red_mug_to_its_hook",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "mug_red",
+              "target": "red_mug_over_its_measured_hook"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "mug_red",
+            "on": "red_mug_on_measured_peg",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "mug_red"
+          }
+        ],
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_1"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_in_front_of_dark_mug"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_approaches_dark_mug_rim"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "mug_dark",
+            "grasp": "dark_mug_rim_grasp",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lifts_dark_mug_from_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_22",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_turns_the_dark_mug_in_clear_space"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_23",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_dark_mug_with_its_peg"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_lowers_the_dark_mug_in_clear_space",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lowers_the_dark_mug_in_clear_space"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_turns_the_handle_below_the_adjacent_mugs",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_turns_the_handle_below_the_adjacent_mugs"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_centers_the_dark_handle_on_the_low_peg_axis",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_centers_the_dark_handle_on_the_low_peg_axis"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_threads_the_tip_of_the_low_peg",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_threads_the_tip_of_the_low_peg"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_seats_the_dark_handle_on_the_low_peg",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_seats_the_dark_handle_on_the_low_peg"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_releases_the_dark_mug_on_the_peg",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_the_dark_mug_on_the_peg"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_clears_the_seated_dark_mug",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_clears_the_seated_dark_mug"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "mug_dark"
+          }
+        ],
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_2"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_29",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_clear_of_the_hung_mug"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_30",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Hang all the mugs on the mug rack."
+}

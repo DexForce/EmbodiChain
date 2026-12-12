@@ -1,0 +1,402 @@
+integration_id: gensim_pick_from_conveyor_by_image_episode0
+program_id: gensim_pick_from_conveyor_by_image_episode0
+requires:
+  scene_contract: gensim_pick_from_conveyor_by_image_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pick_from_conveyor_by_image_episode0
+  registry_id: gensim_pick_from_conveyor_by_image_episode0
+  rigid_objects:
+  - entity_id: purple_cup
+    simulation_uid: target
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: purple_cup_grasp
+      pick_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.019
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: object1
+    simulation_uid: object1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: object2
+    simulation_uid: object2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: object3
+    simulation_uid: object3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: basket
+    simulation_uid: basket
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: basket_grasp
+      pick_object_to_eef:
+      - 0.05466217963938555
+      - 0.8205050734697231
+      - 0.569019745287908
+      - 0.004282809793949127
+      - 0.9933692862462781
+      - 0.013036990856597791
+      - -0.11422564515889103
+      - -0.10199999809265137
+      - -0.10114102658976445
+      - 0.5714905609717882
+      - -0.8143519088579084
+      - -0.005704037845134735
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: basket_opening
+      native_name: basket_opening
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.1
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.045
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.076
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.277
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_held_object: safe
+    move_end_effector: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.035
+      lift_height: 0.047
+      hand_interp_steps: 15
+      grasp_settle_steps: 13
+      approach_alignment_max_angle: 1.1868238913561442
+    place:
+      kind: place
+      lift_height: 0.0
+      release_settle_duration: 0.68
+      preserve_current_object_orientation: true
+      cartesian_approach: false
+      cartesian_waypoint_count: 2
+      max_approach_retract_z: 1.074
+      approach_lift_height: 0.0
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: basket
+      target_id: held_basket
+      pose:
+        kind: pose
+        position:
+        - 0.155
+        - -0.03
+        - 0.961
+        quaternion_xyzw: &id001
+        - 0.032445109683629625
+        - 0.04462604985187954
+        - 0.6466092392680379
+        - 0.7608234501022193
+      waypoints:
+      - kind: pose
+        position:
+        - 0.093
+        - -0.015
+        - 0.932
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - 0.111
+        - -0.021
+        - 0.949
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - 0.136
+        - -0.027
+        - 0.958
+        quaternion_xyzw: *id001
+    - object_id: basket
+      target_id: basket_within_left_arm_reach
+      pose:
+        kind: pose
+        position:
+        - 0.071
+        - -0.045
+        - 0.91
+        quaternion_xyzw:
+        - -6.938893903907227e-18
+        - 0.0
+        - 0.6946583704589973
+        - 0.7193398003386512
+      waypoints:
+      - kind: pose
+        position:
+        - 0.148
+        - -0.037
+        - 0.951
+        quaternion_xyzw:
+        - 0.02422082351286702
+        - 0.0440796260347735
+        - 0.6406614467396733
+        - 0.7661744246178034
+      - kind: pose
+        position:
+        - 0.13
+        - -0.044
+        - 0.944
+        quaternion_xyzw:
+        - 0.020732110252184306
+        - 0.03773049526340419
+        - 0.6487671512639052
+        - 0.7597682362224594
+      - kind: pose
+        position:
+        - 0.112
+        - -0.053
+        - 0.934
+        quaternion_xyzw:
+        - 0.01524339103476324
+        - 0.027741541321137646
+        - 0.661295488792429
+        - 0.7494573519671893
+      - kind: pose
+        position:
+        - 0.088
+        - -0.045
+        - 0.917
+        quaternion_xyzw:
+        - 0.008249364292266992
+        - 0.015013068933621074
+        - 0.6768639652331776
+        - 0.7359087771719995
+    - object_id: purple_cup
+      target_id: cup_rises_to_near_side_of_basket
+      pose:
+        kind: pose
+        position:
+        - -0.027
+        - -0.132
+        - 0.99
+        quaternion_xyzw:
+        - 0.07844714602754044
+        - 0.0013693000273440844
+        - -0.017398606492683558
+        - 0.9967654983945229
+      waypoints:
+      - kind: pose
+        position:
+        - -0.174
+        - -0.008
+        - 0.894
+        quaternion_xyzw:
+        - 0.058683622647834034
+        - -0.016827258013877487
+        - 0.2751232365859369
+        - 0.959468749106056
+      - kind: pose
+        position:
+        - -0.172
+        - -0.049
+        - 0.936
+        quaternion_xyzw:
+        - 0.11920620585474927
+        - -0.025338061246214363
+        - 0.20636194860240745
+        - 0.9708566368455313
+      - kind: pose
+        position:
+        - -0.122
+        - -0.09
+        - 0.969
+        quaternion_xyzw:
+        - 0.15450849718747373
+        - -0.024471741852423214
+        - 0.15450849718747373
+        - 0.9755282581475768
+      - kind: pose
+        position:
+        - -0.072
+        - -0.114
+        - 0.982
+        quaternion_xyzw:
+        - 0.12170232570552783
+        - -0.006378148623808095
+        - 0.05194585196140253
+        - 0.9911859016360162
+    - object_id: purple_cup
+      target_id: cup_lifts_clear_of_belt
+      pose:
+        kind: pose
+        position:
+        - -0.21
+        - -0.009
+        - 0.902
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0
+        - 1
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: purple_cup
+      target_id: cup_above_open_basket_basin
+      pose:
+        kind: pose
+        position:
+        - 0.046
+        - -0.125
+        - 1.002
+        quaternion_xyzw: &id002
+        - 0.029198020455701683
+        - -0.08001613425923995
+        - -0.3588984036970289
+        - 0.9294820205765144
+      waypoints:
+      - kind: pose
+        position:
+        - -0.008
+        - -0.166
+        - 0.997
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - -0.001
+        - -0.16
+        - 1.006
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - 0.008
+        - -0.153
+        - 1.007
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - 0.018
+        - -0.144
+        - 1.009
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - 0.029
+        - -0.135
+        - 1.011
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - 0.039
+        - -0.128
+        - 1.01
+        quaternion_xyzw: *id002
+    - object_id: basket
+      target_id: basket_brings_open_basin_to_the_cup
+      pose:
+        kind: pose
+        position:
+        - 0.054
+        - -0.087
+        - 0.927
+        quaternion_xyzw: &id003
+        - 0.005022289837117402
+        - -0.05675936016840009
+        - 0.6579431306211471
+        - 0.7509087750895644
+      waypoints:
+      - kind: pose
+        position:
+        - 0.14
+        - -0.025
+        - 0.9
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.091
+        - -0.054
+        - 0.897
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.052
+        - -0.088
+        - 0.906
+        quaternion_xyzw: *id003
+  settle_presets:
+    conveyor_arrival:
+      linear_velocity_threshold: 0.009
+      angular_velocity_threshold: 0.025
+      min_steps: 10
+      max_steps: 400
+      check_interval_steps: 1
+      required_stable_checks: 4
+    rigid_object:
+      linear_velocity_threshold: 0.014
+      angular_velocity_threshold: 0.035
+      min_steps: 5
+      max_steps: 75
+      check_interval_steps: 1
+      required_stable_checks: 4

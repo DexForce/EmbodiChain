@@ -1,0 +1,626 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1000
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: reference_generated_worktop
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/reference_worktop.glb
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: pan_inner_ramp_contact_point
+  body_type: static
+  init_local_pose:
+  - - 0.9945218953682732
+    - 0.0
+    - 0.10452846326765347
+    - 0.097
+  - - 0.0
+    - 0.9999999999999999
+    - 0.0
+    - -0.029
+  - - -0.10452846326765347
+    - 0.0
+    - 0.9945218953682732
+    - 0.772
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Cube
+    size:
+    - 0.002
+    - 0.002
+    - 0.002
+  visuals: []
+rigid_object:
+- uid: broom_shovel
+  body_type: dynamic
+  init_local_pose:
+  - - -0.4634577095610348
+    - -0.8861190390960119
+    - 0.0
+    - -0.16906754309582267
+  - - 0.8861190390960119
+    - -0.4634577095610348
+    - 0.0
+    - -0.1607671250759122
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.789
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-floor-section-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-floor-section-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-floor-section-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-floor-section-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-floor-section-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-5.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-negative-x-6.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-5.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/dustpan-rim-positive-x-6.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.065
+        - 0.011
+        - 0.033
+      position:
+      - -0.057499999999999996
+      - 0.0055
+      - 0.0065
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.065
+        - 0.011
+        - 0.033
+      position:
+      - 0.057499999999999996
+      - 0.0055
+      - 0.0065
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.026
+        - 0.016999999999999998
+        - 0.032
+      position:
+      - 0.0
+      - 0.028499999999999998
+      - 0.005999999999999999
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.02
+        - 0.10800000000000001
+        - 0.02
+      position:
+      - 0.0
+      - 0.08600000000000001
+      - 0.006
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.15
+    material_props:
+      static_friction: 0.34
+      dynamic_friction: 0.25
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.00045
+      rest_offset: 8.0e-05
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+  visuals:
+  - id: native_dexgen_broom_shovel
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/broom_shovel-finish.glb
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: broom
+  body_type: dynamic
+  init_local_pose:
+  - - 0.0
+    - 0.8024594225785381
+    - -0.5967066910257663
+    - -0.32152092357609097
+  - - 0.0
+    - 0.5967066910257663
+    - 0.8024594225785381
+    - -0.00767973401954708
+  - - 1.0
+    - -0.0
+    - -0.0
+    - 0.784
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-3.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-4.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/handle-5.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/working_head-6.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/working_head-7.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/working_head-8.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/working_head-9.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/native_dexgen/broom-exact-role-collisions/working_head-10.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.04
+    material_props:
+      static_friction: 1.16
+      dynamic_friction: 1.06
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0012
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.007
+      min_torsional_patch_radius: 0.0025
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: native_dexgen_broom
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/broom-native-size-aligned.glb
+      compute_uv: false
+- uid: target_1_0
+  body_type: dynamic
+  init_local_pose:
+  - - 0.7714199202494239
+    - 0.6053701046182534
+    - 0.19605698935987417
+    - 0.3092853560563089
+  - - -0.6360416452099744
+    - 0.7427797933732815
+    - 0.2091152890511223
+    - 0.016466340332487506
+  - - -0.019035025635960788
+    - -0.28601610967012076
+    - 0.9580357262692284
+    - 0.783207383816002
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/native_dexgen/target_1_0-collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.012
+    material_props:
+      static_friction: 0.62
+      dynamic_friction: 0.48
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.0013
+      rest_offset: 0.0001
+  visuals:
+  - id: native_dexgen_target_1_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/target_1_0-aligned.glb
+      compute_uv: false
+- uid: target_2_0
+  body_type: dynamic
+  init_local_pose:
+  - - 0.7308100739015426
+    - 0.5486352658779162
+    - -0.40609848672346716
+    - 0.2275381465250939
+  - - -0.6256963933201157
+    - 0.7762249268481498
+    - -0.07732325863401747
+    - -0.12453458676124446
+  - - 0.27280150159084665
+    - 0.3106029748322648
+    - 0.9105521032621511
+    - 0.7842555216743637
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/native_dexgen/target_2_0-collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.08
+    material_props:
+      static_friction: 0.62
+      dynamic_friction: 0.48
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.0013
+      rest_offset: 0.0001
+  visuals:
+  - id: native_dexgen_target_2_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/target_2_0.glb
+      compute_uv: false
+- uid: target_3_0
+  body_type: dynamic
+  init_local_pose:
+  - - 0.8232247676191065
+    - 0.5677155819408768
+    - 0.0
+    - 0.26569357333610877
+  - - -0.5677155819408768
+    - 0.8232247676191065
+    - -0.0
+    - -0.02126528916485848
+  - - -0.0
+    - 0.0
+    - 1.0000000000000002
+    - 0.7833
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/native_dexgen/target_3_0-collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.015
+    material_props:
+      static_friction: 0.62
+      dynamic_friction: 0.48
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.0013
+      rest_offset: 0.0001
+  visuals:
+  - id: native_dexgen_target_3_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/target_3_0-aligned.glb
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/a26f1fe3f928/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_sweeping_varied_2_11-h_native_qualified-v1-generated-r29-sweep-source
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

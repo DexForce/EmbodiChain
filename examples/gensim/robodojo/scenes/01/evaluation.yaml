@@ -1,0 +1,16 @@
+graph:
+  roots:
+  - rabbit_lifted
+  rules:
+    rabbit_below_goal:
+      kind: below_height
+      bindings:
+        position: rigid_objects/plush_rabbit/pose
+      params:
+        height: 0.866
+    rabbit_lifted:
+      kind: not
+      refs:
+      - rabbit_below_goal
+final_acceptance:
+- rabbit_lifted

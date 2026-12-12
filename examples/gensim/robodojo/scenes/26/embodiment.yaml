@@ -1,0 +1,911 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_holds_above_the_coin_exchange:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_the_exposed_coin_edge:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_enters_the_exchange:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_reaches_the_coin_edge:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_leaves_the_exchange:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_the_coin_above_the_slot:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lowers_the_coin_to_the_slot:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_clears_the_slot:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_closes_on_the_coin:
+    - left_joint7
+    - left_joint8
+    right_releases_the_coin_after_left_closes:
+    - right_joint7
+    - right_joint8
+    left_releases_the_coin_into_the_slot:
+    - left_joint7
+    - left_joint8
+    right_brings_the_held_coin_to_open_exchange_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_preshapes_its_fingers_for_the_coin:
+    - left_joint7
+    - left_joint8
+    left_brings_camera_and_elbow_clear_of_the_donor:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_the_coin_clear_to_the_piggy_bank:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    both_arms_return_home_after_deposit:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_centers_the_held_disk_over_the_slot:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_guides_the_disk_edge_into_the_open_slot:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 55.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_holds_above_the_coin_exchange
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_holds_above_the_coin_exchange
+      command_preset: left_holds_above_the_coin_exchange
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_approaches_the_exposed_coin_edge
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_the_exposed_coin_edge
+      command_preset: left_approaches_the_exposed_coin_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_enters_the_exchange
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_enters_the_exchange
+      command_preset: left_enters_the_exchange
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_reaches_the_coin_edge
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_reaches_the_coin_edge
+      command_preset: left_reaches_the_coin_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_leaves_the_exchange
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_leaves_the_exchange
+      command_preset: left_leaves_the_exchange
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_the_coin_above_the_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_the_coin_above_the_slot
+      command_preset: left_aligns_the_coin_above_the_slot
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_the_coin_to_the_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_the_coin_to_the_slot
+      command_preset: left_lowers_the_coin_to_the_slot
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_clears_the_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_slot
+      command_preset: left_clears_the_slot
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_closes_on_the_coin
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_closes_on_the_coin
+      command_preset: left_closes_on_the_coin
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_coin_after_left_closes
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_coin_after_left_closes
+      command_preset: right_releases_the_coin_after_left_closes
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_the_coin_into_the_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_the_coin_into_the_slot
+      command_preset: left_releases_the_coin_into_the_slot
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_held_coin_to_open_exchange_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_held_coin_to_open_exchange_space
+      command_preset: right_brings_the_held_coin_to_open_exchange_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_preshapes_its_fingers_for_the_coin
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_preshapes_its_fingers_for_the_coin
+      command_preset: left_preshapes_its_fingers_for_the_coin
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_brings_camera_and_elbow_clear_of_the_donor
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_brings_camera_and_elbow_clear_of_the_donor
+      command_preset: left_brings_camera_and_elbow_clear_of_the_donor
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_the_coin_clear_to_the_piggy_bank
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_the_coin_clear_to_the_piggy_bank
+      command_preset: left_carries_the_coin_clear_to_the_piggy_bank
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_arms_return_home_after_deposit
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms_return_home_after_deposit
+      command_preset: both_arms_return_home_after_deposit
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_centers_the_held_disk_over_the_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_centers_the_held_disk_over_the_slot
+      command_preset: left_centers_the_held_disk_over_the_slot
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_guides_the_disk_edge_into_the_open_slot
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_guides_the_disk_edge_into_the_open_slot
+      command_preset: left_guides_the_disk_edge_into_the_open_slot
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.018
+      - 0.018
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.016
+      - 0.016
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_holds_above_the_coin_exchange
+    control_part: left_holds_above_the_coin_exchange
+    commands:
+      park:
+      - -0.8272066116333008
+      - 1.1815987825393677
+      - 0.9444206357002258
+      - 0.1481865793466568
+      - -0.5259218811988831
+      - 1.1643807888031006
+  - preset_id: left_approaches_the_exposed_coin_edge
+    control_part: left_approaches_the_exposed_coin_edge
+    commands:
+      park:
+      - -0.9178282022476196
+      - 1.4782092571258545
+      - 0.9195073246955872
+      - 0.4643791913986206
+      - -0.6161646246910095
+      - 1.1545277833938599
+  - preset_id: left_enters_the_exchange
+    control_part: left_enters_the_exchange
+    commands:
+      park:
+      - -0.6957339644432068
+      - 1.001503348350525
+      - 0.5538272857666016
+      - 0.4932551085948944
+      - -0.23204883933067322
+      - -1.8669451475143433
+  - preset_id: left_reaches_the_coin_edge
+    control_part: left_reaches_the_coin_edge
+    commands:
+      park:
+      - -0.6598947644233704
+      - 1.169938325881958
+      - 0.6434118151664734
+      - 0.5717520713806152
+      - -0.19624705612659454
+      - -1.8686084747314453
+  - preset_id: left_leaves_the_exchange
+    control_part: left_leaves_the_exchange
+    commands:
+      park:
+      - -0.5625604391098022
+      - 0.9930188655853271
+      - 0.7096361517906189
+      - 0.32795819640159607
+      - -0.09901011735200882
+      - -1.8730249404907227
+  - preset_id: left_aligns_the_coin_above_the_slot
+    control_part: left_aligns_the_coin_above_the_slot
+    commands:
+      park:
+      - -0.20849914848804474
+      - 0.5678210258483887
+      - 0.3489244878292084
+      - -0.06913028657436371
+      - -0.5330240726470947
+      - -1.367147445678711
+  - preset_id: left_lowers_the_coin_to_the_slot
+    control_part: left_lowers_the_coin_to_the_slot
+    commands:
+      park:
+      - -0.20850083231925964
+      - 0.583971381187439
+      - 0.2230973243713379
+      - 0.07284696400165558
+      - -0.5330258011817932
+      - -1.3671479225158691
+  - preset_id: left_clears_the_slot
+    control_part: left_clears_the_slot
+    commands:
+      park:
+      - -0.07319222390651703
+      - 0.9680662155151367
+      - 0.9541890621185303
+      - -0.9129785895347595
+      - -0.4018186926841736
+      - -1.3155722618103027
+  - preset_id: left_closes_on_the_coin
+    control_part: left_closes_on_the_coin
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: right_releases_the_coin_after_left_closes
+    control_part: right_releases_the_coin_after_left_closes
+    commands:
+      park:
+      - 0.016
+      - 0.016
+  - preset_id: left_releases_the_coin_into_the_slot
+    control_part: left_releases_the_coin_into_the_slot
+    commands:
+      park:
+      - 0.028
+      - 0.028
+  - preset_id: right_brings_the_held_coin_to_open_exchange_space
+    control_part: right_brings_the_held_coin_to_open_exchange_space
+    commands:
+      park:
+      - 0.9415120482444763
+      - 1.5556821823120117
+      - 1.3474525213241577
+      - -0.14418375492095947
+      - 0.22548185288906097
+      - 1.5224460363388062
+  - preset_id: left_preshapes_its_fingers_for_the_coin
+    control_part: left_preshapes_its_fingers_for_the_coin
+    commands:
+      park:
+      - 0.023
+      - 0.023
+  - preset_id: left_brings_camera_and_elbow_clear_of_the_donor
+    control_part: left_brings_camera_and_elbow_clear_of_the_donor
+    commands:
+      park:
+      - -0.48458951711654663
+      - 0.6424791812896729
+      - 0.5041738748550415
+      - 0.18267251551151276
+      - -0.021114574745297432
+      - -1.8764985799789429
+  - preset_id: left_carries_the_coin_clear_to_the_piggy_bank
+    control_part: left_carries_the_coin_clear_to_the_piggy_bank
+    commands:
+      park:
+      - -0.4181593656539917
+      - 0.8926385641098022
+      - 1.1033377647399902
+      - -0.4355379641056061
+      - -0.4281812310218811
+      - -1.5849592685699463
+  - preset_id: both_arms_return_home_after_deposit
+    control_part: both_arms_return_home_after_deposit
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_centers_the_held_disk_over_the_slot
+    control_part: left_centers_the_held_disk_over_the_slot
+    commands:
+      park:
+      - -0.1511724293231964
+      - 1.0351496934890747
+      - 0.8749025464057922
+      - -0.7951323390007019
+      - -0.4477604627609253
+      - -1.3847410678863525
+  - preset_id: left_guides_the_disk_edge_into_the_open_slot
+    control_part: left_guides_the_disk_edge_into_the_open_slot
+    commands:
+      park:
+      - -0.15218767523765564
+      - 1.0368270874023438
+      - 0.7801975607872009
+      - -0.6991484761238098
+      - -0.44834643602371216
+      - -1.3856608867645264
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id001
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id001
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.018
+              left_joint8: 0.018
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.036
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id001
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame: &id002
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.018
+              right_joint8: 0.018
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.036
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.018
+      - 0.018
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

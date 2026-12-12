@@ -1,0 +1,776 @@
+{
+  "program_id": "gensim_fill_pen_holder_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_above_pen_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "faceted_holder",
+            "resources": {
+              "primary": "left"
+            },
+            "grasp": "cup_sidewall"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "faceted_holder",
+              "target": "holder_for_filling"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.axis_align",
+            "arguments": {
+              "object": "cyan_marker"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "cyan_marker",
+              "target": "cyan_marker_centers_over_the_holder"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_the_cyan_marker_over_the_holder_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_moves_up_clear_of_the_holder"
+            }
+          }
+        },
+        "post": [],
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_0"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_to_the_purple_barrel_above_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.axis_align",
+            "arguments": {
+              "object": "purple_marker"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "purple_marker",
+              "target": "above_purple_marker_opening"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_purple_marker_above_the_cup"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_clears_the_purple_marker_grasp"
+            }
+          }
+        },
+        "post": [],
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_1"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "faceted_holder",
+              "target": "left_moves_the_held_pen_holder_clear_of_right_forearm"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_stabilizes_the_holder_at_the_green_pen_loading_height",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_stabilizes_the_holder_at_the_green_pen_loading_height"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_moves_around_the_held_pen_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lines_up_above_green_barrel"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "green_pen",
+            "grasp": "green_pen_barrel",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_rotates_the_green_pen_with_clearance",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_rotates_the_green_pen_with_clearance"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_rises_above_the_holder_to_avoid_both_loaded_markers",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_rises_above_the_holder_to_avoid_both_loaded_markers"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_turns_the_green_tip_in_the_clear_space_above_the_rim",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_turns_the_green_tip_in_the_clear_space_above_the_rim"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_brings_the_cleared_green_tip_to_the_free_side",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_brings_the_cleared_green_tip_to_the_free_side"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_centers_the_green_tip_over_the_unoccupied_opening",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_centers_the_green_tip_over_the_unoccupied_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_guides_the_tip_through_the_rim",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_guides_the_tip_through_the_rim"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_lowers_the_green_pen_into_the_holder",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lowers_the_green_pen_into_the_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_opens_while_the_green_tip_is_inside",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_opens_while_the_green_tip_is_inside"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_retracts_clear_of_the_loaded_holder",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_retracts_clear_of_the_loaded_holder"
+            }
+          }
+        },
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_2"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "faceted_holder",
+              "target": "left_presents_the_loaded_holder_under_the_green_pen"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_26",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_rises_above_the_loaded_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_27",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_crosses_toward_black_pen_above_the_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_positions_over_the_black_pen_barrel"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_29",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_seats_the_black_pen_between_its_pads"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_30",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_pinches_the_black_pen_barrel"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_31",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_lifts_the_black_pen_off_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_32",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_turns_black_pen_upright_in_clear_space"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_33",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_brings_black_tip_above_the_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_34",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_guides_black_tip_into_the_holder"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_35",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_opens_fingers_after_black_tip_enters"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_36",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_withdraws_from_the_released_black_pen"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_37",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_straightens_the_full_holder_in_clear_space",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_straightens_the_full_holder_in_clear_space"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_carries_the_holder_vertically_toward_its_original_position",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_the_holder_vertically_toward_its_original_position"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_centers_the_holder_over_the_table",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_centers_the_holder_over_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_lowers_the_upright_holder_toward_the_table",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_the_upright_holder_toward_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_sets_the_holder_base_flat_on_the_table",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_sets_the_holder_base_flat_on_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_releases_the_upright_holder_at_the_table",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_the_upright_holder_at_the_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_retracts_above_the_upright_holder",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_retracts_above_the_upright_holder"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "faceted_holder"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_40",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Lift the wooden pen holder with the left arm and hold it upright. Pick up the cyan marker with the right arm and put it tip down inside the held pen holder. Pick up the purple marker with the right arm and put it tip down inside the held pen holder. Pick up the green pen with the right arm and put it tip down inside the held pen holder. Pick up the black pen with the right arm and put it tip down inside the held pen holder. Return the filled holder upright to the tabletop with the left arm. Return both arms to their starting poses. Turn the cyan marker upright and hold it clear of the rim before lowering it into the cup. Keep the cyan marker upright when moving it toward the holder before lowering it. Move the upright cyan marker directly over the holder before lowering it through the opening. Guide the cyan marker tip through the center of the holder opening before releasing it. Center the cyan marker tip down above the open holder and release it into the holder. Withdraw the open right hand above the holder and approach the purple marker from above. Keep the right gripper open through the clear lane before pinching the purple marker. Carry the purple marker tip down over the free part of the holder before placing it. Lower the purple marker through the free side of the holder opening while maintaining the grasp before opening the gripper. Lower the purple marker directly into a free side of the opening once it is upright above the holder. After each insertion, leave the pen tip inside the holder so the next pen can enter beside it. After inserting the purple marker, withdraw the empty wrist before picking up the green pen. Approach the green pen from above and clear the two inserted pens with the open right wrist. Follow the same marker order while keeping the right wrist outside the two filled sections of the holder. Keep the third pen clamped and lift it clear of the table while turning its tip downward beside the holder. Turn the green pen nib down while still in the open space to the right. Keep the filled holder stationary and bring the tip-down green pen above the remaining opening. Align the green nib with the free gap between the already placed pens before opening the gripper. Turn the green pen further tip-down while the hand and pen are still clear of the holder. Move the held green pen inward over open tabletop before aligning it to the holder. Keep a stable grip on the green pen while moving it inward over open tabletop before the final insertion. Advance the green pen toward the holder through the clear tabletop lane while maintaining the measured grasp angle. Continue the green pen toward the holder, keeping the nib clear of the rim and the two upright markers. Raise the green pen toward its line of entry, keeping the nib clear of the filled holder. Lift the held green pen outside the cup rim before moving it over the two seated markers. Turn the upright holder slightly in the left hand to clear the right-hand insertion approach. Set the empty holder upright slightly farther from the left arm and regrip its outer wall below the opening before inserting the pens. Bring the open left wrist into the clear approach position before gripping the sidewall. Withdraw the empty left arm after putting the holder down, then take a new low sidewall grasp from clear space. Withdraw the empty left gripper from above the rim, open the elbow in clear space, and approach the holder sidewall before picking it up for the pen insertions. Keep the green pen nib pointed down and raise it in clear space before inserting it between the two markers. Align the narrower end of the green pen toward the holder and lower it into the open part of the rim. After seating the green pen, move the open right hand above the black pen and pick it up with an aligned top-down grip. Turn the black pen tip down while clear of the three other pens. Keep it upright above the free sector of the holder before inserting it. After setting down the filled holder, move the open left hand clear of the cup and pen tips before returning it to its start pose."
+}

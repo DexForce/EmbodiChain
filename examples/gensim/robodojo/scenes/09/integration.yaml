@@ -1,0 +1,349 @@
+integration_id: gensim_sort_nesting_dolls_by_size_dexuni
+program_id: gensim_sort_nesting_dolls_by_size_dexuni
+requires:
+  scene_contract: gensim_sort_nesting_dolls_by_size_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_sort_nesting_dolls_by_size_dexuni
+  registry_id: gensim_sort_nesting_dolls_by_size_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: second_largest_doll
+    simulation_uid: doll_001
+    dynamics: dynamic
+    semantic_type: nesting_doll
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: second_largest_doll_grasp
+  - entity_id: largest_doll
+    simulation_uid: doll_002
+    dynamics: dynamic
+    semantic_type: nesting_doll
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: largest_doll_grasp
+  - entity_id: second_smallest_doll
+    simulation_uid: doll_003
+    dynamics: dynamic
+    semantic_type: nesting_doll
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: second_smallest_doll_grasp
+  - entity_id: medium_doll
+    simulation_uid: doll_004
+    dynamics: dynamic
+    semantic_type: nesting_doll
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: medium_doll_grasp
+  - entity_id: smallest_doll
+    simulation_uid: doll_005
+    dynamics: dynamic
+    semantic_type: nesting_doll
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: smallest_doll_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: relay_tabletop
+      native_name: relay_tabletop
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.023
+      - 0
+      - 1
+      - 0
+      - -0.15799999999999997
+      - 0
+      - 0
+      - 1
+      - 0.031000000000000028
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: first_row_position
+      native_name: first_row_position
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.186
+      - 0
+      - 1
+      - 0
+      - -0.028999999999999998
+      - 0
+      - 0
+      - 1
+      - 0.031000000000000028
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: second_row_position
+      native_name: second_row_position
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.082
+      - 0
+      - 1
+      - 0
+      - -0.028999999999999998
+      - 0
+      - 0
+      - 1
+      - 0.031000000000000028
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: third_row_position
+      native_name: third_row_position
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.026
+      - 0
+      - 1
+      - 0
+      - -0.028999999999999998
+      - 0
+      - 0
+      - 1
+      - 0.009
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: fourth_row_position
+      native_name: fourth_row_position
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.104
+      - 0
+      - 1
+      - 0
+      - -0.028999999999999998
+      - 0
+      - 0
+      - 1
+      - 0.031000000000000028
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: fifth_row_position
+      native_name: fifth_row_position
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.253
+      - 0
+      - 1
+      - 0
+      - -0.028999999999999998
+      - 0
+      - 0
+      - 1
+      - 0.07400000000000002
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: right_relay_tabletop
+      native_name: right_relay_tabletop
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.008
+      - 0
+      - 1
+      - 0
+      - -0.18
+      - 0
+      - 0
+      - 1
+      - 0.031000000000000028
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - entity_id: second_largest_doll_relay
+      kind: support_surface
+      native_name: second_largest_doll_relay
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.052
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.182
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.061
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.035
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    move_joints: safe
+    place: safe
+    move_held_object: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.053
+      lift_height: 0.052
+      approach_along_grasp_axis: true
+      hand_interp_steps: 7
+      fixed_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.03
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    place:
+      kind: place
+      lift_height: 0.059
+      release_settle_duration: 0.08
+      hand_interp_steps: 4
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: second_largest_doll
+      target_id: second_largest_doll_clear_of_the_support_edge
+      pose:
+        kind: pose
+        position:
+        - -0.119
+        - -0.242
+        - 0.847
+        quaternion_xyzw: &id001
+        - 0.0008602650691272412
+        - -0.001088748361570304
+        - -0.9247903959503985
+        - 0.38047487461557494
+      waypoints:
+      - kind: pose
+        position:
+        - -0.19
+        - -0.237
+        - 0.838
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.169
+        - -0.239
+        - 0.843
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.146
+        - -0.241
+        - 0.845
+        quaternion_xyzw: *id001
+    - object_id: second_largest_doll
+      target_id: fourth_doll_above_its_own_slot
+      pose:
+        kind: pose
+        position:
+        - 0.104
+        - -0.079
+        - 0.8280000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: pose
+        position:
+        - 0.104
+        - -0.122
+        - 0.8280000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.027
+      angular_velocity_threshold: 0.19
+      min_steps: 2
+      max_steps: 60
+      check_interval_steps: 2
+      required_stable_checks: 2

@@ -1,0 +1,298 @@
+integration_id: gensim_insert_tubes_episode0
+program_id: gensim_insert_tubes_episode0
+requires:
+  scene_contract: gensim_insert_tubes_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_insert_tubes_episode0
+  registry_id: gensim_insert_tubes_episode0
+  rigid_objects:
+  - entity_id: far_left_tube
+    simulation_uid: tube0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: far_left_tube_grasp
+  - entity_id: middle_left_tube
+    simulation_uid: tube1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: middle_left_tube_grasp
+  - entity_id: right_tube
+    simulation_uid: tube2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: right_tube_grasp
+  - entity_id: slot
+    simulation_uid: slot
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: center_opening
+      native_name: center_opening
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.0
+      - 0
+      - 0
+      - -1
+      - -0.018
+      - 0
+      - 1
+      - 0
+      - 0.035
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: right_opening
+      native_name: right_opening
+      object_target_pose:
+      - 0.42261826174069933
+      - 0.0
+      - 0.9063077870366499
+      - 0.073
+      - 0.9063077870366499
+      - 0.0
+      - -0.42261826174069933
+      - -0.018
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.035
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: left_opening
+      native_name: left_opening
+      object_target_pose:
+      - 0.42261826174069933
+      - 0.0
+      - -0.9063077870366499
+      - -0.073
+      - -0.9063077870366499
+      - 0.0
+      - -0.42261826174069933
+      - -0.018
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.035
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0
+      - 0.023
+      - 0
+      - 0
+      - -1
+      - 0.004
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.076
+      pre_grasp_distance: 0.063
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+    place:
+      kind: place
+      release_settle_duration: 0.14
+      lift_height: 0.062
+      approach_lift_height: 0.04
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: middle_left_tube
+      target_id: above_center_opening
+      pose:
+        kind: pose
+        position:
+        - -0.0021
+        - -0.0032
+        - 0.934
+        quaternion_xyzw:
+        - 0.7058747353495771
+        - -0.04172359039158084
+        - -0.041723590391580835
+        - 0.7058747353495772
+      waypoints:
+      - kind: pose
+        position:
+        - -0.21930735553149033
+        - -0.03218752504284346
+        - 0.8966000000000001
+        quaternion_xyzw:
+        - 0.1561633232902786
+        - -0.009230666871686194
+        - -0.05136030100230296
+        - 0.9863518290797624
+      - kind: pose
+        position:
+        - -0.14599987303961237
+        - -0.022404235340883795
+        - 0.91766
+        quaternion_xyzw:
+        - 0.360184847935575
+        - -0.021290186923994665
+        - -0.050271699357115174
+        - 0.931282105219528
+      - kind: pose
+        position:
+        - -0.07540748249187798
+        - -0.01298328970195967
+        - 0.9379400000000001
+        quaternion_xyzw:
+        - 0.5414988566081594
+        - -0.03200748710667358
+        - -0.04709317587567218
+        - 0.8387709710326862
+    - object_id: right_tube
+      target_id: above_right_opening
+      pose:
+        kind: pose
+        position:
+        - 0.0704
+        - -0.0118
+        - 0.947
+        quaternion_xyzw:
+        - 0.6177467823854876
+        - 0.3440768996203858
+        - 0.3440768996203858
+        - 0.6177467823854876
+      waypoints:
+      - kind: pose
+        position:
+        - 0.21148917282414864
+        - -0.15525045554150685
+        - 0.9216000000000001
+        quaternion_xyzw:
+        - 0.1213212083748148
+        - 0.06757433049607695
+        - -0.25167294268135665
+        - 0.9577972667420744
+      - kind: pose
+        position:
+        - 0.16387157699599847
+        - -0.10683592679624829
+        - 0.94266
+        quaternion_xyzw:
+        - 0.2672816641513781
+        - 0.14887240038944455
+        - -0.11003895924683876
+        - 0.9456685190163769
+      - kind: pose
+        position:
+        - 0.11801759582815019
+        - -0.060214528745258566
+        - 0.9629400000000001
+        quaternion_xyzw:
+        - 0.47136597812789105
+        - 0.2625447011062983
+        - 0.12464856142747599
+        - 0.832674684807099
+    - object_id: far_left_tube
+      target_id: above_left_opening
+      pose:
+        kind: pose
+        position:
+        - -0.0746
+        - 0.0054
+        - 0.947
+        quaternion_xyzw:
+        - 0.5729106448330483
+        - -0.4144555380701057
+        - -0.4144555380701057
+        - 0.5729106448330483
+      waypoints:
+      - kind: pose
+        position:
+        - -0.3004281450714151
+        - -0.11467702983001243
+        - 0.9216000000000001
+        quaternion_xyzw:
+        - 0.11091440883021221
+        - -0.08023780218789463
+        - 0.08264405127570848
+        - 0.9871321339124965
+      - kind: pose
+        position:
+        - -0.2242111461098125
+        - -0.07415103226238325
+        - 0.94266
+        quaternion_xyzw:
+        - 0.2447019981432759
+        - -0.17702254133688794
+        - -0.045501528706275524
+        - 0.9522150822417749
+      - kind: pose
+        position:
+        - -0.15081699896160258
+        - -0.035125997567629214
+        - 0.9629400000000001
+        quaternion_xyzw:
+        - 0.43358323208797245
+        - -0.31366317483167505
+        - -0.24391705943859981
+        - 0.8087802307929441

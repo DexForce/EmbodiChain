@@ -1,0 +1,79 @@
+graph:
+  roots:
+  - geometry_0
+  - geometry_1
+  - geometry_2
+  - geometry_3
+  rules:
+    geometry_0:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/cyan_marker/frame
+        frame: rigid_objects/faceted_holder/frame
+      params:
+        corners:
+        - - 0.0
+          - 0.001
+          - -0.074
+        lower:
+        - -0.017320508075688773
+        - -0.017320508075688773
+        - 0.004679491924311226
+        upper:
+        - 0.017320508075688773
+        - 0.017320508075688773
+        - 0.03932050807568877
+    geometry_1:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/purple_marker/frame
+        frame: rigid_objects/faceted_holder/frame
+      params:
+        corners:
+        - - 0.0037506161696319465
+          - -0.058654838737953456
+          - 0.0011891502191108856
+        lower:
+        - -0.0245
+        - -0.0245
+        - 0.004
+        upper:
+        - 0.0245
+        - 0.0245
+        - 0.099
+    geometry_2:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/green_pen/frame
+        frame: rigid_objects/faceted_holder/frame
+      params:
+        corners:
+        - - -0.004033559026984143
+          - -0.12228304173627016
+          - 0.007969776672006657
+        lower:
+        - -0.0245
+        - -0.0245
+        - 0.004
+        upper:
+        - 0.0245
+        - 0.0245
+        - 0.099
+    geometry_3:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/black_pen/frame
+        frame: rigid_objects/faceted_holder/frame
+      params:
+        corners:
+        - - 0.0
+          - 0.002
+          - -0.069
+        lower:
+        - -0.017320508075688773
+        - -0.017320508075688773
+        - 0.004679491924311226
+        upper:
+        - 0.017320508075688773
+        - 0.017320508075688773
+        - 0.03932050807568877

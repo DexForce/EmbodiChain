@@ -1,0 +1,303 @@
+integration_id: gensim_1766b316f9858829
+program_id: gensim_1766b316f9858829
+requires:
+  scene_contract: gensim_1766b316f9858829
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_1766b316f9858829
+  registry_id: gensim_1766b316f9858829
+  rigid_objects:
+  - entity_id: red_t_block
+    simulation_uid: block_001
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: red_t_block_grasp
+    collision_role: none
+  - entity_id: blue_t_block
+    simulation_uid: block_002
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: blue_t_block_grasp
+    collision_role: none
+  - entity_id: evidence_003
+    simulation_uid: table
+    dynamics: kinematic
+    semantic_type: table
+    affordances:
+    - kind: support_surface
+      entity_id: red_start_spot
+      native_name: red_start_spot
+      object_target_pose:
+      - -0.4664852539379525
+      - -0.8845289751378662
+      - -5.378090499390375e-18
+      - -0.03260877783196372
+      - 0.8845289751378662
+      - -0.4664852539379525
+      - 2.4819515378623313e-16
+      - -0.13633131592520442
+      - -2.220446049250313e-16
+      - 1.1102230246251565e-16
+      - 1.0
+      - 0.053000000000000026
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: blue_start_spot
+      native_name: blue_start_spot
+      object_target_pose:
+      - 0.9946260454462672
+      - -0.10353274708960347
+      - 0.0
+      - 0.07386942207813263
+      - 0.10353274708960347
+      - 0.9946260454462672
+      - 0.0
+      - -0.1400186985731125
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.05500000000000005
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    collision_role: none
+  - entity_id: gensim_obstacle_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults:
+    pick_up:
+      primary: right
+    place:
+      primary: right
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_joints: safe
+    place: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0
+      - 0.002
+      - 0
+      - 0
+      - -1
+      - 0.02
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.091
+      approach_along_grasp_axis: true
+      pre_grasp_distance: 0.066
+      hand_interp_steps: 12
+      grasp_settle_steps: 9
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      release_settle_duration: 0.16
+      lift_height: 0.062
+      max_approach_retract_z: 0.964
+      cartesian_approach: false
+      cartesian_waypoint_count: 2
+      approach_lift_height: 0.04
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 10
+      max_steps: 240
+      check_interval_steps: 2
+      required_stable_checks: 3
+    articulation:
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.1
+      min_steps: 10
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 3
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: red_t_block
+      target_id: hold_red_left
+      pose:
+        kind: pose
+        position:
+        - -0.269
+        - -0.309
+        - 0.909
+        quaternion_xyzw: &id001
+        - -5.910425772287163e-17
+        - 1.0915184961385792e-16
+        - 0.8191520442889919
+        - 0.5735764363510459
+      waypoints:
+      - kind: pose
+        position:
+        - -0.084608
+        - -0.21329399999999998
+        - 0.90978
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.14134400000000003
+        - -0.242742
+        - 0.90954
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.205172
+        - -0.275871
+        - 0.90927
+        quaternion_xyzw: *id001
+    - object_id: blue_t_block
+      target_id: hold_blue_right
+      pose:
+        kind: pose
+        position:
+        - 0.20886942529818045
+        - -0.19001870567339593
+        - 0.881
+        quaternion_xyzw: &id002
+        - 0.0
+        - 0.0
+        - 0.20791169081775937
+        - 0.9781476007338056
+      waypoints:
+      - kind: pose
+        position:
+        - 0.12486942529818044
+        - -0.19001870567339593
+        - 0.906
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - 0.16886942529818044
+        - -0.19001870567339593
+        - 0.898
+        quaternion_xyzw: *id002
+    - object_id: red_t_block
+      target_id: red_above_the_blue_start_position
+      pose:
+        kind: pose
+        position:
+        - -0.117
+        - -0.252
+        - 0.934
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.6755902076156602
+        - 0.737277336810124
+      waypoints:
+      - kind: pose
+        position:
+        - -0.226
+        - -0.298
+        - 0.919
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.7933533402912352
+        - 0.6087614290087207
+      - kind: pose
+        position:
+        - -0.177
+        - -0.28
+        - 0.939
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.7431448254773942
+        - 0.6691306063588582
+    - object_id: red_t_block
+      target_id: red_block_at_the_blue_starting_position
+      pose:
+        kind: pose
+        position:
+        - 0.065
+        - -0.191
+        - 0.882
+        quaternion_xyzw:
+        - 6.204557085661788e-20
+        - 4.503131012071324e-20
+        - 0.05183606154856247
+        - 0.9986556076661933
+      waypoints:
+      - kind: pose
+        position:
+        - -0.075
+        - -0.24
+        - 0.931
+        quaternion_xyzw:
+        - -4.324662912028165e-05
+        - 0.0007300498443267903
+        - 0.5890803847997195
+        - 0.8080741088546076
+      - kind: pose
+        position:
+        - -0.032
+        - -0.225
+        - 0.926
+        quaternion_xyzw:
+        - -1.4755491581378578e-05
+        - 0.0005334638760259931
+        - 0.453583075616339
+        - 0.8912138400591583
+      - kind: pose
+        position:
+        - 0.01
+        - -0.211
+        - 0.916
+        quaternion_xyzw:
+        - 1.2645596429986921e-06
+        - 0.00032732334809219545
+        - 0.30662290983932095
+        - 0.9518310165252519
+      - kind: pose
+        position:
+        - 0.041
+        - -0.199
+        - 0.905
+        quaternion_xyzw:
+        - 5.03314402538174e-06
+        - 0.00014220280714054387
+        - 0.16766151696814535
+        - 0.9858446102104376

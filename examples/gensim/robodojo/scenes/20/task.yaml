@@ -1,0 +1,313 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 780
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/table/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: mat0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.115
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.2
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7675
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/mat0/mat_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: mat0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/mat0/mat_001.obj
+      compute_uv: false
+- uid: mat1
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.2
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7675
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/mat1/mat_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: mat1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/mat1/mat_002.obj
+      compute_uv: false
+- uid: mat2
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.115
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.2
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7675
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/mat2/mat_003.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: mat2_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/mat2/mat_003.obj
+      compute_uv: false
+rigid_object:
+- uid: target0
+  init_local_pose:
+  - - 0.9788952068269763
+    - -0.2043628489994482
+    - 0.0
+    - 0.0
+  - - 0.2043628489994482
+    - 0.9788952068269763
+    - 0.0
+    - -0.2
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7875000000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: target0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/target0/block_001.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size: &id001
+    - 0.04
+    - 0.04
+    - 0.038
+  attrs:
+    mass_props:
+      mass: 0.026
+    material_props:
+      dynamic_friction: 0.7
+      static_friction: 0.78
+- uid: target1
+  init_local_pose:
+  - - 0.9622791458300751
+    - 0.2720640466885342
+    - 0.0
+    - 0.115
+  - - -0.2720640466885342
+    - 0.9622791458300751
+    - -0.0
+    - -0.2
+  - - -0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7875000000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  visuals:
+  - id: target1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/target1/block_002.obj
+      compute_uv: false
+  shape:
+    shape_type: Cube
+    size: *id001
+  attrs:
+    mass_props:
+      mass: 0.026
+    material_props:
+      dynamic_friction: 0.7
+      static_friction: 0.78
+articulation:
+- uid: button0
+  source:
+    file_path: ./assets/button0/spring_button.usdc
+    root_prim_path: /root
+  asset_physics_mode: preserve
+  source_pose_mode: config
+  init_pos:
+  - 0.0
+  - -0.3
+  - 0.765
+  init_qpos:
+  - 0.004999999888241291
+  init_qpos_joint_names:
+  - PrismaticJoint_orangeswitch_up
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/room/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_swap_blocks_stock_scene_qualified-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

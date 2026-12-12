@@ -1,0 +1,323 @@
+integration_id: gensim_insert_key_episode0
+program_id: gensim_insert_key_episode0
+requires:
+  scene_contract: gensim_insert_key_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_insert_key_episode0
+  registry_id: gensim_insert_key_episode0
+  rigid_objects:
+  - entity_id: key
+    simulation_uid: key
+    dynamics: dynamic
+    semantic_type: key
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: key_grasp
+      receive_object_to_eef:
+      - -0.0
+      - -0.7660444431189781
+      - 0.6427876096865394
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -0.0
+      - -0.6427876096865394
+      - -0.7660444431189781
+      - 0.005
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: lock
+    simulation_uid: slot
+    dynamics: static
+    semantic_type: lock
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.043
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    hand_over: safe
+    move_joints: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.043
+      lift_height: 0.09
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - -1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0.0085
+      - 0
+      - -1
+      - 0
+      - -0.019
+      - 0
+      - 0
+      - 0
+      - 1
+      hand_interp_steps: 11
+      grasp_settle_steps: 13
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: top
+      pre_grasp_distance: 0.037
+      hold_steps: 17
+      hand_interp_steps: 12
+      retreat_distance: 0.042
+      retreat_steps: 14
+      grasp_retract_distance: 0.0
+      lift_height: 0.026
+      receive_prefer_least_joint_motion: true
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: key
+      target_id: key_exchange_approach
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.16599999999999998
+        - 1.0070000000000001
+        quaternion_xyzw:
+        - 0.5502505996488135
+        - 0.5080934454297701
+        - -0.4893071430280701
+        - 0.4468152281191122
+      waypoints:
+      - kind: pose
+        position:
+        - 0.14396218073031178
+        - -0.2059419168789371
+        - 0.8901995867269725
+        quaternion_xyzw:
+        - 0.7368658486226726
+        - 0.03670338658054841
+        - -0.21300380570191527
+        - 0.6405551977024371
+      - kind: pose
+        position:
+        - 0.09850043944705544
+        - -0.20374973260137802
+        - 0.9217155067079286
+        quaternion_xyzw:
+        - 0.7459431040807221
+        - 0.13655041617076807
+        - -0.3499161006198666
+        - 0.549983265059033
+      - kind: pose
+        position:
+        - 0.0511444589436634
+        - -0.20146620731225395
+        - 0.9545445900214244
+        quaternion_xyzw:
+        - 0.7260562072188506
+        - 0.2351324548551012
+        - -0.4786959135290739
+        - 0.43405683384017446
+    - object_id: key
+      target_id: keyhole_approach
+      pose:
+        kind: pose
+        position:
+        - -0.13693649489358142
+        - -0.188064711589567
+        - 0.906
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13812254949427458
+        - 0.9904151459469921
+      waypoints:
+      - kind: pose
+        position:
+        - -0.023643
+        - -0.201664
+        - 0.977346
+        quaternion_xyzw:
+        - 0.6157405758699532
+        - 0.1335182785380188
+        - -0.5253405405795465
+        - 0.5718861153649145
+      - kind: pose
+        position:
+        - -0.047356999999999996
+        - -0.204336
+        - 0.964654
+        quaternion_xyzw:
+        - 0.480950170832088
+        - -0.08143693528326384
+        - -0.3874669097939654
+        - 0.7822559380170725
+      - kind: pose
+        position:
+        - -0.071
+        - -0.207
+        - 0.952
+        quaternion_xyzw:
+        - 0.28542748362495124
+        - -0.2854274836249516
+        - -0.20074954016417826
+        - 0.8926152168246557
+      - kind: pose
+        position:
+        - -0.09295685279956262
+        - -0.2006945489593258
+        - 0.936682
+        quaternion_xyzw:
+        - 0.19571582189209744
+        - -0.1957158218920975
+        - -0.08958293587498337
+        - 0.9567473708990374
+      - kind: pose
+        position:
+        - -0.11497964209401881
+        - -0.19437016263024118
+        - 0.921318
+        quaternion_xyzw:
+        - 0.09933518701614798
+        - -0.09933518701614803
+        - 0.02484440212424441
+        - 0.989771588258636
+    - object_id: key
+      target_id: keyhole_seated
+      pose:
+        kind: pose
+        position:
+        - -0.13693649489358142
+        - -0.188064711589567
+        - 0.8371000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13812254949427458
+        - 0.9904151459469921
+      waypoints:
+      - kind: pose
+        position:
+        - -0.13693649489358142
+        - -0.188064711589567
+        - 0.8895500000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13812254949427458
+        - 0.9904151459469921
+      - kind: pose
+        position:
+        - -0.13693649489358142
+        - -0.188064711589567
+        - 0.87155
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13812254949427458
+        - 0.9904151459469921
+      - kind: pose
+        position:
+        - -0.13693649489358142
+        - -0.188064711589567
+        - 0.85355
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13812254949427458
+        - 0.9904151459469921
+    - object_id: key
+      target_id: keyhole_turned
+      pose:
+        kind: pose
+        position:
+        - -0.13785869850639032
+        - -0.18825570171031286
+        - 0.8371000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.31002569818093845
+        - 0.9507281769609134
+      waypoints:
+      - kind: pose
+        position:
+        - -0.1371445178311524
+        - -0.18819069799095808
+        - 0.8371000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.02511650032619778
+        - 0.9996845309453198
+      - kind: pose
+        position:
+        - -0.13737554992813614
+        - -0.18826666038990927
+        - 0.8371000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.08821245381987067
+        - 0.9961016830580487
+      - kind: pose
+        position:
+        - -0.1376177485091762
+        - -0.1882887049636928
+        - 0.8371000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.2004073231973861
+        - 0.979712664411795
+  - kind: park
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.0
+    - -0.16599999999999998
+    - 1.0070000000000001
+    final_quaternion_xyzw:
+    - 0.6718974691118795
+    - 0.3308904089024409
+    - -0.5960597261804986
+    - 0.28944452166702944

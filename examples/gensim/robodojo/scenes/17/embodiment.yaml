@@ -1,0 +1,1859 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.3
+  - 0.26
+  - 0.389
+  - -0.12
+  - 0.3
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef: &id001
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    right_laptop_receive_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_laptop_outer_pregrasp_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_laptop_clearance_arc_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    lid_open: *id001
+    lid_grasp: *id001
+    left_above_the_headband:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_turns_the_headset_clear_of_the_stand:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_hovers_the_headset_over_its_cradle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_approaches_the_lid_edge_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_approaches_the_lid_edge_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_approaches_the_lid_edge_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_5:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_follows_lid_hinge_6:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_clears_closed_lid_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_supports_closed_laptop_at_the_exchange:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_reaches_open_to_the_exposed_laptop_edge:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_pads_on_the_laptop_edge:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_closes_on_the_laptop_edge:
+    - right_joint7
+    - right_joint8
+    left_opens_to_pass_the_laptop_to_right:
+    - left_joint7
+    - left_joint8
+    right_lifts_the_laptop_with_left_released:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_positions_open_pads_at_the_closed_laptop_edge:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rises_clear_of_the_laptop_before_approach:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_closed_laptop_clear_of_the_exchange:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_brings_the_laptop_outside_the_left_wrist:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_closed_laptop_upright_in_clear_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_brings_the_upright_laptop_across_the_rack:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aligns_the_closed_laptop_above_its_rack:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_laptop_edge_between_the_uprights:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_laptop_edge_in_original_rack:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_supported_closed_laptop:
+    - right_joint7
+    - right_joint8
+    right_withdraws_open_from_laptop_rack:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_the_received_laptop_a_short_distance:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_withdraws_with_the_closed_laptop_level:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_wrist_above_the_latched_chassis_edge_joint_target_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_wrist_above_the_latched_chassis_edge_joint_target_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_wrist_stages_outside_the_laptop_support_joint_target_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_approaches_the_latched_chassis_through_the_clear_lane:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_withdraws_outside_the_laptop_while_the_right_holds_it:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_carries_the_closed_laptop_towards_its_rack_1_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_carries_the_closed_laptop_towards_its_rack_2_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_carries_the_closed_laptop_towards_its_rack_3_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_carries_the_closed_laptop_towards_its_rack_4_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_laptop_in_the_original_rack_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_withdraws_from_the_laptop_physical:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aligns_laptop_with_clear_rack_entry:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_the_laptop_between_the_rack_ribs:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_laptop_onto_its_original_support:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_while_sliding_clear_of_the_supported_lid:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_lifts_after_clearing_the_supported_lid:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_ready_outside_the_chassis_edge:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_stages_the_wrist_outside_the_laptop_edge:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id002
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id002
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_laptop_receive_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_laptop_outer_pregrasp_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_laptop_clearance_arc_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      right_joint[78]: 3600.0
+      left_joint[78]: 2070.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      right_joint[78]: 122.44
+      left_joint[78]: 134.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      left_joint[78]: 55.0
+      right_joint[78]: 49.900000000000006
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: right_laptop_receiver_pregrasp
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_laptop_receive_arm
+      capabilities:
+      - motion.joint_position
+      command_preset: right_laptop_receiver_posture
+  - resource_id: right_laptop_outer_pregrasp
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_laptop_outer_pregrasp_arm
+      capabilities:
+      - motion.joint_position
+      command_preset: right_laptop_outer_pregrasp_posture
+  - resource_id: right_laptop_clearance_arc
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_laptop_clearance_arc_arm
+      capabilities:
+      - motion.joint_position
+      command_preset: right_laptop_clearance_arc_posture
+  - resource_id: lid_open
+    endpoints:
+    - endpoint_id: motion
+      control_part: lid_open
+      capabilities:
+      - motion.joint_position
+      command_preset: lid_open
+    members: &id003
+    - right
+  - resource_id: lid_grasp
+    endpoints:
+    - endpoint_id: motion
+      control_part: lid_grasp
+      capabilities:
+      - motion.joint_position
+      command_preset: lid_grasp
+    members: *id003
+  - resource_id: left_above_the_headband
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_above_the_headband
+      capabilities:
+      - motion.joint_position
+      command_preset: left_above_the_headband
+  - resource_id: left_turns_the_headset_clear_of_the_stand
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_turns_the_headset_clear_of_the_stand
+      command_preset: left_turns_the_headset_clear_of_the_stand
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_hovers_the_headset_over_its_cradle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_hovers_the_headset_over_its_cradle
+      command_preset: left_hovers_the_headset_over_its_cradle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_approaches_the_lid_edge_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_approaches_the_lid_edge_1
+      command_preset: right_approaches_the_lid_edge_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_approaches_the_lid_edge_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_approaches_the_lid_edge_2
+      command_preset: right_approaches_the_lid_edge_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_approaches_the_lid_edge_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_approaches_the_lid_edge_3
+      command_preset: right_approaches_the_lid_edge_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_1
+      command_preset: right_follows_lid_hinge_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_2
+      command_preset: right_follows_lid_hinge_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_3
+      command_preset: right_follows_lid_hinge_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_4
+      command_preset: right_follows_lid_hinge_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_5
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_5
+      command_preset: right_follows_lid_hinge_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_follows_lid_hinge_6
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_follows_lid_hinge_6
+      command_preset: right_follows_lid_hinge_6
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_closed_lid_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_closed_lid_1
+      command_preset: right_clears_closed_lid_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_supports_closed_laptop_at_the_exchange
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_supports_closed_laptop_at_the_exchange
+      command_preset: left_supports_closed_laptop_at_the_exchange
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_reaches_open_to_the_exposed_laptop_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_reaches_open_to_the_exposed_laptop_edge
+      command_preset: right_reaches_open_to_the_exposed_laptop_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_pads_on_the_laptop_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_pads_on_the_laptop_edge
+      command_preset: right_seats_pads_on_the_laptop_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_closes_on_the_laptop_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_closes_on_the_laptop_edge
+      command_preset: right_closes_on_the_laptop_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_opens_to_pass_the_laptop_to_right
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_opens_to_pass_the_laptop_to_right
+      command_preset: left_opens_to_pass_the_laptop_to_right
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_the_laptop_with_left_released
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_laptop_with_left_released
+      command_preset: right_lifts_the_laptop_with_left_released
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_positions_open_pads_at_the_closed_laptop_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_positions_open_pads_at_the_closed_laptop_edge
+      command_preset: right_positions_open_pads_at_the_closed_laptop_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rises_clear_of_the_laptop_before_approach
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rises_clear_of_the_laptop_before_approach
+      command_preset: right_rises_clear_of_the_laptop_before_approach
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_the_received_laptop_a_short_distance
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_received_laptop_a_short_distance
+      command_preset: right_lifts_the_received_laptop_a_short_distance
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_with_the_closed_laptop_level
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_with_the_closed_laptop_level
+      command_preset: right_withdraws_with_the_closed_laptop_level
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_wrist_above_the_latched_chassis_edge_joint_target_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_above_the_latched_chassis_edge_joint_target_1
+      command_preset: left_wrist_above_the_latched_chassis_edge_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_wrist_above_the_latched_chassis_edge_joint_target_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_wrist_above_the_latched_chassis_edge_joint_target_2
+      command_preset: left_wrist_above_the_latched_chassis_edge_joint_target_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_stages_outside_the_laptop_support_joint_target_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_stages_outside_the_laptop_support_joint_target_1
+      command_preset: right_wrist_stages_outside_the_laptop_support_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_approaches_the_latched_chassis_through_the_clear_lane
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_the_latched_chassis_through_the_clear_lane
+      command_preset: left_approaches_the_latched_chassis_through_the_clear_lane
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_closed_laptop_clear_of_the_exchange
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_closed_laptop_clear_of_the_exchange
+      command_preset: right_lifts_closed_laptop_clear_of_the_exchange
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_laptop_outside_the_left_wrist
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_laptop_outside_the_left_wrist
+      command_preset: right_brings_the_laptop_outside_the_left_wrist
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_closed_laptop_upright_in_clear_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_closed_laptop_upright_in_clear_space
+      command_preset: right_turns_closed_laptop_upright_in_clear_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_upright_laptop_across_the_rack
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_upright_laptop_across_the_rack
+      command_preset: right_brings_the_upright_laptop_across_the_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aligns_the_closed_laptop_above_its_rack
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_the_closed_laptop_above_its_rack
+      command_preset: right_aligns_the_closed_laptop_above_its_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_laptop_edge_between_the_uprights
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_laptop_edge_between_the_uprights
+      command_preset: right_guides_laptop_edge_between_the_uprights
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_laptop_edge_in_original_rack
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_laptop_edge_in_original_rack
+      command_preset: right_seats_laptop_edge_in_original_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_supported_closed_laptop
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_supported_closed_laptop
+      command_preset: right_releases_the_supported_closed_laptop
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_open_from_laptop_rack
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_open_from_laptop_rack
+      command_preset: right_withdraws_open_from_laptop_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_withdraws_outside_the_laptop_while_the_right_holds_it
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_withdraws_outside_the_laptop_while_the_right_holds_it
+      command_preset: left_withdraws_outside_the_laptop_while_the_right_holds_it
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_the_closed_laptop_towards_its_rack_1_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_the_closed_laptop_towards_its_rack_1_physical
+      command_preset: right_carries_the_closed_laptop_towards_its_rack_1_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_the_closed_laptop_towards_its_rack_2_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_the_closed_laptop_towards_its_rack_2_physical
+      command_preset: right_carries_the_closed_laptop_towards_its_rack_2_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_the_closed_laptop_towards_its_rack_3_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_the_closed_laptop_towards_its_rack_3_physical
+      command_preset: right_carries_the_closed_laptop_towards_its_rack_3_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_carries_the_closed_laptop_towards_its_rack_4_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carries_the_closed_laptop_towards_its_rack_4_physical
+      command_preset: right_carries_the_closed_laptop_towards_its_rack_4_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_laptop_in_the_original_rack_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_laptop_in_the_original_rack_physical
+      command_preset: right_seats_the_laptop_in_the_original_rack_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_from_the_laptop_physical
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_from_the_laptop_physical
+      command_preset: right_withdraws_from_the_laptop_physical
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aligns_laptop_with_clear_rack_entry
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_laptop_with_clear_rack_entry
+      command_preset: right_aligns_laptop_with_clear_rack_entry
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_laptop_between_the_rack_ribs
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_laptop_between_the_rack_ribs
+      command_preset: right_guides_the_laptop_between_the_rack_ribs
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_laptop_onto_its_original_support
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_laptop_onto_its_original_support
+      command_preset: right_seats_the_laptop_onto_its_original_support
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_while_sliding_clear_of_the_supported_lid
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_while_sliding_clear_of_the_supported_lid
+      command_preset: right_opens_while_sliding_clear_of_the_supported_lid
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_after_clearing_the_supported_lid
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_after_clearing_the_supported_lid
+      command_preset: right_lifts_after_clearing_the_supported_lid
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_ready_outside_the_chassis_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_ready_outside_the_chassis_edge
+      command_preset: right_ready_outside_the_chassis_edge
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_stages_the_wrist_outside_the_laptop_edge
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_stages_the_wrist_outside_the_laptop_edge
+      command_preset: right_stages_the_wrist_outside_the_laptop_edge
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_laptop_receiver_posture
+    control_part: right_laptop_receive_arm
+    commands:
+      park:
+      - 0.06164093315601349
+      - 2.113609552383423
+      - 1.7951594591140747
+      - -1.7571330070495605
+      - -1.3684910535812378
+      - -0.7305484414100647
+  - preset_id: right_laptop_outer_pregrasp_posture
+    control_part: right_laptop_outer_pregrasp_arm
+    commands:
+      park:
+      - -0.32926565408706665
+      - 1.734290361404419
+      - 1.4394580125808716
+      - -1.1093991994857788
+      - -0.8226890563964844
+      - -0.6841215491294861
+  - preset_id: right_laptop_clearance_arc_posture
+    control_part: right_laptop_clearance_arc_arm
+    commands:
+      park:
+      - -0.08690356999635698
+      - 1.9694682598114013
+      - 1.6599929094314576
+      - -1.5109941601753234
+      - -1.1610862946510316
+      - -0.7129062223434448
+  - preset_id: lid_open
+    control_part: lid_open
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: lid_grasp
+    control_part: lid_grasp
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: left_above_the_headband
+    control_part: left_above_the_headband
+    commands:
+      park:
+      - -0.26510122418403625
+      - 1.1811256408691406
+      - 1.0988819599151611
+      - -1.016964077949524
+      - -0.7377271056175232
+      - -0.8237702250480652
+  - preset_id: left_turns_the_headset_clear_of_the_stand
+    control_part: left_turns_the_headset_clear_of_the_stand
+    commands:
+      park:
+      - -0.07191412150859833
+      - 1.4520621299743652
+      - 1.7159227132797241
+      - -1.0937572717666626
+      - -0.46443796157836914
+      - -0.3578832745552063
+  - preset_id: left_hovers_the_headset_over_its_cradle
+    control_part: left_hovers_the_headset_over_its_cradle
+    commands:
+      park:
+      - 0.05143473669886589
+      - 1.9983782768249512
+      - 2.1473655700683594
+      - -0.8816036581993103
+      - -0.16207356750965118
+      - -0.04782221093773842
+  - preset_id: right_approaches_the_lid_edge_1
+    control_part: right_approaches_the_lid_edge_1
+    commands:
+      park:
+      - -0.1030723974108696
+      - 1.9540295600891113
+      - 1.9470350742340088
+      - -1.11202073097229
+      - -0.971053957939148
+      - 0.6765156388282776
+  - preset_id: right_approaches_the_lid_edge_2
+    control_part: right_approaches_the_lid_edge_2
+    commands:
+      park:
+      - -0.036064598709344864
+      - 2.1615874767303467
+      - 2.117971181869507
+      - -1.0373146533966064
+      - -0.9134715795516968
+      - 0.8477129936218262
+  - preset_id: right_approaches_the_lid_edge_3
+    control_part: right_approaches_the_lid_edge_3
+    commands:
+      park:
+      - 0.01771676167845726
+      - 2.2677161693573
+      - 2.1911025047302246
+      - -0.9871318936347961
+      - -0.8678109049797058
+      - 0.982477605342865
+  - preset_id: right_follows_lid_hinge_1
+    control_part: right_follows_lid_hinge_1
+    commands:
+      park:
+      - 0.015217818319797516
+      - 2.0921993255615234
+      - 1.8692798614501953
+      - -0.7749316692352295
+      - -0.9061969518661499
+      - 0.9873068332672119
+  - preset_id: right_follows_lid_hinge_2
+    control_part: right_follows_lid_hinge_2
+    commands:
+      park:
+      - 0.014156642369925976
+      - 1.9628517627716064
+      - 1.6123586893081665
+      - -0.5878539085388184
+      - -0.9376260042190552
+      - 0.9827119708061218
+  - preset_id: right_follows_lid_hinge_3
+    control_part: right_follows_lid_hinge_3
+    commands:
+      park:
+      - 0.013616309501230717
+      - 1.873755931854248
+      - 1.3970712423324585
+      - -0.40913137793540955
+      - -0.9642632007598877
+      - 0.9692336320877075
+  - preset_id: right_follows_lid_hinge_4
+    control_part: right_follows_lid_hinge_4
+    commands:
+      park:
+      - 0.012773881666362286
+      - 1.8286675214767456
+      - 1.220491647720337
+      - -0.23294058442115784
+      - -0.9876205921173096
+      - 0.9465842247009277
+  - preset_id: right_follows_lid_hinge_5
+    control_part: right_follows_lid_hinge_5
+    commands:
+      park:
+      - 0.010950133204460144
+      - 1.8324780464172363
+      - 1.087101697921753
+      - -0.05990380421280861
+      - -1.0087263584136963
+      - 0.9140653610229492
+  - preset_id: right_follows_lid_hinge_6
+    control_part: right_follows_lid_hinge_6
+    commands:
+      park:
+      - 0.007760671433061361
+      - 1.8852028846740723
+      - 1.0042855739593506
+      - 0.10158132016658783
+      - -1.0280723571777344
+      - 0.870904803276062
+  - preset_id: right_clears_closed_lid_1
+    control_part: right_clears_closed_lid_1
+    commands:
+      park:
+      - -0.009432989172637463
+      - 1.7664086818695068
+      - 1.1313382387161255
+      - -0.1647895872592926
+      - -1.0401792526245117
+      - 0.8470243215560913
+  - preset_id: left_supports_closed_laptop_at_the_exchange
+    control_part: left_supports_closed_laptop_at_the_exchange
+    commands:
+      park:
+      - -0.11831307411193848
+      - 1.68972647190094
+      - 1.7005199193954468
+      - -0.562156081199646
+      - 0.9135186076164246
+      - -1.107706069946289
+  - preset_id: right_reaches_open_to_the_exposed_laptop_edge
+    control_part: right_reaches_open_to_the_exposed_laptop_edge
+    commands:
+      park:
+      - 0.2695574462413788
+      - 2.0632431507110596
+      - 1.1171046495437622
+      - 1.3032965660095215
+      - -0.7121644616127014
+      - 2.1327991485595703
+  - preset_id: right_seats_pads_on_the_laptop_edge
+    control_part: right_seats_pads_on_the_laptop_edge
+    commands:
+      park:
+      - 0.32227110862731934
+      - 2.111887216567993
+      - 1.24909508228302
+      - 1.2051173448562622
+      - -0.6626390218734741
+      - 2.109431505203247
+  - preset_id: right_closes_on_the_laptop_edge
+    control_part: right_closes_on_the_laptop_edge
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: left_opens_to_pass_the_laptop_to_right
+    control_part: left_opens_to_pass_the_laptop_to_right
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_lifts_the_laptop_with_left_released
+    control_part: right_lifts_the_laptop_with_left_released
+    commands:
+      park:
+      - 0.16089573502540588
+      - 1.6252377033233643
+      - 1.146967887878418
+      - 0.47881725430488586
+      - -0.6910061836242676
+      - 2.044140338897705
+  - preset_id: right_positions_open_pads_at_the_closed_laptop_edge
+    control_part: right_positions_open_pads_at_the_closed_laptop_edge
+    commands:
+      park:
+      - 0.3394007384777069
+      - 1.7608054876327515
+      - 0.9195637106895447
+      - 0.9522570967674255
+      - -0.4592861235141754
+      - 2.0950984954833984
+  - preset_id: right_rises_clear_of_the_laptop_before_approach
+    control_part: right_rises_clear_of_the_laptop_before_approach
+    commands:
+      park:
+      - 0.07017186284065247
+      - 1.3654972314834595
+      - 0.833902895450592
+      - 0.5321869254112244
+      - -0.7817298769950867
+      - 2.0442075729370117
+  - preset_id: right_lifts_the_received_laptop_a_short_distance
+    control_part: right_lifts_the_received_laptop_a_short_distance
+    commands:
+      park:
+      - 0.2914623022079468
+      - 1.9861669540405273
+      - 1.247245192527771
+      - 1.052371621131897
+      - -0.6763909459114075
+      - 2.023695945739746
+  - preset_id: right_withdraws_with_the_closed_laptop_level
+    control_part: right_withdraws_with_the_closed_laptop_level
+    commands:
+      park:
+      - 0.28931084275245667
+      - 1.6996097564697266
+      - 1.1033477783203125
+      - 0.5967609882354736
+      - -0.562591016292572
+      - 2.044058084487915
+  - preset_id: left_wrist_above_the_latched_chassis_edge_joint_target_1
+    control_part: left_wrist_above_the_latched_chassis_edge_joint_target_1
+    commands:
+      park:
+      - -0.23917117714881897
+      - 0.37115123867988586
+      - 0.22470398247241974
+      - -0.02132679708302021
+      - -0.18978343904018402
+      - -0.27386006712913513
+  - preset_id: left_wrist_above_the_latched_chassis_edge_joint_target_2
+    control_part: left_wrist_above_the_latched_chassis_edge_joint_target_2
+    commands:
+      park:
+      - -0.391148179769516
+      - 1.6924591064453125
+      - 0.9129171371459961
+      - 0.4149434566497803
+      - 0.5171871185302734
+      - -1.3847205638885498
+  - preset_id: right_wrist_stages_outside_the_laptop_support_joint_target_1
+    control_part: right_wrist_stages_outside_the_laptop_support_joint_target_1
+    commands:
+      park:
+      - 0.11921588331460953
+      - 1.4469891786575317
+      - 1.1030528545379639
+      - -0.6057273149490356
+      - -0.5106372237205505
+      - -0.40130943059921265
+  - preset_id: left_approaches_the_latched_chassis_through_the_clear_lane
+    control_part: left_approaches_the_latched_chassis_through_the_clear_lane
+    commands:
+      park:
+      - -0.3527827262878418
+      - 1.1641954183578491
+      - 0.7822914123535156
+      - -0.07447212189435959
+      - 0.2083078920841217
+      - -1.0857172012329102
+  - preset_id: right_lifts_closed_laptop_clear_of_the_exchange
+    control_part: right_lifts_closed_laptop_clear_of_the_exchange
+    commands:
+      park:
+      - 0.3576687276363373
+      - 1.6983344554901123
+      - 0.9388014078140259
+      - 0.9407698512077332
+      - -0.32659435272216797
+      - 1.8631788492202759
+  - preset_id: right_brings_the_laptop_outside_the_left_wrist
+    control_part: right_brings_the_laptop_outside_the_left_wrist
+    commands:
+      park:
+      - 0.33705025911331177
+      - 1.6206235885620117
+      - 0.8166621327400208
+      - 1.07632315158844
+      - -0.2110024094581604
+      - 1.4103809595108032
+  - preset_id: right_turns_closed_laptop_upright_in_clear_space
+    control_part: right_turns_closed_laptop_upright_in_clear_space
+    commands:
+      park:
+      - 0.28552815318107605
+      - 1.6379605531692505
+      - 0.6693296432495117
+      - 1.4164659976959229
+      - -0.16467082500457764
+      - 0.8787215948104858
+  - preset_id: right_brings_the_upright_laptop_across_the_rack
+    control_part: right_brings_the_upright_laptop_across_the_rack
+    commands:
+      park:
+      - 0.16059663891792297
+      - 1.7474473714828491
+      - 0.5174517631530762
+      - 1.835707187652588
+      - -0.26160410046577454
+      - 0.5524928569793701
+  - preset_id: right_aligns_the_closed_laptop_above_its_rack
+    control_part: right_aligns_the_closed_laptop_above_its_rack
+    commands:
+      park:
+      - -0.10674688220024109
+      - 1.9719219207763672
+      - 0.41294071078300476
+      - 2.302694797515869
+      - -0.47677093744277954
+      - 0.5572854280471802
+  - preset_id: right_guides_laptop_edge_between_the_uprights
+    control_part: right_guides_laptop_edge_between_the_uprights
+    commands:
+      park:
+      - -0.4536137282848358
+      - 2.2349321842193604
+      - 0.4560900330543518
+      - 2.71535587310791
+      - -0.7097683548927307
+      - 0.8377318978309631
+  - preset_id: right_seats_laptop_edge_in_original_rack
+    control_part: right_seats_laptop_edge_in_original_rack
+    commands:
+      park:
+      - -0.5857784152030945
+      - 2.5708491802215576
+      - 0.5703913569450378
+      - 3.0481388568878174
+      - -0.7804171442985535
+      - 0.974311113357544
+  - preset_id: right_releases_the_supported_closed_laptop
+    control_part: right_releases_the_supported_closed_laptop
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_withdraws_open_from_laptop_rack
+    control_part: right_withdraws_open_from_laptop_rack
+    commands:
+      park:
+      - -0.7432859539985657
+      - 2.4589269161224365
+      - 0.5091754198074341
+      - 3.148442029953003
+      - -0.8488988280296326
+      - 1.1814156770706177
+  - preset_id: left_withdraws_outside_the_laptop_while_the_right_holds_it
+    control_part: left_withdraws_outside_the_laptop_while_the_right_holds_it
+    commands:
+      park:
+      - 0.06610717624425888
+      - 1.6796578168869019
+      - 1.7955447435379028
+      - -0.8411620259284973
+      - 1.0610918998718262
+      - -0.9068466424942017
+  - preset_id: right_carries_the_closed_laptop_towards_its_rack_1_physical
+    control_part: right_carries_the_closed_laptop_towards_its_rack_1_physical
+    commands:
+      park:
+      - 0.06540052592754364
+      - 1.6347906589508057
+      - 1.0369012355804443
+      - 0.8012130856513977
+      - -0.785825252532959
+      - 1.6146979331970215
+  - preset_id: right_carries_the_closed_laptop_towards_its_rack_2_physical
+    control_part: right_carries_the_closed_laptop_towards_its_rack_2_physical
+    commands:
+      park:
+      - -0.13434772193431854
+      - 1.3552076816558838
+      - 0.8959439396858215
+      - 0.5856540203094482
+      - -0.7458166480064392
+      - 0.9960993528366089
+  - preset_id: right_carries_the_closed_laptop_towards_its_rack_3_physical
+    control_part: right_carries_the_closed_laptop_towards_its_rack_3_physical
+    commands:
+      park:
+      - -0.2689472436904907
+      - 1.1873791217803955
+      - 0.6655375361442566
+      - 0.7278298139572144
+      - -0.6652941107749939
+      - 0.5526686906814575
+  - preset_id: right_carries_the_closed_laptop_towards_its_rack_4_physical
+    control_part: right_carries_the_closed_laptop_towards_its_rack_4_physical
+    commands:
+      park:
+      - -0.3350888788700104
+      - 1.1825824975967407
+      - 0.4124026894569397
+      - 1.079864501953125
+      - -0.6118993759155273
+      - 0.3063882887363434
+  - preset_id: right_seats_the_laptop_in_the_original_rack_physical
+    control_part: right_seats_the_laptop_in_the_original_rack_physical
+    commands:
+      park:
+      - -0.15023472905158997
+      - 1.1405987739562988
+      - 0.13048125803470612
+      - 1.1467065811157227
+      - -0.1502692997455597
+      - 0.12808619439601898
+  - preset_id: right_withdraws_from_the_laptop_physical
+    control_part: right_withdraws_from_the_laptop_physical
+    commands:
+      park:
+      - -0.33133357763290405
+      - 0.5220845937728882
+      - 0.19793406128883362
+      - 0.46692347526550293
+      - -0.3296121656894684
+      - 0.1540052592754364
+  - preset_id: right_aligns_laptop_with_clear_rack_entry
+    control_part: right_aligns_laptop_with_clear_rack_entry
+    commands:
+      park:
+      - -0.5586293935775757
+      - 1.3825676441192627
+      - 0.339590847492218
+      - 1.42508864402771
+      - -0.8158682584762573
+      - 0.3918221890926361
+  - preset_id: right_guides_the_laptop_between_the_rack_ribs
+    control_part: right_guides_the_laptop_between_the_rack_ribs
+    commands:
+      park:
+      - -0.5586297512054443
+      - 1.5028129816055298
+      - 0.29962390661239624
+      - 1.5853019952774048
+      - -0.8158684372901917
+      - 0.3918236196041107
+  - preset_id: right_seats_the_laptop_onto_its_original_support
+    control_part: right_seats_the_laptop_onto_its_original_support
+    commands:
+      park:
+      - -0.5586299896240234
+      - 1.6025744676589966
+      - 0.27781298756599426
+      - 1.706875205039978
+      - -0.8158683776855469
+      - 0.39182475209236145
+  - preset_id: right_opens_while_sliding_clear_of_the_supported_lid
+    control_part: right_opens_while_sliding_clear_of_the_supported_lid
+    commands:
+      park:
+      - -0.5586299896240234
+      - 1.6025744676589966
+      - 0.27781298756599426
+      - 1.706875205039978
+      - -0.8158683776855469
+      - 0.39182475209236145
+      - 0.044
+      - 0.044
+  - preset_id: right_lifts_after_clearing_the_supported_lid
+    control_part: right_lifts_after_clearing_the_supported_lid
+    commands:
+      park:
+      - -0.5593993067741394
+      - 1.189082384109497
+      - 0.4656466245651245
+      - 1.1026052236557007
+      - -0.81624436378479
+      - 0.39216679334640503
+  - preset_id: right_ready_outside_the_chassis_edge
+    control_part: right_ready_outside_the_chassis_edge
+    commands:
+      park:
+      - -0.0009734975930587594
+      - 2.2644661087450313
+      - 1.4176943345433737
+      - -1.5197078847399088
+      - -1.9188655851528877
+      - -0.4842074506966758
+  - preset_id: right_stages_the_wrist_outside_the_laptop_edge
+    control_part: right_stages_the_wrist_outside_the_laptop_edge
+    commands:
+      park:
+      - 0.46574974822301957
+      - 1.3301301054105843
+      - 0.27795634386243173
+      - 1.1146673074854345
+      - -0.24114641090606168
+      - -1.1914145321553287
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id005
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 16
+        filter_ground_collision: false
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id004
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id004
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id004
+        sample_count: 5000
+      right_eef: *id005
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

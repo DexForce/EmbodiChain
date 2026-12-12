@@ -1,0 +1,266 @@
+integration_id: gensim_deposit_coin_dexuni
+program_id: gensim_deposit_coin_dexuni
+requires:
+  scene_contract: gensim_deposit_coin_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_deposit_coin_dexuni
+  registry_id: gensim_deposit_coin_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: coin
+    simulation_uid: coin_001
+    dynamics: dynamic
+    semantic_type: thin_round_coin
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: coin_grasp
+  - entity_id: piggy_bank
+    simulation_uid: coin_bank_001
+    dynamics: static
+    semantic_type: coin_bank
+    collision_role: none
+    affordances:
+    - kind: container
+      entity_id: coin_slot
+      native_name: coin_slot
+      object_target_pose:
+      - 0.8556390513110749
+      - 0.517573088157084
+      - 1.5380250017693006e-08
+      - 2.7755575615628914e-17
+      - -5.256560544395442e-09
+      - -2.102607811506853e-08
+      - 1.0000000438564873
+      - -0.003985000000000016
+      - 0.5175730654581475
+      - -0.8556390137857529
+      - -1.5270077924345316e-08
+      - 0.137
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+      is_default: true
+  - entity_id: vertical_coin_stand
+    simulation_uid: vertical_coin_stand
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.028
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    hand_over: safe
+    place: safe
+    pick_up: safe
+    move_joints: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.019
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      pre_grasp_distance: 0.043
+      lift_height: 0.073
+      approach_along_grasp_axis: true
+      hand_interp_steps: 9
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.024
+      grasp_settle_steps: 6
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.023
+      hold_steps: 15
+      hand_interp_steps: 10
+      retreat_steps: 12
+      retreat_distance: 0.026
+      lift_height: 0.006
+      receive_prefer_least_joint_motion: true
+      grasp_retract_distance: 0.0
+      receive_approach_tolerance_deg: 116.0
+    place:
+      kind: place
+      release_settle_duration: 0.47
+      cartesian_approach: true
+      lift_height: 0.062
+      max_approach_retract_z: 0.988
+      cartesian_waypoint_count: 3
+      approach_lift_height: 0.023
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: coin
+      target_id: coin_exchange_entry
+      waypoints:
+      - kind: pose
+        position:
+        - 0.21258881021256834
+        - -0.17013230728210982
+        - 0.9365777599643036
+        quaternion_xyzw:
+        - 0.04255308423916718
+        - 0.7505486704220085
+        - 0.6562443412958264
+        - -0.0648790633925651
+      - kind: pose
+        position:
+        - 0.06096
+        - -0.17698712848408935
+        - 0.9369405561897586
+        quaternion_xyzw:
+        - 0.21172056404977668
+        - 0.6759375366609148
+        - 0.5610268148835332
+        - -0.42840607170400435
+      - kind: pose
+        position:
+        - 0.0
+        - -0.1305477204322815
+        - 1.006155680179596
+        quaternion_xyzw:
+        - 0.4778811283061506
+        - 0.4591050265152307
+        - 0.6517953600391961
+        - -0.3688021291541909
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.06956276738643646
+        - 1.023533052444458
+        quaternion_xyzw:
+        - 0.5811013009002568
+        - 0.3207561779666072
+        - 0.724324298458937
+        - -0.18652362598408806
+    - object_id: coin
+      target_id: coin_clear_of_exchange
+      pose:
+        kind: pose
+        position:
+        - -0.046
+        - -0.19
+        - 0.917
+        quaternion_xyzw:
+        - 0.6802783794297138
+        - 0.19868418769369353
+        - 0.18558166943496782
+        - -0.6806653832910191
+      waypoints:
+      - kind: pose
+        position:
+        - 0.018
+        - -0.2
+        - 0.926
+        quaternion_xyzw:
+        - 0.6428716545423513
+        - 0.3027175807522114
+        - 0.28971583549362123
+        - -0.6412042083094442
+    - object_id: coin
+      target_id: coin_upright_above_slot
+      pose:
+        kind: pose
+        position:
+        - -0.243
+        - -0.186
+        - 0.949
+        quaternion_xyzw:
+        - 0.38898998507829113
+        - 0.5906136874513318
+        - -0.30393378815749617
+        - -0.6383467052630301
+      waypoints:
+      - kind: pose
+        position:
+        - -0.093
+        - -0.202
+        - 0.931
+        quaternion_xyzw:
+        - 0.6748976701679802
+        - 0.21821059655094177
+        - 0.16517872209733622
+        - -0.6852833429472844
+      - kind: pose
+        position:
+        - -0.146
+        - -0.212
+        - 0.951
+        quaternion_xyzw:
+        - 0.6383740201741047
+        - 0.30873419018660564
+        - 0.06837195887503782
+        - -0.701774241060587
+      - kind: pose
+        position:
+        - -0.203
+        - -0.202
+        - 0.959
+        quaternion_xyzw:
+        - 0.5226096576577841
+        - 0.47801365087417913
+        - -0.1374512524849625
+        - -0.6924516217693965
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.108
+    - -0.177
+    - 0.9961556801795959
+    final_quaternion_xyzw:
+    - 0.21263110997159393
+    - 0.6743797232066279
+    - 0.5609855267969309
+    - -0.4304593345768794

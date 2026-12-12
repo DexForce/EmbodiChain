@@ -1,0 +1,651 @@
+integration_id: gensim_play_tic_tac_toe_episode0
+program_id: gensim_play_tic_tac_toe_episode0
+requires:
+  scene_contract: gensim_play_tic_tac_toe_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_play_tic_tac_toe_episode0
+  registry_id: gensim_play_tic_tac_toe_episode0
+  rigid_objects:
+  - entity_id: player_piece0
+    simulation_uid: player_piece0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: player_piece0_pinch
+  - entity_id: opponent_piece0
+    simulation_uid: opponent_piece0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: opponent_piece0_pinch
+  - entity_id: player_piece1
+    simulation_uid: player_piece1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: player_piece1_pinch
+  - entity_id: opponent_piece1
+    simulation_uid: opponent_piece1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: opponent_piece1_pinch
+  - entity_id: player_piece2
+    simulation_uid: player_piece2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: player_piece2_pinch
+  - entity_id: opponent_piece2
+    simulation_uid: opponent_piece2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: opponent_piece2_pinch
+  - entity_id: player_piece3
+    simulation_uid: player_piece3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: player_piece3_pinch
+  - entity_id: opponent_piece3
+    simulation_uid: opponent_piece3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: opponent_piece3_pinch
+  - entity_id: player_piece4
+    simulation_uid: player_piece4
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: player_piece4_pinch
+  - entity_id: checkerboard
+    simulation_uid: checkerboard
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: cell_0
+      native_name: cell_0
+      object_target_pose:
+      - 0.9781476007338057
+      - 0
+      - 0.20791169081775934
+      - -0.0805
+      - 0
+      - 1
+      - 0
+      - -0.075
+      - -0.20791169081775934
+      - 0
+      - 0.9781476007338057
+      - 0.075
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_1
+      native_name: cell_1
+      object_target_pose:
+      - 0.9373098535696978
+      - -0.06269014643030213
+      - -0.3428121700606599
+      - 0.0
+      - -0.06269014643030213
+      - 0.9373098535696979
+      - -0.34281217006065984
+      - -0.074
+      - 0.3428121700606599
+      - 0.34281217006065984
+      - 0.8746197071393957
+      - 0.03431
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_2
+      native_name: cell_2
+      object_target_pose:
+      - 0
+      - 1
+      - 0
+      - 0.074
+      - -1
+      - 0
+      - 0
+      - -0.0955
+      - 0
+      - 0
+      - 1
+      - 0.0697
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_3
+      native_name: cell_3
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.074
+      - 0
+      - 1
+      - 0
+      - -0.018000000000000002
+      - 0
+      - 0
+      - 1
+      - 0.06
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_4
+      native_name: cell_4
+      object_target_pose:
+      - 0.9373098535696978
+      - -0.06269014643030213
+      - -0.3428121700606599
+      - -0.0
+      - -0.06269014643030213
+      - 0.9373098535696979
+      - -0.34281217006065984
+      - 0.0
+      - 0.3428121700606599
+      - 0.34281217006065984
+      - 0.8746197071393957
+      - 0.03431
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_5
+      native_name: cell_5
+      object_target_pose:
+      - 6.123233995736766e-17
+      - -1.0
+      - 0
+      - 0.083
+      - 1.0
+      - 6.123233995736766e-17
+      - 0
+      - -0.022
+      - 0
+      - 0
+      - 1
+      - 0.068
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_6
+      native_name: cell_6
+      object_target_pose:
+      - 6.123233995736766e-17
+      - -1.0
+      - 0.0
+      - -0.074
+      - 1.0
+      - 6.123233995736766e-17
+      - 0.0
+      - 0.061
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.067
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_7
+      native_name: cell_7
+      object_target_pose:
+      - 0.9373098535696978
+      - -0.06269014643030213
+      - -0.3428121700606599
+      - 0.0
+      - -0.06269014643030213
+      - 0.9373098535696979
+      - -0.34281217006065984
+      - 0.074
+      - 0.3428121700606599
+      - 0.34281217006065984
+      - 0.8746197071393957
+      - 0.03431
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: cell_8
+      native_name: cell_8
+      object_target_pose:
+      - 0.9373098535696978
+      - -0.06269014643030213
+      - -0.3428121700606599
+      - 0.074
+      - -0.06269014643030213
+      - 0.9373098535696979
+      - -0.34281217006065984
+      - 0.074
+      - 0.3428121700606599
+      - 0.34281217006065984
+      - 0.8746197071393957
+      - 0.03431
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.009
+        detached_translation_threshold: 0.014
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    place: safe
+    move_held_object: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.044
+      lift_height: 0.044
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+      fixed_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.013
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+    place:
+      kind: place
+      lift_height: 0.038
+      release_settle_duration: 0.34
+      cartesian_approach: false
+      max_approach_retract_z: 0.91
+      preserve_current_object_orientation: false
+      cartesian_waypoint_count: 3
+      approach_lift_height: 0.028
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: opponent_piece0
+      target_id: opponent_piece0_directly_above_cell_5
+      pose:
+        kind: pose
+        position:
+        - -0.101
+        - 0.121
+        - 0.842
+        quaternion_xyzw:
+        - 0.00986234430745853
+        - -0.003951883323297512
+        - 0.0009514761511592325
+        - 0.9999431041194764
+      waypoints:
+      - kind: pose
+        position:
+        - -0.152
+        - 0.203
+        - 0.805
+        quaternion_xyzw:
+        - 0.00986234430745853
+        - -0.003951883323297512
+        - 0.0009514761511592325
+        - 0.9999431041194764
+      - kind: pose
+        position:
+        - -0.145
+        - 0.18
+        - 0.815
+        quaternion_xyzw:
+        - 0.00986234430745853
+        - -0.003951883323297512
+        - 0.0009514761511592325
+        - 0.9999431041194764
+      - kind: pose
+        position:
+        - -0.128
+        - 0.154
+        - 0.829
+        quaternion_xyzw:
+        - 0.00986234430745853
+        - -0.003951883323297512
+        - 0.0009514761511592325
+        - 0.9999431041194764
+    - object_id: opponent_piece0
+      target_id: opponent_cross_over_middle_right_cell
+      pose:
+        kind: pose
+        position:
+        - 0.064
+        - -0.071
+        - 0.841
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.3987490689252462
+        - 0.917060074385124
+      waypoints:
+      - kind: pose
+        position:
+        - -0.035
+        - 0.074
+        - 0.85
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.13052619222005157
+        - 0.9914448613738104
+      - kind: pose
+        position:
+        - 0.023
+        - 0.017
+        - 0.85
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.25881904510252074
+        - 0.9659258262890683
+    - object_id: opponent_piece1
+      target_id: opponent_cross_directly_above_the_left_rear_cell
+      pose:
+        kind: pose
+        position:
+        - -0.074
+        - 0.01
+        - 0.854
+        quaternion_xyzw:
+        - 0.0003373799984797429
+        - -2.0514999907557483e-05
+        - 0.3514730584162384
+        - 0.9361979357814281
+      waypoints:
+      - kind: pose
+        position:
+        - -0.04813133648122
+        - 0.2044902305070621
+        - 0.8556044939707173
+        quaternion_xyzw:
+        - -0.0018553143644738485
+        - -0.009401276652345648
+        - -0.010799295190405928
+        - 0.9998957690826107
+      - kind: pose
+        position:
+        - -0.053
+        - 0.143
+        - 0.8556044939707173
+        quaternion_xyzw:
+        - 0.008114530095021019
+        - -0.0006461823350260099
+        - 0.10043391016972206
+        - 0.9949104314146813
+      - kind: pose
+        position:
+        - -0.068
+        - 0.058
+        - 0.87
+        quaternion_xyzw:
+        - 0.0030670319629665967
+        - -0.00024006336856213176
+        - 0.26612873663437303
+        - 0.9639325864508937
+    - object_id: opponent_piece2
+      target_id: opponent_cross_above_the_near_right_cell
+      pose:
+        kind: pose
+        position:
+        - 0.071
+        - -0.144
+        - 0.896
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.7071067811865475
+        - 0.7071067811865476
+      waypoints:
+      - kind: pose
+        position:
+        - 0.026
+        - 0.052
+        - 0.892
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.25881904510252074
+        - 0.9659258262890683
+      - kind: pose
+        position:
+        - 0.049
+        - -0.055
+        - 0.887
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.49999999999999994
+        - 0.8660254037844387
+    - object_id: opponent_piece2
+      target_id: opponent_cross_clear_of_pickup_row
+      pose:
+        kind: pose
+        position:
+        - 0.008
+        - 0.125
+        - 0.863
+        quaternion_xyzw:
+        - 0.012799505841551588
+        - 0.003428851320350964
+        - -0.010468666261834994
+        - 0.9998574011605522
+      waypoints:
+      - kind: pose
+        position:
+        - 0.031
+        - 0.214
+        - 0.817
+        quaternion_xyzw:
+        - 0.012799505841551588
+        - 0.003428851320350964
+        - -0.010468666261834994
+        - 0.9998574011605522
+      - kind: pose
+        position:
+        - 0.006
+        - 0.189
+        - 0.848
+        quaternion_xyzw:
+        - 0.012799505841551588
+        - 0.003428851320350964
+        - -0.010468666261834994
+        - 0.9998574011605522
+    - object_id: player_piece3
+      target_id: above_the_opposite_board_corner
+      pose:
+        kind: pose
+        position:
+        - -0.073
+        - -0.148
+        - 0.883
+        quaternion_xyzw:
+        - -1.0842021724855044e-19
+        - 0.2164396139381029
+        - 5.421010862427522e-19
+        - 0.9762960071199335
+      waypoints:
+      - kind: pose
+        position:
+        - 0.102
+        - -0.25
+        - 0.854
+        quaternion_xyzw:
+        - -0.0005718587244299137
+        - 0.02572024165040003
+        - -0.0031837077865500677
+        - 0.9996639466099466
+      - kind: pose
+        position:
+        - 0.068
+        - -0.235
+        - 0.892
+        quaternion_xyzw:
+        - -0.00041711093298167667
+        - 0.07812796309676859
+        - -0.0023221807562921614
+        - 0.9969405473133063
+      - kind: pose
+        position:
+        - 0.017
+        - -0.221
+        - 0.904
+        quaternion_xyzw:
+        - -0.0002612141042120026
+        - 0.13032046135345873
+        - -0.0014542566931465555
+        - 0.9914708237045021
+      - kind: pose
+        position:
+        - -0.037
+        - -0.204
+        - 0.906
+        quaternion_xyzw:
+        - -0.00012419936446186864
+        - 0.17569929680325752
+        - -0.0006914548416062193
+        - 0.984443631483063
+      - kind: pose
+        position:
+        - -0.072
+        - -0.169
+        - 0.897
+        quaternion_xyzw:
+        - -1.0842021724855044e-19
+        - 0.2164396139381029
+        - 5.421010862427522e-19
+        - 0.9762960071199335
+      preserve_current_object_orientation: false
+    - object_id: opponent_piece3
+      target_id: eighth_piece_above_open_board_cell
+      pose:
+        kind: pose
+        position:
+        - -0.073
+        - -0.074
+        - 0.872
+        quaternion_xyzw: &id001
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: pose
+        position:
+        - 0.15
+        - 0.214
+        - 0.866
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - 0.069
+        - 0.161
+        - 0.899
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.034
+        - 0.083
+        - 0.913
+        quaternion_xyzw: *id001
+      - kind: pose
+        position:
+        - -0.073
+        - 0.015
+        - 0.902
+        quaternion_xyzw: *id001
+      preserve_current_object_orientation: true
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.066
+      min_steps: 3
+      max_steps: 45
+      check_interval_steps: 1
+      required_stable_checks: 4

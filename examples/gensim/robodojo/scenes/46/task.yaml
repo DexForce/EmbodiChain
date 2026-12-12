@@ -1,0 +1,1078 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 800
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/9487b9f224d1/yellow_stack_block.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: toy_001
+  body_type: static
+  init_pos:
+  - -0.10165879496343776
+  - 0.3802671081764945
+  - 0.7885101735865514
+  init_rot:
+  - 0.014096563068174514
+  - 0.10160504713199528
+  - 90.00007800105631
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_001/toy_001_structure.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_001
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_001.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.11698054624116586
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.3780042080229545
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_002
+  body_type: static
+  init_pos:
+  - 0.1008280100201584
+  - 0.28795625032645006
+  - 0.8087865676309232
+  init_rot:
+  - -3.7703503184334735
+  - -0.05936010440861301
+  - -0.0007609685276808863
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_002/toy_002_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_002
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_002-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999994632335301
+    - -8.137938902261472e-05
+    - 0.0010329133783227092
+    - 0.09150586076389233
+  - - 1.3281399183974884e-05
+    - -0.9978356294174844
+    - -0.06575755841435657
+    - 0.2574425541549447
+  - - 0.0010360290809197596
+    - -0.06575750939936917
+    - 0.997835094893608
+    - 0.8185
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_003
+  body_type: static
+  init_pos:
+  - 0.27506188338899956
+  - 0.36735244612030704
+  - 0.7977066063537755
+  init_rot:
+  - -0.37578195380098284
+  - -0.4795134083025787
+  - -179.99697302005248
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_003/toy_003_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: toy_003_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/toy_003/toy_003_registered.obj
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999649779937587
+    - -2.059105450345909e-06
+    - 0.008369156570503664
+    - 0.26645675900088234
+  - - -5.282891628605882e-05
+    - -0.9999784937521574
+    - -0.006558143203053206
+    - 0.31339739740575473
+  - - 0.008368990085256642
+    - -0.006558355657192865
+    - 0.9999434723903279
+    - 0.7965
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_004
+  body_type: static
+  init_pos:
+  - -0.3807777267412963
+  - 0.3197104134936114
+  - 0.7866864342433992
+  init_rot:
+  - -0.973335611820859
+  - 0.03605969720824623
+  - -179.99838361011228
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_004/toy_004_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: toy_004_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/toy_004/toy_004_registered.obj
+      compute_uv: false
+  init_local_pose:
+  - - -0.9659183329788186
+    - 0.2588192724718884
+    - 0.0037892232108940513
+    - -0.38817867683861057
+  - - -0.25884624378364846
+    - -0.9657763835102982
+    - -0.01657103294502449
+    - 0.3102051920502879
+  - - -0.000629360402008396
+    - -0.01698709071299288
+    - 0.9998555108887446
+    - 0.784
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_005
+  body_type: static
+  init_pos:
+  - 0.04354566739901147
+  - 0.04237442280868081
+  - 0.7875007360157875
+  init_rot:
+  - -0.011999011445445231
+  - 0.005619745085293562
+  - -179.9999301558267
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_005/toy_005_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_005
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_005-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9848079599534111
+    - -0.17364695313893147
+    - -0.00013295851292009577
+    - 0.04226102067128748
+  - - 0.17364697634025994
+    - -0.9848079466616245
+    - -0.00018920887929348124
+    - -0.007362553615953309
+  - - -9.80830547038777e-05
+    - -0.00020942225416935648
+    - 0.9999999732610164
+    - 0.7985
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_006
+  body_type: static
+  init_pos:
+  - 0.1406812630899211
+  - 0.1337243294343346
+  - 0.8064789336978719
+  init_rot:
+  - 0.06331261663320746
+  - -0.009066845523664857
+  - 179.99830642736154
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_006/toy_006_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_006
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_006-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.3255960982720681
+    - -0.9455084315823823
+    - 0.0009932757063074874
+    - 0.14179642845769447
+  - - 0.945508940067788
+    - 0.32559573822771987
+    - -0.0005094112619915609
+    - 0.10719481378790012
+  - - 0.00015824630649719662
+    - 0.0011050133795861786
+    - 0.9999993769515743
+    - 0.8205
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_009
+  body_type: static
+  init_pos:
+  - 0.5084983042832208
+  - -0.28152160763231066
+  - 0.7854966917273469
+  init_rot:
+  - 0.04620510344571268
+  - 0.0191551011931547
+  - 179.9994064708111
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_009/toy_009_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_009
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_009.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.5347457477142613
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.28406158482147514
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.771
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_010
+  body_type: static
+  init_pos:
+  - 0.15230238793957918
+  - -0.31193113558989305
+  - 0.7825157333117034
+  init_rot:
+  - -0.14446670231063663
+  - 0.08287170438311883
+  - -179.99998681677727
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_010/toy_010_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_010
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_010.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.9571716182897214
+    - 0.2895211445484348
+    - 0.0
+    - 0.1924437320717141
+  - - -0.2895211445484348
+    - 0.9571716182897214
+    - 0.0
+    - -0.31372413113310704
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.775
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_011
+  body_type: static
+  init_pos:
+  - -0.12978907226822933
+  - -0.30497319844366355
+  - 0.8024843077287078
+  init_rot:
+  - 0.23174464578564805
+  - 29.555733182013263
+  - 179.94470044301124
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_011/toy_011_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_011
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_011.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.13024901985668638
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.3136520728279827
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.77
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_013
+  body_type: static
+  init_pos:
+  - -0.24454458161638049
+  - -0.03570614034805921
+  - 0.8155003292322855
+  init_rot:
+  - 1.331910796439226
+  - -0.02242379833044552
+  - -179.3884146119624
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_013/toy_013_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_013
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_013-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9419895320174821
+    - 0.3355599349631102
+    - -0.007433143146670245
+    - -0.24823780017325464
+  - - -0.3356420241860543
+    - -0.9417320427340544
+    - 0.022027058093033295
+    - -0.06640176814914499
+  - - 0.000391369101678495
+    - 0.02324413335659142
+    - 0.9997297420276781
+    - 0.812
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_014
+  body_type: static
+  init_pos:
+  - -0.467213517501697
+  - 0.004676152614414737
+  - 0.792329646517238
+  init_rot:
+  - -0.3862801247305809
+  - -0.25890536314229134
+  - 0.5324450132559967
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_014/toy_014_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_014
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_014-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.9538773404480169
+    - 0.30018792582871795
+    - -0.002286605884378891
+    - -0.45918079351214125
+  - - -0.30016262326921295
+    - 0.9538562565329034
+    - 0.007787263009598382
+    - 0.05443770849235106
+  - - 0.004518735659773795
+    - -0.006741740108326937
+    - 0.9999670644417988
+    - 0.7915
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_015
+  body_type: static
+  init_pos:
+  - -0.19906335445172058
+  - 0.07026001284773267
+  - 0.7670385712856597
+  init_rot:
+  - 96.86557562897526
+  - 1.96144788848196
+  - 172.27912437027388
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_015/toy_015_structure.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_015
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_015-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.23285774695328448
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.061999449678106555
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_016
+  body_type: static
+  init_pos:
+  - -0.5921816175736153
+  - 0.23977654572463528
+  - 0.8067419523923908
+  init_rot:
+  - 0.10867626393518746
+  - -0.3946482572533217
+  - -179.99991736110704
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_016/toy_016_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: toy_016_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/toy_016/toy_016_registered.obj
+      compute_uv: false
+  init_local_pose:
+  - - -0.9702730582591818
+    - -0.24190738441936405
+    - 0.0071421131156707
+    - -0.5526966210369846
+  - - 0.24191475738812263
+    - -0.9702974903838004
+    - 0.00017410555718626425
+    - 0.20341689230183738
+  - - 0.006887857012220698
+    - 0.0018967124930470407
+    - 0.9999744796281044
+    - 0.8130000000000001
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_017
+  body_type: static
+  init_pos:
+  - -0.1116907299634912
+  - 0.19968592462106033
+  - 0.786840869958139
+  init_rot:
+  - 4.344571784219005
+  - -0.11587068364213561
+  - -179.96961872434136
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_017/toy_017_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_017
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_017-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9945751483039443
+    - -0.10354988413568957
+    - 0.009884122200357663
+    - -0.10499269556307632
+  - - 0.10400088741743832
+    - -0.9917352015450658
+    - 0.07513391666053491
+    - 0.18813099248747567
+  - - 0.00202232355760882
+    - 0.07575428378548733
+    - 0.9971244649970111
+    - 0.7855
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: toy_018
+  body_type: static
+  init_pos:
+  - 0.4183493931047608
+  - 0.10922110210537887
+  - 0.8184586176192736
+  init_rot:
+  - 0.7131139721285874
+  - -0.3422575271000937
+  - -179.99822956293247
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/toy_018/toy_018_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_toy_018
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/toy_018-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.99861010015704
+    - -0.05243700105651344
+    - -0.005313076749525574
+    - 0.4186294900164777
+  - - 0.05236587952824374
+    - 0.9985466773672982
+    - -0.012741576824041216
+    - 0.1250342184451768
+  - - 0.005973485212220102
+    - 0.012445643371424444
+    - 0.9999047071773846
+    - 0.835
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: paintbrush
+  body_type: static
+  init_pos:
+  - -0.12978907226822933
+  - -0.30497319844366355
+  - 0.8024843077287078
+  init_rot:
+  - 0.23174464578564805
+  - 29.555733182013263
+  - 179.94470044301124
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/paintbrush/paintbrush_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_paintbrush
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/paintbrush.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.43892490020956004
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.0628812405517511
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.769
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: small_white_piece
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.38846605140312374
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.4076861338691708
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.772
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/small_white_piece/small_white_piece_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: small_white_piece_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/small_white_piece/small_white_piece_registered.obj
+      compute_uv: false
+- uid: round_paper_packet
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.5344023089016431
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.27935141464357127
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7685
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/round_paper_packet/round_paper_packet_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: round_paper_packet_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/round_paper_packet/round_paper_packet_registered.obj
+      compute_uv: false
+rigid_object:
+- uid: amber
+  body_type: dynamic
+  init_pos:
+  - -0.28769330806527
+  - -0.16888979591539965
+  - 0.7825000000745058
+  init_rot:
+  - 0.0
+  - 0.0
+  - -8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.035
+        - 0.035
+        - 0.035
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.01
+  visuals:
+  - id: amber_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/amber/amber_texture.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.9902680687415703
+    - 0.13917310096006544
+    - 0.0
+    - -0.28769330806527
+  - - -0.13917310096006544
+    - 0.9902680687415703
+    - -0.0
+    - -0.16888979591539965
+  - - -0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7825000000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: red
+  body_type: dynamic
+  init_pos:
+  - 0.2303290302747819
+  - -0.13509819256044003
+  - 0.7825000000745058
+  init_rot:
+  - 0.0
+  - 0.0
+  - 8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.035
+        - 0.035
+        - 0.035
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.01
+  visuals:
+  - id: red_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/red/red_texture.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.9902680687415703
+    - -0.13917310096006544
+    - 0.0
+    - 0.2303290302747819
+  - - 0.13917310096006544
+    - 0.9902680687415703
+    - 0.0
+    - -0.13509819256044003
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7825000000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: cream
+  body_type: dynamic
+  init_pos:
+  - 0.3078739575704726
+  - -0.13741255816929082
+  - 0.7825000000745058
+  init_rot:
+  - 0.0
+  - 0.0
+  - 4
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.035
+        - 0.035
+        - 0.035
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.01
+  visuals:
+  - id: cream_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/cream/cream_texture.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.9975640502598243
+    - -0.0697564737441253
+    - 0.0
+    - 0.3078739575704726
+  - - 0.0697564737441253
+    - 0.9975640502598243
+    - 0.0
+    - -0.13741255816929082
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7825000000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/017bf3928bcb/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_random_textured_stack_stock_qualified-v1-generated-r29-blocks-source
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

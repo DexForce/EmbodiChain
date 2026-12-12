@@ -1,0 +1,30 @@
+policy_id: robodojo_arx5_native_ik
+preset_id: safe
+requires:
+  embodiment_contract: dual_arm_parallel_gripper
+planner:
+  type: trapezoidal
+  config: {}
+motion:
+  strategy: ik_interp
+  sample_count: 54
+  velocity_limit: 1.86
+  acceleration_limit: 5.9
+  dynamic_collision_mode: auto
+  ik_seed_mode: sequential
+tracking:
+  kind: joint_position
+  in_flight_max_abs_error: 0.1808769941329956
+  terminal_max_abs_error: 0.12
+recovery:
+  skill_timeout: 120.0
+  max_replans: 1
+  max_skill_retries: 1
+  goal_rotation_threshold: 0.5
+workflow_recovery:
+  max_recovery_attempts: 0
+runner:
+  minimum_cycle_time: 0.04
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: verified

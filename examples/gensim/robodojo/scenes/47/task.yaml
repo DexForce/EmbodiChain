@@ -1,0 +1,955 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1980
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: reference_generated_worktop
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/reference_worktop.glb
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: clutter_house_0
+  body_type: static
+  init_local_pose:
+  - - 0.2500291519178618
+    - -0.9681936983093457
+    - -0.009294393218842071
+    - 0.01574889976834433
+  - - 0.9682383090890117
+    - 0.25001761299562475
+    - 0.0024020833502285035
+    - 0.0903059909919915
+  - - -1.9199556874223943e-06
+    - -0.009599778437113671
+    - 0.9999539210635019
+    - 0.846
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/00.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_house_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_house_0-finish.glb
+      compute_uv: false
+- uid: clutter_book_0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.4118137971053703
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.03588619546697469
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.77
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/01.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_book_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_book_0.glb
+      compute_uv: false
+- uid: clutter_garage_0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.24333337654109605
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.1572870369807427
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/02/clutter_garage_0_structure.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_garage_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_garage_0-finish.glb
+      compute_uv: false
+- uid: clutter_audio_0
+  body_type: static
+  init_local_pose:
+  - - 0.9115781022325259
+    - -0.41112358769348967
+    - -0.0016610756094364123
+    - 0.2495243347188402
+  - - 0.411122074778111
+    - 0.9115795296229586
+    - -0.0011835550376238248
+    - 0.28342150292419016
+  - - 0.002000789916018824
+    - 0.00039599800417005894
+    - 0.9999979200104833
+    - 0.787
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/03.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_audio_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/proxies/04/clutter_audio_0_registered.obj
+      compute_uv: false
+- uid: clutter_can_0
+  body_type: static
+  init_local_pose:
+  - - 0.9051358849595414
+    - -0.4251223639945272
+    - -7.341806932477102e-05
+    - -0.5638252104516588
+  - - 0.4251223230062574
+    - 0.905135689204915
+    - 0.0006281793590187403
+    - -0.04534716564048734
+  - - -0.00020059977934024277
+    - -0.000599799340220726
+    - 0.9999998000002202
+    - 0.795
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/05.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_can_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/proxies/06/clutter_can_0_registered.obj
+      compute_uv: false
+- uid: clutter_racket_0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.41579748506906794
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.1756720280685225
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.765
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/07/clutter_racket_0_structure.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_racket_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_racket_0-finish.glb
+      compute_uv: false
+- uid: clutter_body_lotion_0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.08259577366849054
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.018842119999333606
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7775
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/08.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_body_lotion_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_body_lotion_0.glb
+      compute_uv: false
+- uid: clutter_tissue_0
+  body_type: static
+  init_local_pose:
+  - - 0.1199847160868487
+    - 0.9927409852037367
+    - 0.008306876806177357
+    - -0.4507938249607872
+  - - -0.9927233441957188
+    - 0.11988822017590203
+    - 0.011277258173998429
+    - 0.18076930212931527
+  - - 0.010199499714539002
+    - -0.009599529143095531
+    - 0.9999019048115689
+    - 0.8065
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/09.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_tissue_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_tissue_0-finish.glb
+      compute_uv: false
+- uid: clutter_card_0
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.5667976204331092
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.026588266086484513
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7705
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/10.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_clutter_card_0
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/clutter_card_0.glb
+      compute_uv: false
+- uid: small_green_piece
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.394055661188685
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.1232963533895737
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.771
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/11/small_green_piece_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: small_green_piece_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/proxies/11/small_green_piece_registered.obj
+      compute_uv: false
+- uid: small_round_token
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.5263876865525364
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.16407318719938924
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.77
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/proxies/13/small_round_token_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: small_round_token_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/proxies/13/small_round_token_registered.obj
+      compute_uv: false
+rigid_object:
+- uid: doll0
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9999992810053141
+    - 0.001199161730031706
+    - 0
+    - 0.23495784502034442
+  - - -0.001199161730031706
+    - 0.9999992810053141
+    - 0
+    - -0.2780868077576717
+  - - 0
+    - 0
+    - 1
+    - 0.829298500424282
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.037344962913
+        half_height: 0.0115214418
+      position:
+      - -7.239000000000204e-05
+      - 6.703500000000001e-05
+      - -0.0524865682
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.040155874099999996
+        half_height: 0.023682963700000004
+      position:
+      - -7.239000000000204e-05
+      - 6.703500000000001e-05
+      - -0.0172821627
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.033329375503
+        half_height: 0.013441682099999998
+      position:
+      - -7.239000000000204e-05
+      - 6.703500000000001e-05
+      - 0.019842483100000002
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.024896641941999996
+        half_height: 0.0153619224
+      position:
+      - -7.239000000000204e-05
+      - 6.703500000000001e-05
+      - 0.0486460876
+  attrs:
+    mass_props:
+      mass: 0.064
+      inertia:
+      - 0.00012633471118358026
+      - 0.00012646655667251626
+      - 7.799485317193226e-05
+      com_position:
+      - -7.239000000000204e-05
+      - 6.703500000000001e-05
+      - -0.03712464580000001
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.001
+    rigid_props:
+      linear_damping: 0.27
+      angular_damping: 0.39
+  visuals:
+  - id: doll0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/doll0/reviewed_doll0.obj
+      compute_uv: false
+- uid: doll1
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9999939547989594
+    - -0.0034771202936809175
+    - 0
+    - -0.22970750480976285
+  - - 0.0034771202936809175
+    - 0.9999939547989594
+    - 0
+    - -0.24670442035512055
+  - - 0
+    - 0
+    - 1
+    - 0.8112995885102307
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.026674971636
+        half_height: 0.008229599999999998
+      position:
+      - -5.170500000000085e-05
+      - 4.7880000000000145e-05
+      - -0.0374904
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.028682765199999998
+        half_height: 0.0169164
+      position:
+      - -5.170500000000085e-05
+      - 4.7880000000000145e-05
+      - -0.012344399999999998
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.023806695115999997
+        half_height: 0.009601199999999997
+      position:
+      - -5.170500000000085e-05
+      - 4.7880000000000145e-05
+      - 0.014173200000000004
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.017783314424
+        half_height: 0.0109728
+      position:
+      - -5.170500000000085e-05
+      - 4.7880000000000145e-05
+      - 0.03474719999999999
+  attrs:
+    mass_props:
+      mass: 0.064
+      inertia:
+      - 6.445646857421652e-05
+      - 6.452373667609651e-05
+      - 3.979328685031305e-05
+      com_position:
+      - -5.170500000000085e-05
+      - 4.7880000000000145e-05
+      - -0.0265176
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.001
+  visuals:
+  - id: doll1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/doll1/reviewed_doll1.obj
+      compute_uv: false
+- uid: doll2
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9999975844206542
+    - 0.002197988365850527
+    - 0
+    - -0.3761558253013511
+  - - -0.002197988365850527
+    - 0.9999975844206542
+    - 0
+    - -0.13326331282919684
+  - - 0
+    - 0
+    - 1
+    - 0.8204968383678782
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.032009965088999996
+        half_height: 0.009875521799999998
+      position:
+      - -6.204499999999669e-05
+      - 5.7454999999997924e-05
+      - -0.044988488199999996
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.034419317299999995
+        half_height: 0.0202996837
+      position:
+      - -6.204499999999669e-05
+      - 5.7454999999997924e-05
+      - -0.0148132827
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.028568033358999996
+        half_height: 0.011521442099999998
+      position:
+      - -6.204499999999669e-05
+      - 5.7454999999997924e-05
+      - 0.017007843099999996
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.021339976725999996
+        half_height: 0.013167362399999999
+      position:
+      - -6.204499999999669e-05
+      - 5.7454999999997924e-05
+      - 0.041696647600000004
+  attrs:
+    mass_props:
+      mass: 0.064
+      inertia:
+      - 9.281733659321867e-05
+      - 9.291421830666933e-05
+      - 5.730234558660373e-05
+      com_position:
+      - -6.204499999999669e-05
+      - 5.7454999999997924e-05
+      - -0.0318211258
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.001
+  visuals:
+  - id: doll2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/doll2/reviewed_doll2.obj
+      compute_uv: false
+- uid: doll3
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9992316681061278
+    - -0.03919277297978749
+    - 0
+    - 0.14419776890817657
+  - - 0.03919277297978749
+    - 0.9992316681061278
+    - 0
+    - -0.08177943848654423
+  - - 0
+    - 0
+    - 1
+    - 0.7901999935038985
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.014671235274000001
+        half_height: 0.00452628
+      position:
+      - -2.8435000000000266e-05
+      - 2.6329999999999756e-05
+      - -0.02061972
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0157755218
+        half_height: 0.009304020000000001
+      position:
+      - -2.8435000000000266e-05
+      - 2.6329999999999756e-05
+      - -0.006789420000000001
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.013093683094
+        half_height: 0.0052806599999999995
+      position:
+      - -2.8435000000000266e-05
+      - 2.6329999999999756e-05
+      - 0.007795260000000005
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.009780823516
+        half_height: 0.00603504
+      position:
+      - -2.8435000000000266e-05
+      - 2.6329999999999756e-05
+      - 0.019110960000000003
+  attrs:
+    mass_props:
+      mass: 0.064
+      inertia:
+      - 1.9498082459752533e-05
+      - 1.9518431958362134e-05
+      - 1.2037471602114665e-05
+      com_position:
+      - -2.8435000000000266e-05
+      - 2.6329999999999756e-05
+      - -0.014584680000000001
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.001
+  visuals:
+  - id: doll3_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/doll3/reviewed_doll3.obj
+      compute_uv: false
+- uid: doll4
+  body_type: dynamic
+  init_local_pose:
+  - - 0.9999998219567076
+    - 0.0005967298830162483
+    - 0
+    - 0.402490240907234
+  - - -0.0005967298830162483
+    - 0.9999998219567076
+    - 0
+    - -0.10460400954226162
+  - - 0
+    - 0
+    - 1
+    - 0.7993996524939285
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.020006228727000003
+        half_height: 0.0061722
+      position:
+      - -3.878000000000041e-05
+      - 3.591499999999921e-05
+      - -0.028117800000000002
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0215120739
+        half_height: 0.012687300000000002
+      position:
+      - -3.878000000000041e-05
+      - 3.591499999999921e-05
+      - -0.0092583
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.017855021337
+        half_height: 0.007200899999999999
+      position:
+      - -3.878000000000041e-05
+      - 3.591499999999921e-05
+      - 0.010629900000000005
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.013337485818
+        half_height: 0.0082296
+      position:
+      - -3.878000000000041e-05
+      - 3.591499999999921e-05
+      - 0.026060400000000004
+  attrs:
+    mass_props:
+      mass: 0.064
+      inertia:
+      - 3.62567635729968e-05
+      - 3.6294607993346134e-05
+      - 2.2383729966342935e-05
+      com_position:
+      - -3.878000000000041e-05
+      - 3.591499999999921e-05
+      - -0.0198882
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+    material_props:
+      static_friction: 1.02
+      dynamic_friction: 0.86
+      restitution: 0.001
+  visuals:
+  - id: doll4_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/doll4/reviewed_doll4.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/98020d9e6619/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_dolls_random_seed2_layout8_qualified-v1-generated-r29-random-doll-source
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

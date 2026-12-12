@@ -1,0 +1,852 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    right_aligns_to_the_exposed_mallet_handle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aims_over_cyan_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_taps_cyan_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_raises_from_cyan_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_brings_the_held_mallet_clear_of_the_left_hand:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aims_over_blue_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_taps_blue_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_raises_from_blue_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aims_over_violet_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_taps_violet_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_raises_from_violet_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aims_over_purple_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_taps_purple_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_raises_from_purple_key:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_retracts_its_open_pad_alongside_the_held_mallet:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 40.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: right_aligns_to_the_exposed_mallet_handle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_to_the_exposed_mallet_handle
+      command_preset: right_aligns_to_the_exposed_mallet_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aims_over_cyan_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aims_over_cyan_key
+      command_preset: right_aims_over_cyan_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_taps_cyan_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_taps_cyan_key
+      command_preset: right_taps_cyan_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_from_cyan_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_from_cyan_key
+      command_preset: right_raises_from_cyan_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_held_mallet_clear_of_the_left_hand
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_held_mallet_clear_of_the_left_hand
+      command_preset: right_brings_the_held_mallet_clear_of_the_left_hand
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aims_over_blue_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aims_over_blue_key
+      command_preset: right_aims_over_blue_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_taps_blue_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_taps_blue_key
+      command_preset: right_taps_blue_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_from_blue_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_from_blue_key
+      command_preset: right_raises_from_blue_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aims_over_violet_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aims_over_violet_key
+      command_preset: right_aims_over_violet_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_taps_violet_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_taps_violet_key
+      command_preset: right_taps_violet_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_from_violet_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_from_violet_key
+      command_preset: right_raises_from_violet_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aims_over_purple_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aims_over_purple_key
+      command_preset: right_aims_over_purple_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_taps_purple_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_taps_purple_key
+      command_preset: right_taps_purple_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_from_purple_key
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_from_purple_key
+      command_preset: right_raises_from_purple_key
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_retracts_its_open_pad_alongside_the_held_mallet
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retracts_its_open_pad_alongside_the_held_mallet
+      command_preset: left_retracts_its_open_pad_alongside_the_held_mallet
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_aligns_to_the_exposed_mallet_handle
+    control_part: right_aligns_to_the_exposed_mallet_handle
+    commands:
+      park:
+      - -0.24632043218456448
+      - 1.3497743683757408
+      - 0.8312038201459041
+      - -0.051218447655379654
+      - -1.099864208262508
+      - 1.3423185429263955
+  - preset_id: right_aims_over_cyan_key
+    control_part: right_aims_over_cyan_key
+    commands:
+      park:
+      - 0.4616502523422241
+      - 2.032367706298828
+      - 1.8155571222305298
+      - -0.6693582534790039
+      - -0.24333886802196503
+      - 1.1842795610427856
+  - preset_id: right_taps_cyan_key
+    control_part: right_taps_cyan_key
+    commands:
+      park:
+      - 0.4616504907608032
+      - 2.043740749359131
+      - 1.6726285219192505
+      - -0.5150564908981323
+      - -0.24333874881267548
+      - 1.1842797994613647
+  - preset_id: right_raises_from_cyan_key
+    control_part: right_raises_from_cyan_key
+    commands:
+      park:
+      - 0.4616502523422241
+      - 2.032367706298828
+      - 1.8155571222305298
+      - -0.6693582534790039
+      - -0.24333886802196503
+      - 1.1842795610427856
+  - preset_id: right_brings_the_held_mallet_clear_of_the_left_hand
+    control_part: right_brings_the_held_mallet_clear_of_the_left_hand
+    commands:
+      park:
+      - 0.14061900973320007
+      - 1.7500401735305786
+      - 2.0267367362976074
+      - -1.2547656297683716
+      - -0.4359821081161499
+      - 0.9112334847450256
+  - preset_id: right_aims_over_blue_key
+    control_part: right_aims_over_blue_key
+    commands:
+      park:
+      - 0.3663153648376465
+      - 1.9825807809829712
+      - 1.747166633605957
+      - -0.6716324687004089
+      - -0.3028835952281952
+      - 1.1069457530975342
+  - preset_id: right_taps_blue_key
+    control_part: right_taps_blue_key
+    commands:
+      park:
+      - 0.3663155734539032
+      - 1.9966074228286743
+      - 1.6072824001312256
+      - -0.5177214741706848
+      - -0.302883505821228
+      - 1.1069459915161133
+  - preset_id: right_raises_from_blue_key
+    control_part: right_raises_from_blue_key
+    commands:
+      park:
+      - 0.3663153648376465
+      - 1.9825807809829712
+      - 1.747166633605957
+      - -0.6716324687004089
+      - -0.3028835952281952
+      - 1.1069457530975342
+  - preset_id: right_aims_over_violet_key
+    control_part: right_aims_over_violet_key
+    commands:
+      park:
+      - 0.2658299505710602
+      - 1.9519195556640625
+      - 1.7085896730422974
+      - -0.6914390325546265
+      - -0.3637252449989319
+      - 1.0222951173782349
+  - preset_id: right_taps_violet_key
+    control_part: right_taps_violet_key
+    commands:
+      park:
+      - 0.2658301591873169
+      - 1.9694498777389526
+      - 1.5589665174484253
+      - -0.5242853760719299
+      - -0.3637251853942871
+      - 1.022295355796814
+  - preset_id: right_raises_from_violet_key
+    control_part: right_raises_from_violet_key
+    commands:
+      park:
+      - 0.2658299505710602
+      - 1.9519195556640625
+      - 1.7085896730422974
+      - -0.6914390325546265
+      - -0.3637252449989319
+      - 1.0222951173782349
+  - preset_id: right_aims_over_purple_key
+    control_part: right_aims_over_purple_key
+    commands:
+      park:
+      - 0.16600452363491058
+      - 1.900936245918274
+      - 1.644229531288147
+      - -0.7117658853530884
+      - -0.42170029878616333
+      - 0.9343109130859375
+  - preset_id: right_taps_purple_key
+    control_part: right_taps_purple_key
+    commands:
+      park:
+      - 0.1660047322511673
+      - 1.921458125114441
+      - 1.4922723770141602
+      - -0.539286732673645
+      - -0.42170020937919617
+      - 0.9343112707138062
+  - preset_id: right_raises_from_purple_key
+    control_part: right_raises_from_purple_key
+    commands:
+      park:
+      - 0.16600452363491058
+      - 1.900936245918274
+      - 1.644229531288147
+      - -0.7117658853530884
+      - -0.42170029878616333
+      - 0.9343109130859375
+  - preset_id: left_retracts_its_open_pad_alongside_the_held_mallet
+    control_part: left_retracts_its_open_pad_alongside_the_held_mallet
+    commands:
+      park:
+      - -1.126145839691162
+      - 2.227332830429077
+      - 2.293700933456421
+      - -0.9149983525276184
+      - -1.0499871969223022
+      - -2.321336030960083
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id001
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id001
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id001
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame: &id002
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.044
+              right_joint8: 0.044
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

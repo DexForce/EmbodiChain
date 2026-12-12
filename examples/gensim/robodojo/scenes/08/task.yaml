@@ -1,0 +1,2737 @@
+physics: default
+physics_config:
+  physics_dt: 0.005
+  num_substeps: 2
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 8
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1800
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.98
+      dynamic_friction: 0.9
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/6d97483f6f75/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+  attrs: {}
+- uid: bolt_001
+  init_pos:
+  - -0.16164457371145902
+  - -0.15461328254992776
+  - 0.766
+  init_rot:
+  - 2.5444437451708134e-14
+  - 0.0
+  - -168.3338389274952
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.979342406152468
+    - 0.20220893034555745
+    - 0.0
+    - -0.16164457371145902
+  - - -0.20220893034555745
+    - -0.979342406152468
+    - -4.440892098500626e-16
+    - -0.15461328254992776
+  - - -8.979880410178496e-17
+    - -4.3491539532090863e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 0.032
+    collision_props:
+      backend: default
+      contact_offset: 0.00045
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_00.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_01.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_02_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_03_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_04_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_05_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_06_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_07_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_08_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_09_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_10_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_11_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_12_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_13_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_14_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_15_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_16_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_17_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_18_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_19_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_20_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_21_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_22_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_23_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_24_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_25_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_26_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_27_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_28_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_29_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_30_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_31_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_32_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_33_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_34_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_35_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_36_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_37_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_38_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_39_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_40_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_41_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_42_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_43_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_44_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_45_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_46_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_47_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_48_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_49_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_50_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_51_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_52_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_53_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_54_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_55_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_56_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_57_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_58_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_59_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_60_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_61_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_62_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_63_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_64_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_65_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_66_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_67_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_68_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_69_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_70_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_71_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_72_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_73_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_74_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_75_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_76_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_77_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_78_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_79_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_001_collision_80_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bolt_001_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/bolt_001.obj
+      compute_uv: false
+- uid: bolt_002
+  init_pos:
+  - 0.20096492145084302
+  - -0.1707097341692942
+  - 0.766
+  init_rot:
+  - -0.0
+  - 2.5444437451708134e-14
+  - -38.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.788010753606722
+    - 0.6156614753256584
+    - 4.440892098500626e-16
+    - 0.20096492145084302
+  - - -0.6156614753256584
+    - 0.788010753606722
+    - 0.0
+    - -0.1707097341692942
+  - - -3.4994707292256156e-16
+    - -2.7340861811249546e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 0.032
+    collision_props:
+      backend: default
+      contact_offset: 0.00045
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_00.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_01.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_02.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_03.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_04.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_05.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_06.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_07.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_08.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_09.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_10.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_11.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_12.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_13.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_14.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_15.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_16.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_17.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_18.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_19.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_20.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_21.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_22.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_23.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_24.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_25.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_26.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_27.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_28.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_29.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_30.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_31.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_32.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_33.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_34.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_35.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_36.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_37.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_38.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_39.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_40.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_41.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_42.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_43.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_44.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_45.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_46.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_47.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_48.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_49.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_50.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_51.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_52.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_53.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_54.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_55.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_56.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_57.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_58.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_59.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_60.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_61.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_62.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_63.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_64.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_65.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_66.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_67.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_68.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_69.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_70.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_002_collision_71.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bolt_002_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/bolt_002.obj
+      compute_uv: false
+- uid: bolt_003
+  init_pos:
+  - 0.30722565352417414
+  - -0.18006947652739047
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - 137.23526796765248
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.7341479502395449
+    - -0.67898953390982
+    - 0.0
+    - 0.30722565352417414
+  - - 0.67898953390982
+    - -0.7341479502395449
+    - 0.0
+    - -0.18006947652739047
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 0.032
+    collision_props:
+      backend: default
+      contact_offset: 0.00045
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_00.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_01.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_02_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_03_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_04_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_05_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_06_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_07_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_08_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_09_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_10_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_11_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_12_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_13_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_14_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_15_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_16_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_17_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_18_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_19_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_20_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_21_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_22_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_23_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_24_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_25_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_26_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_27_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_28_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_29_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_30_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_31_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_32_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_33_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_34_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_35_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_36_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_37_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_38_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_39_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_40_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_41_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_42_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_43_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_44_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_45_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_46_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_47_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_48_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_49_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_50_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_51_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_52_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_53_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_54_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_55_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_56_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_57_fitted_thread_root_measured_lead_in_clearance.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_58_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_59_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/bolt_003_collision_60_fitted_thread_root.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bolt_003_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/bolt_003.obj
+      compute_uv: false
+rigid_object:
+- uid: nut_001
+  init_pos:
+  - -0.3299607865943866
+  - -0.10817692488241734
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.3299607865943866
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.10817692488241734
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.014
+    collision_props:
+      backend: default
+      contact_offset: 0.00045
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_00_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_01_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_02_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_03_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_04_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_05_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_06_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_07_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_08_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_09_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_10_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_11_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_12_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_13_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_14_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_15_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_16_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_17_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_18_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_19_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_20_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_21_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_22_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_23_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_24_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_25_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_26_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_27_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_28_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_29_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_30_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_31_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_32_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_33_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_34_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_35_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_36_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_37_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_38_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_39_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_40_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_41_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_42_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_43_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_44_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_45_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_46_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_47_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_48_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_49_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_50_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_51_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_52_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_001_collision_53_bore_fitted.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: nut_001_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/nut_001.obj
+      compute_uv: false
+- uid: nut_002
+  init_pos:
+  - -0.2359650081162803
+  - -0.2447472482043489
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - 0.0
+  - 84.00000000000004
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.10452846326765286
+    - -0.9945218953682734
+    - 0.0
+    - -0.2359650081162803
+  - - 0.9945218953682734
+    - 0.10452846326765286
+    - -2.220446049250313e-16
+    - -0.2447472482043489
+  - - 2.208282213463416e-16
+    - 2.3209981329686626e-17
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.014
+    collision_props:
+      backend: default
+      contact_offset: 0.00035
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_00_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_01_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_02_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_03_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_04_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_05_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_06_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_07_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_08_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_09_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_10_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_11_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_12_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_13_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_14_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_15_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_16_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_17_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_18_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_19_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_20_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_21_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_22_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_23_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_24_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_25_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_26_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_27_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_28_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_29_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_30_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_31_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_32_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_33_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_34_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_35_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_36_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_37_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_38_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_39_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_40_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_41_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_42_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_43_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_44_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_45_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_46_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_47_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_48_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_49_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_50_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_51_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_52_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_53_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_54_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_55_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_56_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_57_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_002_collision_58_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: nut_002_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/nut_002_concentric.obj
+      compute_uv: false
+- uid: nut_003
+  init_pos:
+  - 0.415035662761536
+  - -0.1373010652504776
+  - 0.766
+  init_rot:
+  - 1.90833280887811e-14
+  - 0.0
+  - 83.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.12186934340514755
+    - -0.9925461516413221
+    - 0.0
+    - 0.415035662761536
+  - - 0.9925461516413221
+    - 0.12186934340514755
+    - -3.3306690738754696e-16
+    - -0.1373010652504776
+  - - 3.3058427716658637e-16
+    - 4.059064531330342e-17
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.014
+    collision_props:
+      backend: default
+      contact_offset: 0.00035
+      rest_offset: 0.0
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.002
+    material_props:
+      static_friction: 0.71
+      dynamic_friction: 0.63
+      restitution: 0.0
+    rigid_props:
+      backend: default
+      enable_ccd: true
+      max_depenetration_velocity: 0.8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_00_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_01_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_02_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_03_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_04_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_05_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_06_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_07_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_08_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_09_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_10_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_11_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_12_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_13_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_14_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_15_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_16_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_17_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_18_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_19_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_20_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_21_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_22_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_23_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_24_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_25_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_26_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_27_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_28_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_29_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_30_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_31_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_32_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_33_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_34_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_35_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_36_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_37_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_38_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_39_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_40_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_41_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_42_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_43_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_44_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_45_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_46_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_47_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_48_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_49_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/meshes/a6125fdd4db9/nut_003_collision_50_bore_fitted_concentric.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: nut_003_threaded_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a6125fdd4db9/nut_003_concentric.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/19c0f983954d/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_fasten_screws_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1
