@@ -30,7 +30,10 @@ _LAZY_EXPORTS = {
     "policies": ("policies", None),
     "buffer": ("buffer", None),
     "utils": ("utils", None),
+    "AdaptiveTruncatedBPTTStrategy": ("bptt", "AdaptiveTruncatedBPTTStrategy"),
     "BPTTStrategy": ("bptt", "BPTTStrategy"),
+    "CheckpointedBPTTStrategy": ("bptt", "CheckpointedBPTTStrategy"),
+    "CheckpointedDifferentiableEnvProtocol": ("env", "CheckpointedDifferentiableEnvProtocol"),
     "BPTTStrategyFactory": ("bptt", "BPTTStrategyFactory"),
     "DifferentiableRolloutChunk": ("bptt", "DifferentiableRolloutChunk"),
     "EpisodeBoundaryMode": ("bptt", "EpisodeBoundaryMode"),
@@ -73,7 +76,10 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
+    "AdaptiveTruncatedBPTTStrategy",
     "BPTTStrategy",
+    "CheckpointedBPTTStrategy",
+    "CheckpointedDifferentiableEnvProtocol",
     "BPTTStrategyFactory",
     "DifferentiableRolloutChunk",
     "EpisodeBoundaryMode",

@@ -196,6 +196,7 @@ class DifferentiableCollector:
         *,
         deterministic: bool = False,
         on_step_callback: Callable[[DifferentiableTransition], None] | None = None,
+        stop_condition: Callable[[DifferentiableTransition], bool] | None = None,
     ) -> DifferentiableRollout:
         """Collect a graph-preserving rollout segment.
 
@@ -287,6 +288,8 @@ class DifferentiableCollector:
 
             if on_step_callback is not None:
                 on_step_callback(transition)
+            if stop_condition is not None and stop_condition(transition):
+                break
 
         return DifferentiableRollout(
             initial_observation=initial_observation,

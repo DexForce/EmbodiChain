@@ -187,23 +187,60 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             raise ValueError("accumulation_scale must be positive.")
 
         if chunk.episode_boundary is EpisodeBoundaryMode.STOP:
-            returns = complete_discounted_return(
-                rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
-            )
-            entropy_returns = torch.zeros_like(returns)
-            discount = torch.ones_like(returns)
-            alive = torch.ones_like(returns, dtype=torch.bool)
-            for transition in rollout.transitions:
-                if "entropy" in transition.policy_output.keys():
-                    entropy_returns = entropy_returns + (
-                        discount
-                        * transition.policy_output["entropy"]
-                        * alive.to(discount.dtype)
+            if chunk.initial_discount is None and chunk.initial_weight is None:
+                returns = complete_discounted_return(
+                    rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
+                )
+                entropy_returns = torch.zeros_like(returns)
+                discount = torch.ones_like(returns)
+                alive = torch.ones_like(returns, dtype=torch.bool)
+                for transition in rollout.transitions:
+                    if "entropy" in transition.policy_output.keys():
+                        entropy_returns = entropy_returns + (
+                            discount
+                            * transition.policy_output["entropy"]
+                            * alive.to(discount.dtype)
+                        )
+                    alive = alive & ~transition.done
+                    discount = discount * self.cfg.gamma
+            else:
+                sample_reward = rollout.transitions[0].reward
+                discount = (
+                    torch.ones_like(sample_reward)
+                    if chunk.initial_discount is None
+                    else chunk.initial_discount.to(
+                        dtype=sample_reward.dtype, device=sample_reward.device
                     )
-                alive = alive & ~transition.done
-                discount = discount * self.cfg.gamma
+                )
+                weight = (
+                    torch.ones_like(sample_reward)
+                    if chunk.initial_weight is None
+                    else chunk.initial_weight.to(
+                        dtype=sample_reward.dtype, device=sample_reward.device
+                    )
+                )
+                returns = torch.zeros_like(sample_reward)
+                entropy_returns = torch.zeros_like(sample_reward)
+                for transition in rollout.transitions:
+                    returns = returns + discount * weight * transition.reward
+                    if "entropy" in transition.policy_output.keys():
+                        entropy_returns = entropy_returns + (
+                            discount * weight * transition.policy_output["entropy"]
+                        )
+                    weight = weight * (~transition.done).to(weight.dtype)
+                    discount = discount * self.cfg.gamma
+                if chunk.terminal_value is not None:
+                    if chunk.terminal_value.shape != returns.shape:
+                        raise ValueError(
+                            "terminal_value must have one value per environment."
+                        )
+                    returns = returns + discount * weight * chunk.terminal_value
         elif chunk.episode_boundary is EpisodeBoundaryMode.RESTART:
-            initial_discount = self._discount if chunk.carry_discount else None
+            initial_discount = (
+                chunk.initial_discount
+                if chunk.initial_discount is not None
+                else (self._discount if chunk.carry_discount else None)
+            )
             returns, entropy_returns, next_discount = self._discounted_terms(
                 rollout,
                 initial_discount=initial_discount,
@@ -242,11 +279,15 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             loss = base_loss * chunk.accumulation_scale
             logged_objective = objective * chunk.accumulation_scale
             logged_entropy = entropy * chunk.accumulation_scale
+        backward_loss = (
+            loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
+        )
         self._accumulate_loss(
             rollout,
-            loss=loss,
+            loss=backward_loss,
             objective=logged_objective,
             entropy=logged_entropy,
+            logged_loss=loss,
         )
 
     @staticmethod
@@ -327,9 +368,10 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         loss: torch.Tensor,
         objective: torch.Tensor,
         entropy: torch.Tensor,
+        logged_loss: torch.Tensor | None = None,
     ) -> None:
         """Validate and backpropagate one contribution to the active update."""
-        self._loss_total += float(loss.detach())
+        self._loss_total += float((loss if logged_loss is None else logged_loss).detach())
         self._objective_total += float(objective.detach())
         self._entropy_total += float(entropy.detach())
         self._num_accumulated_steps += rollout.num_steps

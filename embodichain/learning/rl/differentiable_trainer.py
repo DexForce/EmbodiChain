@@ -98,6 +98,7 @@ class DifferentiableTrainer:
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
         strategy.validate_config(cfg, update_horizon)
+        strategy.validate_env(env)
         if cfg.action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
         if cfg.save_frequency_updates < 0:
