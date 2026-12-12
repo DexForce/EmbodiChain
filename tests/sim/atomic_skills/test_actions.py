@@ -5946,8 +5946,12 @@ def test_pick_along_label_axes_prefers_labels_validated_on_the_resting_face(
         requests.append(kwargs)
         return torch.eye(4)[None], torch.zeros(NUM_ENVS, 1, dtype=torch.long), "l"
 
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    cache = object.__new__(ValidatedGraspCache)
+    object.__setattr__(cache, "_rank", labels)
     monkeypatch.setattr(
-        pick_up_module, "validated_label_provider", lambda generator, hand, **_: labels
+        pick_up_module, "validated_label_provider", lambda generator, hand, **_: cache
     )
     semantics = ObjectSemantics(
         entity_id="target",
