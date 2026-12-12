@@ -99,6 +99,13 @@ class _Buffers:
     bodies: Any
     output: Any
     tape: Any
+    storage: tuple[torch.Tensor, ...] = ()
+
+    def record_stream(self, device: torch.device) -> None:
+        if device.type == "cuda":
+            stream = torch.cuda.current_stream(device)
+            for tensor in self.storage:
+                tensor.record_stream(stream)
 
 
 class WarpPoseFK:
@@ -138,26 +145,64 @@ class WarpPoseFK:
 
     def allocate(self, batch_size: int, differentiable: bool = True) -> _Buffers:
         with _stream_scope(self.device):
+            q_t = torch.empty(
+                (batch_size, self.joint_count), dtype=torch.float32, device=self.device
+            )
+            bodies_t = torch.empty(
+                (batch_size, self.link_count, 7),
+                dtype=torch.float32,
+                device=self.device,
+            )
+            output_t = torch.empty(
+                (batch_size, self.frame_count, 7),
+                dtype=torch.float32,
+                device=self.device,
+            )
+            if differentiable:
+                q_g = torch.zeros_like(q_t)
+                bodies_g = torch.zeros_like(bodies_t)
+                output_g = torch.zeros_like(output_t)
+                q_arr = wp.from_torch(
+                    q_t,
+                    dtype=wp.float32,
+                    requires_grad=True,
+                    grad=wp.from_torch(q_g, dtype=wp.float32),
+                )
+                bodies_arr = wp.from_torch(
+                    bodies_t,
+                    dtype=wp.transform,
+                    requires_grad=True,
+                    grad=wp.from_torch(bodies_g, dtype=wp.transform),
+                )
+                output_arr = wp.from_torch(
+                    output_t,
+                    dtype=wp.transform,
+                    requires_grad=True,
+                    grad=wp.from_torch(output_g, dtype=wp.transform),
+                )
+                storage: tuple[torch.Tensor, ...] = (
+                    q_t,
+                    bodies_t,
+                    output_t,
+                    q_g,
+                    bodies_g,
+                    output_g,
+                )
+            else:
+                q_arr = wp.from_torch(q_t, dtype=wp.float32, requires_grad=False)
+                bodies_arr = wp.from_torch(
+                    bodies_t, dtype=wp.transform, requires_grad=False
+                )
+                output_arr = wp.from_torch(
+                    output_t, dtype=wp.transform, requires_grad=False
+                )
+                storage = (q_t, bodies_t, output_t)
             return _Buffers(
-                wp.empty(
-                    (batch_size, self.joint_count),
-                    dtype=float,
-                    device=self.wp_device,
-                    requires_grad=differentiable,
-                ),
-                wp.empty(
-                    (batch_size, self.link_count),
-                    dtype=wp.transform,
-                    device=self.wp_device,
-                    requires_grad=differentiable,
-                ),
-                wp.empty(
-                    (batch_size, self.frame_count),
-                    dtype=wp.transform,
-                    device=self.wp_device,
-                    requires_grad=differentiable,
-                ),
+                q_arr,
+                bodies_arr,
+                output_arr,
                 wp.Tape() if differentiable else None,
+                storage,
             )
 
     def release(self, buffers: _Buffers) -> None:
@@ -175,6 +220,7 @@ class WarpPoseFK:
                 stream.wait_event(self._ready)
                 self._ready_streams.add(stream.cuda_stream)
         with _stream_scope(self.device):
+            buffers.record_stream(self.device)
             wp.copy(
                 buffers.q,
                 wp.from_torch(
@@ -262,6 +308,7 @@ class _PoseFK(torch.autograd.Function):
                 )
         backend, buffers = ctx.backend, ctx.buffers
         with _stream_scope(backend.device):
+            buffers.record_stream(backend.device)
             buffers.tape.zero()
             upstream = wp.from_torch(
                 gradient.contiguous().reshape(

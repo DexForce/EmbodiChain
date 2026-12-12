@@ -69,17 +69,20 @@ acceleration limits to `NeuralPlanOptions.constraints` or the provider's
 caps remain authoritative. Durations and padding retain their ordinary
 `PlanResult` contracts.
 
-`MotionGenerator.generate_multi_part()` routes named parts through the facade's
-public multi-part capability. Neural requests synchronize corresponding goals:
-an arm that arrives early waits until its partner arrives, and a group timeout
-ends the whole group. A single combined joint-space retiming solve supplies a
-shared clock. Collision avoidance and shared-payload constraints are not added
-by this synchronization.
+`MotionGenerator.generate_multi_part()` routes independent named parts through
+the facade's packed multi-part capability with singleton groups, independent
+goal counts, and per-part retiming (falling back to sequential per-part calls
+when ``batch_size_range`` cannot fit the packed batch). Calling
+``plan_multi_part(..., synchronize_waypoints=True)`` explicitly opts into
+synchronized dual-arm goal boundaries and a single combined joint-space retiming
+clock. Collision avoidance and shared-payload constraints are not added by this
+synchronization.
 
 `policy_waypoint_indices` indexes each part's first raw arrival;
 `policy_completion_indices` indexes the shared raw completion boundary.
-`waypoint_indices` indexes completion in the returned trajectory, including after
-retiming. Raw indices refer to `policy_rollout_positions`, whose valid lengths
+`waypoint_indices` indexes the returned trajectory events (individual arrivals
+for independent plans and shared completion boundaries for synchronized plans,
+including after retiming). Raw indices refer to `policy_rollout_positions`, whose valid lengths
 include the initial point. Keep these coordinate systems distinct when reporting
 completion steps or resampling.
 

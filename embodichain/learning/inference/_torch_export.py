@@ -20,7 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import inspect
+import io
 from pathlib import Path
+from typing import Any
 
 import torch
 from torch.export.passes import move_to_device_pass
@@ -28,13 +30,41 @@ from torch.export.passes import move_to_device_pass
 from .types import TensorSignature, _validate_artifact_specs
 
 
+def _needs_functionalization(program: torch.export.ExportedProgram) -> bool:
+    """Return True only when unfunctionalized mutable ATen ops remain in the graph."""
+    sig = program.graph_signature
+    if sig.buffers_to_mutate or sig.user_inputs_to_mutate:
+        return False
+    for node in program.graph.nodes:
+        if node.op == "call_function":
+            schema = getattr(node.target, "_schema", None)
+            if getattr(schema, "is_mutable", False):
+                return True
+    return False
+
+
+def _symbol_bounds(bound: Any) -> tuple[int, int | None]:
+    lower = int(bound.lower)
+    try:
+        upper: int | None = int(bound.upper)
+    except (TypeError, ValueError, OverflowError):
+        upper = None
+    return lower, upper
+
+
 class _TorchExportGraph:
     def __init__(
-        self, path: Path, signature: TensorSignature, device: torch.device
+        self,
+        source: Path | io.BytesIO,
+        signature: TensorSignature,
+        device: torch.device,
     ) -> None:
-        # Functionalization makes input/buffer mutations explicit in the graph
-        # signature, including artifacts that still contain in-place ATen ops.
-        program = torch.export.load(path).run_decompositions({})
+        # Only run decompositions when mutable ATen ops are present; forcing
+        # run_decompositions({}) on already-functional symbolic-stride PT2
+        # graphs triggers a PyTorch 2.7 symbolic_shapes assertion.
+        program = torch.export.load(source)
+        if _needs_functionalization(program):
+            program = program.run_decompositions({})
         if (
             program.graph_signature.buffers_to_mutate
             or program.graph_signature.user_inputs_to_mutate
@@ -44,6 +74,7 @@ class _TorchExportGraph:
             )
         program = move_to_device_pass(program, device)
         module = program.module()
+        module.requires_grad_(False)
         examples = program.example_inputs
         if examples is None:
             raise ValueError(
@@ -77,20 +108,29 @@ class _TorchExportGraph:
         _validate_artifact_specs(
             signature.inputs, input_metadata, label="inputs", symbols=symbols
         )
+        bounds = {
+            str(symbol): _symbol_bounds(value)
+            for symbol, value in program.range_constraints.items()
+        }
+        for name, spec in signature.inputs.items():
+            _, stored_shape = input_metadata[name]
+            for declared, stored in zip(spec.shape, stored_shape, strict=True):
+                if (
+                    type(declared) is int
+                    and isinstance(stored, str)
+                    and stored in bounds
+                ):
+                    lower, upper = bounds[stored]
+                    if declared < lower or (upper is not None and declared > upper):
+                        raise ValueError(
+                            f"Signature input {name!r} fixed axis {declared} violates "
+                            f"artifact range [{lower}, {upper}] for {stored!r}"
+                        )
         leading = [shape[0] for _, shape in input_metadata.values() if shape]
         self.batch_size_range: tuple[int, int | None] | None = None
         if leading and all(axis == leading[0] for axis in leading):
-            bounds = {
-                str(symbol): value
-                for symbol, value in program.range_constraints.items()
-            }
-            if leading[0] in bounds:
-                bound = bounds[leading[0]]
-                try:
-                    upper = int(bound.upper)
-                except (TypeError, ValueError, OverflowError):
-                    upper = None
-                self.batch_size_range = (int(bound.lower), upper)
+            if isinstance(leading[0], str) and leading[0] in bounds:
+                self.batch_size_range = bounds[leading[0]]
 
         output_spec = program.call_spec.out_spec
         children = (
@@ -127,6 +167,20 @@ class _TorchExportGraph:
         _validate_artifact_specs(
             signature.outputs, output_metadata, label="outputs", symbols=symbols
         )
+        for name, spec in signature.outputs.items():
+            _, stored_shape = output_metadata[name]
+            for declared, stored in zip(spec.shape, stored_shape, strict=True):
+                if (
+                    type(declared) is int
+                    and isinstance(stored, str)
+                    and stored in bounds
+                ):
+                    lower, upper = bounds[stored]
+                    if declared < lower or (upper is not None and declared > upper):
+                        raise ValueError(
+                            f"Signature output {name!r} fixed axis {declared} violates "
+                            f"artifact range [{lower}, {upper}] for {stored!r}"
+                        )
         self._output_names = output_names
         self._module = module
 

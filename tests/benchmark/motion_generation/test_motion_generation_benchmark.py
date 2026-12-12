@@ -3959,3 +3959,35 @@ def test_policy_trace_requires_valid_prefix_lengths(lengths):
             policy_rollout_positions=torch.zeros(1, 3, 7),
             policy_rollout_lengths=lengths,
         )
+
+
+def test_nmg_supports_case_defers_unavailable_bundle_to_availability() -> None:
+    """Missing bundle/provider must not misclassify cases as unsupported_capacity."""
+    from embodichain.extensions.benchmarks.motion_generation.config import (
+        PlannerSpecCfg,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.planners.base import (
+        PlannerContext,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.planners.nmg_onnx import (
+        NmgOnnxAdapter,
+    )
+
+    adapter = NmgOnnxAdapter(
+        PlannerSpecCfg(
+            id="nmg",
+            adapter="nmg_onnx",
+            role="candidate",
+            config={"provider_config": {"bundle_path": None}},
+        ),
+        PlannerContext(
+            robot=Mock(),
+            control_part="arm",
+            device=torch.device("cpu"),
+            sample_interval=1,
+        ),
+    )
+    supported, reason = adapter.supports_case(_case())
+    assert supported is True and reason is None
+    available, avail_reason = adapter.availability()
+    assert available is False and "bundle_path" in (avail_reason or "")

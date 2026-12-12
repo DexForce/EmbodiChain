@@ -74,7 +74,7 @@ def _inputs(batch: int = 4, device: str = "cpu") -> dict[str, torch.Tensor]:
 
 
 def _export_pt2(path: Path) -> None:
-    values = _inputs(3)
+    values = {name: tensor.contiguous() for name, tensor in _inputs(3).items()}
     batch = torch.export.Dim("batch", min=1, max=16)
     # Export keyword order also differs from the original forward signature.
     program = torch.export.export(
@@ -469,3 +469,85 @@ for session_index in range(2):
         torch.testing.assert_close(output.cpu(), expected)
 """
     subprocess.run([sys.executable, "-c", script, str(path)], check=True, timeout=60)
+
+
+def test_pt2_symbolic_stride_export_and_parameter_grad_isolation(
+    tmp_path: Path,
+) -> None:
+    """Symbolic-stride PT2 artifacts load on PyTorch 2.7 and freeze internal parameters."""
+    import hashlib
+
+    # 1. Non-contiguous export (symbolic input strides) loads without run_decompositions crash.
+    stride_path = tmp_path / "symbolic_stride.pt2"
+    noncontig = _inputs(3)
+    batch = torch.export.Dim("batch", min=2, max=8)
+    program = torch.export.export(
+        _MixedGraph(),
+        (noncontig["x"],),
+        {name: noncontig[name] for name in ("indices", "valid", "y")},
+        dynamic_shapes={name: {0: batch} for name in ("x", "y", "valid", "indices")},
+    )
+    torch.export.save(program, stride_path)
+    digest = hashlib.sha256(stride_path.read_bytes()).hexdigest()
+
+    with pytest.raises(ValueError, match="SHA256"):
+        TensorGraphExecutor(stride_path, _signature(), expected_sha256="0" * 64)
+
+    with TensorGraphExecutor(
+        stride_path, _signature(), expected_sha256=digest
+    ) as execute:
+        assert execute.capabilities.batch_size_range == (2, 8)
+        sample = _inputs(4)
+        out = execute(sample)
+        torch.testing.assert_close(out["result"], _MixedGraph()(**sample)["result"])
+
+    # Out-of-range fixed-axis signature must fail at construction.
+    out_of_range_sig = TensorSignature(
+        inputs={
+            "indices": TensorSpec(torch.int64, (1,)),
+            "valid": TensorSpec(torch.bool, (1, 3)),
+            "y": TensorSpec(torch.float32, (1, 3)),
+            "x": TensorSpec(torch.float32, (1, 3)),
+        },
+        outputs={
+            "identity": TensorSpec(torch.float32, (1, 3)),
+            "shifted": TensorSpec(torch.int64, (1,)),
+            "result": TensorSpec(torch.float32, (1, 3)),
+            "inverted": TensorSpec(torch.bool, (1, 3)),
+        },
+    )
+    with pytest.raises(ValueError, match="violates artifact range"):
+        TensorGraphExecutor(stride_path, out_of_range_sig)
+
+    # 2. Parameterized nn.Linear PT2 freezes weights: no grad leak on inference or input backward.
+    class _LinearModule(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.linear = torch.nn.Linear(3, 2)
+
+        def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+            return {"y": self.linear(x)}
+
+    linear_mod = _LinearModule().eval()
+    lin_path = tmp_path / "linear.pt2"
+    lin_prog = torch.export.export(
+        linear_mod,
+        (torch.randn(3, 3),),
+        dynamic_shapes={"x": {0: torch.export.Dim("batch", min=1, max=8)}},
+    )
+    torch.export.save(lin_prog, lin_path)
+    lin_sig = TensorSignature(
+        inputs={"x": TensorSpec(torch.float32, ("batch", 3))},
+        outputs={"y": TensorSpec(torch.float32, ("batch", 2))},
+    )
+    with TensorGraphExecutor(lin_path, lin_sig) as execute:
+        x_infer = torch.ones(2, 3, requires_grad=False)
+        y_infer = execute({"x": x_infer})["y"]
+        assert y_infer.requires_grad is False
+
+        x_grad = torch.ones(2, 3, requires_grad=True)
+        y_grad = execute({"x": x_grad})["y"]
+        assert y_grad.requires_grad is True
+        y_grad.sum().backward()
+        assert x_grad.grad is not None
+        assert all(p.grad is None for p in execute._graph._module.parameters())

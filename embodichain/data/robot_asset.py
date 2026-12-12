@@ -169,6 +169,55 @@ def _rotation(rpy: tuple[float, ...]) -> list[list[float]]:
     ]
 
 
+def _materials_equal(first: ET.Element, second: ET.Element) -> bool:
+    """Compare URDF <material> definitions semantically, ignoring formatting."""
+    first_attr = {k: v for k, v in first.attrib.items() if k != "name"}
+    second_attr = {k: v for k, v in second.attrib.items() if k != "name"}
+    if first_attr != second_attr:
+        return False
+
+    def extract(node: ET.Element):
+        colors: list[tuple[float, ...]] = []
+        textures: list[tuple[tuple[str, str], ...]] = []
+        others: list[tuple[str, tuple[tuple[str, str], ...], str]] = []
+        for child in node:
+            if (
+                child.tag == "color"
+                and set(child.attrib) == {"rgba"}
+                and len(child) == 0
+            ):
+                values = tuple(float(v) for v in child.attrib["rgba"].split())
+                if len(values) != 4 or not all(map(math.isfinite, values)):
+                    return None
+                colors.append(values)
+            elif child.tag == "texture" and len(child) == 0:
+                textures.append(tuple(sorted(child.attrib.items())))
+            else:
+                others.append(
+                    (
+                        child.tag,
+                        tuple(sorted(child.attrib.items())),
+                        (child.text or "").strip(),
+                    )
+                )
+        return colors, textures, others
+
+    parsed_a, parsed_b = extract(first), extract(second)
+    if parsed_a is None or parsed_b is None:
+        return False
+    colors_a, tex_a, other_a = parsed_a
+    colors_b, tex_b, other_b = parsed_b
+    if len(colors_a) != len(colors_b) or tex_a != tex_b or other_a != other_b:
+        return False
+    return all(
+        all(
+            math.isclose(ca, cb, rel_tol=0.0, abs_tol=1e-9)
+            for ca, cb in zip(ra_c, rb_c)
+        )
+        for ra_c, rb_c in zip(colors_a, colors_b)
+    )
+
+
 def _bake(joint: ET.Element, value: float) -> None:
     kind = joint.get("type")
     if kind == "fixed":
@@ -293,12 +342,10 @@ def load_robot_asset(
             or attachment.joint_name in set(joints) | set(other_joints)
         ):
             raise ValueError("Attachment link/joint names must not collide")
-        materials = {
-            node.get("name"): ET.tostring(node) for node in xml.findall("material")
-        }
+        materials = {node.get("name"): node for node in xml.findall("material")}
         for node in other:
             if node.tag == "material" and node.get("name") in materials:
-                if ET.tostring(node) != materials[node.get("name")]:
+                if not _materials_equal(node, materials[node.get("name")]):
                     raise ValueError("Attachment material names must not conflict")
                 continue
             xml.append(deepcopy(node))
@@ -356,6 +403,14 @@ def freeze_robot_asset(
     fixed = dict(fixed_joint_positions)
     if set(fixed) - set(joints) or any(not math.isfinite(v) for v in fixed.values()):
         raise ValueError("Fixed coordinates must name existing joints and be finite")
+    existing = dict(asset.fixed_joint_positions)
+    for name, value in fixed.items():
+        if name in existing and not math.isclose(
+            value, existing[name], rel_tol=0.0, abs_tol=1e-9
+        ):
+            raise ValueError(
+                f"Joint {name!r} is already frozen at {existing[name]}, got {value}"
+            )
     resolved: dict[str, float] = {}
 
     def coordinate(name: str, pending: frozenset[str] = frozenset()) -> float:
@@ -363,6 +418,9 @@ def freeze_robot_asset(
             raise ValueError("Mimic dependencies contain a cycle")
         if name in resolved:
             return resolved[name]
+        if name in existing:
+            resolved[name] = existing[name]
+            return existing[name]
         mimic = joints[name].find("mimic")
         if mimic is None:
             if name not in fixed:
@@ -387,7 +445,8 @@ def freeze_robot_asset(
         if name in fixed or joint.find("mimic") is not None:
             coordinate(name)
     for name, value in resolved.items():
-        _bake(joints[name], value)
+        if name not in existing:
+            _bake(joints[name], value)
     output = ET.tostring(xml, encoding="unicode")
     return replace(
         asset,

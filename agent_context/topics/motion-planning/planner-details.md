@@ -244,9 +244,12 @@ of supplying duplicate transform constants to the planner.
 
 `NeuralPlanner.model_spec` exposes joint names, supported modalities, complete
 goal capacity, visible window capacity and batch limits. Named parts pack
-compatible model rows with explicit `(part, scene_row)` identity. Multi-part
-requests always synchronize corresponding goal boundaries; an early arm holds
-while its partner advances. Retiming concatenates joint paths and limits for
+compatible model rows with explicit `(part, scene_row)` identity. Independent
+multi-part requests (`synchronize_waypoints=False`, used by
+`MotionGenerator.generate_multi_part()`) assign singleton groups, per-part goal
+counts, and independent per-part retiming, falling back to sequential calls if
+`batch_size_range` cannot fit the combined batch. Setting
+`synchronize_waypoints=True` synchronizes corresponding goal boundaries and solves
 one shared time law through `compute.trajectory`. Collision and payload
 constraints remain task-owned.
 
@@ -256,7 +259,9 @@ remain in controlled-joint order and intersect valid Robot speed caps.
 `policy_rollout_positions`/`policy_rollout_lengths` retain initial point and
 valid raw prefixes. `policy_waypoint_indices` identifies individual first
 arrivals, `policy_completion_indices` identifies shared raw completion, and
-`waypoint_indices` indexes completion in returned (possibly retimed) positions.
+`waypoint_indices` indexes returned trajectory events (per-part arrivals for
+independent plans and shared completion boundaries for synchronized or retimed
+synchronized plans).
 Do not compare indices from different trajectories. `policy_batching` reports
 actual packing/forward counts, not a performance improvement claim.
 
@@ -437,7 +442,7 @@ positions. The decorator validates option type and waypoint batch consistency;
 inspect it for supported single-row behavior rather than hand-validating a
 second contract in the backend.
 
-Update `MotionGenerator._support_planner_dict` and the public planner exports.
+Update `embodichain.planner_registry` (`_PLANNERS` / `register_planner_type`) and the public planner exports.
 Choose sparse-waypoint, sample-preservation and failure-preservation capabilities
 explicitly and test normalization through the facade. A dynamic-world backend
 also implements `collision_world_info` and `with_collision_world()` without

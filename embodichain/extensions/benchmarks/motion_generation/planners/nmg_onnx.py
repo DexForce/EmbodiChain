@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from copy import deepcopy
 from functools import cached_property
 
@@ -153,9 +155,23 @@ class NmgOnnxAdapter(PlannerAdapter):
         supported, reason = super().supports_case(case)
         if not supported:
             return supported, reason
-        model, reason = self._provider_preflight
+        model, _ = self._provider_preflight
         if model is None:
-            return False, reason
+            provider_cfg = self.spec.config.get("provider_config")
+            task_cfg = (
+                provider_cfg.get("task_config")
+                if isinstance(provider_cfg, Mapping)
+                else None
+            ) or self.spec.config.get("task")
+            goal_cap = (
+                task_cfg.get("goal_capacity") if isinstance(task_cfg, Mapping) else None
+            )
+            if isinstance(goal_cap, int) and case.num_waypoints > goal_cap:
+                return False, (
+                    f"NMG task config supports at most {goal_cap} waypoints; "
+                    f"case has {case.num_waypoints} and was not truncated or split."
+                )
+            return True, None
         if case.num_waypoints > model.goal_capacity:
             return False, (
                 f"NMG provider supports at most {model.goal_capacity} waypoints; "

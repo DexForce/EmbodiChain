@@ -108,6 +108,28 @@ def _pose_matrix(pose: tuple[float, ...], device: torch.device) -> torch.Tensor:
     return result
 
 
+def _batch_in_bounds(size: int, bounds: tuple[int, int | None] | None) -> bool:
+    if bounds is None:
+        return True
+    low, high = bounds
+    return low <= size and (high is None or size <= high)
+
+
+def _pad_holds_for_retiming(
+    positions: torch.Tensor, lengths: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Expand 1-sample step-0 holds to a 2-sample stationary prefix for TOPPRA."""
+    padded = (
+        torch.cat((positions, positions), dim=1)
+        if positions.shape[1] == 1
+        else positions.clone()
+    )
+    single = lengths == 1
+    if bool(single.any()):
+        padded[single, 1] = padded[single, 0]
+    return padded, lengths.clamp(min=2)
+
+
 @dataclass(frozen=True)
 class _Route:
     part: str
@@ -131,9 +153,12 @@ class NeuralPlanner(BasePlanner):
     """Route world/scene tensors to one provider without owning policy state.
 
     Packed rows are part-major and explicitly retain physical scene row IDs.
-    Every multi-part request synchronizes corresponding scene rows through the
-    provider's groups. Joint order and fixed frame/TCP transforms are checked
-    at the request boundary; the FK loop has no host scalar reads.
+    Independent multi-part requests pack into singleton groups by default and
+    fall back to sequential per-part calls when ``batch_size_range`` cannot fit
+    the packed actor batch; ``synchronize_waypoints=True`` opts into shared goal
+    barriers and synchronized retiming. Joint order and fixed frame/TCP
+    transforms are checked at the request boundary; the FK loop has no host
+    scalar reads.
     """
 
     supported_move_types = frozenset({MoveType.EEF_MOVE, MoveType.JOINT_MOVE})
@@ -143,7 +168,19 @@ class NeuralPlanner(BasePlanner):
     preserve_plan_samples = True
     preserve_failed_plan_positions = True
 
-    def __init__(self, cfg: NeuralPlannerCfg):
+    def __init__(self, cfg: NeuralPlannerCfg) -> None:
+        if (
+            cfg.provider is MISSING
+            or not isinstance(cfg.provider, str)
+            or not cfg.provider
+        ):
+            raise ValueError(
+                "NeuralPlannerCfg.provider must be a nonempty provider name"
+            )
+        if cfg.provider_config is MISSING or not isinstance(
+            cfg.provider_config, Mapping
+        ):
+            raise ValueError("NeuralPlannerCfg.provider_config must be a mapping")
         super().__init__(cfg)
         self.device = torch.device(self.device)
         if self.device.type == "cuda" and self.device.index is None:
@@ -243,6 +280,19 @@ class NeuralPlanner(BasePlanner):
             runtime_from_policy,
         )
 
+    def _compute_xpos_list(
+        self, path: torch.Tensor, part: str, rows: tuple[int, ...]
+    ) -> torch.Tensor | None:
+        batch_fk = getattr(self.robot, "compute_batch_fk", None)
+        if callable(batch_fk):
+            return batch_fk(
+                qpos=path.to(dtype=torch.float32),
+                name=part,
+                env_ids=rows,
+                to_matrix=True,
+            )
+        return None
+
     def scene_transforms(self, control_part: str) -> tuple[torch.Tensor, torch.Tensor]:
         """Return owned policy_T_world and runtime_TCP_T_policy_TCP transforms.
 
@@ -283,20 +333,27 @@ class NeuralPlanner(BasePlanner):
                     "Set control_part for an unambiguous neural scene binding"
                 )
             part = candidates[0]
-        return self.plan_multi_part({part: target_states}, {part: options})[part]
+        return self.plan_multi_part(
+            {part: target_states}, {part: options}, synchronize_waypoints=False
+        )[part]
 
     def plan_multi_part(
         self,
         target_states: Mapping[str, list[PlanState]],
         options: Mapping[str, NeuralPlanOptions] | None = None,
         *,
-        synchronize_waypoints: bool = True,
+        synchronize_waypoints: bool = False,
     ) -> dict[str, PlanResult]:
-        """Plan compatible parts in one model call per step, with shared goal boundaries."""
-        if not synchronize_waypoints:
-            raise ValueError(
-                "Neural multi-part requests always synchronize goal boundaries"
-            )
+        """Plan compatible parts in one packed model batch.
+
+        By default (``synchronize_waypoints=False``), each part owns an
+        independent goal sequence, singleton group, and per-part retiming, and
+        falls back to sequential per-part planning when ``batch_size_range``
+        cannot accommodate the combined batch. Setting
+        ``synchronize_waypoints=True`` requires equal goal counts and pairs
+        corresponding scene rows across parts with shared arrival barriers and
+        synchronized retiming.
+        """
         if not target_states or any(not states for states in target_states.values()):
             raise ValueError("Neural requests require at least one goal per part")
         parts = tuple(target_states)
@@ -306,11 +363,11 @@ class NeuralPlanner(BasePlanner):
             not isinstance(value, NeuralPlanOptions) for value in options.values()
         ):
             raise ValueError("Neural multi-part options must match the requested parts")
-        counts = {len(states) for states in target_states.values()}
-        if len(counts) != 1:
+        part_counts = {part: len(target_states[part]) for part in parts}
+        if synchronize_waypoints and len(set(part_counts.values())) != 1:
             raise ValueError("Synchronized parts must have equal goal counts")
-        goal_count = counts.pop()
-        if goal_count > self.model_spec.goal_capacity:
+        max_goals = max(part_counts.values())
+        if max_goals > self.model_spec.goal_capacity:
             raise ValueError(
                 "Complete goal sequence exceeds the configured task goal_capacity"
             )
@@ -319,7 +376,16 @@ class NeuralPlanner(BasePlanner):
         batch, joints = len(rows), len(self.model_spec.joint_names)
         actor_batch = batch * len(parts)
         bounds = self.model_spec.batch_size_range
-        if bounds is not None and not bounds[0] <= actor_batch <= bounds[1]:
+        if not _batch_in_bounds(actor_batch, bounds):
+            if (
+                not synchronize_waypoints
+                and len(parts) > 1
+                and _batch_in_bounds(batch, bounds)
+            ):
+                return {
+                    part: self.plan(target_states[part], options[part])
+                    for part in parts
+                }
             raise ValueError(
                 f"Packed actor batch {actor_batch} is outside model bounds {bounds}"
             )
@@ -327,9 +393,10 @@ class NeuralPlanner(BasePlanner):
         if sum(map(len, joint_sets)) != len(set().union(*joint_sets)):
             raise ValueError("Multi-part neural control joints must be disjoint")
         routes = {part: self._route(part, rows) for part in parts}
-        starts, goal_q, goal_p, goal_r, masks = [], [], [], [], []
+        starts, goal_q, goal_p, goal_r, masks, goal_counts = [], [], [], [], [], []
         for part in parts:
             route, opts = routes[part], options[part]
+            part_goal_count = part_counts[part]
             if opts.constraints is not None and (
                 not isinstance(opts.constraints, Mapping)
                 or set(opts.constraints) - {"velocity", "acceleration"}
@@ -354,14 +421,14 @@ class NeuralPlanner(BasePlanner):
                 )
             starts.append(route.policy_q(start).to(torch.float32))
             modalities = opts.waypoint_modalities
-            if modalities is not None and len(modalities) != goal_count:
+            if modalities is not None and len(modalities) != part_goal_count:
                 raise ValueError("waypoint_modalities must match complete goal count")
-            q = torch.zeros(batch, goal_count, joints, device=self.device)
-            p = torch.zeros(batch, goal_count, 3, device=self.device)
-            r = torch.zeros(batch, goal_count, 4, device=self.device)
+            q = torch.zeros(batch, max_goals, joints, device=self.device)
+            p = torch.zeros(batch, max_goals, 3, device=self.device)
+            r = torch.zeros(batch, max_goals, 4, device=self.device)
             r[..., 3] = 1
             mask = torch.zeros(
-                batch, goal_count, 3, dtype=torch.bool, device=self.device
+                batch, max_goals, 3, dtype=torch.bool, device=self.device
             )
             for index, state in enumerate(target_states[part]):
                 modality = (
@@ -416,6 +483,11 @@ class NeuralPlanner(BasePlanner):
             goal_p.append(p)
             goal_r.append(r)
             masks.append(mask)
+            goal_counts.append(
+                torch.full(
+                    (batch,), part_goal_count, dtype=torch.int64, device=self.device
+                )
+            )
 
         def forward_kinematics(packed_q: torch.Tensor) -> torch.Tensor:
             poses = []
@@ -428,20 +500,23 @@ class NeuralPlanner(BasePlanner):
                 poses.append(route.policy_pose(world))
             return torch.cat(poses)
 
+        groups = (
+            tuple(
+                tuple(index * batch + row for index in range(len(parts)))
+                for row in range(batch)
+            )
+            if synchronize_waypoints and len(parts) > 1
+            else tuple((row_index,) for row_index in range(actor_batch))
+        )
         request = NeuralPlanRequest(
             torch.cat(starts),
             torch.cat(goal_q),
             torch.cat(goal_p),
             torch.cat(goal_r),
             torch.cat(masks),
-            torch.full(
-                (actor_batch,), goal_count, dtype=torch.int64, device=self.device
-            ),
+            torch.cat(goal_counts),
             tuple((part, row) for part in parts for row in rows),
-            tuple(
-                tuple(index * batch + row for index in range(len(parts)))
-                for row in range(batch)
-            ),
+            groups,
             forward_kinematics,
         )
         output = self.provider.plan(request)
@@ -456,11 +531,15 @@ class NeuralPlanner(BasePlanner):
             for index, part in enumerate(parts)
         }
         completions = {
-            part: output.completion_indices[index * batch : (index + 1) * batch].clone()
+            part: output.completion_indices[
+                index * batch : (index + 1) * batch, : part_counts[part]
+            ].clone()
             for index, part in enumerate(parts)
         }
         arrivals = {
-            part: output.arrival_indices[index * batch : (index + 1) * batch].clone()
+            part: output.arrival_indices[
+                index * batch : (index + 1) * batch, : part_counts[part]
+            ].clone()
             for index, part in enumerate(parts)
         }
         settings = self.provider.trajectory_options
@@ -478,40 +557,80 @@ class NeuralPlanner(BasePlanner):
                     batch_size=batch,
                     env_ids=rows,
                     request_constraints=options[part].constraints,
+                    allow_zero_acceleration=True,
                 )
-        if limits and len(limits) != len(parts):
+        if synchronize_waypoints and limits and len(limits) != len(parts):
             raise ValueError(
                 "All synchronized parts must select the same retiming mode"
             )
-        timed = None
+        timed: dict[str, tuple[torch.Tensor, ...]] = {}
         if limits:
-            if len(parts) > 1:
+            if synchronize_waypoints and len(parts) > 1:
+                ref_len = lengths[parts[0]]
+                ref_comp = completions[parts[0]]
+                for other in parts[1:]:
+                    if not torch.equal(lengths[other], ref_len) or not torch.equal(
+                        completions[other], ref_comp
+                    ):
+                        raise ValueError(
+                            "Synchronized parts returned inconsistent path lengths or completion indices"
+                        )
+                padded_pos = {}
+                padded_len = ref_len
+                for part in parts:
+                    padded_pos[part], padded_len = _pad_holds_for_retiming(
+                        positions[part], ref_len
+                    )
                 timed = retime_synchronized_joint_paths(
-                    positions,
+                    padded_pos,
                     {part: limits[part]["velocity"] for part in parts},
                     {part: limits[part]["acceleration"] for part in parts},
-                    completions[parts[0]],
+                    ref_comp,
                     sample_dt=settings.dt,
-                    path_lengths=lengths[parts[0]],
+                    path_lengths=padded_len,
+                    output_dtype=torch.float64,
                 )
             else:
-                part = parts[0]
-                timed = {
-                    part: retime_joint_paths_at_arrivals(
-                        positions[part],
+                for part in parts:
+                    if part not in limits:
+                        continue
+                    part_events = (
+                        completions[part] if synchronize_waypoints else arrivals[part]
+                    )
+                    padded_p, padded_l = _pad_holds_for_retiming(
+                        positions[part], lengths[part]
+                    )
+                    timed[part] = retime_joint_paths_at_arrivals(
+                        padded_p,
                         limits[part]["velocity"],
                         limits[part]["acceleration"],
-                        completions[part],
+                        part_events,
                         sample_dt=settings.dt,
-                        path_lengths=lengths[part],
+                        path_lengths=padded_l,
+                        output_dtype=torch.float64,
                     )
-                }
         results = {}
         for index, part in enumerate(parts):
             raw, valid = positions[part], lengths[part]
             success = output.success[index * batch : (index + 1) * batch].clone()
-            if timed is not None:
+            if part in timed:
                 path, velocity, acceleration, dt, retimed, _, indices = timed[part]
+                path = path.clone()
+                velocity = velocity.clone()
+                acceleration = acceleration.clone()
+                dt = dt.clone()
+                indices = indices.clone()
+                failed = ~retimed
+                if bool(failed.any()):
+                    path[failed] = (
+                        raw[failed, :1]
+                        .to(dtype=path.dtype)
+                        .expand(-1, path.shape[1], -1)
+                    )
+                    velocity[failed] = 0
+                    acceleration[failed] = 0
+                    dt[failed] = 0
+                    indices[failed] = -1
                 success &= retimed
             else:
                 path = raw.clone()
@@ -528,13 +647,19 @@ class NeuralPlanner(BasePlanner):
                 acceleration = differentiate_positions(
                     path, dt, path_lengths=valid, order=2
                 )
-                indices = arrivals[part].clone()
+                indices = (
+                    completions[part].clone()
+                    if synchronize_waypoints and len(parts) > 1
+                    else arrivals[part].clone()
+                )
+            xpos_list = self._compute_xpos_list(path, part, rows)
             results[part] = PlanResult(
                 success=success,
                 positions=path,
                 velocities=velocity,
                 accelerations=acceleration,
                 dt=dt,
+                xpos_list=xpos_list,
                 policy_rollout_positions=raw,
                 policy_rollout_lengths=valid,
                 waypoint_indices=indices,

@@ -105,3 +105,66 @@ def test_prismatic_freeze_uses_rotated_axis(tmp_path):
         (1.0, 0.4, 0.0)
     )
     assert not asset.movable_joint_names
+
+
+def test_material_formatting_differences_and_double_freeze_contracts(tmp_path):
+    """Formatting-only material differences succeed while double-freeze validates angles."""
+    import torch
+    from embodichain.compute.kinematics import (
+        BatchedPoseFK,
+        FrameSelection,
+        KinematicModel,
+    )
+
+    arm, hand, conflict_hand = (
+        tmp_path / "arm_mat.urdf",
+        tmp_path / "hand_mat.urdf",
+        tmp_path / "hand_conflict.urdf",
+    )
+    arm.write_text("""<robot name="arm">
+  <material name="matte">
+    <color rgba="0.1 0.2 0.3 1.0"/>
+  </material>
+  <link name="base"/><link name="tip"/>
+  <joint name="tilt" type="revolute"><parent link="base"/><child link="tip"/>
+  <origin xyz="0.1 -0.2 0.3" rpy="0.3 -0.4 0.5"/>
+  <axis xyz="1 2 2"/><limit lower="-2" upper="2"/></joint>
+</robot>
+""")
+    hand.write_text(
+        '<robot name="hand"><material name="matte"><color rgba="0.10 0.20 0.30 1"/></material>'
+        '<link name="hand"/><link name="finger"/>'
+        '<joint name="grip" type="revolute"><parent link="hand"/><child link="finger"/>'
+        '<axis xyz="0 0 1"/><limit lower="-1" upper="1"/></joint></robot>'
+    )
+    conflict_hand.write_text(
+        '<robot name="hand"><material name="matte"><color rgba="0.9 0.2 0.3 1"/></material>'
+        '<link name="hand"/></robot>'
+    )
+
+    assembled = load_robot_asset(
+        arm, attachments=(FixedAttachment(str(hand), "tip", "mount"),)
+    )
+    with pytest.raises(ValueError, match="material names must not conflict"):
+        load_robot_asset(
+            arm, attachments=(FixedAttachment(str(conflict_hand), "tip", "mount"),)
+        )
+
+    frozen_once = freeze_robot_asset(assembled, {"grip": 0.25})
+    assert dict(frozen_once.fixed_joint_positions) == pytest.approx({"grip": 0.25})
+    with pytest.raises(ValueError, match="already frozen"):
+        freeze_robot_asset(frozen_once, {"grip": 0.0})
+    frozen_twice = freeze_robot_asset(frozen_once, {"grip": 0.25})
+    assert frozen_twice.urdf_xml == frozen_once.urdf_xml
+    assert dict(frozen_twice.fixed_joint_positions) == pytest.approx({"grip": 0.25})
+
+    angle = 0.65
+    live_model = KinematicModel.from_urdf(assembled.urdf_xml, ("tilt", "grip"))
+    live_fk = BatchedPoseFK(live_model, FrameSelection(("tip",)), device="cpu")
+    expected_pose = live_fk(torch.tensor([[angle, 0.25]], dtype=torch.float32))
+
+    fully_frozen = freeze_robot_asset(frozen_once, {"tilt": angle})
+    frozen_model = KinematicModel.from_urdf(fully_frozen.urdf_xml, ())
+    frozen_fk = BatchedPoseFK(frozen_model, FrameSelection(("tip",)), device="cpu")
+    actual_pose = frozen_fk(torch.zeros((1, 0), dtype=torch.float32))
+    torch.testing.assert_close(actual_pose, expected_pose, atol=1e-5, rtol=0)

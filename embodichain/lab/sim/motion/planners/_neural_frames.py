@@ -21,11 +21,15 @@ from __future__ import annotations
 from collections import deque
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
 import torch
 
 from embodichain.utils.math import matrix_from_quat, quat_from_euler_xyz
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.objects.robot import Robot
 
 
 @lru_cache(maxsize=128)
@@ -82,7 +86,7 @@ def _fixed_path(
 
 
 def fixed_link_transform(
-    robot, source: str, target: str, device: torch.device
+    robot: Robot, source: str, target: str, device: torch.device
 ) -> torch.Tensor:
     """Return source_T_target; reject a relation crossing any movable joint."""
     if source == target:

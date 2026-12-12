@@ -76,11 +76,28 @@ class FakeRobot:
         result[:, 0, 3] = torch.tensor(env_ids) * 10
         return result
 
+    mimic_ids = ()
+    mimic_parents = ()
+    mimic_multipliers = ()
+
+    def get_qvel_limits(self, *, joint_ids):
+        return torch.full((self.num_instances, len(joint_ids)), 4.0)
+
     def compute_fk(self, qpos, name, env_ids, to_matrix):
         self.fk_rows.append((name, tuple(env_ids), qpos.clone()))
         pose = self.get_link_pose("base", env_ids, True)
         pose[:, 0, 3] += qpos[:, 1]
         return pose @ self.tcp
+
+    def compute_batch_fk(self, qpos, name, env_ids=None, to_matrix=True):
+        rows = tuple(range(self.num_instances)) if env_ids is None else tuple(env_ids)
+        base = (
+            self.get_link_pose("base", rows, True)[:, None]
+            .expand(-1, qpos.shape[1], -1, -1)
+            .clone()
+        )
+        base[:, :, 0, 3] += qpos[:, :, 1]
+        return base @ self.tcp
 
 
 class FakeProvider:
@@ -156,7 +173,7 @@ def test_selected_physical_rows_joint_order_and_synchronized_groups(scene):
     options = {
         part: NeuralPlanOptions(control_part=part, start_qpos=start) for part in targets
     }
-    result = planner.plan_multi_part(targets, options)
+    result = planner.plan_multi_part(targets, options, synchronize_waypoints=True)
     request = provider.request
     assert request.row_map == (("left", 2), ("left", 0), ("right", 2), ("right", 0))
     assert request.groups == ((0, 2), (1, 3))
@@ -216,23 +233,32 @@ def test_mismatched_bindings_batches_goals_and_transforms_fail_at_boundary(scene
     with pytest.raises(ValueError, match="goal_capacity"):
         planner.plan(goals * 2, NeuralPlanOptions(control_part="left"))
     with pytest.raises(ValueError, match="equal goal counts"):
-        planner.plan_multi_part({"left": goals, "right": goals * 2})
-    with pytest.raises(ValueError, match="always synchronize"):
-        planner.plan_multi_part({"left": goals}, synchronize_waypoints=False)
+        planner.plan_multi_part(
+            {"left": goals, "right": goals * 2}, synchronize_waypoints=True
+        )
     robot.tcp[0, 0] = 2
     with pytest.raises(ValueError, match="rigid"):
         planner.plan(goals, NeuralPlanOptions(control_part="left"))
 
 
-def test_public_registry_and_missing_provider_are_explicit():
+def test_public_registry_and_missing_provider_are_explicit(monkeypatch):
+    import embodichain.planner_registry as registry
+
+    monkeypatch.setattr(registry, "_PROVIDERS", dict(registry._PROVIDERS))
     assert resolve_planner_type("neural") == (NeuralPlanner, NeuralPlannerCfg)
     with pytest.raises(RuntimeError, match="register_neural_provider"):
         create_neural_provider("not-installed-test-provider", {}, device="cpu")
+    with pytest.raises(ValueError, match="provider"):
+        NeuralPlanner(NeuralPlannerCfg(robot_uid="robot", provider_config={}))
 
-    def factory(config, *, device):
-        return config, device
+    class _ClassFactory:
+        @classmethod
+        def build(cls, config, *, device):
+            return config, device
 
-    register_neural_provider("unit-test-provider", factory)
+    register_neural_provider("unit-test-provider", _ClassFactory.build)
+    # Re-registering the same @classmethod factory is idempotent.
+    register_neural_provider("unit-test-provider", _ClassFactory.build)
     assert create_neural_provider("unit-test-provider", {"x": 1}, device="cpu") == (
         {"x": 1},
         "cpu",
@@ -287,7 +313,7 @@ def test_three_parts_form_complete_scene_groups(scene):
         part: [PlanState.from_qpos(torch.zeros(2, 2))]
         for part in ("left", "right", "third")
     }
-    results = planner.plan_multi_part(targets)
+    results = planner.plan_multi_part(targets, synchronize_waypoints=True)
     assert provider.request.groups == ((0, 2, 4), (1, 3, 5))
     assert len(results) == 3
     assert results["third"].policy_batching["actor_batch_size"] == 6
@@ -349,3 +375,213 @@ def test_tcp_links_accept_only_proven_fixed_joint_transforms(scene, tmp_path):
     path.write_text(path.read_text().replace('type="fixed"', 'type="revolute"'))
     with pytest.raises(ValueError, match="only by fixed joints"):
         planner.scene_transforms("left")
+
+
+def test_independent_multi_part_fixed_batch_fallback_and_motion_generator_integration(
+    monkeypatch,
+):
+    """MotionGenerator.generate_multi_part supports unequal goals and fixed-batch fallback."""
+    from embodichain.lab.sim.motion.motion_generator import (
+        MotionGenCfg,
+        MotionGenOptions,
+        MotionGenerator,
+    )
+    import embodichain.lab.sim.motion.planners.neural_planner as module
+
+    robot = FakeRobot()
+    robot.num_instances = 2
+    robot.get_qpos = lambda name=None: torch.zeros(2, 4 if name is None else 2)
+    calls: list[
+        tuple[tuple[tuple[str, int], ...], tuple[tuple[int, ...], ...], list[int]]
+    ] = []
+
+    class VariableGoalProvider(FakeProvider):
+        def plan(self, request):
+            calls.append((request.row_map, request.groups, request.goal_count.tolist()))
+            batch = len(request.row_map)
+            max_k = request.goal_joint_position.shape[1]
+            steps = [request.initial_q + 0.1 * i for i in range(max_k + 1)]
+            path = torch.stack(steps, dim=1)
+            arrivals = torch.full((batch, max_k), -1, dtype=torch.int64)
+            lengths = torch.empty((batch,), dtype=torch.int64)
+            for row_i, count in enumerate(request.goal_count.tolist()):
+                arrivals[row_i, :count] = torch.arange(1, count + 1, dtype=torch.int64)
+                lengths[row_i] = count + 1
+            return NeuralPlanOutput(
+                path,
+                lengths,
+                arrivals,
+                arrivals.clone(),
+                torch.ones(batch, dtype=torch.bool),
+                torch.ones(batch, dtype=torch.int64),
+                1,
+            )
+
+    provider = VariableGoalProvider()
+    provider.model_spec = replace(provider.model_spec, batch_size_range=(1, None))
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    monkeypatch.setattr(
+        module, "create_neural_provider", lambda *args, **kwargs: provider
+    )
+
+    gen = MotionGenerator(
+        MotionGenCfg(
+            planner_cfg=NeuralPlannerCfg(
+                robot_uid="robot", provider="test", provider_config={}
+            )
+        )
+    )
+    g1 = PlanState.from_qpos(torch.tensor([[0.1, 0.2], [0.2, 0.3]]))
+    g2 = PlanState.from_qpos(torch.tensor([[0.3, 0.4], [0.4, 0.5]]))
+
+    single = gen.generate([g1], MotionGenOptions(control_part="left"))
+    assert single.positions.shape == (2, 2, 2)
+    assert single.xpos_list is not None and single.xpos_list.shape == (2, 2, 4, 4)
+
+    calls.clear()
+    multi = gen.generate_multi_part(
+        {"left": [g1], "right": [g1, g2]},
+        {
+            "left": MotionGenOptions(control_part="left"),
+            "right": MotionGenOptions(control_part="right"),
+        },
+    )
+    assert len(calls) == 1
+    assert calls[0][1] == ((0,), (1,), (2,), (3,))
+    assert calls[0][2] == [1, 1, 2, 2]
+    assert multi["left"].waypoint_indices.shape == (2, 1)
+    assert multi["right"].waypoint_indices.shape == (2, 2)
+    assert multi["left"].xpos_list is not None and multi["right"].xpos_list is not None
+
+    # Fixed-batch (2, 2) falls back to sequential per-part planning on independent requests.
+    provider.model_spec = replace(provider.model_spec, batch_size_range=(2, 2))
+    calls.clear()
+    fallback = gen.generate_multi_part(
+        {"left": [g1], "right": [g1, g2]},
+        {
+            "left": MotionGenOptions(control_part="left"),
+            "right": MotionGenOptions(control_part="right"),
+        },
+    )
+    assert len(calls) == 2
+    assert set(fallback) == {"left", "right"}
+
+
+def test_neural_planner_retiming_precision_holds_zero_accel_and_failed_row_hold(scene):
+    """Retiming preserves float64, zero-accel joints, length-1 holds, and failed start holds."""
+    planner, robot, provider = scene
+    start = torch.tensor([[-1.2, 0.4], [-0.8, 0.3]])
+
+    # 1. Stationary zero-acceleration joint + length-1 hold in row 0, moving row 1.
+    def hold_and_move_plan(request):
+        q0 = request.initial_q
+        q1 = q0.clone()
+        # Only policy column 0 (scene joint *_a, scene col 1) moves on row 1; row 0 holds.
+        q1[1::2, 0] += 0.2
+        path = torch.stack((q0, q1), dim=1)
+        lengths = torch.tensor([1, 2] * (len(request.row_map) // 2), dtype=torch.int64)
+        arrivals = torch.tensor(
+            [[0], [1]] * (len(request.row_map) // 2), dtype=torch.int64
+        )
+        return NeuralPlanOutput(
+            path,
+            lengths,
+            arrivals,
+            arrivals.clone(),
+            torch.ones(len(request.row_map), dtype=torch.bool),
+            torch.ones(len(request.row_map), dtype=torch.int64),
+            1,
+        )
+
+    provider.plan = hold_and_move_plan
+    constraints = {
+        "velocity": [1.5, 1.5],
+        "acceleration": [0.0, 2.0],  # scene col 0 is stationary (0.0 accel allowed)
+    }
+    targets = {part: [PlanState.from_qpos(start)] for part in ("left", "right")}
+    opts = {
+        part: NeuralPlanOptions(
+            control_part=part, start_qpos=start, constraints=constraints
+        )
+        for part in ("left", "right")
+    }
+    retimed = planner.plan_multi_part(targets, opts, synchronize_waypoints=True)
+    for part in ("left", "right"):
+        res = retimed[part]
+        assert res.positions.dtype == torch.float64
+        assert res.success.tolist() == [True, True]
+        assert (
+            res.xpos_list is not None
+            and res.xpos_list.shape[:2] == res.positions.shape[:2]
+        )
+        torch.testing.assert_close(res.positions[0, 0], start[0].to(torch.float64))
+    assert retimed["left"].dt is not retimed["right"].dt
+    assert retimed["left"].waypoint_indices is not retimed["right"].waypoint_indices
+
+    # 2. Width-1 single-sample tensor also retimes without ValueError.
+    def width_one_plan(request):
+        q0 = request.initial_q[:, None, :]
+        n = len(request.row_map)
+        arrivals = torch.zeros((n, 1), dtype=torch.int64)
+        return NeuralPlanOutput(
+            q0,
+            torch.ones(n, dtype=torch.int64),
+            arrivals,
+            arrivals.clone(),
+            torch.ones(n, dtype=torch.bool),
+            torch.zeros(n, dtype=torch.int64),
+            1,
+        )
+
+    provider.plan = width_one_plan
+    hold_res = planner.plan(
+        [PlanState.from_qpos(start)],
+        NeuralPlanOptions(
+            control_part="left",
+            start_qpos=start,
+            constraints={"velocity": 1.0, "acceleration": 2.0},
+        ),
+    )
+    assert hold_res.success.tolist() == [True, True]
+    assert hold_res.positions.dtype == torch.float64
+
+    # 3. Failed TOPPRA row (NaN knot in row 1) holds non-zero start_qpos instead of 0.0 rad.
+    def failing_row_plan(request):
+        q0 = request.initial_q
+        q1 = q0 + 0.2
+        q1[1, 0] = float("nan")
+        path = torch.stack((q0, q1), dim=1)
+        arrivals = torch.ones((2, 1), dtype=torch.int64)
+        return NeuralPlanOutput(
+            path,
+            torch.full((2,), 2, dtype=torch.int64),
+            arrivals,
+            arrivals.clone(),
+            torch.ones(2, dtype=torch.bool),
+            torch.ones(2, dtype=torch.int64),
+            1,
+        )
+
+    provider.plan = failing_row_plan
+    failed_res = planner.plan(
+        [PlanState.from_qpos(start)],
+        NeuralPlanOptions(
+            control_part="left",
+            start_qpos=start,
+            constraints={"velocity": 1.0, "acceleration": 2.0},
+        ),
+    )
+    assert failed_res.success.tolist() == [True, False]
+    torch.testing.assert_close(
+        failed_res.positions[1],
+        start[1].to(torch.float64).expand_as(failed_res.positions[1]),
+    )
+    assert torch.count_nonzero(failed_res.velocities[1]) == 0
+    assert torch.count_nonzero(failed_res.accelerations[1]) == 0
+    assert torch.count_nonzero(failed_res.dt[1]) == 0
+    assert failed_res.waypoint_indices[1].tolist() == [-1]
+    assert torch.isnan(failed_res.policy_rollout_positions[1]).any()

@@ -52,12 +52,31 @@ class NeuralModelSpec:
     modalities: tuple[str, ...]
     window_capacity: int
     goal_capacity: int
-    batch_size_range: tuple[int, int] | None = None
+    batch_size_range: tuple[int, int | None] | None = None
+
+    def __post_init__(self) -> None:
+        if self.batch_size_range is not None:
+            if (
+                not isinstance(self.batch_size_range, tuple)
+                or len(self.batch_size_range) != 2
+            ):
+                raise ValueError("batch_size_range must be a (min, max | None) 2-tuple")
+            low, high = self.batch_size_range
+            if type(low) is not int or low < 1:
+                raise ValueError("batch_size_range lower bound must be a positive int")
+            if high is not None and (type(high) is not int or high < low):
+                raise ValueError(
+                    "batch_size_range upper bound must be None or an int >= lower"
+                )
 
     @property
     def fixed_batch_size(self) -> int | None:
         bounds = self.batch_size_range
-        return bounds[0] if bounds is not None and bounds[0] == bounds[1] else None
+        return (
+            bounds[0]
+            if bounds is not None and bounds[1] is not None and bounds[0] == bounds[1]
+            else None
+        )
 
 
 @dataclass(frozen=True)

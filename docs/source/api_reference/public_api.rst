@@ -5249,7 +5249,10 @@ not provide autograd; PT2 execution preserves Torch's graph for supported
 operators. ``GraphCapabilities`` exposes the selected device, signatures' names,
 batch restrictions and gradient/ownership behavior. CUDA ONNX binds its compute
 stream at construction and establishes dependencies with each caller's current
-stream. Inputs must already be ready on that caller stream.
+stream. Inputs must already be ready on that caller stream. Because ``.pt2``
+loading relies on ``torch.export.load`` (which may invoke Python ``pickle``
+deserialization), only trusted ``.pt2`` artifacts should be executed and
+``expected_sha256`` can verify in-memory bytes before deserialization.
 
 .. currentmodule:: embodichain.learning.inference
 

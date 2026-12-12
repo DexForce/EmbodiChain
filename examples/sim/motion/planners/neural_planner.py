@@ -19,9 +19,9 @@
 From the repository root::
 
     python examples/sim/motion/planners/neural_planner.py --headless \
-        --bundle-path /path/to/policy.onnx
+        --bundle-path /path/to/nmg-bundle --format weights
     python examples/sim/motion/planners/neural_planner.py --headless \
-        --device cuda:1 --bundle-path /path/to/policy.onnx
+        --device cuda:1 --bundle-path /path/to/nmg-bundle --format weights
 """
 
 from __future__ import annotations

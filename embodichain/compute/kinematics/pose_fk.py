@@ -277,7 +277,7 @@ class KinematicModel:
         cls, path: str | Path, joint_names: Sequence[str] | None = None
     ) -> KinematicModel:
         """Read XML from ``path`` and parse it with the explicit joint order."""
-        return cls.from_urdf(Path(path).read_text(), joint_names)
+        return cls.from_urdf(Path(path).read_text(encoding="utf-8"), joint_names)
 
 
 @dataclass(frozen=True)

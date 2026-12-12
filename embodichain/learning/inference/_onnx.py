@@ -47,7 +47,7 @@ _NUMPY_DTYPES = {
 class _OnnxGraph:
     def __init__(
         self,
-        path: Path,
+        source: Path | bytes,
         signature: TensorSignature,
         device: torch.device,
         stream: torch.cuda.Stream | None,
@@ -79,8 +79,9 @@ class _OnnxGraph:
                     },
                 ),
             )
+        model_arg = source if isinstance(source, bytes) else str(source)
         self._session = ort.InferenceSession(
-            str(path), sess_options=options, providers=providers
+            model_arg, sess_options=options, providers=providers
         )
         if (
             device.type == "cuda"

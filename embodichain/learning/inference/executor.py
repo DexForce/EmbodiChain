@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import nullcontext
+import hashlib
+import io
 from pathlib import Path
 from threading import RLock
 from typing import Literal
@@ -47,6 +49,12 @@ class TensorGraphExecutor:
     ONNX IOBinding retains ORT's normal run-end synchronization and buffer
     cleanup; avoiding host tensor copies does not imply asynchronous return.
 
+    .. warning::
+        Loading ``.pt2`` archives uses :func:`torch.export.load`, which can
+        invoke Python ``pickle`` deserialization. Only load ``.pt2`` artifacts
+        from trusted sources, and supply ``expected_sha256`` to verify artifact
+        bytes in memory without a check-then-load race window.
+
     Args:
         artifact: Already validated graph path; no model manifest is interpreted.
         signature: Named tensor signature compatible with the stored graph.
@@ -57,6 +65,8 @@ class TensorGraphExecutor:
             stream because ORT interprets a zero handle as no user stream.
             Caller input/output ordering is preserved through stream waits.
         intra_op_threads: ONNX CPU worker count, bounded to avoid oversubscription.
+        expected_sha256: Optional 64-character hex SHA256 digest verified
+            against in-memory artifact bytes before deserializing the graph.
     """
 
     def __init__(
@@ -68,6 +78,7 @@ class TensorGraphExecutor:
         device: str | torch.device = "cpu",
         stream: torch.cuda.Stream | None = None,
         intra_op_threads: int = 1,
+        expected_sha256: str | None = None,
     ) -> None:
         path = Path(artifact)
         if not path.is_file():
@@ -111,17 +122,41 @@ class TensorGraphExecutor:
         self._stream = stream
         self._lock = RLock()
         self._closed = False
+        raw_bytes: bytes | None = None
+        if expected_sha256 is not None:
+            if not isinstance(expected_sha256, str):
+                raise TypeError("expected_sha256 must be a hex SHA256 string")
+            normalized_sha = expected_sha256.strip().lower()
+            if len(normalized_sha) != 64 or any(
+                ch not in "0123456789abcdef" for ch in normalized_sha
+            ):
+                raise ValueError(
+                    "expected_sha256 must be a 64-character hex SHA256 digest"
+                )
+            raw_bytes = path.read_bytes()
+            if hashlib.sha256(raw_bytes).hexdigest() != normalized_sha:
+                raise ValueError(
+                    "Artifact SHA256 digest does not match expected_sha256"
+                )
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             if backend == "onnx":
                 from ._onnx import _OnnxGraph
 
                 self._graph = _OnnxGraph(
-                    path, signature, target, stream, intra_op_threads=intra_op_threads
+                    raw_bytes if raw_bytes is not None else path,
+                    signature,
+                    target,
+                    stream,
+                    intra_op_threads=intra_op_threads,
                 )
             else:
                 from ._torch_export import _TorchExportGraph
 
-                self._graph = _TorchExportGraph(path, signature, target)
+                self._graph = _TorchExportGraph(
+                    io.BytesIO(raw_bytes) if raw_bytes is not None else path,
+                    signature,
+                    target,
+                )
         leading = [spec.shape[0] for spec in signature.inputs.values() if spec.shape]
         fixed_batch = (
             leading[0]
@@ -130,6 +165,13 @@ class TensorGraphExecutor:
             and all(value == leading[0] for value in leading)
             else None
         )
+        if fixed_batch is not None and self._graph.batch_size_range is not None:
+            low, high = self._graph.batch_size_range
+            if fixed_batch < low or (high is not None and fixed_batch > high):
+                raise ValueError(
+                    f"Signature fixed batch size {fixed_batch} violates artifact "
+                    f"batch_size_range {self._graph.batch_size_range}"
+                )
         self.capabilities = GraphCapabilities(
             backend=backend,
             device=target,
