@@ -1043,6 +1043,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                     seed,
                     context.env_ids,
                     [(target @ local)[:, None] for target in follow_targets],
+                    collision_checker=self.screening_checker,
                 )
                 success = success & downstream.reshape_as(success)
             if batching is not None:
