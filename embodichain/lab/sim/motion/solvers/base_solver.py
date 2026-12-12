@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from abc import ABCMeta, abstractmethod
 from dataclasses import fields
-from typing import TYPE_CHECKING, Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import torch
@@ -33,9 +33,6 @@ _FK_COMPILER_ERRORS = (
 from embodichain.compute.kinematics.periodic import nearest_periodic_equivalents
 from embodichain.utils import configclass, logger
 from embodichain.utils.math import inv_transform
-
-if TYPE_CHECKING:
-    from typing import Self
 
 from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
 
@@ -593,6 +590,16 @@ class BaseSolver(metaclass=ABCMeta):
         Supporting solvers return candidate validity shaped (M, K) and joint
         positions shaped (M, K, DOF) from ``get_ik(return_all_solutions=True)``.
         They must also implement :meth:`_select_continuous_ik_path`.
+        """
+        return False
+
+    @property
+    def continuous_ik_whole_path(self) -> bool:
+        """Whether continuous path IK needs each Cartesian path in one call.
+
+        Callers otherwise split long paths into fixed-size chunks seeded by the
+        preceding chunk, which suffices for nearest-branch selection but not for
+        redundancy resolution that looks ahead along the path.
         """
         return False
 

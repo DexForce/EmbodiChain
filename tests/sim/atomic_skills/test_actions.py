@@ -305,7 +305,7 @@ def _torch_interpolation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         MotionGenerator,
         "_interpolate_cartesian_with_limits",
-        lambda self, target_poses, solved_keyframes, options: (
+        lambda self, target_poses, solved_keyframes, options, *, row_success=None: (
             torch.ones(
                 solved_keyframes.shape[0],
                 dtype=torch.bool,

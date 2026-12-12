@@ -64,8 +64,8 @@ def get_pan_basin_vertices(
 
     Args:
         pan_vertices: Local pan mesh vertices with shape ``(N, 3)``.
-        pan_frame: ``authored_z_up`` for the example's OBJ, or ``native_glb``
-            for the benchmark GLB loader's Y-up frame.
+        pan_frame: ``authored_z_up`` for Z-up vertices, or ``native_glb``
+            for assets converted to Y-up.
 
     Returns:
         Vertices on the basin side of the handle attachment.
@@ -145,15 +145,21 @@ def build_pan_handle_grasp_pose(
     device: torch.device,
     *,
     z_clearance: float = 0.006,
+    root_offset: float = PAN_HANDLE_ROOT_OFFSET,
+    from_handle_end: bool = False,
     pan_frame: str = "authored_z_up",
 ) -> torch.Tensor:
-    """Build a downward-facing grasp displaced toward the pan handle root.
+    """Build a grasp across the handle width or through its thickness.
 
     Args:
         pan_pose: World pan transform with shape ``(4, 4)``.
         pan_vertices: Local pan mesh vertices with shape ``(N, 3)``.
         device: Device for the output transform.
         z_clearance: TCP clearance above the handle in metres.
+        from_handle_end: Approach horizontally from the free end, closing
+            vertically on the flat faces of the handle.
+        root_offset: Shift from the handle's centre toward its root in metres;
+            a negative value grasps nearer the handle's free end.
         pan_frame: Authored OBJ or native GLB mesh frame, as in
             :func:`get_pan_basin_vertices`.
 
@@ -185,19 +191,27 @@ def build_pan_handle_grasp_pose(
         ),
         torch.tensor([1.0, -0.2, 0.0], dtype=torch.float32, device=device),
     )
-    grasp_position[:2] -= handle_axis[:2] * PAN_HANDLE_ROOT_OFFSET
+    grasp_position[:2] -= handle_axis[:2] * root_offset
     grasp_position[2] = handle_max[2] + z_clearance
 
-    y_axis = handle_axis
-    z_axis = torch.tensor([0.0, 0.0, -1.0], dtype=torch.float32, device=device)
-    x_axis = normalize_vector(
-        torch.cross(y_axis, z_axis, dim=0),
-        torch.tensor([1.0, 0.0, 0.0], dtype=torch.float32, device=device),
-    )
-    y_axis = normalize_vector(
-        torch.cross(z_axis, x_axis, dim=0),
-        y_axis,
-    )
+    if not isinstance(from_handle_end, bool):
+        raise ValueError("support_grasp_from_end must be a boolean.")
+    if from_handle_end:
+        # Contact X closes vertically. Z approaches toward the basin.
+        x_axis = grasp_position.new_tensor([0.0, 0.0, 1.0])
+        z_axis = -handle_axis
+        y_axis = torch.linalg.cross(z_axis, x_axis)
+    else:
+        y_axis = handle_axis
+        z_axis = torch.tensor([0.0, 0.0, -1.0], dtype=torch.float32, device=device)
+        x_axis = normalize_vector(
+            torch.cross(y_axis, z_axis, dim=0),
+            torch.tensor([1.0, 0.0, 0.0], dtype=torch.float32, device=device),
+        )
+        y_axis = normalize_vector(
+            torch.cross(z_axis, x_axis, dim=0),
+            y_axis,
+        )
 
     pose = torch.eye(4, dtype=torch.float32, device=device)
     pose[:3, 0] = x_axis

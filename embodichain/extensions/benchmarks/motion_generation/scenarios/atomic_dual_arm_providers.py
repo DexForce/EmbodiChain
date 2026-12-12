@@ -677,7 +677,10 @@ def _compile_reference(
         sample_method=TrajectorySampleMethod.QUANTITY,
         sample_interval=scenario.suite.protocol.sample_interval,
     )
-    invocations = tuple(with_plan_options(item, plan_opts) for item in build(engine))
+    invocations = tuple(
+        scenario.with_track_waypoints(with_plan_options(item, plan_opts))
+        for item in build(engine)
+    )
     context = engine.initial_context(
         control_dt=float(scenario.simulation.sim_config.physics_dt)
     )
@@ -693,13 +696,19 @@ def _compile_reference(
     return plan
 
 
-def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) -> None:
+def _require_hand_over_samples(
+    reference: _ReferencePlan, *, batch_size: int
+) -> dict[str, str]:
     """Reject placeholder grasps before qualifying the recorded arm endpoints.
 
     New HandOver input generation requires explicit legal-sample evidence from
     its reference compile. Generic planner diagnostics remain optional, and
     replay of already frozen cases does not enter this preparation-only check.
     Reference planning success is deliberately not an eligibility condition.
+
+    Returns:
+        Physical label cache keys by arm for validated samples. Raw samples
+        keep the generator's original geometric screening on replay.
     """
     plans = [
         plan for plan in reference.compiled.skill_plans if plan.skill_id == "hand_over"
@@ -713,6 +722,7 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
         raise RuntimeError("Reference HandOver input sampling metadata is missing.")
     expected_env_ids = reference.compiled.trajectory.env_ids.detach().cpu().tolist()
     failures = []
+    cache_keys: dict[str, str] = {}
     for name in ("pickup_grasp", "receive_grasp"):
         sample = samples.get(name)
         if not isinstance(sample, Mapping):
@@ -734,6 +744,10 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
             raise RuntimeError(
                 f"Reference HandOver input sampling {name!r} has invalid row metadata."
             )
+        cache_key = sample.get("validated_cache")
+        if isinstance(cache_key, str) and cache_key:
+            for arm in set(parts):
+                cache_keys[arm] = cache_key
         diagnostic_rows = {}
         for key in ("valid_candidate_counts", "candidate_ids"):
             values = sample.get(key)
@@ -763,6 +777,7 @@ def _require_hand_over_samples(reference: _ReferencePlan, *, batch_size: int) ->
             "Reference HandOver input sampling failed; invalid grasp placeholders "
             f"cannot enter independent endpoint qualification: {failures}."
         )
+    return cache_keys
 
 
 def _antipodal_semantics(handle: AtomicObjectHandle) -> ObjectSemantics:
@@ -1139,8 +1154,11 @@ class _HandOverCases(AtomicSkillCaseProvider):
             int(config.get("grasp_sample_count", 10_000)),
             gripper_data=scenario.grasp_model(),
             root_from_tcp=scenario.grasp_root_from_tcp(),
+            ray_deviation_angle=scenario.grasp_ray_deviation_angle(),
             grasp_depth_offset_m=float(parameters["grasp_depth_offset_m"]),
         )
+        if isinstance(getattr(sampler, "validated_labels", None), ValidatedGraspCache):
+            scenario.configure_validation_directions(sampler.validated_labels)
         semantics = _antipodal_semantics(handle)
         reference = _compile_reference(
             scenario,
@@ -1160,16 +1178,18 @@ class _HandOverCases(AtomicSkillCaseProvider):
             grasp_generators={part: sampler for part in grasp_parts},
             record_grasp_parts=grasp_parts,
         )
-        _require_hand_over_samples(reference, batch_size=batch_size)
+        cache_keys = _require_hand_over_samples(reference, batch_size=batch_size)
         # HandOver samples one grasp per gripper: the pickup grasp on the
         # settled object, then the receiving grasp on the predicted handover
-        # pose.  Each arm's first request ends at its grasp.
+        # pose.  Each arm's first request ends at its grasp, after the optional
+        # approach keyframes and the pre-grasp.
+        grasp_index = scenario.hand_over_approach_waypoints() + 1
         frozen: dict[str, list] = {}
         for part, obj_poses in reference.grasp_requests:
             if part in frozen:
                 continue
             arm = next(v["motion"] for v in parts.values() if v["grasp"] == part)
-            grasp = reference.arm_poses(arm)[:, 1]
+            grasp = reference.arm_poses(arm)[:, grasp_index]
             frozen[part] = [obj_poses.cpu().tolist(), grasp.cpu().tolist()]
         if set(frozen) != set(grasp_parts):
             raise RuntimeError("The reference HandOver did not sample both grasps.")
@@ -1195,6 +1215,11 @@ class _HandOverCases(AtomicSkillCaseProvider):
                 "object_initial_pose": object_pose.detach().cpu().tolist(),
                 "target_object_pose": target_pose.detach().cpu().tolist(),
                 "frozen_grasps": frozen,
+                "frozen_grasp_cache_keys": {
+                    v["grasp"]: cache_keys[v["motion"]]
+                    for v in parts.values()
+                    if v["motion"] in cache_keys
+                },
                 "arm_waypoints": other_arms,
                 "reference_plan_success": reference.compiled.plan_success.tolist(),
             },
@@ -1376,6 +1401,7 @@ class _CoordinatedPickmentCases(AtomicSkillCaseProvider):
             int(parameters["grasp_sample_count"]),
             gripper_data=scenario.grasp_model(),
             root_from_tcp=scenario.grasp_root_from_tcp(),
+            ray_deviation_angle=scenario.grasp_ray_deviation_angle(),
         )
         semantics = _antipodal_semantics(handle)
         reference = _compile_reference(
@@ -1523,11 +1549,27 @@ def _placement_pose_row(
         device,
         z_clearance=float(config.get("placing_grasp_z_clearance_m", 0.018)),
     )
+    close_along_y = config.get("placing_grasp_world_y", False)
+    if not isinstance(close_along_y, bool):
+        raise ValueError("placing_grasp_world_y must be a boolean.")
+    if close_along_y:
+        # Close across the bread's short side. The +Y wrist branch keeps
+        # Franka q7 clear of its stop and avoids rolling the bread on lift.
+        placing_grasp[:3, :3] = placing_grasp.new_tensor(
+            [[0, 1, 0], [1, 0, 0], [0, 0, -1]]
+        )
     support_grasp = placement_geometry.build_pan_handle_grasp_pose(
         support_pose,
         support_vertices,
         device,
         z_clearance=float(config.get("support_grasp_z_clearance_m", 0.0)),
+        from_handle_end=config.get("support_grasp_from_end", False),
+        root_offset=float(
+            config.get(
+                "support_grasp_handle_root_offset_m",
+                placement_geometry.PAN_HANDLE_ROOT_OFFSET,
+            )
+        ),
         pan_frame=str(config.get("support_mesh_frame", "authored_z_up")),
     )
     if placing_target_frame_pose is None:

@@ -51,17 +51,14 @@ from embodichain.extensions.benchmarks.motion_generation.models import (
     BenchmarkCase,
     CaseOutcome,
 )
-from embodichain.extensions.benchmarks.motion_generation import (
+from embodichain.extensions.benchmarks.motion_generation import (  # noqa: F401 - registration
     robots as _robots,
-)  # noqa: F401
+)
 from embodichain.extensions.benchmarks.motion_generation.registry import (
     create_robot_provider,
 )
 from embodichain.extensions.benchmarks.motion_generation.scenarios import (
     atomic_dual_arm_providers as dual,
-)
-from embodichain.extensions.benchmarks.motion_generation.scenarios import (
-    atomic_case_utils,
 )
 from embodichain.extensions.benchmarks.motion_generation.scenarios import atomic_skill
 from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_skill import (
@@ -949,11 +946,19 @@ def test_dual_case_does_not_freeze_when_only_the_primary_arm_is_qualified(failur
         assert "does not establish unreachability" in str(error.value)
 
 
-def _hand_over_generation(monkeypatch, *, endpoint_failure=None):
+def _hand_over_generation(
+    monkeypatch, *, endpoint_failure=None, approach_waypoints=False
+):
     """Prepare real case/endpoint qualification around a CPU reference result."""
     batch = 8
     suite = load_suite("atomic_dual_franka_robotiq_hand_over")
     scenario = AtomicSkillScenario()
+    offsets = [0.1, 0.2]
+    if approach_waypoints:
+        # The packaged track's approach keyframes precede each arm's pre-grasp.
+        scenario.track = suite.tracks[0]
+        count = scenario.hand_over_approach_waypoints()
+        offsets = [0.01 * (index + 1) for index in range(count)] + offsets
     scenario.robot = robot = _EndpointRobot(batch, endpoint_failure)
     scenario.control_part = "left_arm"
     scenario.suite = suite
@@ -970,7 +975,7 @@ def _hand_over_generation(monkeypatch, *, endpoint_failure=None):
             "candidate_ids": [0] * batch,
         }
         poses[arm] = [
-            robot.forward(torch.full((batch, 3), offset), arm) for offset in (0.1, 0.2)
+            robot.forward(torch.full((batch, 3), offset), arm) for offset in offsets
         ]
     reference = dual._ReferencePlan(
         compiled=SimpleNamespace(
@@ -1070,6 +1075,30 @@ def test_hand_over_valid_samples_allow_failed_reference_plan(
         torch.testing.assert_close(
             torch.tensor(evidence[arm]["reference_qpos"]),
             torch.tensor([0.1, 0.2]).reshape(1, 2, 1).expand(8, 2, 3),
+        )
+
+
+def test_hand_over_freezes_the_grasp_after_its_approach_keyframes(monkeypatch):
+    """Approach keyframes shift each arm's grasp; the frozen pose follows it."""
+    generate, reference, robot = _hand_over_generation(
+        monkeypatch, approach_waypoints=True
+    )
+    assert reference.arm_poses("left_arm").shape[1] > 2
+    samples = reference.compiled.skill_plans[0].diagnostics.metadata[
+        "affordance_sample"
+    ]
+    samples["pickup_grasp"]["validated_cache"] = "pickup-cache"
+    samples["receive_grasp"]["validated_cache"] = "receive-cache"
+    params = generate().case_parameters
+    assert params["frozen_grasp_cache_keys"] == {
+        "left_eef": "pickup-cache",
+        "right_eef": "receive-cache",
+    }
+    frozen = params["frozen_grasps"]
+    for part, arm in (("left_eef", "left_arm"), ("right_eef", "right_arm")):
+        torch.testing.assert_close(
+            torch.tensor(frozen[part][1]),
+            robot.forward(torch.full((8, 3), 0.2), arm),
         )
 
 
@@ -1387,6 +1416,7 @@ class _CountingSampler(ParallelJawGraspPoseGenerator):
         *,
         gripper_data: dict[str, object] | None = None,
         root_from_tcp: list[list[float]] | None = None,
+        ray_deviation_angle: float | None = None,
     ) -> None:
         super().__init__(
             **{
@@ -1603,14 +1633,22 @@ def test_dual_arm_provider_builds_both_arms_and_grippers():
 
 
 @pytest.mark.parametrize(
-    "suite_name,tcp_z,closure",
+    "suite_name,tcp_z,commands",
     [
-        ("atomic_dual_franka_robotiq_hand_over", 0.20, 0.45),
-        ("atomic_dual_franka_robotiq_coordinated_placement", 0.21, 0.7),
+        (
+            "atomic_dual_franka_robotiq_hand_over",
+            0.20,
+            {"left_eef": (0.0, 0.45), "right_eef": (0.0, 0.45)},
+        ),
+        (
+            "atomic_dual_franka_robotiq_coordinated_placement",
+            0.21,
+            {"left_eef": (0.30, 0.46), "right_eef": (0.50, 0.66)},
+        ),
     ],
 )
 def test_franka_dual_suites_use_authored_robotiq_linkage_and_finger_contacts(
-    tmp_path, suite_name, tcp_z, closure
+    tmp_path, suite_name, tcp_z, commands
 ):
     """Qualify both hands and limited closure against the real assembled URDF."""
     from embodichain.utils.string import resolve_matching_names
@@ -1646,6 +1684,8 @@ def test_franka_dual_suites_use_authored_robotiq_linkage_and_finger_contacts(
     for gripper in suite.enabled_tracks()[0].config["grippers"]:
         part = gripper["control_part"]
         names = cfg.control_parts[part]
+        limit = 1.0 if part == "right_eef" and suite_name.endswith("placement") else 5.0
+        assert {cfg.joint_drive_props.max_effort[name] for name in names} == {limit}
         assert len(names) == 6
         limits = [
             [float(joints[name].find("limit").get(key)) for key in ("lower", "upper")]
@@ -1654,16 +1694,16 @@ def test_franka_dual_suites_use_authored_robotiq_linkage_and_finger_contacts(
         robot = Mock(device=CPU)
         robot.get_qpos_limits.return_value = torch.tensor([limits])
         _, opened, closed = AtomicSkillScenario._resolve_gripper(robot, gripper)
-        torch.testing.assert_close(opened, torch.zeros(6))
-        assert float(closed[0]) == pytest.approx(closure)
         assert joints[names[0]].find("mimic") is None
-        for name, command in zip(names[1:], closed[1:], strict=True):
-            mimic = joints[name].find("mimic")
-            assert mimic.get("joint") == names[0]
-            assert float(command) == pytest.approx(
-                float(closed[0]) * float(mimic.get("multiplier"))
-                + float(mimic.get("offset", "0"))
-            )
+        for state, expected in zip((opened, closed), commands[part], strict=True):
+            assert float(state[0]) == pytest.approx(expected)
+            for name, command in zip(names[1:], state[1:], strict=True):
+                mimic = joints[name].find("mimic")
+                assert mimic.get("joint") == names[0]
+                assert float(command) == pytest.approx(
+                    expected * float(mimic.get("multiplier"))
+                    + float(mimic.get("offset", "0"))
+                )
         assert len(gripper["finger_links"]) == 2
         assert set(gripper["finger_links"]) <= set(links)
         declared_contacts.update(gripper["finger_links"])

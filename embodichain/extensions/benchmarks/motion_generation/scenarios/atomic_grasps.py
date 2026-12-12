@@ -313,18 +313,40 @@ class ActiveCaseGraspPoseGenerator(GraspPoseGenerator):
     def __init__(self, fallback: GraspPoseGenerator | None = None) -> None:
         self._fallback = fallback
         self._target_to_grasp: torch.Tensor | None = None
+        self._validated_cache: str | None = None
 
     @property
     def validated_labels(self) -> Callable | None:
-        """Use the live fallback's physical labels when no explicit case pose is active."""
+        """Replay a physical label when frozen, otherwise delegate live requests."""
         if self._target_to_grasp is None:
             return validated_label_provider(self._fallback)
-        return None
+        if self._validated_cache is None:
+            return None
+        # The physical validator screened contact centres before applying the
+        # TCP offset. Reclassifying the final TCP as a raw contact can reject
+        # a valid end grasp or apply a second wrist flip/retraction.
+        local = self._target_to_grasp
+        key = self._validated_cache
 
-    def activate(self, target_pose: torch.Tensor, grasp_pose: torch.Tensor) -> None:
+        def frozen(vertices, triangles, attrs, poses, direction, **kwargs):
+            if len(poses) != len(local):
+                raise ValueError("Frozen label batch does not match the target batch.")
+            order = torch.arange(len(local), device=poses.device)[:, None]
+            return local.to(poses), order, key
+
+        return frozen
+
+    def activate(
+        self,
+        target_pose: torch.Tensor,
+        grasp_pose: torch.Tensor,
+        *,
+        validated_cache: str | None = None,
+    ) -> None:
         """Freeze one case's target-local grasp for the next compilation."""
         if target_pose.shape != grasp_pose.shape or target_pose.shape[-2:] != (4, 4):
             raise ValueError("Frozen target and grasp poses must be equal (B, 4, 4).")
+        self._validated_cache = validated_cache
         self._target_to_grasp = torch.bmm(
             pose_inv(target_pose.to(dtype=torch.float32)),
             grasp_pose.to(dtype=torch.float32),
@@ -333,6 +355,7 @@ class ActiveCaseGraspPoseGenerator(GraspPoseGenerator):
     def deactivate(self) -> None:
         """Return to the fallback generator after compilation."""
         self._target_to_grasp = None
+        self._validated_cache = None
 
     def _resolve(self, obj_poses: torch.Tensor) -> torch.Tensor:
         assert self._target_to_grasp is not None
@@ -407,6 +430,7 @@ def parallel_jaw_sampler(
     gripper_data: dict[str, object] | None = None,
     root_from_tcp: Sequence[Sequence[float]] | None = None,
     grasp_depth_offset_m: float = 0.0,
+    ray_deviation_angle: float | None = None,
 ) -> ParallelJawGraspPoseGenerator:
     """Build a case sampler with the selected physical hand and runtime TCP.
 
@@ -416,6 +440,8 @@ def parallel_jaw_sampler(
         root_from_tcp: The bound fixture's calibrated hand-root-to-TCP transform.
         grasp_depth_offset_m: Physical contact-centre shift toward the hand,
             applied to collision geometry before candidate qualification.
+        ray_deviation_angle: Maximum antipodal ray deviation in radians;
+            ``None`` keeps the generator default.
 
     Returns:
         A sampler configured for the selected hand.
@@ -430,6 +456,7 @@ def parallel_jaw_sampler(
         gripper_data=gripper_data,
         root_from_tcp=root_from_tcp,
         grasp_depth_offset_m=grasp_depth_offset_m,
+        ray_deviation_angle=ray_deviation_angle,
     )
 
 

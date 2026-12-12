@@ -18,6 +18,9 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
+
 from embodichain.lab.sim.cfg import RobotCfg
 from .._atomic_fixtures import (
     DUAL_UR5_INIT_POS,
@@ -55,17 +58,30 @@ class DualArmProvider(RobotProvider):
 
     control_part = "left_arm"
 
+    def identity_config(self) -> dict[str, object]:
+        """Bind an omitted Franka hand selector to the mounted Robotiq.
+
+        Returns:
+            Copied configuration with the effective Franka hand selection.
+        """
+        config = super().identity_config()
+        if str(config.get("robot_type", "ur5")) == "franka":
+            config.setdefault("gripper_type", "robotiq_2f_140")
+            if config["gripper_type"] == "robotiq_2f_140":
+                config["robotiq_calibration_revision"] = 1
+        return config
+
     def build_cfg(self) -> RobotCfg:
         """Build the configured dual-arm robot."""
-        config = dict(self.spec.config)
+        config = self.identity_config()
         robot_type = str(config.get("robot_type", "ur5"))
         solver = str(config.get("solver", "ur"))
-        gripper = config.get(
-            "gripper_type", "robotiq_2f_140" if robot_type == "franka" else None
-        )
+        gripper = config.get("gripper_type")
         if solver not in {"ur", "pytorch"}:
             raise ValueError("robot.config.solver must be 'ur' or 'pytorch'.")
-        return create_dual_tutorial_robot_cfg(
+        effort = config.get("hand_max_effort")
+        per_hand = isinstance(effort, Mapping)
+        cfg = create_dual_tutorial_robot_cfg(
             robot_type=robot_type,
             uid=str(config.get("uid", f"benchmark_dual_{robot_type}")),
             urdf_name=str(config.get("urdf_name", f"benchmark_dual_{robot_type}")),
@@ -90,8 +106,23 @@ class DualArmProvider(RobotProvider):
             ),
             hand_stiffness=float(config.get("hand_stiffness", 1.0e3)),
             hand_damping=float(config.get("hand_damping", 1.0e2)),
-            hand_max_effort=float(config.get("hand_max_effort", 1.0e4)),
+            hand_max_effort=None if effort is None or per_hand else float(effort),
         )
+        if per_hand:
+            # Apply overrides to the composed joint names. Preserve the
+            # model-specific default for any hand without an override.
+            for part, value in effort.items():
+                if (
+                    part not in {"left_eef", "right_eef"}
+                    or part not in cfg.control_parts
+                ):
+                    raise ValueError(f"Unknown hand control part {part!r}.")
+                limit = float(value)
+                if not math.isfinite(limit) or limit <= 0:
+                    raise ValueError("Hand effort limits must be positive and finite.")
+                for joint in cfg.control_parts[part]:
+                    cfg.joint_drive_props.max_effort[joint] = limit
+        return cfg
 
 
 register_robot_provider("dual_arm", DualArmProvider)
