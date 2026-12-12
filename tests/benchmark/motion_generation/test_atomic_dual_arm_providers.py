@@ -1643,7 +1643,7 @@ def test_dual_arm_provider_builds_both_arms_and_grippers():
         (
             "atomic_dual_franka_robotiq_coordinated_placement",
             0.21,
-            {"left_eef": (0.0, 0.46), "right_eef": (0.50, 0.66)},
+            {"left_eef": (0.30, 0.46), "right_eef": (0.50, 0.66)},
         ),
     ],
 )

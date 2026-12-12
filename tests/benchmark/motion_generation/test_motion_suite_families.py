@@ -322,13 +322,17 @@ def test_packaged_franka_atomic_suites_bind_robotiq_geometry_and_policy_tcp(suit
         grippers = track.config["grippers"] if dual else [track.config["gripper"]]
         for gripper in grippers:
             assert len(cfg.control_parts[gripper["control_part"]]) == 6
-            pan_handle = (
-                suite.name == "atomic_dual_franka_robotiq_coordinated_placement"
-                and gripper["control_part"] == "right_eef"
-            )
-            assert gripper["open_qpos"] == (
-                [0.5, -0.5, 0.5, -0.5, -0.5, 0.5] if pan_handle else [0.0] * 6
-            )
+            opening = 0.0
+            if suite.name == "atomic_dual_franka_robotiq_coordinated_placement":
+                opening = {"left_eef": 0.30, "right_eef": 0.50}[gripper["control_part"]]
+            assert gripper["open_qpos"] == [
+                opening,
+                -opening,
+                opening,
+                -opening,
+                -opening,
+                opening,
+            ]
             assert len(gripper["grasp_qpos"]) == 6
             assert len(gripper["finger_links"]) == 2
             assert all("finger_pad" in link for link in gripper["finger_links"])

@@ -170,13 +170,8 @@ tracks:
     grippers:
     - control_part: left_eef
       finger_links: [left_inner_finger_pad, left_right_inner_finger_pad]
-      open_qpos:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
+      # Limit the spread at release so both fingers clear the pan rim.
+      open_qpos: [0.30, -0.30, 0.30, -0.30, -0.30, 0.30]
       grasp_qpos:
       - 0.46
       - -0.46
@@ -266,11 +261,11 @@ tracks:
     - id: coordinated_placement
       support_mesh_frame: authored_z_up
       sample_count: 120
-      # Keep the approach 150 mm above the resting target. Release at 50 mm
+      # Keep the approach 150 mm above the resting target. Release at 10 mm
       # to clear the rim while limiting the drop into the basin.
-      placing_height_offset_m: 0.05
+      placing_height_offset_m: 0.010
       support_height_offset_m: 0.0
-      lift_height_m: 0.10
+      lift_height_m: 0.140
       hand_interp_steps: 10
       hold_steps: 6
       retreat_steps: 18
