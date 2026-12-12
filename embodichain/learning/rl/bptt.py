@@ -17,25 +17,31 @@
 """Temporal backpropagation (BPTT) strategies decoupled from APG algorithms.
 
 Separates *how* a differentiable trajectory is unrolled and truncated in time
-(``FullBPTTStrategy`` vs. ``TruncatedBPTTStrategy``, plus extensible registry
-hooks) from *what* objective and value estimator an algorithm optimizes
-(``APG`` vs. ``APGActorCritic``).  In this 2x2 orthogonal decomposition,
-short-horizon actor-critic (SHAC) is simply ``TruncatedBPTTStrategy`` paired
-with ``APGActorCritic``.
+(``FullBPTTStrategy``, ``TruncatedBPTTStrategy``, ``CheckpointedBPTTStrategy``,
+and ``AdaptiveTruncatedBPTTStrategy`` / AHAC) from *what* objective and value
+estimator an algorithm optimizes (``APG`` vs. ``APGActorCritic``).  In this
+orthogonal decomposition, short-horizon actor-critic (SHAC) is simply
+``TruncatedBPTTStrategy`` paired with ``APGActorCritic``, and AHAC is
+``AdaptiveTruncatedBPTTStrategy`` paired with ``APGActorCritic``.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 import torch
 
-from embodichain.learning.rl.collector import DifferentiableRollout
+from embodichain.learning.rl.collector import (
+    DifferentiableRollout,
+    DifferentiableTransition,
+)
 from embodichain.learning.rl.env import (
+    CheckpointedDifferentiableEnvProtocol,
     DifferentiableEnvProtocol,
     DifferentiableRolloutSpec,
     ScheduledDifferentiableEnvProtocol,
@@ -48,8 +54,10 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "AdaptiveTruncatedBPTTStrategy",
     "BPTTStrategy",
     "BPTTStrategyFactory",
+    "CheckpointedBPTTStrategy",
     "DifferentiableRolloutChunk",
     "EpisodeBoundaryMode",
     "FullBPTTStrategy",
@@ -92,6 +100,27 @@ class DifferentiableRolloutChunk:
         terminal_value: Optional caller-owned, graph-connected final-state
             value (consumed by ``APG``; rejected by ``APGActorCritic`` which
             owns its own frozen critic).
+        initial_discount: Optional per-environment starting discount tensor
+            (used by reverse-order ``CheckpointedBPTTStrategy``).
+        initial_weight: Optional per-environment starting alive/survival weight
+            tensor (used by reverse-order ``CheckpointedBPTTStrategy``).
+        boundary_loss: Optional graph-connected scalar added to the backward
+            loss (e.g., adjoint coupling ``<s_bar, s_out>`` across checkpoint
+            block boundaries) without altering logged objective metrics.
+        terminal_weight_grad: Optional adjoint gradient on end-of-chunk
+            survival weight for differentiable soft continuation across
+            checkpoint block boundaries.
+        bootstrap_terminal: Whether ``APGActorCritic`` should bootstrap the
+            final step of this chunk with its frozen critic (``False`` for
+            non-final checkpoint blocks whose tail gradient comes via
+            ``boundary_loss``).
+        return_horizon: Optional denominator used by ``APGActorCritic`` when
+            ``normalize_return=True``; defaults to ``rollout.num_steps``.
+        critic_sequence_id: Optional identifier grouping detached critic
+            batches from split checkpoint blocks so ``APGActorCritic`` computes
+            TD(lambda) targets over the chronological full sequence.
+        critic_chunk_index: Chronological block index within
+            ``critic_sequence_id``.
         metadata: Optional scalar metadata reported alongside training metrics.
     """
 
@@ -101,6 +130,14 @@ class DifferentiableRolloutChunk:
     objective_scale: float | torch.Tensor = 1.0
     accumulation_scale: float = 1.0
     terminal_value: torch.Tensor | None = None
+    initial_discount: torch.Tensor | None = None
+    initial_weight: torch.Tensor | None = None
+    boundary_loss: torch.Tensor | None = None
+    terminal_weight_grad: torch.Tensor | None = None
+    bootstrap_terminal: bool = True
+    return_horizon: int | None = None
+    critic_sequence_id: int | None = None
+    critic_chunk_index: int = 0
     metadata: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -126,6 +163,10 @@ class BPTTStrategy(ABC):
         """Validate trainer settings required by this strategy."""
         if update_horizon <= 0:
             raise ValueError("update_horizon must be positive.")
+
+    def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        """Validate optional environment capabilities required by this strategy."""
+        del env
 
     def is_scheduled_variable_horizon(
         self,
@@ -365,6 +406,539 @@ class FullBPTTStrategy(BPTTStrategy):
         return DifferentiableRolloutSpec(num_steps=trainer.update_horizon)
 
 
+@dataclass(frozen=True)
+class _TorchRNGSnapshot:
+    cpu_state: torch.Tensor
+    cuda_state: torch.Tensor | None = None
+
+
+def _capture_torch_rng(device: torch.device) -> _TorchRNGSnapshot:
+    cuda_state = (
+        torch.cuda.get_rng_state(device).clone() if device.type == "cuda" else None
+    )
+    return _TorchRNGSnapshot(
+        cpu_state=torch.get_rng_state().clone(),
+        cuda_state=cuda_state,
+    )
+
+
+def _restore_torch_rng(snapshot: _TorchRNGSnapshot, device: torch.device) -> None:
+    torch.set_rng_state(snapshot.cpu_state)
+    if device.type == "cuda" and snapshot.cuda_state is not None:
+        torch.cuda.set_rng_state(snapshot.cuda_state, device)
+
+
+@dataclass
+class _BlockCheckpoint:
+    block_index: int
+    block_len: int
+    state_tensors: tuple[torch.Tensor, ...]
+    metadata: Any
+    rng_state: _TorchRNGSnapshot
+    start_discount: torch.Tensor | None
+    start_weight: torch.Tensor | None
+
+
+class CheckpointedBPTTStrategy(BPTTStrategy):
+    """Exact full-horizon BPTT with ``O(segment_length)`` peak graph memory.
+
+    Executes two passes over each complete rollout of length ``H`` split into
+    checkpoint blocks of length ``C = cfg.segment_length``:
+
+    1. **No-grad forward sweep**: captures only sparse detached boundary states
+       and per-block RNG snapshots, releasing every rollout immediately.
+    2. **Reverse-order autograd replay** (from block ``M - 1`` down to ``0``):
+       restores block ``m`` with ``requires_grad=True`` boundary tensors,
+       replays ``C`` differentiable steps, couples the outgoing state with the
+       incoming adjoint from block ``m + 1`` via ``chunk.boundary_loss``, calls
+       ``algorithm.accumulate(chunk)``, and immediately frees the block graph
+       and simulator tape before replaying block ``m - 1``.
+
+    Produces gradients mathematically identical to ``FullBPTTStrategy`` for
+    both ``APG`` and ``APGActorCritic`` (including stochastic reparameterized
+    policies, soft continuation, and TD(lambda) critic regression).
+    """
+
+    canonical_mode = "checkpointed_bptt"
+    prefers_update_budget = True
+
+    def validate_config(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        update_horizon: int,
+    ) -> None:
+        if cfg.segment_length <= 0:
+            raise ValueError("segment_length must be positive.")
+        super().validate_config(cfg, update_horizon)
+        if cfg.gradient_accumulation_steps <= 0:
+            raise ValueError("gradient_accumulation_steps must be positive.")
+
+    def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        if not isinstance(env, CheckpointedDifferentiableEnvProtocol):
+            raise TypeError(
+                "CheckpointedBPTTStrategy requires an environment implementing "
+                "CheckpointedDifferentiableEnvProtocol "
+                "(capture_checkpoint_state / restore_checkpoint_state)."
+            )
+
+    def is_scheduled_variable_horizon(
+        self,
+        env: DifferentiableEnvProtocol,
+    ) -> bool:
+        return isinstance(env, ScheduledDifferentiableEnvProtocol)
+
+    def steps_per_update(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        env: DifferentiableEnvProtocol,
+        update_horizon: int,
+    ) -> int | None:
+        if self.is_scheduled_variable_horizon(env):
+            return None
+        return update_horizon * env.num_envs * cfg.gradient_accumulation_steps
+
+    def checkpoint_trainer_config(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        env: DifferentiableEnvProtocol,
+        update_horizon: int,
+    ) -> dict[str, Any]:
+        config: dict[str, Any] = {
+            "rollout_mode": self.canonical_mode,
+            "deterministic_actions": cfg.deterministic_actions,
+            "clip_actions_to_space": cfg.clip_actions_to_space,
+            "action_adjoint_max_norm": cfg.action_adjoint_max_norm,
+            "segment_length": cfg.segment_length,
+            "gradient_accumulation_steps": cfg.gradient_accumulation_steps,
+        }
+        if not self.is_scheduled_variable_horizon(env):
+            config["update_horizon"] = update_horizon
+        return config
+
+    def run_update(
+        self,
+        trainer: DifferentiableTrainer,
+        *,
+        update_steps: int | None = None,
+    ) -> tuple[int, dict[str, float]]:
+        del update_steps
+        self.validate_env(trainer.env)
+        env: CheckpointedDifferentiableEnvProtocol = trainer.env  # type: ignore[assignment]
+        accumulation_steps = trainer.cfg.gradient_accumulation_steps
+        block_size = trainer.cfg.segment_length
+        device = trainer.algorithm.device
+        gamma = float(trainer.algorithm.cfg.gamma)
+        collected_steps = 0
+        total_blocks = 0
+        metadata: dict[str, list[float]] = {}
+
+        trainer.algorithm.begin_update()
+        try:
+            for mb_idx in range(accumulation_steps):
+                spec = FullBPTTStrategy._prepare_rollout(trainer)
+                seed = (
+                    trainer.cfg.rollout_seed
+                    if trainer._rollout_index == 0
+                    else None
+                )
+                trainer.collector.reset(seed=seed)
+
+                # Pass 1: no-grad sweep recording only sparse block boundaries.
+                checkpoints: list[_BlockCheckpoint] = []
+                alive_obs_chunks: list[torch.Tensor] = []
+                running_discount: torch.Tensor | None = None
+                running_weight: torch.Tensor | None = None
+                running_alive: torch.Tensor | None = None
+
+                block_index = 0
+                offset = 0
+                while offset < spec.num_steps:
+                    block_len = min(block_size, spec.num_steps - offset)
+                    raw_tensors, raw_meta = env.capture_checkpoint_state()
+                    saved_tensors = tuple(t.detach().clone() for t in raw_tensors)
+                    saved_meta = deepcopy(raw_meta)
+                    block_rng = _capture_torch_rng(device)
+                    start_discount = (
+                        None if running_discount is None else running_discount.clone()
+                    )
+                    start_weight = (
+                        None if running_weight is None else running_weight.clone()
+                    )
+                    with torch.no_grad(), trainer.algorithm.rollout_context():
+                        rollout = trainer.collector.collect(
+                            block_len,
+                            deterministic=trainer.cfg.deterministic_actions,
+                            on_step_callback=trainer._on_step,
+                        )
+                    sample_reward = rollout.transitions[0].reward
+                    ones = torch.ones_like(sample_reward)
+                    if running_discount is None:
+                        running_discount = ones.clone()
+                        running_weight = ones.clone()
+                        running_alive = torch.ones(
+                            sample_reward.shape,
+                            dtype=torch.bool,
+                            device=sample_reward.device,
+                        )
+                        start_discount = ones.clone()
+                        start_weight = ones.clone()
+
+                    assert running_weight is not None and running_alive is not None
+                    if trainer.observation_normalizer is not None:
+                        alive_steps = []
+                        step_alive = running_alive.clone()
+                        for tr in rollout.transitions:
+                            alive_steps.append(step_alive)
+                            step_alive = step_alive & ~tr.done
+                        alive_obs_chunks.append(
+                            rollout.observations[torch.stack(alive_steps)].detach()
+                        )
+                    for tr in rollout.transitions:
+                        valid = ones if tr.valid is None else tr.valid.to(ones)
+                        next_valid = (
+                            ones if tr.next_valid is None else tr.next_valid.to(ones)
+                        )
+                        soft = (
+                            ones
+                            if tr.continuation is None
+                            else tr.continuation.to(ones)
+                        )
+                        cont = soft * (~tr.terminated).to(soft) * next_valid
+                        running_weight = (
+                            running_weight * valid * cont * (~tr.done).to(ones)
+                        )
+                        running_discount = running_discount * gamma
+                        running_alive = running_alive & ~tr.done
+
+                    checkpoints.append(
+                        _BlockCheckpoint(
+                            block_index=block_index,
+                            block_len=rollout.num_steps,
+                            state_tensors=saved_tensors,
+                            metadata=saved_meta,
+                            rng_state=block_rng,
+                            start_discount=start_discount,
+                            start_weight=start_weight,
+                        )
+                    )
+                    collected_steps += rollout.num_steps
+                    offset += rollout.num_steps
+                    block_index += 1
+                    del rollout
+
+                end_tensors, end_meta = env.capture_checkpoint_state()
+                post_pass1_tensors = tuple(t.detach().clone() for t in end_tensors)
+                post_pass1_meta = deepcopy(end_meta)
+                post_pass1_rng = _capture_torch_rng(device)
+                total_blocks += len(checkpoints)
+
+                # Pass 2: reverse-order differentiable replay one block at a time.
+                incoming_state_grads: tuple[torch.Tensor | None, ...] | None = None
+                incoming_weight_grad: torch.Tensor | None = None
+                try:
+                    last_block = len(checkpoints) - 1
+                    for m in range(last_block, -1, -1):
+                        ckpt = checkpoints[m]
+                        state_in = tuple(
+                            t.detach().clone().requires_grad_(True)
+                            for t in ckpt.state_tensors
+                        )
+                        obs = env.restore_checkpoint_state(
+                            state_in, deepcopy(ckpt.metadata)
+                        )
+                        trainer.collector._observation = obs
+                        _restore_torch_rng(ckpt.rng_state, device)
+
+                        with trainer.algorithm.rollout_context():
+                            rollout = trainer.collector.collect(
+                                ckpt.block_len,
+                                deterministic=trainer.cfg.deterministic_actions,
+                                on_step_callback=None,
+                            )
+                        state_out, _ = env.capture_checkpoint_state()
+
+                        boundary_loss: torch.Tensor | None = None
+                        if incoming_state_grads is not None:
+                            terms = [
+                                (s_out * grad.detach()).sum()
+                                for s_out, grad in zip(
+                                    state_out, incoming_state_grads, strict=True
+                                )
+                                if grad is not None and s_out.requires_grad
+                            ]
+                            if terms:
+                                boundary_loss = sum(terms[1:], terms[0])
+
+                        assert ckpt.start_weight is not None
+                        weight_in = (
+                            ckpt.start_weight.detach().clone().requires_grad_(True)
+                            if m > 0
+                            else ckpt.start_weight
+                        )
+                        chunk = DifferentiableRolloutChunk(
+                            rollout=rollout,
+                            episode_boundary=EpisodeBoundaryMode.STOP,
+                            carry_discount=False,
+                            objective_scale=spec.objective_scale,
+                            accumulation_scale=1.0 / accumulation_steps,
+                            initial_discount=ckpt.start_discount,
+                            initial_weight=weight_in,
+                            boundary_loss=boundary_loss,
+                            terminal_weight_grad=incoming_weight_grad,
+                            bootstrap_terminal=(m == last_block),
+                            return_horizon=spec.num_steps,
+                            critic_sequence_id=mb_idx,
+                            critic_chunk_index=ckpt.block_index,
+                            metadata=spec.metadata,
+                        )
+                        trainer.algorithm.accumulate(chunk)
+                        incoming_state_grads = tuple(
+                            None if s.grad is None else s.grad.detach().clone()
+                            for s in state_in
+                        )
+                        incoming_weight_grad = (
+                            None
+                            if m == 0 or weight_in.grad is None
+                            else weight_in.grad.detach().clone()
+                        )
+                        del chunk, rollout, state_out, boundary_loss, state_in, weight_in
+                finally:
+                    _restore_torch_rng(post_pass1_rng, device)
+                    restored_obs = env.restore_checkpoint_state(
+                        post_pass1_tensors, post_pass1_meta
+                    )
+                    trainer.collector._observation = restored_obs
+                    trainer.collector.detach_state()
+
+                if trainer.observation_normalizer is not None and alive_obs_chunks:
+                    alive_observations = torch.cat(alive_obs_chunks, dim=0)
+                    if alive_observations.numel() > 0:
+                        trainer.observation_normalizer.update(alive_observations)
+                for key, value in spec.metadata.items():
+                    metadata.setdefault(str(key), []).append(float(value))
+                trainer._rollout_index += 1
+
+            metrics = trainer.algorithm.finish_update()
+        except Exception:
+            trainer.algorithm.cancel_update()
+            raise
+
+        for key, values in metadata.items():
+            metrics[f"rollout_{key}_mean"] = sum(values) / len(values)
+        metrics["bptt_checkpoint_blocks"] = float(total_blocks)
+        return collected_steps, metrics
+
+
+class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
+    """Adaptive-horizon truncated BPTT (AHAC when paired with ``APGActorCritic``).
+
+    Combines two complementary truncation safeguards without altering ``APG``
+    or ``APGActorCritic``:
+
+    1. **Online event/contact cutting**: terminates the current differentiable
+       chunk immediately when ``transition.info`` signals a discontinuity
+       (``cut_info_key`` truthy, or ``contact_metric_key`` exceeding
+       ``contact_threshold``) once ``min_segment_length`` steps have elapsed.
+    2. **Closed-loop gradient-feedback horizon control**: shrinks the active
+       segment cap (down to ``min_segment_length``) whenever an update is
+       skipped or adjoint clipping exceeds ``max_clipped_fraction``, and
+       smoothly grows it back toward ``cfg.segment_length`` on clean updates.
+    """
+
+    canonical_mode = "adaptive_truncated_bptt"
+    prefers_update_budget = False
+
+    def __init__(
+        self,
+        *,
+        min_segment_length: int = 1,
+        cut_info_key: str = "bptt_cut",
+        contact_metric_key: str = "contact_impulse",
+        contact_threshold: float | None = None,
+        shrink_factor: float = 0.5,
+        growth_step: int = 1,
+        max_clipped_fraction: float = 0.25,
+    ) -> None:
+        if min_segment_length <= 0:
+            raise ValueError("min_segment_length must be positive.")
+        if not 0.0 < shrink_factor < 1.0:
+            raise ValueError("shrink_factor must lie strictly in (0, 1).")
+        if growth_step < 0:
+            raise ValueError("growth_step cannot be negative.")
+        if not 0.0 <= max_clipped_fraction <= 1.0:
+            raise ValueError("max_clipped_fraction must lie in [0, 1].")
+        if contact_threshold is not None and contact_threshold < 0.0:
+            raise ValueError("contact_threshold cannot be negative.")
+        self.min_segment_length = int(min_segment_length)
+        self.cut_info_key = str(cut_info_key)
+        self.contact_metric_key = str(contact_metric_key)
+        self.contact_threshold = (
+            None if contact_threshold is None else float(contact_threshold)
+        )
+        self.shrink_factor = float(shrink_factor)
+        self.growth_step = int(growth_step)
+        self.max_clipped_fraction = float(max_clipped_fraction)
+        self._current_segment_length: int | None = None
+
+    @property
+    def current_segment_length(self) -> int | None:
+        """Current active maximum segment length controlled by gradient feedback."""
+        return self._current_segment_length
+
+    def validate_config(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        update_horizon: int,
+    ) -> None:
+        if cfg.segment_length <= 0:
+            raise ValueError("segment_length must be positive.")
+        if self.min_segment_length > cfg.segment_length:
+            raise ValueError(
+                "min_segment_length cannot exceed trainer cfg.segment_length."
+            )
+        super().validate_config(cfg, update_horizon)
+        if self._current_segment_length is None:
+            self._current_segment_length = cfg.segment_length
+
+    def steps_per_update(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        env: DifferentiableEnvProtocol,
+        update_horizon: int,
+    ) -> int:
+        del cfg
+        return update_horizon * env.num_envs
+
+    def checkpoint_trainer_config(
+        self,
+        cfg: DifferentiableTrainerCfg,
+        env: DifferentiableEnvProtocol,
+        update_horizon: int,
+    ) -> dict[str, Any]:
+        del env
+        return {
+            "rollout_mode": self.canonical_mode,
+            "deterministic_actions": cfg.deterministic_actions,
+            "clip_actions_to_space": cfg.clip_actions_to_space,
+            "action_adjoint_max_norm": cfg.action_adjoint_max_norm,
+            "segment_length": cfg.segment_length,
+            "update_horizon": update_horizon,
+            "min_segment_length": self.min_segment_length,
+            "cut_info_key": self.cut_info_key,
+            "contact_threshold": self.contact_threshold,
+        }
+
+    def _should_cut_on_transition(
+        self,
+        transition: DifferentiableTransition,
+    ) -> bool:
+        flag = transition.info.get(self.cut_info_key)
+        if flag is not None:
+            if isinstance(flag, torch.Tensor):
+                if bool(flag.detach().to(torch.bool).any()):
+                    return True
+            elif bool(flag):
+                return True
+        if self.contact_threshold is not None:
+            metric = transition.info.get(self.contact_metric_key)
+            if metric is not None:
+                if isinstance(metric, torch.Tensor):
+                    if float(metric.detach().abs().max()) > self.contact_threshold:
+                        return True
+                elif abs(float(metric)) > self.contact_threshold:
+                    return True
+        return False
+
+    def run_update(
+        self,
+        trainer: DifferentiableTrainer,
+        *,
+        update_steps: int | None = None,
+    ) -> tuple[int, dict[str, float]]:
+        steps = trainer.update_horizon if update_steps is None else update_steps
+        if steps <= 0:
+            raise ValueError("num_steps must be positive.")
+        max_len = trainer.cfg.segment_length
+        if self._current_segment_length is None:
+            self._current_segment_length = max_len
+        active_cap = min(
+            max_len, max(self.min_segment_length, self._current_segment_length)
+        )
+
+        collected_steps = 0
+        num_chunks = 0
+        event_cuts = 0
+        trainer.algorithm.begin_update()
+        try:
+            while collected_steps < steps:
+                chunk_budget = min(active_cap, steps - collected_steps)
+                chunk_steps = 0
+                triggered_event = False
+
+                def _stop_condition(
+                    transition: DifferentiableTransition,
+                ) -> bool:
+                    nonlocal chunk_steps, triggered_event
+                    chunk_steps += 1
+                    if chunk_steps < self.min_segment_length:
+                        return False
+                    if self._should_cut_on_transition(transition):
+                        triggered_event = True
+                        return True
+                    return False
+
+                with trainer.algorithm.rollout_context():
+                    rollout = trainer.collector.collect(
+                        chunk_budget,
+                        deterministic=trainer.cfg.deterministic_actions,
+                        on_step_callback=trainer._on_step,
+                        stop_condition=_stop_condition,
+                    )
+                chunk = DifferentiableRolloutChunk(
+                    rollout=rollout,
+                    episode_boundary=EpisodeBoundaryMode.RESTART,
+                    carry_discount=True,
+                    objective_scale=1.0,
+                    accumulation_scale=1.0,
+                )
+                trainer.algorithm.accumulate(chunk)
+                trainer._update_observation_normalizer(rollout)
+                trainer.collector.detach_state()
+                collected_steps += rollout.num_steps
+                num_chunks += 1
+                if triggered_event:
+                    event_cuts += 1
+                # Retire snapshots before the next collection or critic update.
+                del chunk, rollout
+            metrics = trainer.algorithm.finish_update()
+        except Exception:
+            trainer.algorithm.cancel_update()
+            raise
+
+        # Closed-loop horizon adaptation based on observed update stability.
+        unstable = (
+            metrics.get("skipped_update", 0.0) > 0.0
+            or metrics.get("action_adjoint_clipped_fraction", 0.0)
+            > self.max_clipped_fraction
+        )
+        if unstable:
+            self._current_segment_length = max(
+                self.min_segment_length,
+                int(active_cap * self.shrink_factor),
+            )
+        elif active_cap < max_len and self.growth_step > 0:
+            self._current_segment_length = min(
+                max_len,
+                active_cap + self.growth_step,
+            )
+
+        metrics["bptt_num_chunks"] = float(num_chunks)
+        metrics["bptt_mean_chunk_length"] = float(collected_steps) / max(num_chunks, 1)
+        metrics["bptt_event_cuts"] = float(event_cuts)
+        metrics["bptt_current_segment_length"] = float(self._current_segment_length)
+        return collected_steps, metrics
+
+
 BPTTStrategyFactory: TypeAlias = Callable[[], BPTTStrategy]
 
 _BPTT_STRATEGY_REGISTRY: dict[str, BPTTStrategyFactory] = {}
@@ -446,4 +1020,14 @@ register_bptt_strategy(
     "complete",
     FullBPTTStrategy,
     aliases=("full_bptt",),
+)
+register_bptt_strategy(
+    "checkpointed_bptt",
+    CheckpointedBPTTStrategy,
+    aliases=("checkpointed",),
+)
+register_bptt_strategy(
+    "adaptive_truncated_bptt",
+    AdaptiveTruncatedBPTTStrategy,
+    aliases=("ahac",),
 )

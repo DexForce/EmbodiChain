@@ -29,6 +29,7 @@ from tensordict import TensorDict
 __all__ = [
     "DifferentiableObservation",
     "DifferentiableRolloutSpec",
+    "CheckpointedDifferentiableEnvProtocol",
     "DifferentiableEnvProtocol",
     "DifferentiableVecEnv",
     "LearningEnvProtocol",
@@ -148,6 +149,38 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 
     def detach_state(self) -> DifferentiableObservation:
         """Detach internal state and return its current detached observation."""
+        ...
+
+
+@runtime_checkable
+class CheckpointedDifferentiableEnvProtocol(DifferentiableEnvProtocol, Protocol):
+    """Differentiable env supporting state capture/restore for checkpointed BPTT.
+
+    ``CheckpointedBPTTStrategy`` performs a no-grad forward sweep that retains
+    only sparse block-boundary snapshots and replays each block in reverse
+    order with autograd enabled, reducing peak graph/tape memory from
+    ``O(horizon)`` to ``O(segment_length)``.
+    """
+
+    def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
+        """Return ``(state_tensors, metadata)`` for the current simulation step.
+
+        During a gradient-enabled replay, ``state_tensors`` must remain attached
+        to the active autograd graph so reverse-order block boundaries receive
+        exact adjoint gradients.
+        """
+        ...
+
+    def restore_checkpoint_state(
+        self,
+        state_tensors: tuple[torch.Tensor, ...],
+        metadata: Any,
+    ) -> DifferentiableObservation:
+        """Restore ``state_tensors`` and ``metadata`` and return current observation.
+
+        When ``state_tensors`` require grad, the returned observation and
+        subsequent ``step`` outputs must stay connected to ``state_tensors``.
+        """
         ...
 
 
