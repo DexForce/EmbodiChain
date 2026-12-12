@@ -943,18 +943,19 @@ def enumerate_candidate_recipes(
                     )
                     for call_index in range(profile.source.call_count)
                 )
-                cycle_count = max(1, (profile.source.call_count + 1) // 2)
+                call_pairs = (
+                    call_schedule[start : start + 2]
+                    for start in range(0, len(call_schedule), 2)
+                )
+                # Calls in a cycle share each factor's ordinal. Inactive calls
+                # request zero, so either call can carry the cycle's variant.
                 cycles = tuple(
                     CycleRecipe(
                         cycle_index=cycle,
-                        affordance_requested=call_schedule[
-                            min(2 * cycle, len(call_schedule) - 1)
-                        ].affordance_requested,
-                        trajectory_requested=call_schedule[
-                            min(2 * cycle + 1, len(call_schedule) - 1)
-                        ].trajectory_requested,
+                        affordance_requested=max(c.affordance_requested for c in calls),
+                        trajectory_requested=max(c.trajectory_requested for c in calls),
                     )
-                    for cycle in range(cycle_count)
+                    for cycle, calls in enumerate(call_pairs)
                 )
                 visual_index = (
                     0 if recipe_index == 0 else recipe_index % len(visual_profiles)

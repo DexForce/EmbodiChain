@@ -18,21 +18,31 @@
 
 from __future__ import annotations
 
+import inspect
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, Literal
 
 import torch
 
-from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
+from embodichain.lab.sim.affordance.grasp.cache import (
+    _is_grasp_cache,
+    validated_label_provider,
+)
+from embodichain.lab.sim.affordance.grasp.config import (
+    DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+)
 
 from embodichain.utils import logger
 from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     alternate_grasp_sample,
+    tcp_approach_alignment,
+    external_label_direction,
     grasp_commands,
+    merge_grasp_motion,
     plan_grasp_motion,
     validated_alternate_rows,
     handover_adjustment,
@@ -42,7 +52,6 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
 )
 from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
 from embodichain.lab.sim.affordance.sampling import (
-    AffordancePoseCandidates,
     AffordanceSample,
 )
 from embodichain.lab.sim.atomic_skills.bindings import (
@@ -95,8 +104,12 @@ from embodichain.lab.sim.atomic_skills.requirements import (
 from embodichain.lab.sim.atomic_skills.state import HeldObjectState, PlanningContext
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
     interpolate_hand_qpos,
+    pose_line_keyframes,
     translate_pose_world,
 )
+
+_EXCHANGE_TOWARD_ARM_ROOT_FRACTIONS = (0.25, 0.5, 0.75)
+"""Fractions of the horizontal way from an exchange to the arm-root midpoint."""
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -124,12 +137,12 @@ class HandOverOptions(SkillOptions):
     pickup_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum deviation of the source TCP +Z from its requested approach in degrees."""
+    """Maximum source TCP +Z deviation from the requested approach in degrees (default 20)."""
 
     receive_approach_tolerance_deg: float | None = field(
         default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
     )
-    """Maximum deviation of the receiving TCP +Z from its requested approach in degrees."""
+    """Maximum receiving TCP +Z deviation from the requested approach in degrees (default 20)."""
 
     lift_height: float = 0.10
     """World-Z distance used to lift the object after the first grasp."""
@@ -171,9 +184,8 @@ class HandOverOptions(SkillOptions):
 
     The receiving arm's joint travel (sum of ``|dq|``) from its current posture to the
     pre-grasp and on to the grasp ranks the candidates, as
-    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. ``False`` keeps the first
-    reachable grasp in the cache/cost order, which may need the receiving wrist to turn far
-    for an equivalent grasp.
+    ``PickUpOptions.prefer_least_joint_motion`` does for a pick. By default a paired
+    cache prefers the first reachable grasp within 90 degrees of local-Z twist.
     """
 
     receive_prefer_least_joint_motion_within_pair: bool = field(
@@ -185,6 +197,17 @@ class HandOverOptions(SkillOptions):
     ``receive_prefer_least_joint_motion`` is enabled.
     """
 
+    approach_waypoints: int = field(
+        default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Intermediate poses on each empty hand's straight line to its pre-grasp.
+
+    The line runs from the hand's start TCP pose to its pre-grasp pose, and
+    the motion policy plans through the poses in the same call. This keeps
+    the open hand near that line instead of letting a free-space approach
+    sweep the object or its support. ``0`` plans each pre-grasp pose directly.
+    """
+
     arm_selection: Literal["nearest", "bound"] = "nearest"
     """How the transfer participant is selected.
 
@@ -193,7 +216,52 @@ class HandOverOptions(SkillOptions):
     explicit ``source`` and ``destination`` resource slots are authoritative.
     """
 
+    source_hand_hold: Literal["observed", "grasp"] = field(
+        default="observed",
+        kw_only=True,
+        metadata={"omit_default_from_provenance": True},
+    )
+    """Source-hand command while an existing hold is transferred.
+
+    ``"observed"`` holds the measured finger positions. A position-driven
+    gripper then stops squeezing, because its command equals its position.
+    ``"grasp"`` keeps commanding the configured grasp setpoint, as PickUp does
+    while lifting, so the source keeps its grip until it releases.
+    """
+
+    downstream_object_target_poses: tuple[PoseGoalValue, ...] = field(
+        default=(), kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Object poses the receiving hand must reach after an existing-hold handover."""
+
+    exchange_toward_arm_roots: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Move an existing-hold exchange that an arm cannot take part in toward the arms.
+
+    An existing hold is exchanged where the lifted object is, moved along the
+    separation of the two arm roots to their midpoint. ``True`` checks that the
+    source hold reaches that exchange and every pose of the retreat planned
+    after the release, including its final rise, and that the receiving arm has
+    a reachable validated grasp there. When either fails, the
+    exchange is moved 1/4, 1/2 and then 3/4 of the horizontal way from it to the
+    midpoint of the two arm roots, at the same height and orientation, and the
+    first one where both succeed is used. If none succeeds, the original exchange
+    is kept.
+    """
+
     def __post_init__(self) -> None:
+        if type(self.exchange_toward_arm_roots) is not bool:
+            raise TypeError("exchange_toward_arm_roots must be boolean.")
+        targets = []
+        for pose in self.downstream_object_target_poses:
+            validate_pose_goal(
+                pose, "downstream_object_target_poses", allow_waypoints=False
+            )
+            targets.append(
+                pose.clone() if isinstance(pose, torch.Tensor) else pose.snapshot()
+            )
+        object.__setattr__(self, "downstream_object_target_poses", tuple(targets))
         for name in (
             "pre_grasp_distance",
             "lift_height",
@@ -215,6 +283,8 @@ class HandOverOptions(SkillOptions):
                 raise ValueError(f"{name} must be a non-negative integer.")
         if self.retreat_steps < 2:
             raise ValueError("retreat_steps must be at least 2.")
+        if type(self.approach_waypoints) is not int or self.approach_waypoints < 0:
+            raise ValueError("approach_waypoints must be a non-negative integer.")
         if self.receive_pick_object_part not in ("center", "top", "bottom"):
             raise ValueError(
                 "receive_pick_object_part must be exactly 'center', 'top', or "
@@ -230,6 +300,8 @@ class HandOverOptions(SkillOptions):
                 raise TypeError(f"{name} must be boolean.")
         if self.arm_selection not in ("nearest", "bound"):
             raise ValueError("arm_selection must be exactly 'nearest' or 'bound'.")
+        if self.source_hand_hold not in ("observed", "grasp"):
+            raise ValueError("source_hand_hold must be exactly 'observed' or 'grasp'.")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -766,7 +838,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         exchange_pose[:, :3, :3] = current_object_pose[:, :3, :3]
 
-        source_exchange_eef = torch.bmm(exchange_pose, source_object_to_eef)
         destination_eef = self.robot.compute_fk(
             qpos=destination_start_qpos,
             name=resources.second.arm.control_part,
@@ -814,40 +885,74 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             receive_positive = torch.ones(
                 self.num_envs, dtype=torch.bool, device=self.device
             )
-        destination_sample = self._resolve_grasp(
-            affordance,
-            exchange_pose,
-            approach_direction,
-            resources.second.hand.target_id,
-            hand_commands=(
-                resources.second.hand_open_qpos,
-                resources.second.hand_grasp_qpos,
-            ),
-            obj_longest_axis=receive_axis,
-            is_positive_part=receive_positive,
-            center_axis=receive_center_axis,
-            arm=resources.second.arm,
-            start_eef=destination_eef,
-            tcp_tolerance_deg=options.receive_approach_tolerance_deg,
-            retract=options.grasp_retract_distance,
-            pre_grasp_distance=options.pre_grasp_distance,
-            on_support=False,
-            context=context,
-            sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
-            least_motion=options.receive_prefer_least_joint_motion,
-            least_motion_within_pair=options.receive_prefer_least_joint_motion_within_pair,
+        follow_targets = tuple(
+            resolve_batched_pose(
+                resolve_pose_goal(
+                    target, context, name=f"handover_downstream_target[{index}]"
+                ),
+                num_envs=self.num_envs,
+                device=self.device,
+                name=f"handover_downstream_target[{index}]",
+            ).to(exchange_pose)
+            for index, target in enumerate(options.downstream_object_target_poses)
         )
-        if (
-            "validated_cache" not in destination_sample.metadata
-            and options.grasp_retract_distance
-        ):
-            grasp = destination_sample.poses
-            destination_sample = replace(
-                destination_sample,
-                poses=translate_pose_world(
-                    grasp, -grasp[:, :3, 2] * options.grasp_retract_distance
+
+        def resolve_receive(exchange: torch.Tensor) -> AffordanceSample:
+            return self._resolve_grasp(
+                affordance,
+                exchange,
+                approach_direction,
+                resources.second.hand.target_id,
+                hand_commands=(
+                    resources.second.hand_open_qpos,
+                    resources.second.hand_grasp_qpos,
+                ),
+                obj_longest_axis=receive_axis,
+                is_positive_part=receive_positive,
+                center_axis=receive_center_axis,
+                arm=resources.second.arm,
+                start_eef=destination_eef,
+                tcp_tolerance_deg=options.receive_approach_tolerance_deg,
+                retract=options.grasp_retract_distance,
+                pre_grasp_distance=options.pre_grasp_distance,
+                follow_targets=follow_targets,
+                on_support=False,
+                context=context,
+                sample_key=(request.invocation_id or self.skill_id) + ":receive_grasp",
+                least_motion=options.receive_prefer_least_joint_motion,
+                least_motion_within_pair=(
+                    options.receive_prefer_least_joint_motion_within_pair
                 ),
             )
+
+        destination_sample = resolve_receive(exchange_pose)
+        if options.exchange_toward_arm_roots:
+            exchange_pose, destination_sample = self._exchange_toward_arm_roots(
+                exchange_pose,
+                destination_sample,
+                resolve_receive,
+                source_root=source_root,
+                destination_root=destination_root,
+                source_object_to_eef=source_object_to_eef,
+                source_arm=resources.first.arm,
+                source_start_qpos=source_start_qpos,
+                retreat_distance=options.retreat_distance,
+                lift_height=options.lift_height,
+                active=eligible & approach_direction_valid,
+                context=context,
+            )
+        source_exchange_eef = torch.bmm(exchange_pose, source_object_to_eef)
+        original_grasp = None
+        if "validated_cache" not in destination_sample.metadata:
+            sampled_grasp = destination_sample.poses
+            original_grasp = sampled_grasp
+            if options.grasp_retract_distance:
+                original_grasp = translate_pose_world(
+                    original_grasp,
+                    -original_grasp[:, :3, 2] * options.grasp_retract_distance,
+                )
+            grasp = find_symmetric_nearest_xpos(original_grasp, destination_eef)
+            destination_sample = replace(destination_sample, poses=grasp)
         self._report_waypoint_failure(
             context,
             "receive_approach_direction",
@@ -877,20 +982,61 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 destination_eef,
                 grasp,
             )
+            if original_grasp is not None and follow_targets:
+                # A geometric provider has no physical-label IK screen. Check
+                # the actual wrist (including the retry) from the receiving hold.
+                arm = resources.second.arm
+                seed = phases["handover_release"][:, -1, list(arm.joint_ids)]
+                local = pose_inv(exchange_pose) @ grasp
+                downstream = reachable_path(
+                    self.robot,
+                    arm.control_part,
+                    seed,
+                    context.env_ids,
+                    [(target @ local)[:, None] for target in follow_targets],
+                )
+                success = success & downstream.reshape_as(success)
             if batching is not None:
                 packed_groups.append({"stages": ["transfer", "approach"], **batching})
             return success, phases
 
         active = eligible & approach_direction_valid
+        planning = (
+            active if context.planning_mask is None else active & context.planning_mask
+        )
         destination_sample, success, phases = plan_grasp_motion(
             destination_sample,
             plan_motion,
-            active=(
-                active
-                if context.planning_mask is None
-                else active & context.planning_mask
-            ),
+            active=planning,
         )
+        if original_grasp is not None:
+            selected = destination_sample.poses
+            flipped = (selected[:, :3, :2] != original_grasp[:, :3, :2]).any(dim=(1, 2))
+            retry = planning & destination_sample.success & ~success & flipped
+            if retry.any():
+                fallback = torch.where(retry[:, None, None], original_grasp, selected)
+                fallback_ok, fallback_phases = plan_motion(fallback)
+                restored = retry & fallback_ok.reshape_as(retry)
+                if restored.any():
+                    phases = merge_grasp_motion(phases, fallback_phases, restored)
+                    selected = torch.where(
+                        restored[:, None, None], original_grasp, selected
+                    )
+                    success |= restored
+            metadata = dict(
+                destination_sample.metadata,
+                selected_poses=selected.detach().cpu().tolist(),
+            )
+            if matched := metadata.get("matched_preferred_local_pose"):
+                # Compare to the sampled pose, before wrist roll and retraction.
+                unchanged = (selected == sampled_grasp).all(dim=(1, 2))
+                metadata["matched_preferred_local_pose"] = [
+                    m and same
+                    for m, same in zip(matched, unchanged.tolist(), strict=True)
+                ]
+            destination_sample = replace(
+                destination_sample, poses=selected, metadata=metadata
+            )
         success &= active
         trajectory = torch.cat(tuple(phases.values()), dim=1)
         received = HeldObjectState(
@@ -943,6 +1089,130 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             },
         )
 
+    def _exchange_toward_arm_roots(
+        self,
+        exchange_pose: torch.Tensor,
+        sample: AffordanceSample,
+        resolve_receive: Callable[[torch.Tensor], AffordanceSample],
+        *,
+        source_root: torch.Tensor,
+        destination_root: torch.Tensor,
+        source_object_to_eef: torch.Tensor,
+        source_arm: JointPositionTarget,
+        source_start_qpos: torch.Tensor,
+        retreat_distance: float,
+        lift_height: float,
+        active: torch.Tensor,
+        context: PlanningContext,
+    ) -> tuple[torch.Tensor, AffordanceSample]:
+        """Return an exchange both arms take part in, and its receiving grasp.
+
+        A row keeps ``exchange_pose`` when its source hold reaches the exchange
+        and every pose of the retreat planned after the release, and ``sample``
+        holds a receiving grasp there.
+        Otherwise it takes the first exchange from :meth:`_exchange_candidates`
+        where both succeed, or keeps ``exchange_pose`` when none does.
+
+        Args:
+            exchange_pose: Object exchange poses, shape ``(B, 4, 4)``.
+            sample: Receiving grasp resolved at ``exchange_pose``.
+            resolve_receive: Resolves the receiving grasp at given exchanges.
+            source_root: Source arm root link poses, shape ``(B, 4, 4)``.
+            destination_root: Receiving arm root link poses, shape ``(B, 4, 4)``.
+            source_object_to_eef: Source hold, object to TCP, shape ``(B, 4, 4)``.
+            source_arm: Source arm target.
+            source_start_qpos: Source arm joint positions, shape ``(B, dof)``.
+            retreat_distance: Distance the source TCP retraces after release [m].
+            lift_height: World-Z distance the source TCP then rises [m].
+            active: Rows that are planned.
+            context: Planning context.
+
+        Returns:
+            The exchange poses and the receiving grasp resolved at them.
+        """
+
+        def source_reaches(exchange: torch.Tensor) -> torch.Tensor:
+            eef = torch.bmm(exchange, source_object_to_eef)
+            # The TCP z-axis of a proper rotation never vanishes, so the
+            # destination-based fallback direction of the retreat is never used.
+            retreat = self._source_retreat_waypoints(
+                eef,
+                eef,
+                source_fallback=eef,
+                destination_fallback=eef,
+                retreat_distance=retreat_distance,
+                lift_height=lift_height,
+            )
+            return reachable_path(
+                self.robot,
+                source_arm.control_part,
+                source_start_qpos,
+                context.env_ids,
+                [eef[:, None], *retreat[:, :, None].unbind(1)],
+            )[:, 0]
+
+        found = ~active | (sample.success & source_reaches(exchange_pose))
+        chosen = exchange_pose
+        moved = torch.zeros_like(found)
+        for candidate in self._exchange_candidates(
+            exchange_pose, source_root, destination_root
+        ):
+            pending = ~found
+            if not pending.any():
+                break
+            trial = torch.where(pending[:, None, None], candidate, chosen)
+            reached = pending & resolve_receive(trial).success & source_reaches(trial)
+            chosen = torch.where(reached[:, None, None], trial, chosen)
+            found |= reached
+            moved |= reached
+        if not moved.any():
+            return exchange_pose, sample
+        shift = torch.linalg.vector_norm(
+            chosen[:, :2, 3] - exchange_pose[:, :2, 3], dim=1
+        )
+        rows = moved.nonzero().flatten().tolist()
+        logger.log_info(
+            f"HandOver exchanges the object {shift[moved].tolist()} m closer to the "
+            f"arm roots in rows {rows}: an arm could not take part at the exchange "
+            "between them."
+        )
+        return chosen, resolve_receive(chosen)
+
+    @staticmethod
+    def _exchange_candidates(
+        exchange_pose: torch.Tensor,
+        handover_root_pose: torch.Tensor,
+        receive_root_pose: torch.Tensor,
+    ) -> tuple[torch.Tensor, ...]:
+        """Return ``exchange_pose`` moved horizontally toward the arm roots.
+
+        The exchanges lie 1/4, 1/2 and 3/4 of the horizontal way from
+        ``exchange_pose`` to the midpoint of the two arm roots, at its height and
+        in its orientation. Rows with coincident roots keep ``exchange_pose``, as
+        :meth:`_middle_object_pose` does.
+
+        Args:
+            exchange_pose: Object exchange poses, shape ``(B, 4, 4)``.
+            handover_root_pose: Source arm root link poses, shape ``(B, 4, 4)``.
+            receive_root_pose: Receiving arm root link poses, shape ``(B, 4, 4)``.
+
+        Returns:
+            One ``(B, 4, 4)`` tensor per fraction, nearest to ``exchange_pose`` first.
+        """
+        handover_root = handover_root_pose[:, :3, 3]
+        receive_root = receive_root_pose[:, :3, 3]
+        separated = (
+            torch.linalg.vector_norm(handover_root - receive_root, dim=1) > 1.0e-6
+        )
+        offset = 0.5 * (handover_root + receive_root)[:, :2] - exchange_pose[:, :2, 3]
+        offset = torch.where(separated[:, None], offset, torch.zeros_like(offset))
+        candidates = []
+        for fraction in _EXCHANGE_TOWARD_ARM_ROOT_FRACTIONS:
+            candidate = exchange_pose.clone()
+            candidate[:, :2, 3] += fraction * offset
+            candidates.append(candidate)
+        return tuple(candidates)
+
     def _existing_hold_motion(
         self,
         request: ResolvedSkillRequest[HandOverGoal, HandOverOptions],
@@ -976,8 +1246,14 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         paired_transfer = None
         policy_batching = None
-        destination_targets = torch.stack(
-            (destination_pre_grasp, destination_grasp), dim=1
+        destination_targets = torch.cat(
+            (
+                self._approach_keyframes(
+                    destination_eef, destination_pre_grasp, options
+                ),
+                destination_grasp[:, None],
+            ),
+            dim=1,
         )
         if request.motion_policy.strategy == "motion_gen":
             # The requests are independent even for a backend that executes
@@ -1059,11 +1335,16 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         lengths["retreat"] = source_retreat.shape[1]
 
-        # An existing hold is already physically established.  Preserve the
-        # observed source-hand closure until the release phase instead of
-        # commanding a configured grasp setpoint that may be tighter than the
-        # contact-supported pose.
-        source_hand_qpos = context.last_qpos[:, list(resources.first.hand.joint_ids)]
+        # An existing hold is already physically established.  By default,
+        # preserve the observed source-hand closure until the release phase
+        # instead of commanding a configured grasp setpoint that may be tighter
+        # than the contact-supported pose.
+        if options.source_hand_hold == "grasp":
+            source_hand_qpos = resources.first.hand_grasp_qpos
+        else:
+            source_hand_qpos = context.last_qpos[
+                :, list(resources.first.hand.joint_ids)
+            ]
         destination_hand_qpos = context.last_qpos[
             :, list(resources.second.hand.joint_ids)
         ]
@@ -1515,7 +1796,9 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         # Export the pre-grasp as an explicit phase boundary. Spatial
         # expansion may vary the empty-hand approach, while the final reach
         # and every subsequent grasp/held-object motion stay exact.
-        pickup_approach_targets = handover_pre_grasp[:, None]
+        pickup_approach_targets = self._approach_keyframes(
+            handover_start_eef, handover_pre_grasp, options
+        )
         phase_success, pickup_approach = plan_named_arm_trajectory(
             self.motion_generator,
             handover.arm.control_part,
@@ -1535,7 +1818,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             context,
             phase_name="pickup_approach",
             waypoint_names=("pickup_pre_grasp",),
-            target_poses=pickup_approach_targets,
+            target_poses=handover_pre_grasp[:, None],
             start_qpos=handover_start_qpos,
             arm=handover.arm,
             failed_mask=active_mask & ~pickup_approach_success,
@@ -1576,8 +1859,12 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         pickup_transport_targets = torch.stack(
             [handover_lift_eef, handover_middle_eef], dim=1
         )
-        receive_approach_targets = torch.stack(
-            [receive_pre_grasp, receive_grasp], dim=1
+        receive_approach_targets = torch.cat(
+            [
+                self._approach_keyframes(receive_start_eef, receive_pre_grasp, options),
+                receive_grasp[:, None],
+            ],
+            dim=1,
         )
         paired_transfer = None
         policy_batching = None
@@ -1654,7 +1941,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             context,
             phase_name="receive_approach",
             waypoint_names=("receive_pre_grasp", "receive_grasp"),
-            target_poses=receive_approach_targets,
+            target_poses=receive_approach_targets[:, -2:],
             start_qpos=receive_start_qpos,
             arm=receive.arm,
             failed_mask=active_mask & ~receive_approach_success,
@@ -2134,6 +2421,21 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             f"env_ids={env_ids.detach().cpu().tolist()}: {reason}."
         )
 
+    @staticmethod
+    def _approach_keyframes(
+        start_eef: torch.Tensor,
+        pre_grasp: torch.Tensor,
+        options: HandOverOptions,
+    ) -> torch.Tensor:
+        """Return the empty-hand approach targets ending at the pre-grasp pose."""
+        if not options.approach_waypoints:
+            return pre_grasp[:, None]
+        return pose_line_keyframes(
+            start_eef.to(pre_grasp),
+            pre_grasp,
+            n_waypoints=options.approach_waypoints + 1,
+        )
+
     def _report_phase_failure(
         self,
         context: PlanningContext,
@@ -2248,6 +2550,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         obj_longest_axis: torch.Tensor | None,
         is_positive_part: torch.Tensor,
         center_axis: torch.Tensor | None = None,
+        middle_gap: float = 0.20,
         arm: JointPositionTarget,
         start_eef: torch.Tensor,
         pre_grasp_distance: float,
@@ -2262,6 +2565,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
     ) -> AffordanceSample:
         """Sample one grasp after applying the requested object-region filter.
 
+        End regions exclude the central ``middle_gap`` fraction of the partition-axis span.
         With ``least_motion`` the validated grasps are ranked by the arm's joint travel to the
         pre-grasp and grasp (see ``HandOverOptions.receive_prefer_least_joint_motion``).
         """
@@ -2295,8 +2599,20 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             )
 
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
+        if tcp_tolerance_deg is None:
+            tcp_tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
         labels = validated_label_provider(generator, hand_commands, group_variants=True)
         if labels is not None:
+            # Older callbacks already accept axis, positive and middle_only.
+            # Some native callables do not expose a Python signature.
+            supports_gap = _is_grasp_cache(labels)
+            if not supports_gap:
+                try:
+                    inspect.signature(labels).bind_partial(middle_gap=middle_gap)
+                except (TypeError, ValueError):
+                    pass
+                else:
+                    supports_gap = True
             pool = labels(
                 affordance.mesh_vertices,
                 affordance.mesh_triangles,
@@ -2306,10 +2622,35 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 axis=center_axis if center_axis is not None else obj_longest_axis,
                 positive=is_positive_part,
                 middle_only=center_axis is not None,
+                **({"middle_gap": middle_gap} if supports_gap else {}),
                 tcp_tolerance_deg=tcp_tolerance_deg,
                 on_support=on_support,
                 pose_adjustment=handover_adjustment(retract),
             )
+            if (
+                not supports_gap
+                and obj_longest_axis is not None
+                and center_axis is None
+            ):
+                local, order, key = pool
+                if len(local) and order.numel():
+                    centers = local[order.flatten(1).clamp_min(0), :3, 3].to(
+                        object_pose
+                    )
+                    centers = (
+                        centers @ object_pose[:, :3, :3].mT
+                        + object_pose[:, None, :3, 3]
+                    )
+                    inside = self._grasp_region_mask(
+                        affordance,
+                        object_pose,
+                        obj_longest_axis,
+                        centers,
+                        positive=is_positive_part,
+                        middle_only=False,
+                        middle_gap=middle_gap,
+                    )
+                    pool = local, order.masked_fill(~inside.reshape_as(order), -1), key
             seed = context.last_qpos[:, list(arm.joint_ids)]
             motions = [target @ pose_inv(object_pose) for target in follow_targets]
 
@@ -2372,6 +2713,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                approach_direction=external_label_direction(labels, approach_direction),
+                tcp_tolerance_deg=tcp_tolerance_deg,
                 reference_pose=lambda: start_eef,
                 tie_break_cost=travel,
                 side_motion_cost=travel if least_motion_within_pair else None,
@@ -2384,45 +2727,48 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             obj_longest_axis=obj_longest_axis,
             is_positive_part=is_positive_part,
         )
-        if center_axis is not None:
-            candidates = self._center_grasp_candidates(
+        region_axis = center_axis if center_axis is not None else obj_longest_axis
+        if region_axis is not None:
+            inside = self._grasp_region_mask(
                 affordance,
                 object_pose,
-                center_axis,
-                candidates,
+                region_axis,
+                candidates.poses[..., :3, 3],
+                positive=is_positive_part,
+                middle_only=center_axis is not None,
+                middle_gap=middle_gap,
             )
-        if tcp_tolerance_deg is not None:
-            cosine = (candidates.poses[..., :3, 2] * approach_direction[:, None]).sum(
-                -1
-            )
-            candidates = replace(
-                candidates,
-                valid=candidates.valid
-                & (cosine >= math.cos(math.radians(tcp_tolerance_deg))),
-            )
+            candidates = replace(candidates, valid=candidates.valid & inside)
+        aligned = tcp_approach_alignment(
+            candidates.poses, approach_direction
+        ) >= math.cos(math.radians(tcp_tolerance_deg))
         return affordance.sample_candidates(
-            candidates,
+            replace(candidates, valid=candidates.valid & aligned),
             sampling=context.affordance_sampling,
             env_ids=context.env_ids,
             key=sample_key,
             reference_poses=object_pose,
         )
 
-    def _center_grasp_candidates(
+    def _grasp_region_mask(
         self,
         affordance: AntipodalAffordance,
         object_pose: torch.Tensor,
-        center_axis: torch.Tensor,
-        candidates: AffordancePoseCandidates,
-    ) -> AffordancePoseCandidates:
-        """Keep grasp centers in the middle third of the object's long axis."""
+        region_axis: torch.Tensor,
+        centers: torch.Tensor,
+        *,
+        positive: torch.Tensor,
+        middle_only: bool,
+        middle_gap: float,
+    ) -> torch.Tensor:
+        """Keep grasp centers in the requested end region or the middle third."""
         vertices = affordance.mesh_vertices
         if vertices is None:
-            raise ValueError("Center HandOver grasp selection requires mesh vertices.")
-        axis = center_axis.to(device=self.device, dtype=torch.float32)
+            raise ValueError("HandOver grasp selection requires mesh vertices.")
+        axis = region_axis.to(device=self.device, dtype=torch.float32)
         axis_norm = torch.linalg.vector_norm(axis, dim=1, keepdim=True)
         if not torch.isfinite(axis).all() or (axis_norm <= 1.0e-8).any():
-            raise ValueError("HandOver center_axis must be finite and non-zero.")
+            raise ValueError("HandOver region axis must be finite and non-zero.")
         axis = axis / axis_norm
         vertices = vertices.to(device=self.device, dtype=torch.float32)
         world_vertices = (
@@ -2430,22 +2776,19 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             + object_pose[:, None, :3, 3]
         )
         projections = torch.sum(world_vertices * axis[:, None], dim=2)
-        span = projections.max(dim=1).values - projections.min(dim=1).values
+        low, high = torch.aminmax(projections, dim=1, keepdim=True)
+        span = high - low
         if not torch.isfinite(span).all() or (span <= 1.0e-8).any():
-            raise ValueError("Center HandOver grasp selection requires finite extent.")
-        lower = projections.min(dim=1).values + span / 3.0
-        upper = projections.max(dim=1).values - span / 3.0
-        candidate_projections = torch.sum(
-            candidates.poses[:, :, :3, 3] * axis[:, None], dim=2
-        )
-        middle = (candidate_projections >= lower[:, None]) & (
-            candidate_projections <= upper[:, None]
-        )
-        return AffordancePoseCandidates(
-            poses=candidates.poses,
-            costs=candidates.costs,
-            valid=candidates.valid & middle,
-        )
+            raise ValueError("HandOver grasp selection requires finite extent.")
+        positions = torch.sum(centers * axis[:, None], dim=2)
+        if middle_only:
+            inside = (positions >= low + span / 3) & (positions <= high - span / 3)
+        else:
+            offset = positions - (low + high) / 2
+            inside = (
+                torch.where(positive[:, None], offset, -offset) > span * middle_gap / 2
+            )
+        return inside
 
     @staticmethod
     def _source_rows(

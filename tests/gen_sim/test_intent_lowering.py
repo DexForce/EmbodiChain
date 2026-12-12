@@ -114,6 +114,37 @@ def _orientation(subject: str, value: str, reference: str | None = None) -> dict
     return fact
 
 
+def test_automatic_pick_preserves_later_arm_and_metric_lift() -> None:
+    document, graph = _plan(
+        {"cup": ("object", None), "table": ("surface", None)},
+        ["cup", "table"],
+        [
+            ("pick", ["cup"], ["auto"], []),
+            (
+                "move_held",
+                ["cup"],
+                ["auto"],
+                [
+                    {
+                        "kind": "vertical_rise",
+                        "subjects": ["cup"],
+                        "comparison": "ge",
+                        "meters": 0.25,
+                    }
+                ],
+                {"direction": "up"},
+            ),
+            ("place", ["cup"], ["left"], [_relation("cup", "on", "table")]),
+        ],
+    )
+    lowered = lower_authoring_plan(document, graph)
+    pick, lift, place = lowered.graph["nodes"]
+    assert all(
+        node["call"]["resources"] == {"primary": "left"} for node in (pick, lift, place)
+    )
+    assert lowered.annotations[lift["id"]]["intent"]["lift_height_m"] == 0.25
+
+
 def test_placement_region_keeps_side_centre_distance_and_view_location() -> None:
     """'On the left side of the table, farther from the middle' is a region."""
     document, graph = _plan(

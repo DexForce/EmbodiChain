@@ -665,6 +665,30 @@ def _local_backdrop(source, folder):
     return mesh
 
 
+def test_materialized_tcp_symmetry_reaches_generator_and_changes_identity(
+    deployment, tmp_path
+):
+    from embodichain.lab.gym.utils.registration import get_env_spec
+
+    source, requirements, resolved = deployment
+    task = yaml.safe_load(source.read_text())
+    identities = []
+    for mode in ("none", "z_roll_180"):
+        task["task_program"]["tcp_symmetry"] = mode
+        _write(source, task)
+        result = materialize_asset_deployment(
+            source, requirements, resolved, output_dir=tmp_path / mode
+        )
+        config = yaml.safe_load(result.deployment_path.read_text())
+        config_to_cfg(config, source_path=result.deployment_path)
+        factory = get_env_spec(
+            config["id"]
+        ).task_program_adapter_factory.delegate._grasp_pose_generator_factories["eef"]
+        assert factory().validated_labels.tcp_symmetry == mode
+        identities.append(config["id"])
+    assert identities[0] != identities[1]
+
+
 def test_local_resource_content_changes_the_deployment_identity(deployment, tmp_path):
     source, requirements, resolved = deployment
     mesh = _local_backdrop(source, tmp_path / "resource")

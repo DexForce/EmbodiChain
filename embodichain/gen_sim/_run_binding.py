@@ -702,7 +702,9 @@ def _continued_held_pose(
         if distance > radius:
             position[:2] = center + offset * (radius / distance)
     elif direction in ("up", "down"):
-        if previous is not None or direction == "down":
+        if intent.get("lift_height_m") is not None:
+            position[2] = max(position[2], pose["position"][2])
+        elif previous is not None or direction == "down":
             position[2] += step if direction == "up" else -step
     elif direction in _HELD_DIRECTIONS:
         for axis, sign in relation_axes[_HELD_DIRECTIONS[direction]]:
@@ -3036,6 +3038,7 @@ def _bind_deployment(
                 if intent.get("orientation_goal") == "horizontal":
                     # Laid flat, it is no longer carried standing.
                     stood_up.discard(subject)
+                    upright = False
                 if alignment is not None:
                     pose["quaternion_xyzw"] = _matrix_quaternion(alignment["rotation"])
                 held_poses[subject] = dict(pose)

@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 import torch
@@ -33,9 +33,12 @@ from embodichain.utils.math import (
 )
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    tcp_approach_alignment,
+    external_label_direction,
     grasp_commands,
     offset_pose,
     plan_grasp_trajectory,
+    pre_grasp_pose,
     reachable_path,
     select_ranked_grasp,
 )
@@ -82,9 +85,9 @@ from embodichain.lab.sim.atomic_skills.requirements import (
 )
 from embodichain.lab.sim.atomic_skills.state import HeldObjectState, PlanningContext
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
+    axis_translation_keyframes,
     interpolate_hand_qpos,
     resolve_pose_target,
-    translate_pose_world,
 )
 
 
@@ -95,7 +98,9 @@ class AxisAlignGoal(ObjectSkillGoal):
     grasp_xpos: PoseGoalValue | None = None
     """Optional explicit end-effector grasp pose; omitted poses are sampled."""
 
-    target_axis: torch.Tensor | None = None
+    target_axis: torch.Tensor | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
     """Optional world-frame direction of this request, ``(3,)`` or ``(B, 3)``.
 
     ``None`` uses :attr:`AxisAlignOptions.target_axis`. One policy preset can
@@ -141,10 +146,26 @@ class AxisAlignOptions(PickUpOptions):
     axis goal. Zero preserves the shortest-arc realisation.
     """
 
+    alignment_waypoints: int = field(
+        default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Intermediate held-object poses between the lift and aligned poses.
+
+    Each pose applies an even fraction of the alignment rotation, twist and
+    offset to the lifted object. The motion policy plans through them in the
+    same call, which keeps the object near its lifted position instead of
+    letting a free-space reorientation sweep it into the support. ``0`` plans
+    only the lift and aligned poses.
+    """
+
     def __post_init__(self) -> None:
         PickUpOptions.__post_init__(self)
         if self.initial_lift_height > 0.0:
             raise ValueError("initial_lift_height is supported only by PickUp.")
+        if self.reach_waypoints:
+            raise ValueError("reach_waypoints is supported only by PickUp.")
+        if type(self.alignment_waypoints) is not int or self.alignment_waypoints < 0:
+            raise ValueError("alignment_waypoints must be a non-negative integer.")
         if (
             not isinstance(self.target_axis, torch.Tensor)
             or self.target_axis.dim() not in (1, 2)
@@ -277,18 +298,24 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             )
         )
 
+        upright_mask = (
+            source_axis[:, 2].abs() <= self._UPRIGHT_HORIZONTAL_MAX_ABS_Z
+        ) & (target_axis[:, 2] >= self._UPRIGHT_TARGET_MIN_Z)
         # The lifted and aligned object pose is the same for both grasp sides.
         lift = object_pose.new_tensor([0, 0, options.lift_height])
-        aligned_object = self._axis_alignment_eef_keyframes(
-            offset_pose(object_pose, lift),
-            torch.eye(4).to(object_pose).expand_as(object_pose),
-            affordance.internal_axis,
-            target_axis_request,
-            waypoint_count=1,
-            alignment_twist_rad=options.alignment_twist_rad,
-            alignment_offset_m=options.alignment_offset_m,
-        )[:, -1]
-        align_motion = aligned_object @ pose_inv(object_pose)
+        align_targets = (
+            self._axis_alignment_eef_keyframes(
+                offset_pose(object_pose, lift),
+                torch.eye(4).to(object_pose).expand_as(object_pose),
+                affordance.internal_axis,
+                target_axis_request,
+                waypoint_count=options.alignment_waypoints + 1,
+                alignment_twist_rad=options.alignment_twist_rad,
+                alignment_offset_m=options.alignment_offset_m,
+            )
+            @ pose_inv(object_pose)[:, None]
+        )
+        align_motion = align_targets[:, -1]
         grasp_sample = self._resolve_grasp_pose(
             target,
             affordance,
@@ -297,6 +324,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             approach_direction,
             rotation_axis,
             rotation_angle,
+            upright_mask,
             end_effector.target_id,
             manipulator=manipulator,
             options=options,
@@ -323,9 +351,6 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             )
             # Bias a horizontal-to-upright geometric grasp 45° against the
             # alignment axis to reduce the arm's sweep near the table.
-            upright_mask = (
-                source_axis[:, 2].abs() <= self._UPRIGHT_HORIZONTAL_MAX_ABS_Z
-            ) & (target_axis[:, 2] >= self._UPRIGHT_TARGET_MIN_Z)
             grasp_sample = replace(
                 grasp_sample,
                 poses=self._apply_upright_grasp_pre_rotation(
@@ -347,20 +372,39 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         def plan_trajectory(
             grasp: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
-            # Each gripper state needs one continuous two-target arm plan.
-            pre_grasp = translate_pose_world(
-                grasp, -approach_direction * options.pre_grasp_distance
+            # Each gripper state has one continuous arm plan.
+            pre_grasp = pre_grasp_pose(grasp, options.pre_grasp_distance)
+            approach = (
+                axis_translation_keyframes(
+                    pre_grasp,
+                    grasp,
+                    grasp[:, :3, 2],
+                    n_waypoints=options.approach_intervals,
+                )
+                if options.approach_intervals > 1
+                else grasp[:, None]
             )
             pre_ok, pre_arm = self._plan_pose_phase(
-                torch.stack((pre_grasp, grasp), dim=1),
+                torch.cat((pre_grasp[:, None], approach), dim=1),
                 start_arm_qpos,
                 manipulator,
                 request,
                 n_approach + n_reach,
                 interpolation_dt,
             )
+            lifted = offset_pose(grasp, lift)
+            rising = (
+                axis_translation_keyframes(
+                    grasp,
+                    lifted,
+                    grasp.new_tensor([0.0, 0.0, 1.0]),
+                    n_waypoints=options.lift_waypoints + 1,
+                )
+                if options.lift_waypoints
+                else lifted[:, None]
+            )
             post_ok, post_arm = self._plan_pose_phase(
-                torch.stack((offset_pose(grasp, lift), align_motion @ grasp), dim=1),
+                torch.cat((rising, align_targets @ grasp[:, None]), dim=1),
                 pre_arm[:, -1],
                 manipulator,
                 request,
@@ -450,6 +494,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         approach_direction: torch.Tensor,
         rotation_axis: torch.Tensor,
         rotation_angle: torch.Tensor,
+        upright_mask: torch.Tensor,
         grasp_target_id: str,
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
@@ -460,7 +505,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         object_part: str,
         sample_key: str,
     ) -> AffordanceSample:
-        """Resolve an explicit grasp or select the lowest-cost sampled grasp."""
+        """Resolve an explicit grasp or select the lowest-cost eligible grasp."""
         if goal.grasp_xpos is not None:
             grasp_xpos = resolve_pose_target(
                 resolve_pose_goal(goal.grasp_xpos, context, name="grasp_xpos"),
@@ -483,7 +528,14 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             )
             is_positive_part = object_part == "top"
         generator = self.planning_services.grasp_pose_generator(grasp_target_id)
-        labels = validated_label_provider(generator, hand_commands, group_variants=True)
+        max_angle = options.approach_alignment_max_angle
+        tcp_tolerance_deg = math.degrees(max_angle)
+        labels = validated_label_provider(
+            generator,
+            hand_commands,
+            group_variants=True,
+            tcp_tolerance_deg=tcp_tolerance_deg,
+        )
         if labels is not None:
             pool = labels(
                 affordance.mesh_vertices,
@@ -496,14 +548,13 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             lift = object_pose.new_tensor([0, 0, options.lift_height])
 
             def feasible(poses: torch.Tensor) -> torch.Tensor:
-                approach = approach_direction.expand(len(object_pose), 3)[:, None]
                 return reachable_path(
                     self.robot,
                     manipulator.control_part,
                     start_qpos,
                     context.env_ids,
                     (
-                        offset_pose(poses, -options.pre_grasp_distance * approach),
+                        pre_grasp_pose(poses, options.pre_grasp_distance),
                         poses,
                         offset_pose(poses, lift),
                         align_motion[:, None] @ poses,
@@ -517,6 +568,8 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 sample_key,
                 feasible,
                 sampling=context.affordance_sampling,
+                approach_direction=external_label_direction(labels, approach_direction),
+                tcp_tolerance_deg=tcp_tolerance_deg,
                 reference_pose=lambda: self.robot.compute_fk(
                     qpos=start_qpos,
                     name=manipulator.control_part,
@@ -531,7 +584,19 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             obj_longest_axis=obj_longest_axis,
             is_positive_part=is_positive_part,
         )
-        valid = candidates.valid.clone()
+        # The optional upright bias rotates the final TCP in world space.
+        # The parallel-jaw half turn leaves its local +Z unchanged.
+        final_poses = self._apply_upright_grasp_pre_rotation(
+            candidates.poses, rotation_axis, upright_mask
+        )
+        valid = (
+            candidates.valid
+            & torch.isfinite(candidates.costs)
+            & (
+                tcp_approach_alignment(final_poses, approach_direction)
+                >= math.cos(max_angle)
+            )
+        )
         for env_index in range(len(object_pose)):
             if rotation_angle[env_index] <= 1.0e-6 or not valid[env_index].any():
                 continue
@@ -701,9 +766,12 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         delta = axis_angle_to_rotation_matrix(
             -rotation_axis * self._UPRIGHT_GRASP_PRE_ROTATION
         )
+        if grasp_xpos.ndim == 4:
+            delta = delta[:, None]
+            upright_mask = upright_mask[:, None]
         rotated = grasp_xpos.clone()
-        rotated[:, :3, :3] = torch.matmul(delta, grasp_xpos[:, :3, :3])
-        return torch.where(upright_mask[:, None, None], rotated, grasp_xpos)
+        rotated[..., :3, :3] = delta @ grasp_xpos[..., :3, :3]
+        return torch.where(upright_mask[..., None, None], rotated, grasp_xpos)
 
     @staticmethod
     def _motion_segment_lengths(

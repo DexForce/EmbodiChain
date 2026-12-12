@@ -65,13 +65,18 @@ The labeling command finds the Franka hand and its cube target from the
 program's PickUp calls. It writes one `<key>.pt` per distinct combination of
 mounted hand, scaled object geometry, physical settings, hand commands and
 final TCP. Repeated calls with the same key reuse one file.
-Each file contains `grasp_pose[N, 4, 4]` in object coordinates. The Franka
-generator declares `tcp_symmetry: z_roll_180`. Its compact files also contain
+Each file contains `grasp_pose[N, 4, 4]` in object coordinates and
 `variant_pairs[G, 2]`, the label indices for the original and half-turn about
 the calibrated TCP's local Z axis. A side that failed physical validation
 has index `-1`. Labeling suppresses duplicates in either finger ordering and
-prefers a complete pair when it covers the same successful sides. Rerun
-the labeling command to refresh earlier paired files under the new key.
+prefers a complete pair when it covers the same successful sides.
+The per-label `authored_mask` records which retained orientations represent
+a successful original trial, including originals mapped to the second column.
+Older full-evidence files recover this information from their trial table.
+Older compact pairs can identify only the original side of the representative;
+regenerate them in a fresh output directory to recover all original orientations.
+Set `task_program.tcp_symmetry: none` in the deployment to plan with original
+sides only. The default, `z_roll_180`, considers both sides of the same file.
 Keep the keyed filename when moving the file. Older pose-only
 files remain usable as single orientations; rerun the labeling command to
 obtain independent validation for both sides.
@@ -84,14 +89,15 @@ For the default cache location, use
 and omit `--grasp-labels` when running the task. This uses the full evidence
 file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
-For each placement, PickUp checks support clearance, recomputes the antipodal
-cost over eligible labels, then breaks equal costs by alignment of the runtime
-TCP +Z with the requested approach. It checks each side's pre-grasp, grasp
-and lift in batches of up to 50 TCPs. Within the first reachable grasp pair
-it selects the side nearest the starting TCP orientation, using joint travel
-to break an angular tie. If full trajectory planning or the optional approach
-collision check rejects that side, PickUp can retry the other validated side
-in the same environment.
+For each placement, PickUp first filters the calibrated TCP +Z against the
+requested approach direction (default 20° inclusive). It ranks grasps that pass
+the geometry and clearance checks by contact-frame cost, preserving label order
+for equal costs. It checks pre-grasp, grasp and lift in batches of up to 50 TCPs.
+By default, groups with a reachable wrist roll nearer to the starting orientation
+take priority over groups with only a far roll. Within each tier, geometric rank
+determines the order. Within a pair, the nearer reachable side wins, with joint
+travel breaking angular ties. Full trajectory planning and the optional approach
+collision check can retry the other validated side in the same environment.
 
 To keep grasp quality order and reduce wrist travel, set
 `prefer_least_joint_motion_within_pair: true` in the `pick_up` skill options.
@@ -138,6 +144,10 @@ scene/affordance/trajectory/visual overrides, runtime recorder events, and the
 collection target. The task config remains the only file that selects the
 robot and environment.
 
+Each of the three pickups (call indices 0, 2 and 4) can select a grasp branch
+and a spatial trajectory variant. The joint-space operators can perturb the
+approach and lift phases of the selected pickup.
+
 The trajectory override declares both the joint-space amplitude
 (`trajectory.spatial.joint_offset_scale`) and the deduplication tolerance
 (`trajectory.spatial.dedup_tolerance`), both as fractions of each joint's
@@ -145,11 +155,12 @@ declared range. The tolerance has to stay below the amplitude: at or above it
 every proposal counts as a copy of the reference trajectory, and each recipe
 would keep the unmodified nominal motion instead of the requested variant.
 
-Run the complete 64-recipe batch schedule through the formal task entry point:
+Prepare the UR5 gripper's grasp labels once, then run the 64-recipe schedule.
 
 ```bash
-embodichain run-task \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym-config "$task" \
   --device cpu --headless --seed 7 \
   --output-dir /tmp/repeated-pick-place/expansion \
   --dataset-dir /tmp/repeated-pick-place/datasets
@@ -158,8 +169,13 @@ embodichain run-task \
 `--expansion-profile` replaces the profile selected by the task expansion
 file. Collection uses `target_episodes` as the final data count and `num_envs`
 as batch capacity. The default sequential policy collects 64 rows in four
-batches of sixteen. For a small explicit selection, set the matching target
-and use `--max_episodes 4 --expansion-recipe-indices 0 16 32 48`; the legacy
+batches of sixteen. To check one episode with a trajectory variant on all
+three pickups, append `--max_episodes 1 --expansion-recipe-indices 5`. To
+compare two grasp branches with the same initial scene and requested trajectory
+variants, use `--max_episodes 2 --expansion-recipe-indices 1 5`. Each pickup's
+planner diagnostics in `meta/embodichain_episodes.jsonl` record the selected
+world-frame TCP poses in `affordance_sample.grasp.selected_poses`. Select the
+row matching the episode's `env_id` in the sample's `env_ids`. The legacy
 `--expansion-candidate-indices` spelling remains accepted. Explicit recipe
 selection requires the list length to equal `collection.target_episodes`.
 The selected environment backend provides the same LeRobot recorder for

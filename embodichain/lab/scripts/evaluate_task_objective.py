@@ -326,10 +326,10 @@ def _run(args: argparse.Namespace) -> Path:
                     },
                 }
 
-        cfg, merged, action_config = build_env_cfg_from_args(
+        cfg, merged, make_kwargs = build_env_cfg_from_args(
             args, gym_config_modifier=configure
         )
-        if action_config:
+        if "action_config" in make_kwargs:
             raise ValueError("This sample does not support --action_config.")
         cfg.trajectory_auto_save = False
         cfg.init_rollout_buffer = True
@@ -337,7 +337,7 @@ def _run(args: argparse.Namespace) -> Path:
         report["merged_deployment"] = merged
         report["seed"] = cfg.seed
         _write_report(report_path, report)
-        env = gym.make(id=merged["id"], cfg=cfg).unwrapped
+        env = gym.make(id=merged["id"], cfg=cfg, **make_kwargs).unwrapped
         env.reset(seed=cfg.seed, options={"save_data": False})
         report["resolved_config"] = _json_value(cfg)
         report["seed"] = cfg.seed

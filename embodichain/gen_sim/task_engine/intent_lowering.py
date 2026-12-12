@@ -875,6 +875,19 @@ def lower_authoring_plan(
         arms = list(arguments.get("arms", []))
         raw_subject = (arguments.get("subjects") or [None])[0]
         subject = None if raw_subject is None else owner(raw_subject)
+        if verb in {"pick", "grasp"} and subject is not None and arms == ["auto"]:
+            # Preserve the arm required later in this hold. A handover
+            # constrains the giver and ends the original hold.
+            for _, later_verb, later in steps[index + 1 :]:
+                args = later["arguments"]
+                if subject not in {owner(item) for item in args.get("subjects", [])}:
+                    continue
+                assigned = args.get("arms", [])
+                if assigned and assigned[0] != "auto":
+                    arms = assigned[:1]
+                    break
+                if later_verb == "handover" or lets_go(later_verb, later):
+                    break
         emitted: list[dict[str, Any]] = []
         approximations: list[str] = []
         notes: list[str] = []
@@ -1274,6 +1287,22 @@ def lower_authoring_plan(
                             "reference": point["entity"],
                             "closer": change["comparison"] == "lt",
                         }
+                for fact in arguments.get("effects", []):
+                    if fact.get("kind") != "vertical_rise":
+                        continue
+                    if (
+                        intent.get("direction") == "up"
+                        and reference is None
+                        and fact["comparison"] in ("ge", "gt")
+                        and subject in fact["subjects"]
+                    ):
+                        intent["lift_height_m"] = max(
+                            intent.get("lift_height_m", 0.0), fact["meters"]
+                        )
+                    else:
+                        approximations.append(
+                            "the held move cannot enforce this vertical rise constraint"
+                        )
                 emit(
                     {
                         "kind": "registered",
@@ -1398,6 +1427,14 @@ def lower_authoring_plan(
             elif verb in {"press", "push", "actuate"}:
                 # The binder measures where the part gives way along the stated
                 # direction, or presses the top of an owner without joints.
+                if any(
+                    fact.get("kind") == "actuated"
+                    and fact.get("value") == "other_from_initial"
+                    for fact in arguments.get("effects", [])
+                ):
+                    approximations.append(
+                        "a press cannot verify a persistent change from the initial switch state"
+                    )
                 hint = {"control": "press", "part": raw_subject, "owner": subject}
                 if arguments.get("direction") in _STEP_DIRECTIONS:
                     hint["direction"] = dict(_STEP_DIRECTIONS[arguments["direction"]])

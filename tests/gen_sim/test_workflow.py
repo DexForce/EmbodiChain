@@ -3182,7 +3182,7 @@ def test_lowered_held_move_keeps_a_level_turn_made_after_an_upright_one(
     """
     from scipy.spatial.transform import Rotation
 
-    _, integration, _ = _bind_authoring_plan(
+    program, integration, _ = _bind_authoring_plan(
         run_cfg,
         monkeypatch,
         {
@@ -3225,6 +3225,11 @@ def test_lowered_held_move_keeps_a_level_turn_made_after_an_upright_one(
         for item in integration["runtime_services"]["registered_semantic_lowerers"]
         if item["kind"] == "move_held_object"
     ]
+    assert not any(
+        validator["kind"] == "object_upright"
+        for item in program["program"]["items"][-2:]
+        for validator in item.get("validators", [])
+    )
     flat, above = (route["pose"] for route in lowerer["routes"])
     turned = Rotation.from_quat(flat["quaternion_xyzw"]).as_matrix()
     assert abs(turned[2, 2]) < 0.05
