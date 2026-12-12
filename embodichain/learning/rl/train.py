@@ -344,7 +344,7 @@ def _train_learning_env(
         _resume_training(trainer, resume, run, resume_scheduler)
         if (
             trainer_class is DifferentiableTrainer
-            and diff_cfg.rollout_mode == "complete"
+            and trainer.bptt_strategy.prefers_update_budget
             and "total_timesteps" not in trainer_cfg
         ):
             trainer.train(total_updates=iterations)
