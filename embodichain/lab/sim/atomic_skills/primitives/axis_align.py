@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 import torch
@@ -85,6 +85,7 @@ from embodichain.lab.sim.atomic_skills.requirements import (
 )
 from embodichain.lab.sim.atomic_skills.state import HeldObjectState, PlanningContext
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
+    axis_translation_keyframes,
     interpolate_hand_qpos,
     resolve_pose_target,
 )
@@ -97,10 +98,30 @@ class AxisAlignGoal(ObjectSkillGoal):
     grasp_xpos: PoseGoalValue | None = None
     """Optional explicit end-effector grasp pose; omitted poses are sampled."""
 
+    target_axis: torch.Tensor | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    """Optional world-frame direction of this request, ``(3,)`` or ``(B, 3)``.
+
+    ``None`` uses :attr:`AxisAlignOptions.target_axis`. One policy preset can
+    then serve calls that align to different directions.
+    """
+
     def __post_init__(self) -> None:
         ObjectSkillGoal.__post_init__(self)
         if self.grasp_xpos is not None:
             validate_pose_goal(self.grasp_xpos, "grasp_xpos", allow_waypoints=False)
+        if self.target_axis is not None:
+            if (
+                not isinstance(self.target_axis, torch.Tensor)
+                or self.target_axis.dim() not in (1, 2)
+                or self.target_axis.shape[-1] != 3
+                or not torch.isfinite(self.target_axis).all()
+            ):
+                raise ValueError("target_axis must be a finite (3,) or (B, 3) tensor.")
+            if torch.any(torch.linalg.vector_norm(self.target_axis, dim=-1) <= 1.0e-6):
+                raise ValueError("target_axis must be non-zero.")
+            object.__setattr__(self, "target_axis", self.target_axis.clone())
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -125,10 +146,26 @@ class AxisAlignOptions(PickUpOptions):
     axis goal. Zero preserves the shortest-arc realisation.
     """
 
+    alignment_waypoints: int = field(
+        default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Intermediate held-object poses between the lift and aligned poses.
+
+    Each pose applies an even fraction of the alignment rotation, twist and
+    offset to the lifted object. The motion policy plans through them in the
+    same call, which keeps the object near its lifted position instead of
+    letting a free-space reorientation sweep it into the support. ``0`` plans
+    only the lift and aligned poses.
+    """
+
     def __post_init__(self) -> None:
         PickUpOptions.__post_init__(self)
         if self.initial_lift_height > 0.0:
             raise ValueError("initial_lift_height is supported only by PickUp.")
+        if self.reach_waypoints:
+            raise ValueError("reach_waypoints is supported only by PickUp.")
+        if type(self.alignment_waypoints) is not int or self.alignment_waypoints < 0:
+            raise ValueError("alignment_waypoints must be a non-negative integer.")
         if (
             not isinstance(self.target_axis, torch.Tensor)
             or self.target_axis.dim() not in (1, 2)
@@ -209,6 +246,9 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         target = request.goal
         options = request.skill_options
         affordance = self._require_axis_align_affordance(target.semantics)
+        target_axis_request = (
+            options.target_axis if target.target_axis is None else target.target_axis
+        )
         motion_endpoint = request.binding.endpoint("primary", "motion")
         grasp_endpoint = request.binding.endpoint("primary", "grasp")
         manipulator = motion_endpoint.require_target(JointPositionTarget)
@@ -254,7 +294,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             self._axis_alignment_parameters(
                 object_pose,
                 affordance.internal_axis,
-                options.target_axis,
+                target_axis_request,
             )
         )
 
@@ -263,16 +303,19 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         ) & (target_axis[:, 2] >= self._UPRIGHT_TARGET_MIN_Z)
         # The lifted and aligned object pose is the same for both grasp sides.
         lift = object_pose.new_tensor([0, 0, options.lift_height])
-        aligned_object = self._axis_alignment_eef_keyframes(
-            offset_pose(object_pose, lift),
-            torch.eye(4).to(object_pose).expand_as(object_pose),
-            affordance.internal_axis,
-            options.target_axis,
-            waypoint_count=1,
-            alignment_twist_rad=options.alignment_twist_rad,
-            alignment_offset_m=options.alignment_offset_m,
-        )[:, -1]
-        align_motion = aligned_object @ pose_inv(object_pose)
+        align_targets = (
+            self._axis_alignment_eef_keyframes(
+                offset_pose(object_pose, lift),
+                torch.eye(4).to(object_pose).expand_as(object_pose),
+                affordance.internal_axis,
+                target_axis_request,
+                waypoint_count=options.alignment_waypoints + 1,
+                alignment_twist_rad=options.alignment_twist_rad,
+                alignment_offset_m=options.alignment_offset_m,
+            )
+            @ pose_inv(object_pose)[:, None]
+        )
+        align_motion = align_targets[:, -1]
         grasp_sample = self._resolve_grasp_pose(
             target,
             affordance,
@@ -329,18 +372,39 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         def plan_trajectory(
             grasp: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
-            # Each gripper state needs one continuous two-target arm plan.
+            # Each gripper state has one continuous arm plan.
             pre_grasp = pre_grasp_pose(grasp, options.pre_grasp_distance)
+            approach = (
+                axis_translation_keyframes(
+                    pre_grasp,
+                    grasp,
+                    grasp[:, :3, 2],
+                    n_waypoints=options.approach_intervals,
+                )
+                if options.approach_intervals > 1
+                else grasp[:, None]
+            )
             pre_ok, pre_arm = self._plan_pose_phase(
-                torch.stack((pre_grasp, grasp), dim=1),
+                torch.cat((pre_grasp[:, None], approach), dim=1),
                 start_arm_qpos,
                 manipulator,
                 request,
                 n_approach + n_reach,
                 interpolation_dt,
             )
+            lifted = offset_pose(grasp, lift)
+            rising = (
+                axis_translation_keyframes(
+                    grasp,
+                    lifted,
+                    grasp.new_tensor([0.0, 0.0, 1.0]),
+                    n_waypoints=options.lift_waypoints + 1,
+                )
+                if options.lift_waypoints
+                else lifted[:, None]
+            )
             post_ok, post_arm = self._plan_pose_phase(
-                torch.stack((offset_pose(grasp, lift), align_motion @ grasp), dim=1),
+                torch.cat((rising, align_targets @ grasp[:, None]), dim=1),
                 pre_arm[:, -1],
                 manipulator,
                 request,
@@ -671,6 +735,17 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         reference = basis[torch.argmin(torch.abs(source), dim=1)]
         fallback_axis = torch.nn.functional.normalize(
             torch.linalg.cross(source, reference, dim=1), dim=1
+        )
+        # A half turn of a horizontal axis is about world Z: the object turns
+        # around where it stands instead of rolling over. A vertical source
+        # keeps the basis fallback above.
+        up = basis[2].expand_as(source)
+        vertical = up - torch.sum(up * source, dim=1, keepdim=True) * source
+        upright = torch.linalg.vector_norm(vertical, dim=1) > 1.0e-3
+        fallback_axis = torch.where(
+            upright.unsqueeze(1),
+            torch.nn.functional.normalize(vertical, dim=1),
+            fallback_axis,
         )
         degenerate = sin_angle <= 1.0e-6
         axis = torch.where(degenerate.unsqueeze(1), fallback_axis, axis)
