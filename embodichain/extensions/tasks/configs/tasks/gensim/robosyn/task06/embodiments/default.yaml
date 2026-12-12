@@ -433,6 +433,14 @@ grippers:
         right_outer_knuckle_joint: -0.28
         right_inner_knuckle_joint: -0.28
         right_inner_finger_joint: 0.28
+      # Match the finger closure to the tomato without squeezing it out of the pads.
+      grasp:
+        finger_joint: 0.46
+        left_inner_knuckle_joint: -0.46
+        left_inner_finger_joint: 0.46
+        right_outer_knuckle_joint: -0.46
+        right_inner_knuckle_joint: -0.46
+        right_inner_finger_joint: 0.46
   right_eef:
     class_type: RobotiqArg2F140
     mode: mounted

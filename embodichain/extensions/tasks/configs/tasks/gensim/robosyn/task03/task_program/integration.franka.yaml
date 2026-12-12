@@ -79,15 +79,9 @@ profile:
         - 0.128215491771698
         - -0.0004159805248491466
         rotation_matrix:
-        - - -0.17008715990774187
-          - 0.2335872600468343
-          - 0.9573439037139845
-        - - 0.19765024243372567
-          - 0.9598441941490319
-          - -0.19908165315840923
-        - - -0.9654039256707049
-          - 0.1553580216860664
-          - -0.2094257515144305
+        - [-0.84887223158076, 0.2691581457453, 0.45493936632265]
+        - [0.19765024243373, 0.95984419414903, -0.19908165315841]
+        - [-0.49025535807066, -0.07907601113705, -0.8679842558167]
       approach_along_grasp_axis: false
       approach_direction:
       - 0.46
@@ -708,6 +702,13 @@ runtime_services:
   - kind: park
   - kind: move_end_effector
     routes:
+    - target_id: empty_left_clear_of_cup
+      poses:
+      # Move the open fingers away from the cup before the joint-space return.
+      - [-0.4733281862, 0.8603799706, 0.1889622562, 0.7,
+         0.731853887, 0.5034811721, -0.4592347955, 0.3,
+         -0.4902553581, -0.0790760111, -0.8679842558, 1.06,
+         0.0, 0.0, 0.0, 1.0]
     - target_id: empty_right_clear_of_bottle
       poses:
       # Keep the measured release orientation until the open fingers are clear.

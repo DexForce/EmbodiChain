@@ -20,7 +20,7 @@ Y, both lying flat and parallel. The original benchmark's object-specific
 side/height rule was not satisfied by that archived convention either; this
 example does not claim to restore it or the strict 80 ms native synchrony gate.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Peak lift, fork / spoon (mm) | Parallel error |
 | --- | ---: | ---: | ---: | ---: |

@@ -3,27 +3,29 @@
 The intended outcome is open drawer, tomato inside, and both arms home. The drawer
 stays open; closing it is not part of the original task.
 
-Both deployments reuse the pinned scene, archived robot assets, tomato grasp,
-held-object route, placement pose and joint-drive configuration. The old runner's
+Both deployments reuse the pinned scene and robot assets with separate
+vertical tomato grasps and placement routes. The old runner's
 handle-specific grasp generator and return override are expressed as stock
 Cartesian and joint goals with geometry-derived keyframes, not recorded motion.
 
 - Franka: segmented closure uses a 0.12 rad tracking tolerance because contact
   prevents reaching the free-space gripper target. The pull target is 205 mm
   rather than 198 mm to compensate for the measured shortfall; the physical
-  joint limit remains 200 mm.
-- Tianji: retains the archived 198 mm pull and tomato grasp. The verified
-  stock sample uses a 50 mm X installation offset instead of the old selector's
-  100 mm X override; the uniform SSIK search restores reachability under the
-  pinned runtime. The 0.25 rad pick-relative rotation tolerance accounts for
-  the measured stable grip; the scene and terminal physical gates are unchanged.
+  joint limit remains 200 mm. The tomato grasp uses a 26 mm vertical TCP
+  offset and a 0.46 rad finger command on the left gripper only. This
+  limits slip during the lift without widening the 20 mm attachment gate.
+  On main `c7a128a9`, the measured lifts were 102.46 mm (Conda) and
+  103.01 mm (Docker), against the 60 mm requirement.
+- Tianji: the X installation offset is 75 mm. The grasp approaches vertically,
+  lifts by 75 mm and uses a separate release approach inside the open drawer.
+  The scene and terminal physical gates are unchanged.
 
 The historical runs used a verified derived tomato collision mesh. The
 current asset preparation starts without that cache; the SDK derives its
 collision data from the source mesh. Historical results do not qualify a
 cold rerun.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 Both embodiments passed 15/15 segments and all four final evaluation rules in
 independent seed-0 runs from reset, including a live-camera run.
@@ -40,4 +42,5 @@ The original 120-control return budget is exceeded and full native-substep
 contact, support and unintended-collision witnesses have not been reacquired.
 This is a reproduced demonstration, not full original qualification.
 
-Use the [suite preparation and run instructions](../README.md).
+Use the [suite preparation and run instructions](../README.md) with
+`task=6`, `name=drawer_open_place`.

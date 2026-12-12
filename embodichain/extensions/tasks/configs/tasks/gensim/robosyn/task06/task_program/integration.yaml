@@ -69,7 +69,7 @@ profile:
     pick:
       kind: pick_up
       fixed_object_to_eef:
-        position: [0.0, 0.0, 0.030]
+        position: [0.0, 0.0, 0.026]
         rotation_matrix:
         - [1.0, 0.0, 0.0]
         - [0.0, -1.0, 0.0]

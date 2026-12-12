@@ -19,8 +19,8 @@ deployments are not advertised in the task catalog.
 
 ## Prepare the source assets
 
-Use a normal EmbodiChain install; no archived wheel, alternate SDK, or runtime
-patch is needed by the configuration. [sources.yaml](sources.yaml) pins each
+Use the Python 3.12 dependency profile of the checkout being tested.
+[sources.yaml](sources.yaml) pins each
 public archive revision and SHA-256. The preparation tool verifies each selected
 scene and robot file and records its hash in `asset-inputs.json`. It does not
 extract home seeds, recorded trajectories, helper code, or historical grasp and
@@ -40,8 +40,15 @@ archive="$state/$name.zip"
 cfg="$suite/$(printf 'task%02d' "$task")/task.$robot.yaml"
 curl --fail --location --output "$archive" \
   "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/robosyn/$robot/$name.zip"
-python "$repo/examples/gensim/robosyn/prepare_assets.py" "$archive" \
+python -m embodichain run-example gensim/robosyn/prepare_assets "$archive" \
   --state-root "$state" --task "$task" --robot "$robot"
+```
+
+For a wheel install outside the checkout, set `suite` to the installed
+configuration directory before setting `cfg`:
+
+```bash
+suite="$(python -c 'from embodichain.utils import resolve_config_path; print(resolve_config_path("embodichain/extensions/tasks/configs/tasks/gensim/robosyn", base_dir=".").resolve())')"
 ```
 
 An already unpacked source-asset export can be used without this tool. Put
@@ -54,8 +61,9 @@ RoboSyn assets or historical caches.
 
 ## Run and record
 
-Task03 and Task10 include a main camera in their environment components.
-From the state directory, use the installed runtime to record from reset:
+Task03, Task05 Franka and Task10 include a main camera in their environment
+components. From the state directory, use the installed runtime to record
+from reset:
 
 ```bash
 (
@@ -64,6 +72,9 @@ From the state directory, use the installed runtime to record from reset:
   export EMBODICHAIN_DATA_ROOT="$state/data"
   mkdir -p "$HOME"
   cd "$state"
+  if [ "$task" = 5 ] && [ "$robot" = franka ]; then
+    python -m embodichain affordance precompute-grasp-cache --gym-config "$cfg"
+  fi
   xvfb-run -a python -m embodichain run-task --gym-config "$cfg" \
     --seed 0 --device cpu --headless --renderer rt --disable-sensor \
     --max_episodes 1 --filter-dataset-saving --record-trajectory \
@@ -74,16 +85,33 @@ From the state directory, use the installed runtime to record from reset:
 Recordings go to `$state/video`. Keep the state directory path short on older
 DexSim versions. For tasks without a camera event, use `--renderer no-render`
 or add the existing `record_camera_data` event to a copy of that environment
-with the camera geometry from its task notes. For Task05 Franka, precompute the
-receiver's grasp labels with `embodichain affordance precompute-grasp-cache
---gym-config "$cfg"` before running, using the same fresh state.
+with the camera geometry from its task notes. For a common comparison view,
+use the `record_main_camera` event in [Task05 Franka](task05/envs/default.yaml)
+on a copy of each deployment, without changing simulation or evaluation.
 
 ## Validation boundary
 
-Numbers in task notes refer to the original pinned demos unless explicitly
-identified as a new cold run. The pinned demos used main `059f59f` and DexSim
-`0.7.0rc1`; some used verified historical collision inputs. The shared-runtime
-cold tests use the installed MuJoCo and MuJoCo-Warp `3.15.0` pair and DexSim
-`0.6.0rc2`, without installing an overlay. Asset staging and dry validation are
-not evidence for liquid transfer or for the full RoboSyn native-substep
-benchmark. See each task note for the measured outcome and its scope.
+With the repaired selectors on main `c7a128a9`, all ten tasks on both
+embodiments completed seed-0 demonstrations in two independent installs:
+a local Conda environment and an offline Docker runtime. Both used the
+Python 3.12 locks (DexSim `0.7.0rc1`, Newton `1.8.0`, MuJoCo and
+MuJoCo-Warp `3.17.0`). Each install passed 248 segments and 92 configured
+final checks across 20 episodes. Each run used a fresh state directory,
+the pinned source assets, and the common recording view described above.
+Task05 Franka generated its receiver labels separately in each environment.
+This reports a passing demonstration per configuration, not a success rate
+across seeds or the original benchmark certification.
+
+In a read-only container, keep `XDG_CACHE_HOME` private and writable on a
+filesystem that permits loading shared libraries. DexSim restores its PhysX
+GPU library there. A `noexec` temporary directory alone does not suffice.
+
+The historical measurements in the task notes used main `059f59f` and
+DexSim `0.7.0rc1`; some used verified historical collision inputs. The
+separate compatibility check used runtime `d3e6b5ac`, DexSim `0.6.0rc2`,
+Newton `1.7.0` and the MuJoCo pair `3.15.0`. All 20 deployments in
+`ec9d422d7` passed that Docker demonstration check with fresh caches.
+These are not measurements of the default installation. The demonstration
+criteria do not establish liquid transfer or full RoboSyn native-substep
+qualification. Task03 is dry; Task10 Franka uses a 5.1-degree post-release
+demo gate, not the original 5-degree gate.

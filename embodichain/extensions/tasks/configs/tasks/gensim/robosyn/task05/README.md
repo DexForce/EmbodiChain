@@ -1,33 +1,38 @@
 # Task05: Items handover
 
 Grasp the pen with the right hand, transfer it to the left, place it inside
-the holder, and return both arms. The archived generated pen, repaired holder,
-right pickup calibration, and left receiving-ready posture are preserved.
+the holder, and return both arms. Both deployments use the generated pen
+and repaired holder, with a convex hull for the pen and explicit contact
+friction. Only Franka requires sampled receiver labels.
 
 Franka uses the stock Pick, MoveHeldObject, HandOver and Place services. The
 receiving grasp is selected from newly generated physical labels (3061 in
 the measured preparation), not the archived label file. Before the exchange,
 the held pen is rolled 45 degrees around its long axis to make the stock
 receiver approach feasible. The placement rotates the pen 60 degrees about
-the same axis relative to the archived vertical target; this preserves its
-insertion axis. The release height is 140 mm rather than 121 mm above the
-holder origin for finger clearance, with a longer controlled opening and
-settle interval. The decomposed workflow has a 700-control episode horizon.
+the same axis relative to the archived vertical target. Place uses the
+world-frame `pen_insertion_datum` (Z = 0.95134 m), not a holder-relative
+release height. The gripper retreats in the release orientation before
+turning to park. The episode horizon is 700 controls.
 
 Tianji's two IK root frames coincide, so the stock held-object HandOver
 cannot resolve a root-to-root receiving direction for this embodiment. Its
 deployment uses the stock right-hand Pick and MoveHeldObject followed by
 geometry-derived paired joint goals for the physical exchange and insertion.
-The original vertical marker pickup station, screened receiver TCP, 60-degree
-insertion spin, 121 mm release target and insertion turn offset are reused.
-The receiver TCP depth is increased by 8 mm, the receiver/donor hand stiffnesses
-are 2000/1500, and the short joint-call grid and archived loaded transfer speed
-preserve the physical squeeze between phases. The empty receiver approaches
-above the holder rather than sweeping through it. The environment YAML
-differs only in its 1150-control horizon. No sampled grasp cache is required
-by this Tianji deployment.
+The right hand closes across the pen at table clearance and lifts vertically.
+The receiver approaches above the holder without commanding the donor arm
+to a new pose during closure. The donor aims at (0.599, 0.002, 0.975) m
+to move the pen farther between the receiving pads. The checks still use
+the original exchange point (0.600, 0, 0.965) m, with a 25 mm approach
+tolerance and a 40 mm handover tolerance. Tianji has its own table friction,
+motion limits and 1150-control horizon.
 
-## Measured stock-CLI results
+On main `c7a128a9`, the handover errors were 9.33 mm (Conda) and 10.67 mm
+(Docker). After the donor withdrew, the receiver alone lifted the pen
+34.65 mm and 36.68 mm, respectively. Both runs passed the final containment
+and return checks.
+
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Final center distance (mm) | Mesh overlap (mm) |
 | --- | ---: | ---: | ---: | ---: |

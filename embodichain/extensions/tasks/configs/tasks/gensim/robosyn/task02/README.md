@@ -18,11 +18,12 @@ the same physical scene and collision assets. It uses the inverse division of
 the two grasps: the archived carton TCP and basket-entry poses become
 geometry-derived Cartesian and joint goals, while the handle uses the stock
 Pick, MoveHeldObject and Place services to keep the gripper closing command
-throughout transport. The archived basket transport rate (48 samples,
+throughout transport. Placement preserves the current basket orientation.
+The archived basket transport rate (48 samples,
 1.12 rad/s and 1.9 rad/s²) is used for the deployment. Its environment component
 differs only in the longer 1650-control horizon needed for the decomposed calls.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Basket lift (mm) | Final Y shift (mm) |
 | --- | ---: | ---: | ---: | ---: |

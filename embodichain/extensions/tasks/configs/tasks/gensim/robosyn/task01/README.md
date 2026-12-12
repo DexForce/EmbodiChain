@@ -16,7 +16,7 @@ robot configuration and vertical press direction. Its closed-fingertip
 geometry supplies the 51.40 mm offset. Both embodiments share the Task Program,
 physical environment and measured evaluation component.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Peak depression (mm) | Final depression (mm) |
 | --- | ---: | ---: | ---: | ---: |

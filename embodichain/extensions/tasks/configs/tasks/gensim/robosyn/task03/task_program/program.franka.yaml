@@ -520,18 +520,31 @@ program:
   - kind: segment
     name: return_left
     steps:
-      kind: invoke
-      call:
-        kind: registered
-        call_id: simulation.park
-        arguments: {}
-        resources:
-          primary: left
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: empty_left_clear_of_cup
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: left
     instruction: Return left.
     contract:
       outcomes:
       - kind: call_effect
         ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
         assurance: projected
   - kind: segment
     name: return_right

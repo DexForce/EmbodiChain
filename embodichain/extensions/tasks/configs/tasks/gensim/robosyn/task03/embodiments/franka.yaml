@@ -301,19 +301,11 @@ grippers:
     motion_part: left_arm
     control_part: left_eef
     component_type: left_hand
+    # Approach from the side so the wrist stays clear of the empty bottle.
     root_from_tcp:
-    - - -0.5109758588871414
-      - 0.7560805764120996
-      - 0.4089570070397323
-      - 0.06179857715673684
-    - - 0.025850153553802786
-      - -0.46202437967806104
-      - 0.8864904072489153
-      - -0.0696466305650568
-    - - 0.8592062855890853
-      - 0.463546798668107
-      - 0.21653850523349538
-      - 0.2915728248277236
+    - [-0.85122224102045, -0.37450600087138, -0.36764922372208, -0.06104944597009]
+    - [0.46048348458366, -0.86903588863342, -0.18091872399732, -0.09280252390549]
+    - [-0.25174522203571, -0.32329843732757, 0.91219650492849, 0.14166987338758]
     - - 0.0
       - 0.0
       - 0.0
@@ -326,6 +318,14 @@ grippers:
         right_outer_knuckle_joint: -0.09
         right_inner_knuckle_joint: -0.09
         right_inner_finger_joint: 0.09
+      # Stop just inside the cup diameter instead of closing to zero width.
+      grasp:
+        finger_joint: 0.46
+        left_inner_knuckle_joint: -0.46
+        left_inner_finger_joint: 0.46
+        right_outer_knuckle_joint: -0.46
+        right_inner_knuckle_joint: -0.46
+        right_inner_finger_joint: 0.46
   right_eef:
     class_type: RobotiqArg2F140
     mode: mounted
@@ -357,3 +357,10 @@ grippers:
         right_outer_knuckle_joint: -0.09
         right_inner_knuckle_joint: -0.09
         right_inner_finger_joint: 0.09
+      grasp:
+        finger_joint: 0.41
+        left_inner_knuckle_joint: -0.41
+        left_inner_finger_joint: 0.41
+        right_outer_knuckle_joint: -0.41
+        right_inner_knuckle_joint: -0.41
+        right_inner_finger_joint: 0.41

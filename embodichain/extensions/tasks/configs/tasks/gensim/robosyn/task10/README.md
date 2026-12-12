@@ -34,7 +34,7 @@ rack had zero return drift. The maximum measured arm terminal error was
 at 25 Hz. This does not recreate
 the original native-substep bilateral contact or control-budget evidence.
 
-## Shared-runtime cold runs
+## Historical shared-runtime cold runs
 
 Both migrated selectors ran from reset at seed 0 with the shared Conda
 runtime: local EmbodiChain `d3e6b5a`, DexSim `0.6.0rc2`, and the installed

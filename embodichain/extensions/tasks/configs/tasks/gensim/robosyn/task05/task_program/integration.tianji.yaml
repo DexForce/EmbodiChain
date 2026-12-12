@@ -147,10 +147,8 @@ runtime_services:
       target_id: pen_exchange_ready
       pose:
         kind: pose
-        position:
-        - 0.6
-        - 0
-        - 0.965
+        # Center the pen between the receiving pads before opening the donor.
+        position: [0.599, 0.002, 0.975]
         quaternion_xyzw:
         - 0
         - 0

@@ -15,7 +15,7 @@ Tianji uses its measured 51.40 mm closed-pad depth and the archived
 Tianji-specific press stroke. Its placement preserves the measured held
 orientation, and its separate 900-control horizon accommodates the return.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Beaker cross error (mm) | Switch stroke (mm) |
 | --- | ---: | ---: | ---: | ---: |

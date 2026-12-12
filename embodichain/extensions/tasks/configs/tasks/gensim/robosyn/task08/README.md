@@ -10,8 +10,9 @@ left gripper TCP encodes the difference between the archived left and right
 grasp transforms, without moving the physical fingers or collision
 geometry. This preserves both original physical grasp targets with one
 option, rather than modifying the shared robot preset or skill.
+Franka releases the seated left connector before the right connector.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Final insertion (mm) | Final radial error (mm) | Axis angle (deg) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

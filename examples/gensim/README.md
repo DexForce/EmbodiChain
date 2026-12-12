@@ -16,8 +16,8 @@ The [RP1 room pick-and-place example](rp1_room_pick_place/README.md) runs four
 PartyMimic tasks in a prepared room and renders the recorded rollouts.
 
 The [RoboSyn stock-CLI demonstrations](../../embodichain/extensions/tasks/configs/tasks/gensim/robosyn/README.md) use pinned generated
-scene assets and configured Task Programs. The first examples reproduce
-Task06 with dual-arm Franka and Tianji outside the official task catalog.
+scene assets and configured Task Programs. Tasks 01 through 10 each have a
+dual-arm Franka and a Tianji deployment outside the official task catalog.
 
 The live-service route below uses your photograph and configured model services.
 

@@ -28,10 +28,7 @@ import yaml
 
 __all__ = ["main"]
 
-CONFIGS = (
-    Path(__file__).resolve().parents[3]
-    / "embodichain/extensions/tasks/configs/tasks/gensim/robosyn"
-)
+SOURCES = Path("embodichain/extensions/tasks/configs/tasks/gensim/robosyn/sources.yaml")
 ASSET_SUFFIXES = {
     ".dae",
     ".glb",
@@ -51,6 +48,17 @@ ASSET_SUFFIXES = {
     ".webp",
     ".xml",
 }
+
+
+def _sources_path() -> Path:
+    """Prefer the checkout's manifest; wheel examples live outside site-packages."""
+    root = Path(__file__).resolve().parents[3]
+    if (root / SOURCES).is_file():
+        return root / SOURCES
+
+    from embodichain.utils import resolve_config_path
+
+    return resolve_config_path(SOURCES, base_dir=root)
 
 
 def _sha256(path: Path) -> str:
@@ -86,7 +94,7 @@ def main(default_task: int | None = None) -> None:
     )
     parser.add_argument("--robot", choices=("franka", "tianji"), default="franka")
     args = parser.parse_args()
-    sources = yaml.safe_load((CONFIGS / "sources.yaml").read_text())
+    sources = yaml.safe_load(_sources_path().read_text())
     task = f"task{args.task:02d}"
     source = sources["archives"][f"{task}_{args.robot}_generated"]
     if _sha256(args.archive) != source["sha256"]:

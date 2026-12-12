@@ -16,7 +16,7 @@ Tianji uses smaller geometric orientation increments and a shorter minimum
 interpolation grid to retain the physical grasp across the stock call
 boundaries, with a robot-specific reachable press posture.
 
-## Measured stock-CLI results
+## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Joint minimum (mm) | Released joint (mm) |
 | --- | ---: | ---: | ---: | ---: |
