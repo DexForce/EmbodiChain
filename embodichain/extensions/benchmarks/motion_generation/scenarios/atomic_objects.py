@@ -181,10 +181,20 @@ def _mesh_shape(config: Mapping[str, object]) -> MeshCfg:
             max_hulls=max_hulls,
         )
     )
-    return MeshCfg(
-        fpath=str(resolved if resolved.is_absolute() else get_data_path(asset_path)),
-        collision=collision,
-    )
+    path = resolved if resolved.is_absolute() else Path(get_data_path(asset_path))
+    if config.get("use_authored_mesh_frame", False):
+        # Native render and no-render GLB importers apply different up-axis
+        # conversions. Share the authored geometry across visual and collision
+        # shapes so a calibrated pose is independent of the renderer.
+        import trimesh
+
+        mesh = trimesh.load_mesh(path, process=False)
+        return MeshCfg(
+            vertices=mesh.vertices.copy(),
+            triangles=mesh.faces.copy(),
+            collision=collision,
+        )
+    return MeshCfg(fpath=str(path), collision=collision)
 
 
 def _configured_pose(

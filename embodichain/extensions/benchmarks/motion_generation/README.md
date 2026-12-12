@@ -319,6 +319,12 @@ These suites contain one nominal case at seed 11 and keep geometry, timing,
 execution and physical success separate. Input preparation freezes both arm
 waypoints and sampled grasps independently of the candidate methods. Their
 existence does not establish spatial generalization or physical success.
+The dual Franka placement suite sets `use_authored_mesh_frame: true` on
+the table, bread and pan. These fixtures use the same authored Z-up vertices
+and faces for physics and rendering. This keeps the handle and basin in the
+calibrated frame with or without a native renderer. The array-backed geometry
+does not carry the GLB material textures. Other suites keep their file loader.
+
 New coordinated cases also retain `case_parameters.endpoint_qualification`:
 independent sequential IK witnesses and original-goal FK, finite-state and joint
 limit checks for every endpoint of each arm. Both arms start from their frozen

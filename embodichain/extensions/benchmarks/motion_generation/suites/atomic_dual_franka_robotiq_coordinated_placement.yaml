@@ -3,7 +3,7 @@
 # its arm-local observations with the checked base and tool transforms below.
 schema_version: 1
 name: atomic_dual_franka_robotiq_coordinated_placement
-suite_version: atomic_dual_franka_robotiq_coordinated_placement_v6
+suite_version: atomic_dual_franka_robotiq_coordinated_placement_v7
 profile: smoke
 robot:
   id: dual_franka_robotiq_coordinated_placement
@@ -196,6 +196,7 @@ tracks:
     fixtures:
     - id: table
       kind: mesh
+      use_authored_mesh_frame: true
       asset_path: CoordinatedPlacementAndPickment/table.glb
       body_type: kinematic
       position:
@@ -213,6 +214,7 @@ tracks:
     objects:
     - id: bread
       kind: mesh
+      use_authored_mesh_frame: true
       asset_path: CoordinatedPlacementAndPickment/bread.glb
       scale:
       - 1.2
@@ -234,6 +236,7 @@ tracks:
       settle_steps: 100
     - id: pan
       kind: mesh
+      use_authored_mesh_frame: true
       asset_path: CoordinatedPlacementAndPickment/pan.glb
       scale:
       - 1.75
