@@ -1571,7 +1571,9 @@ class PickUp(
             )
 
         def reachable_counts(sample: AffordanceSample) -> torch.Tensor:
-            reachable = sample.metadata.get("valid_candidate_counts")
+            reachable = sample.metadata.get(
+                "reachable_group_counts", sample.metadata.get("valid_candidate_counts")
+            )
             if isinstance(reachable, list) and len(reachable) == self.num_envs:
                 return torch.where(
                     sample.success, torch.as_tensor(reachable, device=self.device), 0
@@ -2089,6 +2091,7 @@ class PickUp(
                 travel if options.prefer_least_joint_motion_within_pair else None
             ),
             motion_cost=travel if options.prefer_least_joint_motion else None,
+            count_reachable=bool(options.approach_tilts),
             motion_candidates=options.least_motion_candidates,
             motion_tolerance=options.least_motion_tolerance,
         )

@@ -982,6 +982,20 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
                 destination_eef,
                 grasp,
             )
+            if original_grasp is not None and follow_targets:
+                # A geometric provider has no physical-label IK screen. Check
+                # the actual wrist (including the retry) from the receiving hold.
+                arm = resources.second.arm
+                seed = phases["handover_release"][:, -1, list(arm.joint_ids)]
+                local = pose_inv(exchange_pose) @ grasp
+                downstream = reachable_path(
+                    self.robot,
+                    arm.control_part,
+                    seed,
+                    context.env_ids,
+                    [(target @ local)[:, None] for target in follow_targets],
+                )
+                success = success & downstream.reshape_as(success)
             if batching is not None:
                 packed_groups.append({"stages": ["transfer", "approach"], **batching})
             return success, phases
