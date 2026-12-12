@@ -53,6 +53,7 @@ from embodichain.lab.evaluation.observations import (
 )
 from embodichain.lab.evaluation._recording import _is_segment_start_field
 from embodichain.lab.evaluation._predicates import (
+    _axis_aligned,
     _joint_range,
     _lift,
     _relative_position,
@@ -1520,6 +1521,20 @@ class SimulationSegmentPolicyPort:
             evidence = {
                 "maximum_tilt_degrees": validator.cfg.maximum_tilt_degrees,
                 "tilt_degrees": _json_speed_values(measured.metrics["tilt_degrees"]),
+            }
+        elif validator.cfg.kind == "object_axis_aligned":
+            measured = _axis_aligned(
+                pose,
+                pose.new_tensor(validator.cfg.axis),
+                pose.new_tensor(validator.cfg.target_axis),
+                float(validator.cfg.maximum_angle_degrees),
+            )
+            accepted &= measured.satisfied
+            evidence = {
+                "axis": list(validator.cfg.axis),
+                "target_axis": list(validator.cfg.target_axis),
+                "maximum_angle_degrees": validator.cfg.maximum_angle_degrees,
+                "angle_degrees": _json_speed_values(measured.metrics["angle_degrees"]),
             }
         else:
             raise ValueError(

@@ -27,6 +27,7 @@ from shapely.affinity import translate
 from shapely.geometry import MultiPoint, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import nearest_points, unary_union
+from shapely.prepared import prep
 import torch
 import trimesh
 
@@ -39,15 +40,26 @@ __all__ = [
 ]
 
 
-def planar_floor_region(mesh: trimesh.Trimesh) -> tuple[BaseGeometry, float] | None:
+def planar_floor_region(
+    mesh: trimesh.Trimesh, *, height_tolerance: float | None = None
+) -> tuple[BaseGeometry, float] | None:
     """Find the dominant upward planar facet, preserving unsupported holes.
 
     Args:
         mesh: Scaled mesh in its local Z-up frame.
+        height_tolerance: When given, the floor also takes every upward
+            triangle lying within this many metres of the dominant facet's
+            height range, and the area threshold applies to that whole floor.
+            A generated mesh can split one flat floor into many near-coplanar
+            facets, of which the dominant one is only a piece. By default the
+            dominant facet alone is the floor.
 
     Returns:
         Triangle-union footprint and maximum facet height, or None when no
         upward facet passes the established area and normal thresholds.
+
+    Raises:
+        ValueError: ``height_tolerance`` is negative or not finite.
     """
     if not len(mesh.facets):
         return None
@@ -55,9 +67,20 @@ def planar_floor_region(mesh: trimesh.Trimesh) -> tuple[BaseGeometry, float] | N
     if not len(eligible):
         return None
     facet = eligible[np.argmax(mesh.facets_area[eligible])]
-    if mesh.facets_area[facet] < 0.25 * np.prod(mesh.extents[:2]):
-        return None
     triangles = mesh.triangles[mesh.facets[facet]]
+    area = mesh.facets_area[facet]
+    if height_tolerance is not None:
+        if not math.isfinite(height_tolerance) or height_tolerance < 0.0:
+            raise ValueError("Floor height tolerance must be finite and nonnegative.")
+        heights = mesh.triangles[:, :, 2]
+        selected = (
+            (mesh.face_normals[:, 2] > 0.95)
+            & (heights.min(axis=1) >= triangles[:, :, 2].min() - height_tolerance)
+            & (heights.max(axis=1) <= triangles[:, :, 2].max() + height_tolerance)
+        )
+        triangles, area = mesh.triangles[selected], mesh.area_faces[selected].sum()
+    if area < 0.25 * np.prod(mesh.extents[:2]):
+        return None
     # Union the actual triangles, not their convex hull: holes remain unsupported.
     floor = unary_union([Polygon(triangle[:, :2]) for triangle in triangles])
     return floor, float(triangles[:, :, 2].max())
@@ -69,6 +92,10 @@ def select_container_landing(
     arm_root: np.ndarray,
     *,
     occupied: Sequence[tuple[float, float, float]] = (),
+    within: BaseGeometry | None = None,
+    floor_tolerance: float | None = None,
+    companions: Sequence[np.ndarray] | None = None,
+    clear_above: float | None = None,
 ) -> tuple[float, float, float] | None:
     """Prefer the arm-side floor region after eroding by the object footprint.
 
@@ -82,23 +109,60 @@ def select_container_landing(
         child_vertices: Finite payload points after the intended relative rotation.
         arm_root: Arm origin in the same frame, used only for candidate preference.
         occupied: Existing landing centers and footprint radii in this frame.
+        within: Optional planar region in this frame that the landing position
+            must lie in; free floor outside it is not considered.
+        floor_tolerance: Height tolerance with which the floor is measured, as
+            :func:`planar_floor_region` takes it; by default the dominant facet.
+        companions: Vertices, in this frame and with their intended rotations,
+            of the objects that land on this floor after this one, empty for the
+            last of them. When given, the landing keeps the largest margin from
+            the floor edge and from each landing, up to 2 cm, at which the
+            companions still fit, rather than 2 cm or else 5 mm, and is the
+            point nearest ``arm_root`` that keeps it. When no layout keeps 5 mm,
+            the selection without companions applies.
+        clear_above: When given, floor under any part of the mesh reaching
+            more than this height above the floor is not free: an object
+            lowered in from above, and the hand holding it, would meet that
+            part (a handle, an overhanging rim) before releasing at this
+            height.
 
     Returns:
         Local XYZ landing position, or None for an unsupported floor.
 
     Raises:
-        ValueError: A measured floor has no space for the payload and margins.
+        ValueError: A measured floor has no space for the payload and margins,
+            or none of its free space lies in ``within``, or ``clear_above`` is
+            negative or not finite.
     """
-    measured = planar_floor_region(mesh)
+    if clear_above is not None and (
+        not math.isfinite(clear_above) or clear_above < 0.0
+    ):
+        raise ValueError("Clearance above the floor must be finite and nonnegative.")
+    measured = planar_floor_region(mesh, height_tolerance=floor_tolerance)
     if measured is None:
         return None
     floor, floor_height = measured
+    if clear_above is not None:
+        floor = floor.difference(_shadow_above(mesh, floor_height + clear_above, floor))
     footprint = MultiPoint(child_vertices[:, :2]).convex_hull
     footprint_radius = float(np.linalg.norm(child_vertices[:, :2], axis=1).max())
     if footprint.is_empty:
         raise ValueError(
             "Container floor cannot contain the object footprint and margin."
         )
+    if companions is not None:
+        point = _shared_floor_landing(
+            floor,
+            footprint,
+            footprint_radius,
+            arm_root[:2],
+            occupied,
+            within,
+            [np.asarray(vertices, dtype=float) for vertices in companions],
+        )
+        if point is not None:
+            height = float(floor_height - child_vertices[:, 2].min() + 0.001)
+            return float(point.x), float(point.y), height
     footprint_fits = False
     # Keep established layouts exact; retry only spatial rejection at 5 mm.
     for margin in (0.02, 0.005):
@@ -123,6 +187,8 @@ def select_container_landing(
             allowed = allowed.difference(
                 Point(float(x), float(y)).buffer(radius, quad_segs=16)
             )
+        if within is not None:
+            allowed = allowed.intersection(within)
         if allowed.is_empty or allowed.area <= 1e-8:
             continue
         point = nearest_points(allowed, Point(arm_root[:2]))[0]
@@ -142,6 +208,183 @@ def select_container_landing(
     if footprint_fits:
         raise ValueError("Container floor has no remaining landing space.")
     raise ValueError("Container floor cannot contain the object footprint and margin.")
+
+
+def _shadow_above(
+    mesh: trimesh.Trimesh, height: float, region: BaseGeometry
+) -> BaseGeometry:
+    """Return the planar shadow over ``region`` of triangles reaching ``height``."""
+    triangles = mesh.triangles
+    planar = triangles[:, :, :2]
+    low_x, low_y, high_x, high_y = region.bounds
+    reaching = (
+        (triangles[:, :, 2].max(axis=1) > height)
+        & (planar[:, :, 0].max(axis=1) >= low_x)
+        & (planar[:, :, 0].min(axis=1) <= high_x)
+        & (planar[:, :, 1].max(axis=1) >= low_y)
+        & (planar[:, :, 1].min(axis=1) <= high_y)
+    )
+    # Upright faces, such as walls, cast no area.
+    return unary_union(
+        [
+            polygon
+            for polygon in (Polygon(triangle) for triangle in planar[reaching])
+            if polygon.area > 1e-12
+        ]
+    )
+
+
+def _inset(safe: BaseGeometry, footprint: BaseGeometry) -> BaseGeometry:
+    """Return the origins at which every footprint vertex stays in ``safe``."""
+    allowed = safe
+    corners = (
+        footprint.exterior.coords[:-1]
+        if footprint.geom_type == "Polygon"
+        else footprint.coords
+    )
+    for x, y in corners:
+        allowed = allowed.intersection(translate(safe, xoff=-float(x), yoff=-float(y)))
+        if allowed.is_empty:
+            break
+    return allowed
+
+
+def _clear_of(
+    region: BaseGeometry,
+    landings: Sequence[tuple[float, float, float]],
+    radius: float,
+    margin: float,
+) -> BaseGeometry:
+    """Remove the origins closer than both radii and ``margin`` to a landing."""
+    for x, y, other in landings:
+        # Buffer polygons inscribe circles; expand so no arc loses clearance.
+        reach = (radius + float(other) + margin + 1e-9) / math.cos(math.pi / 64)
+        region = region.difference(
+            Point(float(x), float(y)).buffer(reach, quad_segs=16)
+        )
+    return region
+
+
+def _ordered_points(region: BaseGeometry, toward: np.ndarray) -> list[Point]:
+    """Return the point of ``region`` nearest ``toward``, then a grid over it.
+
+    The grid has at most 25 points along the longer side of the region's
+    bounds, and its points follow by their distance to ``toward``.
+    """
+    target = Point(float(toward[0]), float(toward[1]))
+    low_x, low_y, high_x, high_y = region.bounds
+    step = max(high_x - low_x, high_y - low_y, 1e-6) / 24
+    grid = [
+        Point(x, y)
+        for x in np.arange(low_x, high_x + 0.5 * step, step)
+        for y in np.arange(low_y, high_y + 0.5 * step, step)
+    ]
+    covered = prep(region)
+    grid = sorted(
+        (point for point in grid if covered.covers(point)),
+        key=lambda point: point.distance(target),
+    )
+    return [nearest_points(region, target)[0], region.representative_point(), *grid]
+
+
+def _companions_fit(
+    rooms: Sequence[tuple[BaseGeometry, float]],
+    landings: Sequence[tuple[float, float, float]],
+    margin: float,
+) -> bool:
+    """Return whether each companion, in order, finds an origin in its room.
+
+    A room holds the origins at which a companion keeps ``margin`` from the
+    floor edge and from earlier landings. Later companions try the extreme
+    points of the free part of an earlier one's room: they leave the most
+    room behind.
+    """
+    if not rooms:
+        return True
+    (room, radius), rest = rooms[0], rooms[1:]
+    free = _clear_of(room, landings, radius, margin)
+    if free.is_empty or free.area <= 1e-8:
+        return False
+    if not rest:
+        return True
+    hull = free.convex_hull
+    corners = (
+        [Point(xy) for xy in hull.exterior.coords[:-1]][:8]
+        if hull.geom_type == "Polygon"
+        else []
+    )
+    return any(
+        free.covers(point)
+        and _companions_fit(rest, [*landings, (point.x, point.y, radius)], margin)
+        for point in [*corners, free.representative_point()]
+    )
+
+
+def _shared_floor_landing(
+    floor: BaseGeometry,
+    footprint: BaseGeometry,
+    radius: float,
+    toward: np.ndarray,
+    occupied: Sequence[tuple[float, float, float]],
+    within: BaseGeometry | None,
+    companions: Sequence[np.ndarray],
+) -> Point | None:
+    """Return a landing that keeps the largest margin with room for companions.
+
+    The margin, from the floor edge and between landings, is 2 cm when every
+    companion still fits with it and otherwise the largest that does, to
+    within 0.5 mm. The landing is the free point nearest ``toward`` whose
+    full footprint keeps that margin. None when no layout keeps 5 mm.
+    """
+    shapes = [
+        (
+            MultiPoint(vertices[:, :2]).convex_hull,
+            float(np.linalg.norm(vertices[:, :2], axis=1).max()),
+        )
+        for vertices in companions
+    ]
+
+    def layout(margin: float) -> Point | None:
+        safe = floor.buffer(-margin)
+        if safe.is_empty:
+            return None
+        allowed = _clear_of(_inset(safe, footprint), occupied, radius, margin)
+        if within is not None:
+            allowed = allowed.intersection(within)
+        if allowed.is_empty or allowed.area <= 1e-8:
+            return None
+        rooms = []
+        for shape, other in shapes:
+            room = _clear_of(_inset(safe, shape), occupied, other, margin)
+            if room.is_empty or room.area <= 1e-8:
+                return None
+            rooms.append((room, other))
+        inside = prep(safe)
+        for point in _ordered_points(allowed, toward):
+            placed = translate(footprint, xoff=point.x, yoff=point.y)
+            if (
+                inside.covers(placed)
+                and floor.boundary.distance(placed) + 1e-9 >= margin
+                and _companions_fit(rooms, [(point.x, point.y, radius)], margin)
+            ):
+                return point
+        return None
+
+    point = layout(0.02)
+    if point is not None:
+        return point
+    low, high = 0.005, 0.02
+    point = layout(low)
+    if point is None:
+        return None
+    while high - low > 5e-4:
+        middle = 0.5 * (low + high)
+        candidate = layout(middle)
+        if candidate is None:
+            high = middle
+        else:
+            low, point = middle, candidate
+    return point
 
 
 def validate_planar_pose(pose: torch.Tensor, batch_size: int) -> None:

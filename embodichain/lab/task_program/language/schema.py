@@ -662,6 +662,49 @@ class ObjectUprightValidatorCfg:
 
 
 @configclass
+class ObjectAxisAlignedValidatorCfg:
+    """Require an object-local axis to point within an angle of a world direction.
+
+    :class:`ObjectUprightValidatorCfg` is the case ``axis=(0, 0, 1)`` and
+    ``target_axis=(0, 0, 1)``. Both directions are normalized when measured, so
+    only their directions matter.
+
+    Args:
+        object: Logical scene object whose axis is measured.
+        axis: Nonzero direction in the object's frame.
+        target_axis: Nonzero world direction the axis should point along.
+        maximum_angle_degrees: Exclusive maximum angle between them in degrees.
+        kind: Fixed ``object_axis_aligned`` discriminator.
+    """
+
+    object: str = MISSING
+    axis: tuple[float, float, float] = MISSING
+    target_axis: tuple[float, float, float] = MISSING
+    maximum_angle_degrees: float = 15.0
+    kind: str = "object_axis_aligned"
+
+    def __post_init__(self) -> None:
+        """Validate the object, both directions and the exclusive angle bound."""
+        _validate_identifier(self.object, field_name="object")
+        for field_name in ("axis", "target_axis"):
+            values = getattr(self, field_name)
+            if type(values) not in (tuple, list) or len(values) != 3:
+                raise ValueError(f"{field_name} must contain exactly three values.")
+            direction = tuple(
+                _validate_number(value, field_name=field_name) for value in values
+            )
+            if math.hypot(*direction) <= 1.0e-9:
+                raise ValueError(f"{field_name} must be a nonzero direction.")
+            setattr(self, field_name, direction)
+        self.maximum_angle_degrees = _validate_number(
+            self.maximum_angle_degrees, field_name="maximum_angle_degrees"
+        )
+        if not 0.0 < self.maximum_angle_degrees <= 180.0:
+            raise ValueError("maximum_angle_degrees must be in (0, 180].")
+        _validate_kind(self.kind, expected="object_axis_aligned", field_name="kind")
+
+
+@configclass
 class ArticulationJointPositionValidatorCfg:
     """Validate one articulation joint against an inclusive position interval."""
 
@@ -724,6 +767,7 @@ ValidatorCfg: TypeAlias = (
     | ObjectLiftedValidatorCfg
     | ObjectRelativePositionValidatorCfg
     | ObjectUprightValidatorCfg
+    | ObjectAxisAlignedValidatorCfg
     | ConditionValidatorCfg
 )
 
@@ -959,6 +1003,7 @@ _VALIDATOR_TYPES = (
     ObjectLiftedValidatorCfg,
     ObjectRelativePositionValidatorCfg,
     ObjectUprightValidatorCfg,
+    ObjectAxisAlignedValidatorCfg,
     ObjectNearTargetValidatorCfg,
     ObjectNearRelativeTargetValidatorCfg,
     ArticulationJointPositionValidatorCfg,

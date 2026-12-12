@@ -43,7 +43,11 @@ from ._trajectory_phase import _TrajectoryPhaseFactory, _decode_trajectory_phase
 from ._material_slice import _MaterialSliceFactory
 from ._configured_measurements import _EpisodeMeasurementPlan, _decode_measurement_plan
 from ._configured_controls import (
+    _OpenDoorLinkBinding,
+    _OpenDoorLinkLowererFactory,
     _PressLowererFactory,
+    _PressPointBinding,
+    _PressPointLowererFactory,
     _TwistLowererFactory,
     _OpenDoorLowererFactory,
 )
@@ -2354,7 +2358,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
                 "effect_monitors",
             }
         ),
-        optional=frozenset({"required_planner"}),
+        optional=frozenset({"required_planner", "skill_motion"}),
     )
     action_options_value = config["skill_options"]
     if not isinstance(action_options_value, Mapping):
@@ -2374,6 +2378,15 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
         required=frozenset({"max_recovery_attempts"}),
     )
     motion_policy = _decode_motion_policy(config["motion"], path=f"{path}.motion")
+    skill_motion_value = config.get("skill_motion", {})
+    if not isinstance(skill_motion_value, Mapping):
+        raise TypeError(f"{path}.skill_motion must be a mapping.")
+    skill_motion_policies = {
+        _identifier(skill_id, path=f"{path}.skill_motion keys"): _decode_motion_policy(
+            item, path=f"{path}.skill_motion.{skill_id}"
+        )
+        for skill_id, item in skill_motion_value.items()
+    }
     required_planner = _optional_identifier(
         config.get("required_planner"), path=f"{path}.required_planner"
     )
@@ -2392,6 +2405,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
             path=f"{path}.effect_assurance",
         ),
         motion_policy=motion_policy,
+        skill_motion_policies=skill_motion_policies,
         tracking_policy=_decode_tracking_policy(
             config["tracking"],
             path=f"{path}.tracking",
@@ -2911,8 +2925,19 @@ def _decode_registered_lowerer(
         "twist",
         "open_door",
     }:
+        # Press points and door links are built by the factory itself instead
+        # of read from registered affordances.
+        inline_field = {
+            "press": "press_points",
+            "open_door": "articulation_links",
+        }.get(value["kind"])
         config = _mapping(
-            value, path=path, required=frozenset({"kind", "object_affordances"})
+            value,
+            path=path,
+            required=frozenset({"kind"}),
+            optional=frozenset(
+                {"object_affordances"} | ({inline_field} if inline_field else set())
+            ),
         )
         factory = {
             "press": _PressLowererFactory,
@@ -2920,7 +2945,7 @@ def _decode_registered_lowerer(
             "open_door": _OpenDoorLowererFactory,
         }[config["kind"]]
         rows = _sequence(
-            config["object_affordances"], path=f"{path}.object_affordances"
+            config.get("object_affordances", ()), path=f"{path}.object_affordances"
         )
         bindings = []
         for index, row in enumerate(rows):
@@ -2935,7 +2960,92 @@ def _decode_registered_lowerer(
                     _identifier(pair["affordance"], path=f"{path}.affordance"),
                 )
             )
-        return factory(object_affordances=tuple(bindings))
+        inline = []
+        for index, row in enumerate(
+            _sequence(config.get(inline_field, ()), path=f"{path}.{inline_field}")
+            if inline_field
+            else ()
+        ):
+            row_path = f"{path}.{inline_field}[{index}]"
+            if inline_field == "press_points":
+                item = _mapping(
+                    row,
+                    path=row_path,
+                    required=frozenset({"object", "press_axis", "press_position"}),
+                    optional=frozenset({"press_distance"}),
+                )
+                inline.append(
+                    _PressPointBinding(
+                        object_id=_identifier(
+                            item["object"], path=f"{row_path}.object"
+                        ),
+                        press_axis=_finite_tuple(
+                            item["press_axis"],
+                            path=f"{row_path}.press_axis",
+                            expected_length=3,
+                        ),
+                        press_position=_finite_tuple(
+                            item["press_position"],
+                            path=f"{row_path}.press_position",
+                            expected_length=3,
+                        ),
+                        press_distance=(
+                            _real(
+                                item["press_distance"],
+                                path=f"{row_path}.press_distance",
+                                minimum=0.0,
+                                strict_minimum=True,
+                            )
+                            if "press_distance" in item
+                            else None
+                        ),
+                    )
+                )
+            else:
+                item = _mapping(
+                    row,
+                    path=row_path,
+                    required=frozenset(
+                        {"object", "articulation_id", "articulation_simulation_uid"}
+                    ),
+                    optional=frozenset({"hinge_joint_name", "opening_direction"}),
+                )
+                inline.append(
+                    _OpenDoorLinkBinding(
+                        object_id=_identifier(
+                            item["object"], path=f"{row_path}.object"
+                        ),
+                        articulation_id=_identifier(
+                            item["articulation_id"], path=f"{row_path}.articulation_id"
+                        ),
+                        articulation_simulation_uid=_identifier(
+                            item["articulation_simulation_uid"],
+                            path=f"{row_path}.articulation_simulation_uid",
+                        ),
+                        hinge_joint_name=(
+                            _identifier(
+                                item["hinge_joint_name"],
+                                path=f"{row_path}.hinge_joint_name",
+                            )
+                            if "hinge_joint_name" in item
+                            else None
+                        ),
+                        opening_direction=_integer(
+                            item.get("opening_direction", 1),
+                            path=f"{row_path}.opening_direction",
+                            minimum=-1,
+                            maximum=1,
+                        ),
+                    )
+                )
+        if not inline:
+            return factory(object_affordances=tuple(bindings))
+        return {
+            "press_points": _PressPointLowererFactory,
+            "articulation_links": _OpenDoorLinkLowererFactory,
+        }[inline_field](
+            object_affordances=tuple(bindings), **{inline_field: tuple(inline)}
+        )
     if isinstance(value, Mapping) and value.get("kind") == "demo_skill":
         from .demo_skill import _decode_demo_skill_lowerer
 
@@ -2960,6 +3070,7 @@ def _decode_registered_lowerer(
                 "routes",
                 "stage_id",
                 "target",
+                "target_axes",
             }
         ),
     )
@@ -2969,12 +3080,37 @@ def _decode_registered_lowerer(
             value,
             path=path,
             required=frozenset({"kind", "object_ids"}),
+            optional=frozenset({"target_axes"}),
         )
+        target_axes = None
+        if "target_axes" in config:
+            rows = []
+            for index, item in enumerate(
+                _sequence(config["target_axes"], path=f"{path}.target_axes")
+            ):
+                row_path = f"{path}.target_axes[{index}]"
+                row = _mapping(
+                    item,
+                    path=row_path,
+                    required=frozenset({"object_id", "target_axis"}),
+                )
+                rows.append(
+                    (
+                        _identifier(row["object_id"], path=f"{row_path}.object_id"),
+                        _finite_tuple(
+                            row["target_axis"],
+                            path=f"{row_path}.target_axis",
+                            expected_length=3,
+                        ),
+                    )
+                )
+            target_axes = tuple(rows)
         return _AxisAlignLowererFactory(
             object_ids=_identifier_tuple(
                 config["object_ids"],
                 path=f"{path}.object_ids",
-            )
+            ),
+            target_axes=target_axes,
         )
     if kind == "move_end_effector":
         config = _mapping(value, path=path, required=frozenset({"kind", "routes"}))
