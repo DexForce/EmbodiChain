@@ -278,6 +278,8 @@ def _canonical_value(value: object) -> object:
                 metadata.pop("preserve_samples")
             if not value.preserve_velocity_samples:
                 metadata.pop("preserve_velocity_samples")
+            if not value.preserve_uncontrolled_joint_commands:
+                metadata.pop("preserve_uncontrolled_joint_commands")
         if (
             type(value) is MoveEndEffectorOptions
             and not value.preserve_cartesian_samples
@@ -304,6 +306,7 @@ def _canonical_value(value: object) -> object:
             metadata.pop("grasp_retract_distance")
         if isinstance(value, HandOverOptions):
             for name in (
+                "maintain_source_grasp_command",
                 "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",

@@ -2009,6 +2009,28 @@ def test_pick_lookahead_reserves_the_opposite_handover_object_part() -> None:
     assert handover_options.pick_object_part == "top"
 
 
+def test_pick_uses_the_selected_affordance_calibration() -> None:
+    pickup = torch.eye(4)
+    pickup[:3, 3] = torch.tensor((0.012, -0.025, 0.008))
+    receive = torch.eye(4)
+    receive[0, 3] = -0.04
+    registry, _ = _scene_registry(
+        grasp_geometry=AntipodalAffordance(
+            pick_object_to_eef=pickup,
+            receive_object_to_eef=receive,
+        )
+    )
+    compiler, _ = _compiler(registry)
+    workflow = compiler.analyze((Pick(object=SceneObjectRef("cube")),))
+
+    grounded = compiler.ground(workflow, 0, _context(registry))
+
+    options = grounded.invocation.skill_options
+    assert isinstance(options, PickUpOptions)
+    torch.testing.assert_close(options.fixed_object_to_eef, pickup)
+    assert grounded.effect_spec is not None
+
+
 def test_pick_preserves_rigidized_articulation_root_frame_geometry() -> None:
     object_ref = SceneObjectRef("rubiks_cube")
     grasp_ref = SceneAffordanceRef("rubiks_cube_grasp")
