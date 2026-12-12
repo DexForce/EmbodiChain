@@ -307,3 +307,94 @@ def test_standard_collector_labels_student_states_and_resets_program_per_episode
     )
     assert len(env.commands) == 4
     expert.close()
+
+
+def test_nominal_mode_rejects_truncate_on_unavailable():
+    env = _Env()
+    with pytest.raises(ValueError, match="Nominal Task Programs cannot truncate"):
+        TaskProgramExpert(
+            env, TaskProgramExpertCfg(mode="nominal", truncate_on_unavailable=True)
+        )
+
+
+def test_feedback_expert_truncates_cleanly_when_post_step_unavailable():
+    from embodichain.learning.il import CollectionRequest, DaggerCollector
+
+    class _FailingBridge(_Bridge):
+        def iter_segments(self):
+            def actions():
+                yield ControllerAction(self.env.qpos + 1)
+                if float(self.env.qpos[0, 0]) > 5.0:
+                    yield ControllerAction(
+                        self.env.qpos.clone(), metadata={"runtime_status": "failed"}
+                    )
+                else:
+                    yield ControllerAction(self.env.qpos + 1)
+
+            yield DemoSegment(
+                actions=actions(), name="pick", validator=lambda: torch.tensor([True])
+            )
+            self.program_completed = True
+
+    class _FailEnv(_Env):
+        def create_task_program_bridge(self, program):
+            self.bridge = _FailingBridge(self)
+            return self.bridge
+
+    def make_env():
+        e = _FailEnv()
+
+        def reset(seed=None, options=None):
+            e.qpos.zero_()
+            e.elapsed_steps.zero_()
+            e.episode_context.episode_ids = (e.episode_context.episode_ids[0] + 1,)
+            return e.qpos.clone(), {}
+
+        e.reset = reset
+        return e
+
+    # Default truncate_on_unavailable=False still raises strictly.
+    strict_env = make_env()
+    strict_expert = TaskProgramExpert(strict_env, TaskProgramExpertCfg(mode="feedback"))
+    ids = torch.tensor([0])
+    assert strict_expert.label(None, ids).valid.all()
+    with pytest.raises(TaskProgramExpertUnavailable, match="Semantic runtime failed"):
+        strict_expert.environment.step(torch.full((1, 3), 10.0))
+    strict_expert.close()
+
+    # With truncate_on_unavailable=True, episode 0 truncates after valid frame 0
+    # and episode 1 resets cleanly and runs to completion.
+    env = make_env()
+    expert = TaskProgramExpert(
+        env, TaskProgramExpertCfg(mode="feedback", truncate_on_unavailable=True)
+    )
+    episode_counter = {"n": 0}
+
+    def act(obs, env_ids):
+        if episode_counter["n"] == 0:
+            episode_counter["n"] += 1
+            return torch.full_like(obs, 10.0)
+        return torch.full_like(obs, 0.25)
+
+    student = SimpleNamespace(
+        begin_collection=lambda request: None,
+        reset=lambda ids: None,
+        act=act,
+    )
+    request = CollectionRequest(
+        round_index=0, policy_version=0, episodes=2, beta=0, seed=0
+    )
+    records = list(
+        DaggerCollector(
+            expert.environment, max_episode_steps=3, auto_reset=False
+        ).collect(student, expert, request)
+    )
+    # Episode 0: 1 valid frame truncated; Episode 1: 2 valid frames completed.
+    assert len(records) == 3
+    assert [r["episode_id"].item() for r in records] == [0, 1, 1]
+    assert [r["frame_index"].item() for r in records] == [0, 0, 1]
+    assert [bool(r["truncated"].item()) for r in records] == [True, False, False]
+    assert [bool(r["terminated"].item()) for r in records] == [False, False, True]
+    assert all(r["label_valid"].all() for r in records)
+    assert [r["targets"][0, 0, 0].item() for r in records] == [1.0, 1.0, 1.25]
+    expert.close()
