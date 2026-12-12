@@ -1441,6 +1441,34 @@ class TestMotionStrategy:
         assert torch.all(result.positions[:, 1:, 0] >= result.positions[:, :-1, 0])
         generator.planner.plan.assert_not_called()
 
+    def test_feasible_rows_use_the_full_cartesian_interval_budget(self):
+        generator = _mock_generator()
+        t = torch.linspace(0.0, 1.0, 9901, dtype=torch.float64)
+        joints = torch.zeros(2, 9901, CONTROLLED_DOF, dtype=t.dtype)
+        joints[:, :, 0] = torch.tensor([[5.2536], [4.752]]) * (
+            10 * t**3 - 15 * t**4 + 6 * t**5
+        )
+        generator._sample_cartesian_path = Mock(
+            return_value=torch.eye(4).repeat(2, 9901, 1, 1)
+        )
+        generator._solve_waypoints_for_options = Mock(
+            return_value=(torch.ones(2, dtype=torch.bool), joints[:, 1:])
+        )
+        success, positions = generator._interpolate_cartesian_with_limits(
+            torch.eye(4).repeat(2, 2, 1, 1),
+            joints[:, [0, -1]],
+            MotionGenOptions(
+                strategy="ik_interp",
+                control_part="arm",
+                sample_count=9901,
+                interpolation_dt=0.001,
+                velocity_limit=1.0,
+                acceleration_limit=2.0,
+            ),
+        )
+        assert success.tolist() == [True, True]
+        torch.testing.assert_close(positions, joints)
+
     def test_limited_cartesian_motion_fails_only_the_row_beyond_its_budget(self):
         generator = _mock_generator()
         generator.robot.compute_fk.return_value = torch.eye(4).repeat(BATCH_SIZE, 1, 1)

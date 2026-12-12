@@ -67,6 +67,8 @@ class DualArmProvider(RobotProvider):
         config = super().identity_config()
         if str(config.get("robot_type", "ur5")) == "franka":
             config.setdefault("gripper_type", "robotiq_2f_140")
+            if config["gripper_type"] == "robotiq_2f_140":
+                config["robotiq_calibration_revision"] = 1
         return config
 
     def build_cfg(self) -> RobotCfg:

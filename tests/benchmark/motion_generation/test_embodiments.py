@@ -103,7 +103,6 @@ def test_yaml_embodiment_resolution_collects_bindings_and_capabilities(
         ("ur5_pgi", {}),
         ("dual_arm", {"robot_type": "ur5"}),
         ("dual_arm", {"robot_type": "franka", "gripper_type": None}),
-        ("dual_arm", {"robot_type": "franka", "gripper_type": "robotiq_2f_140"}),
     ],
 )
 def test_legacy_robot_resolution_preserves_unchanged_provider_hashes(
@@ -150,6 +149,13 @@ def test_implicit_franka_hand_identity_matches_explicit_robotiq_without_assets(
         ),
     )
     assert implicit.to_metadata() == explicit.to_metadata()
+    assert explicit.config_hash != stable_hash(
+        {"robot_type": "franka", "gripper_type": "robotiq_2f_140"}
+    )
+    single = resolve_embodiment(
+        None, RobotSpecCfg(id="franka", provider="franka_robotiq", config={})
+    )
+    assert single.config_hash != stable_hash({})
     assert implicit.config_hash != stable_hash(config)
     assert config == {"robot_type": "franka"}
 

@@ -1479,6 +1479,13 @@ def _axis_alignment_parameters(
     fallback_axis = torch.nn.functional.normalize(
         torch.linalg.cross(source, reference, dim=1), dim=1
     )
+    # Match AxisAlign's upright half-turn even for an oblique horizontal axis.
+    vertical = basis[2] - source[:, 2:3] * source
+    fallback_axis = torch.where(
+        torch.linalg.vector_norm(vertical, dim=1, keepdim=True) > 1.0e-3,
+        torch.nn.functional.normalize(vertical, dim=1),
+        fallback_axis,
+    )
     degenerate = sin_angle <= 1.0e-6
     axis = torch.where(degenerate.unsqueeze(1), fallback_axis, axis)
     angle = torch.atan2(sin_angle, cos_angle)
@@ -1933,6 +1940,9 @@ class _AxisAlignCases(AtomicSkillCaseProvider):
                     object_pose, nearest_half_turn_pose(pose, start_pose)
                 ).unbind(dim=1),
                 row_rank=perpendicular_first,
+                closure_tcp_rotation=_upright_grasp_closure_rotation(
+                    source_axis, world_target_axis, rotation_axis
+                ),
             )
         else:
             sampled = _fixed_grasp(object_pose, config, seed=seed, stream=502)

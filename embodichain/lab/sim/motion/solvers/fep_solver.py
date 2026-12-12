@@ -609,6 +609,23 @@ class FEPSolver(BaseSolver):
         b, n = target_xpos.shape[:2]
         if qpos_seed.shape != (b, 7):
             raise ValueError("Continuous initial seeds must have shape (B, 7)")
+        # Never split a path across calls. Budget for all 40 q7 ramps on
+        # every row, including the eight IK branches per sample. At 10k
+        # samples a single row already needs ~90 MB for branch joints.
+        chunk = max(1, 524288 // (40 * max(1, n)))
+        if b > chunk:
+            parts = [
+                self._get_continuous_ik_path(
+                    target_xpos[i : i + chunk], qpos_seed[i : i + chunk]
+                )
+                for i in range(0, b, chunk)
+            ]
+            return torch.cat([part[0] for part in parts]), torch.cat(
+                [part[1] for part in parts]
+            )
+        hard_bound = self.cfg.max_joint_step
+        if hard_bound is not None:
+            bound = min(bound, hard_bound)
         seed = qpos_seed.to(device=self.device, dtype=torch.float32)
         # Fast path: every sample's eight branches at the seed's q7, solved in
         # one batch, then the branch nearest the preceding selection. Rows whose
@@ -624,6 +641,8 @@ class FEPSolver(BaseSolver):
         )
         # A single keyframe has no preceding path sample to stay near.
         within = (largest <= bound) | (n == 1)
+        if hard_bound is not None:
+            within &= largest <= hard_bound
         rows = (~(valid.all(dim=1) & within)).nonzero().flatten()
         if len(rows) and n > 1:
             ramp_valid, ramp_joints = self._ramp_continuous_path(

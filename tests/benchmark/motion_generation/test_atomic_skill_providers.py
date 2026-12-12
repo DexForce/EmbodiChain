@@ -659,7 +659,11 @@ def test_axis_align_geometry_matches_the_axis_align_primitive(twist, offset) -> 
         lambda *args: AxisAlign._axis_alignment_parameters(action, *args)
     )
 
-    for target in (torch.tensor([0.0, 0.0, 1.0]), torch.tensor([0.0, 1.0, 0.0])):
+    for target in (
+        -object_pose[1, :3, 0],
+        torch.tensor([0.0, 0.0, 1.0]),
+        torch.tensor([0.0, 1.0, 0.0]),
+    ):
         expected = AxisAlign._axis_alignment_parameters(
             action, object_pose, internal, target
         )
@@ -899,8 +903,9 @@ class _StopAfterSampling(Exception):
     "target_axis,upright_row_zero",
     [([0.0, 0.0, 1.0], True), ([0.0, 1.0, 0.0], False)],
 )
+@pytest.mark.parametrize("search", [True, False])
 def test_axis_align_screen_closes_upright_rows_at_the_pre_rotated_grasp(
-    monkeypatch, target_axis, upright_row_zero
+    monkeypatch, target_axis, upright_row_zero, search
 ) -> None:
     """GraspKit qualifies closure at the TCP rotation AxisAlign executes."""
     objects = torch.eye(4).repeat(2, 1, 1)
@@ -940,6 +945,8 @@ def test_axis_align_screen_closes_upright_rows_at_the_pre_rotated_grasp(
         "pre_action_settle_steps": 0,
     }
 
+    if not search:
+        del config["alignment_inward_candidates_m"]
     with pytest.raises(_StopAfterSampling):
         create_atomic_skill_provider("axis_align").generate_case(
             scenario,
@@ -1835,6 +1842,7 @@ def test_object_rotation_providers_screen_every_pose_row(
             (torch.stack([row_candidate, row_alternative]), torch.tensor([0.1, 0.2]))
         )
     generator.validated_labels.ranked_world_poses.return_value = pools
+    generator.validated_labels.qualify = None
     generator_factory = Mock(return_value=generator)
     monkeypatch.setattr(
         _atomic_fixtures, "create_parallel_jaw_grasp_pose_generator", generator_factory

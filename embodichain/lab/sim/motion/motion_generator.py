@@ -1679,7 +1679,15 @@ class MotionGenerator:
                     ).amax(dim=(1, 2))
                 ),
             )
-            drop_over_budget(torch.ceil(interval_count * row_scale * 1.02))
+            # The growth margin applies only to rows requiring another
+            # interpolation. Already feasible rows can use the current grid.
+            drop_over_budget(
+                torch.where(
+                    row_scale > 1.0 + 1.0e-5,
+                    torch.ceil(interval_count * row_scale * 1.02),
+                    interval_count,
+                )
+            )
             if bool(success.any()):
                 row_scale = row_scale.masked_fill(~success, 0.0)
             scale = float(row_scale.max().item())

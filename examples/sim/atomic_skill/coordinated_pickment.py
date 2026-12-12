@@ -723,13 +723,11 @@ def run_coordinated_pickment_demo(
                 raise RuntimeError(
                     "Object was not lifted; refusing to assert a shared hold."
                 )
-            acquisition_contacts = sorted(
-                set(contact_paths()).union(
-                    *(row["contact_actor_paths"] for row in observations[-20:])
-                )
-            )
+            # The shared hold is acquired now. Earlier, disjoint contacts
+            # cannot establish that both hands still support the object.
+            acquisition_contacts = contact_paths()
             logger.log_info(
-                f"Acquisition bottom: initial={float(initial_bottom):.6f}, held={float(held_bottom):.6f}; recent contacts={acquisition_contacts}"
+                f"Acquisition bottom: initial={float(initial_bottom):.6f}, held={float(held_bottom):.6f}; current contacts={acquisition_contacts}"
             )
             if not all(
                 hand_contact_paths[side].intersection(acquisition_contacts)

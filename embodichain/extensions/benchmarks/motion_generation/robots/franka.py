@@ -73,6 +73,10 @@ class FrankaRobotiqProvider(RobotProvider):
     the authored Robotiq linkage order. Suite overrides apply last.
     """
 
+    def identity_config(self) -> dict[str, object]:
+        """Distinguish the calibrated Robotiq drives from legacy frozen inputs."""
+        return {**super().identity_config(), "robotiq_calibration_revision": 1}
+
     def build_cfg(self) -> RobotCfg:
         """Build an independent assembly with the suites' rotated base.
 

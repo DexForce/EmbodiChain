@@ -1709,6 +1709,7 @@ class AtomicSkillScenario(ScenarioProvider):
         ) = None,
         env_ids: Sequence[int] | None = None,
         filter_alignment_before_ranking: bool = False,
+        closure_tcp_rotation: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Freeze each object's first grasp whose skill poses are reachable.
 
@@ -1738,6 +1739,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 sampling and live label ranking. Otherwise, the live pool uses
                 the wider of 20 degrees and the configured angle, and IK
                 screening applies the configured angle after truncation.
+            closure_tcp_rotation: Per-row world rotation applied at closure.
             env_ids: Robot environments matching the input rows, or all
                 environments when omitted. A single-row screen in a batched
                 robot must identify that environment explicitly.
@@ -1779,6 +1781,7 @@ class AtomicSkillScenario(ScenarioProvider):
             filter_alignment_before_ranking=filter_alignment_before_ranking,
             rank=rank,
             row_rank=row_rank,
+            closure_tcp_rotation=closure_tcp_rotation,
         )
         selected, found = self._screen_antipodal_grasp_rows(
             ranked_pools,
@@ -1817,7 +1820,7 @@ class AtomicSkillScenario(ScenarioProvider):
             build_gripper_closing_geometry,
         )
 
-        if self._closing_grasp_geometry is None:
+        if labels.qualify is None and self._closing_grasp_geometry is None:
             self._closing_grasp_geometry = build_gripper_closing_geometry(
                 labels.hand, sample_count=64
             )
@@ -1833,6 +1836,8 @@ class AtomicSkillScenario(ScenarioProvider):
                 tcp = world @ contact_from_tcp
                 tcp[:, :3, :3] = rotation.to(tcp) @ tcp[:, :3, :3]
                 world = tcp @ pose_inv(contact_from_tcp)
+            if labels.qualify is not None:
+                return labels.qualify(world, widths)
             return (
                 closing_ground_clearance(
                     stroke.body,
@@ -1923,7 +1928,9 @@ class AtomicSkillScenario(ScenarioProvider):
                     )
                 ),
             )
-            if self.grasp_closure_sweep() and labels.qualify is None:
+            if (self.grasp_closure_sweep() and labels.qualify is None) or (
+                labels.qualify is not None and closure_tcp_rotation is not None
+            ):
                 # Infer a separate support plane for each free object. Mounted
                 # links use screen_articulation_grasp and have no such plane.
                 vertices = affordance.mesh_vertices.to(object_pose)

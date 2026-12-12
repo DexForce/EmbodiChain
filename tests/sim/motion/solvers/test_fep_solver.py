@@ -1591,3 +1591,8 @@ def test_continuous_path_solves_distant_first_sample_without_bound(
     valid, joints = solver._get_continuous_ik_path(path[None, :1], seed)
     assert bool(valid.all())
     _assert_pose_accuracy(path[:1], solver.get_fk(joints[0]))
+    # Relaxing the continuity preference must never relax a configured hard cap.
+    solver.cfg.max_joint_step = 0.001
+    valid, joints = solver._get_continuous_ik_path(path[None, :1], seed)
+    assert not valid.any()
+    torch.testing.assert_close(joints[:, 0], seed)

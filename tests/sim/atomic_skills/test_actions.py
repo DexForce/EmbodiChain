@@ -5311,6 +5311,9 @@ def test_validated_grasp_least_motion_keeps_cache_order_within_tolerance() -> No
         return cost
 
     assert select_ranked_grasp(*args).metadata["candidate_ids"] == [0, 0]
+    counted = select_ranked_grasp(*args, count_reachable=True)
+    assert counted.metadata["reachable_group_counts"] == [3, 3]
+    assert counted.metadata["candidate_ids"] == [0, 0]
     least = select_ranked_grasp(*args, motion_cost=motion)
     assert least.metadata["candidate_ids"] == [3, 0]
     # Within the tolerance of the least travel the cache order decides, so row
@@ -9914,7 +9917,14 @@ def test_handover_existing_hold_uses_root_midpoint_and_absolute_height(
     plan = action.plan(request, context)
 
     assert plan.plan_success.tolist() == [True, True]
-    # The receiving grasp must also reach the placement that follows.
+    # Even a geometric provider must reject an unreachable next placement.
+    if not packed and not fallback and source_hand_hold == "observed":
+        with monkeypatch.context() as blocked:
+            blocked.setattr(
+                "embodichain.lab.sim.atomic_skills.primitives.hand_over.reachable_path",
+                lambda *args: torch.tensor([[True], [False]]),
+            )
+            assert action.plan(request, context).plan_success.tolist() == [True, False]
     (follow,) = action._resolve_grasp.call_args.kwargs["follow_targets"]
     torch.testing.assert_close(follow, placement.expand(NUM_ENVS, -1, -1))
     if packed:
