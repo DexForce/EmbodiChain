@@ -470,6 +470,27 @@ def test_independent_multi_part_fixed_batch_fallback_and_motion_generator_integr
     assert len(calls) == 2
     assert set(fallback) == {"left", "right"}
 
+    # Direct planner fallback also fills omitted control_part without mutating caller options,
+    # while still rejecting conflicting explicit control_part values.
+    calls.clear()
+    unnamed_opts = {"left": NeuralPlanOptions(), "right": NeuralPlanOptions()}
+    direct_fallback = gen.planner.plan_multi_part(
+        {"left": [g1], "right": [g1, g2]},
+        unnamed_opts,
+    )
+    assert len(calls) == 2
+    assert set(direct_fallback) == {"left", "right"}
+    assert unnamed_opts["left"].control_part is None
+    assert unnamed_opts["right"].control_part is None
+    with pytest.raises(ValueError, match="control_part disagrees with request key"):
+        gen.planner.plan_multi_part(
+            {"left": [g1], "right": [g1, g2]},
+            {
+                "left": NeuralPlanOptions(control_part="right"),
+                "right": NeuralPlanOptions(control_part="right"),
+            },
+        )
+
 
 def test_neural_planner_retiming_precision_holds_zero_accel_and_failed_row_hold(scene):
     """Retiming preserves float64, zero-accel joints, length-1 holds, and failed start holds."""
@@ -585,3 +606,21 @@ def test_neural_planner_retiming_precision_holds_zero_accel_and_failed_row_hold(
     assert torch.count_nonzero(failed_res.dt[1]) == 0
     assert failed_res.waypoint_indices[1].tolist() == [-1]
     assert torch.isnan(failed_res.policy_rollout_positions[1]).any()
+
+    # 4. Non-leaf autograd tensors in constraints / start_qpos snapshot cleanly on construction and copy.
+    raw_vel = torch.ones(2, requires_grad=True)
+    raw_acc = torch.ones(2, requires_grad=True)
+    raw_start = torch.tensor([[-1.2, 0.4], [-0.8, 0.3]], requires_grad=True)
+    computed_opts = NeuralPlanOptions(
+        start_qpos=1.0 * raw_start,
+        constraints={"velocity": 1.5 * raw_vel, "acceleration": 2.0 * raw_acc},
+    )
+    assert not computed_opts.start_qpos.requires_grad
+    assert not computed_opts.constraints["velocity"].requires_grad
+    assert not computed_opts.constraints["acceleration"].requires_grad
+    provider.plan = width_one_plan
+    computed_res = planner.plan(
+        [PlanState.from_qpos(start)],
+        planner.with_motion_context(computed_opts, control_part="left"),
+    )
+    assert computed_res.success.tolist() == [True, True]

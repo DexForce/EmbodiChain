@@ -60,6 +60,16 @@ class NeuralPlannerCfg(BasePlannerCfg):
     provider_config: dict = MISSING
 
 
+def _detach_joint_limits(limits: dict | None) -> dict | None:
+    """Detach computed tensors before configclass copies numeric inputs."""
+    if not isinstance(limits, Mapping):
+        return limits
+    return {
+        name: limit.detach() if isinstance(limit, torch.Tensor) else limit
+        for name, limit in limits.items()
+    }
+
+
 @configclass
 class NeuralPlanOptions(PlanOptions):
     """Scene request metadata; complete goal sequences are never truncated."""
@@ -68,6 +78,12 @@ class NeuralPlanOptions(PlanOptions):
     start_qpos: torch.Tensor | None = None
     waypoint_modalities: list[str] | None = None
     constraints: dict | None = None
+
+    def __post_init__(self) -> None:
+        """Take a numeric snapshot of tensor-valued request inputs."""
+        if isinstance(self.start_qpos, torch.Tensor):
+            self.start_qpos = self.start_qpos.detach()
+        self.constraints = _detach_joint_limits(self.constraints)
 
 
 def _rigid(value: object, *, device: torch.device, name: str) -> torch.Tensor:
@@ -363,6 +379,11 @@ class NeuralPlanner(BasePlanner):
             not isinstance(value, NeuralPlanOptions) for value in options.values()
         ):
             raise ValueError("Neural multi-part options must match the requested parts")
+        for part in parts:
+            if options[part].control_part not in (None, part):
+                raise ValueError(
+                    "Neural options control_part disagrees with request key"
+                )
         part_counts = {part: len(target_states[part]) for part in parts}
         if synchronize_waypoints and len(set(part_counts.values())) != 1:
             raise ValueError("Synchronized parts must have equal goal counts")
@@ -383,7 +404,10 @@ class NeuralPlanner(BasePlanner):
                 and _batch_in_bounds(batch, bounds)
             ):
                 return {
-                    part: self.plan(target_states[part], options[part])
+                    part: self.plan(
+                        target_states[part],
+                        self.with_motion_context(options[part], control_part=part),
+                    )
                     for part in parts
                 }
             raise ValueError(
@@ -403,10 +427,6 @@ class NeuralPlanner(BasePlanner):
             ):
                 raise ValueError(
                     "Neural timing constraints support velocity and acceleration"
-                )
-            if opts.control_part is not None and opts.control_part != part:
-                raise ValueError(
-                    "Neural options control_part disagrees with request key"
                 )
             start = (
                 self.robot.get_qpos(name=part)[list(rows)]
