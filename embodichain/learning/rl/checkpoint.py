@@ -96,11 +96,27 @@ def _type_name(value: Any) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
 
+def _raw_gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
+    encoded = json.dumps(_plain(config), separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
     """Identify the exact serializable Gym declaration recorded in a run."""
     # Manager term order is semantic, particularly for policy action columns.
-    encoded = json.dumps(_plain(config), separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    normalized = (
+        _normalize_gym_identity(config) if isinstance(config, Mapping) else config
+    )
+    return _raw_gym_snapshot_fingerprint(normalized)
+
+
+def _matches_gym_snapshot(snapshot_hash: str | None, config: Mapping[str, Any]) -> bool:
+    if snapshot_hash is None or not isinstance(config, Mapping):
+        return False
+    return snapshot_hash in {
+        _gym_snapshot_fingerprint(config),
+        _raw_gym_snapshot_fingerprint(config),
+    }
 
 
 def _normalize_gym_identity(gym_data: Mapping[str, Any]) -> dict[str, Any]:
@@ -168,7 +184,7 @@ def _legacy_training_context(
         saved_normalized = dict(saved)
         if isinstance(saved_normalized.get("gym"), Mapping):
             saved_normalized["gym"] = _normalize_gym_identity(saved_normalized["gym"])
-        if snapshot_hash == _gym_snapshot_fingerprint(gym):
+        if _matches_gym_snapshot(snapshot_hash, gym):
             recovered["gym"] = saved_normalized["gym"]
         differences = _differences(saved_normalized, recovered, "metadata.context")
         if differences:
@@ -443,7 +459,7 @@ def _validate(
         and "gym" in saved_context
         and isinstance(current_context, Mapping)
         and "gym" in current_context
-        and snapshot_hash == _gym_snapshot_fingerprint(current_context["gym"])
+        and _matches_gym_snapshot(snapshot_hash, current_context["gym"])
     ):
         # Accept only the snapshot actually recorded for this checkpoint;
         # all remaining environment/training checks retain their identity.

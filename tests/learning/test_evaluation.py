@@ -1049,7 +1049,11 @@ def test_trainer_validates_preconditions_before_binding_events_and_rejects_posit
     policy = ActorCritic(
         1, 1, torch.device("cpu"), torch.nn.Linear(1, 1), torch.nn.Linear(1, 1)
     )
-    algo = SimpleNamespace(device=torch.device("cpu"))
+    algo = SimpleNamespace(
+        device=torch.device("cpu"),
+        _prepare_schedule=lambda total_updates, remaining: None,
+        update=lambda batch: {"loss": 0.0},
+    )
 
     with pytest.raises(TypeError):
         Trainer(policy, wrapped, algo, 2, 64, None, 0, 0, str(tmp_path), "legacy")
@@ -1099,6 +1103,12 @@ def test_trainer_validates_preconditions_before_binding_events_and_rejects_posit
     trainer.collector.collect(2, rollout)
     assert len(host.history_updates) == 2
     assert bool(rollout["truncated"][:, :2].all())
+
+    summary = trainer.train(4)
+    assert trainer.global_step == 4
+    assert summary["global_step"] == 4
+    assert len(trainer.len_window) == 4
+    assert len(host.history_updates) == 4
 
     custom_bound = []
 

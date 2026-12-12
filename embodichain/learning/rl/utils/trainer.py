@@ -120,6 +120,8 @@ class Trainer:
             num_envs = _resolve_env_attr(self.env, "num_envs")
         if num_envs is None:
             raise RuntimeError("Env must expose num_envs for trainer statistics.")
+        num_envs = int(num_envs)
+        self._num_envs = num_envs
         policy_module = getattr(self.policy, "module", self.policy)
         obs_dim = getattr(policy_module, "obs_dim", None)
         action_dim = getattr(policy_module, "action_dim", None)
@@ -268,7 +270,7 @@ class Trainer:
         self.start_time = time.time()
         if self.rank == 0:
             print(f"Start training, total steps: {total_timesteps}")
-        num_envs = int(self.env.num_envs)
+        num_envs = self._num_envs
         steps_per_update = self.buffer_size * num_envs * self.world_size
         total_updates = math.ceil(total_timesteps / steps_per_update)
         remaining = math.ceil(
@@ -393,7 +395,7 @@ class Trainer:
                     error.add_note(f"Episode statistics also failed: {cleanup_error!r}")
                 try:
                     # A failed rank cannot safely synchronize the global advance.
-                    flush_metrics(0 if self.distributed else self.env.num_envs)
+                    flush_metrics(0 if self.distributed else self._num_envs)
                 except Exception as cleanup_error:
                     error.add_note(f"Metric reporting also failed: {cleanup_error!r}")
             raise
@@ -413,7 +415,7 @@ class Trainer:
                     "Call torch.distributed.init_process_group(...) before creating "
                     "or using Trainer(distributed=True, ...)."
                 )
-            local_delta = self.env.num_envs * self.buffer_size
+            local_delta = self._num_envs * self.buffer_size
             delta_tensor = torch.tensor(
                 [local_delta], dtype=torch.int64, device=self.device
             )
@@ -446,8 +448,8 @@ class Trainer:
             )
             stats[:, 0] = -1
             n = completed.numel()
-            stats[:n, 0] = completed // self.env.num_envs
-            stats[:n, 1] = completed % self.env.num_envs
+            stats[:n, 0] = completed // self._num_envs
+            stats[:n, 1] = completed % self._num_envs
             stats[:n, 2] = self._episode_returns.reshape(-1)[completed]
             stats[:n, 3] = self._episode_lengths.reshape(-1)[completed]
             gathered = [torch.empty_like(stats) for _ in range(self.world_size)]

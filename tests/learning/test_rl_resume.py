@@ -1325,3 +1325,87 @@ def test_checkpoint_resume_ignores_non_semantic_episode_context_in_info(tmp_path
         assert (
             "episode_context_in_info" not in restored._checkpoint_context["gym"]["env"]
         )
+
+    # Also verify componentized / resource-exported runs whose frozen snapshot
+    # differs from the source declaration and contains episode_context_in_info.
+    from types import SimpleNamespace
+    from embodichain.lab.gym.envs.managers.cfg import FunctorCfg
+
+    def _export_snapshot_ext(_env, frozen_cfg, config_dir):
+        (config_dir / "snapshot-ext.json").write_text('{"ok": true}')
+        exported = deepcopy(frozen_cfg)
+        exported.setdefault("env", {})["extensions"] = {
+            "snapshot_ext": {"fpath": "snapshot-ext.json"}
+        }
+        return exported
+
+    comp_run = tmp_path / "comp_run"
+    comp_run.mkdir()
+    from embodichain.utils.config_paths import resolve_config_path
+
+    comp_root_path = (
+        Path(__file__).resolve().parents[2]
+        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+    )
+    comp_raw = yaml.safe_load(comp_root_path.read_text())
+    env_comp_file = resolve_config_path(
+        comp_raw["environment"]["component"], base_dir=comp_root_path.parent
+    )
+    env_comp = yaml.safe_load(env_comp_file.read_text())
+    env_comp.setdefault("env", {})["episode_context_in_info"] = False
+    selected_env_comp = comp_run / "environment.yaml"
+    selected_env_comp.write_text(yaml.safe_dump(env_comp))
+    comp_raw = {
+        "id": "FlatLocomotion-v1",
+        "environment": {"component": str(selected_env_comp)},
+    }
+
+    comp_trainer = _trainer(comp_run / "checkpoints")
+    comp_trainer.env.cfg = SimpleNamespace(
+        resource_export=FunctorCfg(func=_export_snapshot_ext)
+    )
+    _configure_checkpoints(
+        comp_trainer,
+        _config("ppo"),
+        comp_run / "train.yaml",
+        comp_run,
+        gym_config=comp_root_path,
+        gym_data=comp_raw,
+    )
+    comp_trainer.train(16)
+    comp_ckpt = comp_trainer.save_checkpoint()
+    manifest = RunManifest.load(comp_run)
+    frozen_snapshot = yaml.safe_load(manifest.configs["gym"].read_text())
+    assert frozen_snapshot["env"]["episode_context_in_info"] is False
+    assert "extensions" in frozen_snapshot["env"]
+
+    for snapshot_toggle in (False, True):
+        candidate_snapshot = deepcopy(frozen_snapshot)
+        candidate_snapshot["env"]["episode_context_in_info"] = snapshot_toggle
+        snap_restored = _trainer(
+            tmp_path / f"snap_resume_{snapshot_toggle}" / "checkpoints"
+        )
+        _configure_checkpoints(
+            snap_restored,
+            _config("ppo"),
+            manifest.configs["train"],
+            tmp_path / f"snap_resume_{snapshot_toggle}",
+            gym_config=manifest.configs["gym"],
+            gym_data=candidate_snapshot,
+        )
+        snap_restored.load_checkpoint(comp_ckpt)
+        assert snap_restored.global_step == 16
+
+    tampered_snapshot = deepcopy(frozen_snapshot)
+    tampered_snapshot["env"]["extensions"]["snapshot_ext"]["fpath"] = "tampered.json"
+    bad_restored = _trainer(tmp_path / "snap_tampered" / "checkpoints")
+    _configure_checkpoints(
+        bad_restored,
+        _config("ppo"),
+        manifest.configs["train"],
+        tmp_path / "snap_tampered",
+        gym_config=manifest.configs["gym"],
+        gym_data=tampered_snapshot,
+    )
+    with pytest.raises(ValueError, match="Incompatible checkpoint configuration"):
+        bad_restored.load_checkpoint(comp_ckpt)
