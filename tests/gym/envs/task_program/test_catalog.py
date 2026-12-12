@@ -1089,6 +1089,24 @@ def test_scene_declare_rejects_orphan_link_without_simulation() -> None:
         binding.declare()
 
 
+def test_skill_extensions_only_change_fingerprints_when_enabled() -> None:
+    """Existing registrations and recordings keep their pre-dwell declarations."""
+    from dataclasses import asdict
+    from embodichain.data_pipeline.recording import stable_config_hash
+    from embodichain.lab.sim.atomic_skills import PressOptions
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    default = PressOptions()
+    legacy = asdict(default)
+    del legacy["dwell_duration"]
+    assert stable_config_hash(default) == stable_config_hash(legacy)
+    assert "dwell_duration" not in _canonical_value(default)["fields"]
+
+    held = replace(default, dwell_duration=0.25)
+    assert stable_config_hash(held) != stable_config_hash(default)
+    assert _canonical_value(held)["fields"]["dwell_duration"] == 0.25
+
+
 def test_fingerprint_is_stable_for_equivalent_declarations() -> None:
     """Fresh equivalent registrations produce the same canonical digest."""
     left = _registration()

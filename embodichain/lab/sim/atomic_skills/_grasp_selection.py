@@ -463,15 +463,19 @@ def motion_ranked_costs(
     eligible: torch.Tensor,
     shortlist: torch.Tensor,
     travel: torch.Tensor,
+    *,
+    tolerance: float = 0.0,
 ) -> torch.Tensor:
     """Costs that put the shortlisted candidates in joint-travel order ahead of the rest.
 
     Eligible candidates are ordered in three groups: shortlisted ones with a finite
     ``travel`` (by travel), shortlisted ones whose travel is not finite, then the other
     eligible ones. Within a group and for equal travel, ``costs`` decides, then the
-    candidate index. Each eligible candidate gets its position in this order as cost, so
-    the order does not depend on the travel's scale; ineligible candidates keep
-    ``costs``. All tensors are ``(B, N)``.
+    candidate index. A travel within ``tolerance`` of the least measured travel of its
+    row counts as equal to it, so ``costs`` decides among those candidates and only a
+    candidate needing more travel is moved behind them. Each eligible candidate gets its
+    position in this order as cost, so the order does not depend on the travel's scale;
+    ineligible candidates keep ``costs``. All tensors are ``(B, N)``.
     """
     base = costs.masked_fill(~eligible, torch.inf).argsort(dim=1, stable=True)
     position = torch.arange(costs.shape[1], device=costs.device).expand_as(base)
@@ -479,6 +483,9 @@ def motion_ranked_costs(
     listed = reachable & shortlist.gather(1, base)
     step = travel.to(costs.dtype).gather(1, base)
     measured = listed & torch.isfinite(step)
+    if tolerance > 0.0:
+        least = step.masked_fill(~measured, torch.inf).amin(dim=1, keepdim=True)
+        step = torch.where(measured & (step <= least + tolerance), least, step)
     group = torch.where(
         measured, 0, torch.where(listed, 1, torch.where(reachable, 2, 3))
     )
@@ -714,6 +721,7 @@ def select_ranked_grasp(
     check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
     motion_candidates: int = 32,
+    motion_tolerance: float = 0.0,
     reference_pose: Callable[[], torch.Tensor] | None = None,
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
     side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
@@ -735,7 +743,9 @@ def select_ranked_grasp(
     pool by final TCP +Z in the live object pose, preserving provider order.
 
     ``motion_cost`` overrides the angular preference and ranks the first
-    ``motion_candidates`` reachable groups against one another by joint travel.
+    ``motion_candidates`` reachable groups against one another by joint travel;
+    travel within ``motion_tolerance`` of the least counts as equal, so cache
+    order decides among those groups.
     Further groups retained for sampling or collision fallback follow in cache
     order. Collision rejection tries the other reachable label in the same
     group before eliminating it. Groups beyond the motion shortlist use
@@ -831,7 +841,9 @@ def select_ranked_grasp(
         shortlist = torch.zeros_like(eligible)
         shortlist[:, :compared] = True
         # Cache rank breaks equal travel and orders the groups beyond the shortlist.
-        costs = motion_ranked_costs(costs, eligible, shortlist, motion)
+        costs = motion_ranked_costs(
+            costs, eligible, shortlist, motion, tolerance=motion_tolerance
+        )
 
     while True:
         sample = _sample_pose_candidates(

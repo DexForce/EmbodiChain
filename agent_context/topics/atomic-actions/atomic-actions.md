@@ -56,6 +56,20 @@ to both source/destination arms, including its continuation and failed-waypoint
 diagnostic routes. A one-row planning context does not implicitly select arena
 zero or all arenas of the robot.
 
+`CoordinatedPickGoal.resume_held` continues a two-hand hold from current FK and
+both retained attachment transforms. Missing, inconsistent or conflicting holds
+fail per row without a pickup fallback. The object waypoints share one clock
+and both hands retain or release the object together. Fresh pickup requires
+free participants. If it retains the object, a different active object on
+either resource rejects the whole batch because `TaskState` stores one identity
+per resource.
+
+`OpenDoor` resolves an absolute target from the observed hinge coordinate and
+can move in either direction. A positive `PressOptions.dwell_duration` holds
+the pressed pose for whole control intervals before retraction. Downstream
+poses supplied to PickUp or HandOver screen grasp candidates during planning.
+The next Semantic Call grounds those targets again.
+
 ## Package map
 
 | Concern | Source of truth |

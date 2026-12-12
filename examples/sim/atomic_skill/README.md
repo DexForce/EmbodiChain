@@ -80,6 +80,17 @@ embodichain run-example sim/atomic_skill/coordinated_placement --headless --auto
 embodichain run-example sim/atomic_skill/move_held_object_cup --headless --auto_play
 ```
 
+To move a partially open door toward closed, supply the initial and target
+hinge angles in radians. Press accepts a dwell in seconds. CoordinatedPickment
+can continue a measured two-hand hold through two waypoints and optionally
+release the object at the end.
+
+```bash
+python -m examples.sim.atomic_skill.open_door --initial_angle 0.5235987756 --open_angle 0 --sample_count 1200 --headless
+python -m examples.sim.atomic_skill.press --rigid_object --dwell_duration 0.25 --headless
+python -m examples.sim.atomic_skill.coordinated_pickment --object plastic_tray --solver ur --sample_count 600 --hand_interp_steps 60 --resume_held --release --headless
+```
+
 Standalone demonstrations keep their own arguments; use their `--help` rather
 than passing fixed-scene expansion options such as `--variants`. Their
 `--auto_play` option skips prompts and records a native video. `--headless`
