@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "7c8fb1d0de57240b32682155688af63652acb389",
+  "revision": "06660b82f9caf51103384a07d844a7fc04531514",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -2150,8 +2150,8 @@
         {
           "path": "embodichain/learning/rl/algo/ppo.py",
           "symbol": "PPO",
-          "start_line": 91,
-          "end_line": 91,
+          "start_line": 95,
+          "end_line": 95,
           "excerpt": "class PPO(BaseAlgorithm[TensorDict]):"
         }
       ],
