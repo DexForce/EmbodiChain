@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "ee9975d36f037792b3856b2c34e33dd2cc6eae2f",
+  "revision": "7c8fb1d0de57240b32682155688af63652acb389",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -5435,8 +5435,8 @@
         {
           "path": "embodichain/learning/rl/utils/trainer.py",
           "symbol": "Trainer.__init__",
-          "start_line": 158,
-          "end_line": 158,
+          "start_line": 160,
+          "end_line": 160,
           "excerpt": "        self.collector = SyncCollector("
         }
       ]
@@ -5453,8 +5453,8 @@
         {
           "path": "embodichain/learning/rl/utils/trainer.py",
           "symbol": "Trainer.__init__",
-          "start_line": 140,
-          "end_line": 140,
+          "start_line": 142,
+          "end_line": 142,
           "excerpt": "        self.buffer = RolloutBuffer("
         }
       ]
