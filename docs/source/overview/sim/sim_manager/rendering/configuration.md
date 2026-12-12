@@ -9,15 +9,18 @@ path-depth limits, and NRD settings used by
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `renderer` | `str` | `"auto"` | Renderer backend: `auto`, `no-render`, `hybrid`, `fast-rt`, or `rt`. |
+| `renderer` | `str` | `"auto"` | Startup renderer. Choose `auto`, `no-render`, `hybrid`, `fast-rt`, or `rt`. |
+| `pipeline_residency` | `str` or `None` | `None` | Unified pipeline policy for `fast-rt` and `rt`. See {doc}`pipelines`. |
 | `spp` | `int` | `1` | Samples per pixel for ray-traced rendering. Must be at least `1`. |
 | `min_bounces` | `int` | `4` | Path depth at which Russian Roulette may start terminating rays. Must be non-negative. |
 | `max_bounces` | `int` | `8` | Maximum traced path depth, counting the primary segment. Must be positive and at least `min_bounces`. |
 | `denoising` | `DenoisingCfg` | `DenoisingCfg()` | Independent `window`/`offscreen` choices: `off`, `optix`, `dlss`, or `nrd`. |
-| `tone_mapping_enabled` | `bool` | `False` | Apply modified Reinhard tone mapping to RGB output. |
+| `tone_mapping_enabled` | `bool` | `False` | Apply the selected tone curve to RGB output. |
+| `tone_mapping_type` | `str` | `"modified-reinhard"` | Choose `modified-reinhard` or `aces` for HDR RGB. |
 | `tone_mapping_exposure` | `float` | `1.0` | Fixed linear exposure multiplier used before tone mapping. |
 | `dlss` | `DLSSCfg` | `DLSSCfg()` | NVIDIA DLSS settings. See {doc}`dlss`. |
 | `nrd` | `NRDCfg` | `NRDCfg()` | NVIDIA NRD settings for the public `nrd` path. |
+| `gaussian` | `GaussianRenderCfg` | `GaussianRenderCfg()` | Native Gaussian composition. Enable it before World construction. |
 
 The public `dlss` path maps to DexSim `DLSS_RR`; the public `nrd` path maps to
 standalone DexSim `NRD_RELAX`. Tone mapping affects RGB output only; depth,
@@ -47,8 +50,11 @@ Native cameras and windows require `hybrid`, `fast-rt`, or `rt`.
 Policy evaluation accepts `--renderer no-render`. For visual evaluation of a
 NoRender checkpoint, `--viewer` selects Hybrid by default.
 
-With `renderer="auto"`, EmbodiChain selects a backend from the GPU detected at
-the configured `gpu_id` when the simulation manager is constructed:
+With `renderer="auto"`, a headless Gym environment can select NoRender when
+it has no cameras, visualization, recording, or other declared native render
+demand. When a fresh `run-task` launch needs native rendering, its automatic
+preference is FastRT. Standalone simulations default to the GPU-based choices
+below when selecting a native renderer for a fresh process.
 
 | GPU class | Examples | Selected renderer |
 | :--- | :--- | :--- |
@@ -56,9 +62,11 @@ the configured `gpu_id` when the simulation manager is constructed:
 | Datacenter accelerators | A100, A800, H100, H800, H200, H20 | `fast-rt` |
 | No CUDA device or unknown GPU | — | `hybrid` |
 
-An explicit renderer always takes precedence over automatic selection. The
-process-wide default can also be changed through
-`SimulationManager.set_default_renderer()`:
+An explicit renderer takes precedence over automatic selection. Set a default
+for `auto` with `SimulationManager.set_default_renderer()` before constructing
+the first manager. In an initialized process, `auto` normally reuses the
+native startup renderer. To change the process renderer, start a fresh
+Python process.
 
 ```python
 from embodichain.lab.sim import SimulationManager
@@ -87,6 +95,21 @@ sim_config = SimulationManagerCfg(
 ```
 
 For DLSS-specific settings, see {doc}`dlss`.
+
+## Gaussian composition
+
+Use `RenderCfg.for_gaussian()` in Python or `render_cfg.preset: gaussian` in
+Gym YAML to enable native Gaussian rendering before loading assets. The
+preset selects Hybrid with `off` denoising for the window and `optix` for
+offscreen targets. To load native USD Gaussian references, use Default
+physics and Hybrid.
+
+For display-referred captures such as SuperSplat or Inria PLYs, set
+`gaussian.apply_display_srgb: false` to avoid a second sRGB transfer. The
+transfer covers the whole ray-traced RGB frame, including meshes, when
+Gaussian composition is enabled. Choose the HDR tone curve independently.
+See {doc}`../../sim_visual_object` for scene loading and supported camera
+outputs.
 
 ## Native window capture
 

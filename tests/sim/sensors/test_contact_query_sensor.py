@@ -206,6 +206,12 @@ def test_destroy_releases_query_after_producer_and_preserves_observations(
     events = []
     query.close = lambda: events.append("query_closed")
     query_ref = weakref.ref(query, lambda _: events.append("query_released"))
+    data_ref = weakref.ref(query.buffer.data)
+    # Recorded Warp commands keep their tensor-backed kernel arguments alive.
+    sensor._reduce_cmd_cache = (
+        (),
+        SimpleNamespace(fwd_args=[wp.from_torch(query.buffer.data)]),
+    )
     del query
     expected_events = ["query_closed", "query_released"]
     if pending_sample:
@@ -216,6 +222,7 @@ def test_destroy_releases_query_after_producer_and_preserves_observations(
 
     sensor.destroy()
     assert query_ref() is None
+    assert data_ref() is None
     assert events == expected_events
     sensor.destroy()
     assert events == expected_events

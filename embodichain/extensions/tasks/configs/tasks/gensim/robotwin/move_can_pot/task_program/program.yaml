@@ -1,0 +1,33 @@
+program_id: robotwin_move_can_pot
+instruction: There is a grey pot with a lid in the middle of the table and a can of sauce with a red lid and a red
+  label at the right edge of the table, farther from the robot than the pot. Use the right arm only. Pick up the
+  can and place it on the table to the right of the pot, next to the pot. Then release the can, so that it stands
+  beside the pot at the end.
+targets: {}
+program:
+- segment: pick_can
+  steps:
+    pick:
+      object: sauce_can
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: sauce_can
+      minimum_lift: 0.03
+- segment: place_can_right_of_pot
+  steps:
+    place:
+      object: sauce_can
+      'on': right_of_grey_pot
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: sauce_can
+  validators:
+  - object_relative_position:
+      object: sauce_can
+      reference: grey_pot
+      position_offset: [0.15, 0.0, -0.038]
+      position_tolerance: [0.045, 0.03, 0.02]

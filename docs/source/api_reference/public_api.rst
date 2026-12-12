@@ -23,6 +23,17 @@ decoding and compiling the constrained Task Program schema surface.
    compile_mllm_task_program
    decode_mllm_task_program
 
+embodichain.cli.affordance
+--------------------------
+
+Discover standalone labeling and deployment cache preparation from the command line.
+
+.. currentmodule:: embodichain.cli.affordance
+
+.. autosummary::
+
+   main
+
 embodichain.cli.expansion
 -------------------------
 
@@ -223,11 +234,26 @@ EmbodiChain data cache.
 
    CoordinatedPlacementAndPickment
    DeformableDemoData
+   DexUniMpmDemoAssets
+   DexUniAttachmentFixtures
+   DexUniMpmTaskTools
    MultiW1Data
    RubiksCube
    ScoopIceNewEnv
    TabletopFourBases
    Real2SimCarton
+
+``DexUniMpmDemoAssets`` downloads OpenUSD scenes and material points for the
+bread-cutting, sand-collapse and chute-fill demos. Resolve
+``DexUniMpmDemoAssets/manifest.json`` with
+:func:`embodichain.data.get_data_path` to locate each scene and its runtime inputs
+in the standard asset cache.
+
+.. autoclass:: DexUniMpmTaskTools
+
+.. autoclass:: DexUniAttachmentFixtures
+
+.. autoclass:: DexUniMpmDemoAssets
 
 ``Real2SimCarton`` downloads a checksum-pinned original DROID episode, manual
 annotations, two motion-prototype sources and estimated physical proxies. Its
@@ -341,6 +367,17 @@ embodichain.data.assets.solver_assets
 .. autosummary::
 
    download_neural_ik_checkpoint
+
+embodichain.data.assets.task_assets
+-----------------------------------
+
+.. currentmodule:: embodichain.data.assets.task_assets
+
+.. autosummary::
+
+   Rj45Fixture
+
+.. autoclass:: Rj45Fixture
 
 embodichain.data.assets.w1_assets
 ---------------------------------
@@ -523,6 +560,38 @@ Simulation-independent camera dimensions used to reconstruct recording features 
 .. autosummary::
 
    RecordedCamera
+
+embodichain.extensions.models.policy.partymimic
+-----------------------------------------------
+
+Runtime adapter for the official RP1 PartyMimic sparse5 ONNX export. It
+assembles observation histories and maps actor output into joint targets.
+
+.. currentmodule:: embodichain.extensions.models.policy.partymimic
+
+.. autosummary::
+
+   PartyMimicPolicy
+   PartyMimicState
+   sparse5_window
+
+embodichain.extensions.models.policy.anymal_c
+---------------------------------------------
+
+ANYmal-C velocity Policy Adapter for the public TorchScript locomotion policy.
+The example Motion Profile in ``examples/learning/policy_evaluation/anymal_c``
+builds its Policy Spec and names this adapter.
+
+.. currentmodule:: embodichain.extensions.models.policy.anymal_c
+
+.. autosummary::
+
+   AnymalCVelocityAdapter
+   DEFAULT_POSITION
+   JOINT_NAMES
+
+.. autodata:: DEFAULT_POSITION
+.. autodata:: JOINT_NAMES
 
 .. _simready_asset_api:
 
@@ -3331,6 +3400,140 @@ embodichain.lab.sim
    CONVEX_DECOMP_DIR
    REACHABLE_XPOS_DIR
 
+embodichain.lab.sim.affordance
+------------------------------
+
+Import shared object interaction types, candidate sampling and initial articulation geometry.
+
+.. currentmodule:: embodichain.lab.sim.affordance
+
+.. autosummary::
+
+   Affordance
+   AntipodalAffordance
+   AxisAlignAffordance
+   OpenDoorAffordance
+   SlideAffordance
+   PressAffordance
+   TwistAffordance
+   InteractionPoints
+   AssembleAffordance
+   AffordancePoseCandidates
+   AffordanceSample
+   AffordanceSamplingContext
+   ArticulationAffordanceGeometry
+   ArticulationGeometryProvider
+   ArticulationJointGeometry
+   create_rigidized_articulation_antipodal_affordance
+   sample_initial_articulation_geometry
+
+embodichain.lab.sim.affordance.articulation_geometry
+----------------------------------------------------
+
+Read initial link meshes and joint kinematics for articulation affordances.
+
+.. currentmodule:: embodichain.lab.sim.affordance.articulation_geometry
+
+.. autosummary::
+
+   ArticulationAffordanceGeometry
+   ArticulationGeometryProvider
+   ArticulationJointGeometry
+   create_rigidized_articulation_antipodal_affordance
+   sample_initial_articulation_geometry
+
+embodichain.lab.sim.affordance.grasp.cache
+------------------------------------------
+
+Prepare physical labels for a mounted hand and query the matching cache during planning.
+
+.. currentmodule:: embodichain.lab.sim.affordance.grasp.cache
+
+.. autosummary::
+
+   ValidatedGraspCache
+
+embodichain.lab.sim.affordance.grasp.config
+-------------------------------------------
+
+Configure stable placements, candidate budgets and non-maximum suppression.
+
+.. currentmodule:: embodichain.lab.sim.affordance.grasp.config
+
+.. autosummary::
+
+   GraspSamplingCfg
+
+embodichain.lab.sim.affordance.grasp.grasp_validation
+-----------------------------------------------------
+
+Run independent grasp retention trials on a dynamic target in replicated physics arenas.
+
+.. currentmodule:: embodichain.lab.sim.affordance.grasp.grasp_validation
+
+.. autosummary::
+
+   GraspValidator
+
+.. autoclass:: GraspValidator
+   :members: validate, drop_objects, restore_placement, close
+
+embodichain.lab.sim.affordance.grasp.labeling
+---------------------------------------------
+
+Sample and validate grasp candidates, checkpoint trials and save their evidence.
+
+.. currentmodule:: embodichain.lab.sim.affordance.grasp.labeling
+
+.. autosummary::
+
+   label_grasps
+
+embodichain.lab.sim.affordance.grasp.visualization
+--------------------------------------------------
+
+Replay a deployment's cached grasps in one multi-camera validation batch per hand and target.
+
+.. automodule:: embodichain.lab.sim.affordance.grasp.visualization
+   :members: visualize_grasp_labels
+
+.. autosummary::
+   :nosignatures:
+
+   visualize_grasp_labels
+
+embodichain.lab.sim.affordance.interactions
+-------------------------------------------
+
+Describe object-local regions, contact points, axes and joint limits for interaction.
+
+.. currentmodule:: embodichain.lab.sim.affordance.interactions
+
+.. autosummary::
+
+   Affordance
+   AntipodalAffordance
+   AxisAlignAffordance
+   OpenDoorAffordance
+   SlideAffordance
+   PressAffordance
+   TwistAffordance
+   InteractionPoints
+   AssembleAffordance
+
+embodichain.lab.sim.affordance.sampling
+---------------------------------------
+
+Represent valid candidate poses and reproducible selections across independent scene rows.
+
+.. currentmodule:: embodichain.lab.sim.affordance.sampling
+
+.. autosummary::
+
+   AffordancePoseCandidates
+   AffordanceSample
+   AffordanceSamplingContext
+
 embodichain.lab.sim.atomic_skills
 ----------------------------------
 
@@ -3338,6 +3541,7 @@ embodichain.lab.sim.atomic_skills
 
 .. autosummary::
 
+   prepare_grasp_request
    SkillPlanningServices
    Affordance
    AffordancePoseCandidates
@@ -3357,6 +3561,8 @@ embodichain.lab.sim.atomic_skills
    MoveEndEffectorOptions
    MoveHeldObjectOptions
    MoveJointsOptions
+   ObservedJointTrajectory
+   ObservedJointTrajectorySource
    ObjectSkillGoal
    OPEN_COMMAND
    PickUpOptions
@@ -5154,6 +5360,16 @@ embodichain.lab.scripts.annotate_grasp
 
    cli
 
+embodichain.lab.scripts.label_grasps
+------------------------------------
+
+Generate object-local parallel-jaw grasps and record candidates that pass
+physical validation from a sampled resting placement.
+
+.. currentmodule:: embodichain.lab.scripts.label_grasps
+
+.. autofunction:: cli
+
 embodichain.toolkits.urdf_assembly.component
 --------------------------------------------
 
@@ -5280,18 +5496,17 @@ reference-state resets and terminal snapshots before automatic row resets.
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
    :members:
 
-embodichain.extensions.tasks.manipulation.cable.route_the_cable
----------------------------------------------------------------
+embodichain.extensions.tasks.manipulation.drawer_storage
+---------------------------------------------------------
 
-Two-spool routing with observed material geometry and measured grasp-slip,
-penetration and end-insertion acceptance.
+.. currentmodule:: embodichain.extensions.tasks.manipulation.drawer_storage
 
-.. currentmodule:: embodichain.extensions.tasks.manipulation.cable.route_the_cable
+The single-arena UR5 expert opens the drawer, transfers a cube from a side
+table, and checks that it remains inside after closure.
 
 .. autosummary::
 
-   RouteTheCableEnv
-   measure_route
+   DrawerStorageDexUniEnv
 
 embodichain.extensions.tasks.manipulation.push_cube
 ---------------------------------------------------
@@ -5336,9 +5551,13 @@ embodichain.extensions.tasks.manipulation.tableware.place_object_drawer
 
 .. currentmodule:: embodichain.extensions.tasks.manipulation.tableware.place_object_drawer
 
+The DexUni UR5 deployment starts with the tabletop drawer open. Its expert
+places a toy duck on the liner and checks its position after closing the drawer.
+
 .. autosummary::
 
    PlaceObjectDrawerEnv
+   PlaceObjectDrawerDexUniEnv
 
 embodichain.extensions.tasks.manipulation.tableware.stack_cups
 --------------------------------------------------------------
@@ -6741,6 +6960,7 @@ embodichain.extensions.robots
 .. autosummary::
    :nosignatures:
 
+   AgilexNeroCfg
    FrankaPandaHandCfg
    DHPGI14080Cfg
    CobotMagicV100GripperCfg
@@ -6748,6 +6968,10 @@ embodichain.extensions.robots
    TianjiMarvinGripperCfg
    RobotiqArg2F85Cfg
    RobotiqArg2F140Cfg
+
+.. autoclass:: AgilexNeroCfg
+   :members: from_dict, build_pk_serial_chain
+   :show-inheritance:
 
 .. autoclass:: FrankaPandaHandCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
@@ -6790,6 +7014,39 @@ embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
 .. autoclass:: CobotMagicV100GripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
+
+embodichain.extensions.robots.agilex.nero.assets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.assets
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNero
+
+.. autoclass:: AgilexNero
+   :show-inheritance:
+
+embodichain.extensions.robots.agilex.nero.cfg
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.extensions.robots.agilex.nero.cfg
+
+.. autosummary::
+   :nosignatures:
+
+   AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.pika.cfg
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -6911,6 +7168,18 @@ embodichain.lab.sim.cfg parallel-jaw facade
 .. autoclass:: ParallelJawGripperCfg
    :members: model_id, catalog_id, root_link, collision_links, pad_links, root_from_contact_frame, min_opening_width, max_opening_width, grasp_generators, joint_commands, default_root_from_tcp, variant, get_gripper_defaults, from_dict
    :no-index:
+
+GenSim task assets
+------------------
+
+The RoboTwin tabletop tasks resolve their generated meshes, room and lighting
+from one downloadable bundle.
+
+.. autosummary::
+
+   embodichain.data.assets.task_assets.GenSimRoboTwinAssets
+
+.. autoclass:: embodichain.data.assets.task_assets.GenSimRoboTwinAssets
 
 Fluid task interfaces
 ---------------------
@@ -7202,6 +7471,8 @@ Terrain scan
    RayDepthCamera
    RayDepthCameraCfg
 
+
+.. _official-sensor-presets:
 
 Official sensor presets
 -----------------------

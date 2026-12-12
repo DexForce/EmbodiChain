@@ -1,0 +1,55 @@
+integration_id: robotwin_move_can_pot_v1
+program_id: robotwin_move_can_pot
+requires:
+  scene_contract: robotwin_move_can_pot
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_move_can_pot
+  registry_id: robotwin_move_can_pot
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: grey_pot
+    simulation_uid: obj_060_kitchenpot
+    dynamics: dynamic
+    semantic_type: pot
+    affordances:
+    - entity_id: right_of_grey_pot
+      kind: support_surface
+      native_name: right_of_grey_pot
+      is_default: true
+      object_target_frame: world_axes
+      object_target_pose: [1.0, 0.0, 0.0, 0.15, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.036, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: sauce_can
+    simulation_uid: obj_105_sauce_can
+    dynamics: dynamic
+    semantic_type: can
+    affordances:
+    - entity_id: sauce_can_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      prefer_least_joint_motion: true
+      pre_grasp_distance: 0.06
+      lift_height: 0.06
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.3
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+      lift_height: 0.06
+      approach_lift_height: 0.06
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

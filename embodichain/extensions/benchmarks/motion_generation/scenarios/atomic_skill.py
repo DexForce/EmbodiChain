@@ -31,6 +31,10 @@ from typing import Literal, TYPE_CHECKING
 
 import torch
 
+from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+from embodichain.lab.sim.affordance.grasp.config import (
+    DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+)
 from embodichain.lab.sim.atomic_skills import (
     SkillInvocation,
     Affordance,
@@ -42,8 +46,10 @@ from embodichain.lab.sim.atomic_skills import (
     PickUpOptions,
     TaskState,
     create_simulation_atomic_skill_engine,
+    prepare_grasp_request,
     sample_initial_articulation_geometry,
 )
+from embodichain.lab.sim.atomic_skills._grasp_selection import pre_grasp_pose
 from embodichain.lab.sim.atomic_skills.plans import CompiledTrajectory
 from embodichain.lab.sim.motion.planners.utils import PlanResult
 from embodichain.toolkits.graspkit import GraspPoseGenerator
@@ -86,6 +92,7 @@ from ._atomic_reference import _qualified_reference_ik
 from ._case_qualification import _CaseQualificationError, _generate_qualified_case
 
 from .atomic_case_utils import (
+    _slide_poses,
     atomic_case_id,
     canonical_case_qpos,
     case_name,
@@ -761,6 +768,25 @@ class AtomicSkillScenario(ScenarioProvider):
                 control_profiles=control_profiles,
                 grasp_pose_generators=grasp_pose_generators,
             )
+
+        sampler = self._case_grasp_sampler
+        if sampler is not None and isinstance(
+            sampler.validated_labels, ValidatedGraspCache
+        ):
+            context = self._engine.initial_context()
+            try:
+                for case_id, provider in self._case_providers.items():
+                    if provider.samples_grasps:
+                        case = self._cases_by_id[case_id]
+                        sampler.activate(grasp_sample_count(case))
+                        invocation = provider.build_invocation(self, case, adapter)
+                        prepare_grasp_request(
+                            self._engine.resolve(invocation),
+                            self._engine.grasp_pose_generators,
+                            context,
+                        )
+            finally:
+                sampler.deactivate()
 
     def _configured_grippers(self) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
         """Return every configured gripper's open and grasp commands."""
@@ -1568,8 +1594,7 @@ class AtomicSkillScenario(ScenarioProvider):
         """
 
         def pick_up_poses(grasp: torch.Tensor) -> tuple[torch.Tensor, ...]:
-            pre_grasp = grasp.clone()
-            pre_grasp[:, :3, 3] -= approach_direction * pre_grasp_distance
+            pre_grasp = pre_grasp_pose(grasp, pre_grasp_distance)
             lift = grasp.clone()
             lift[:, 2, 3] += lift_height
             return pre_grasp, grasp, lift
@@ -1629,8 +1654,10 @@ class AtomicSkillScenario(ScenarioProvider):
                 poses and costs; returns candidate indices, best first.
             row_rank: Optional row-aware ordering, receiving the input row index,
                 its finite candidates and costs. Mutually exclusive with rank.
-            filter_alignment_before_ranking: Apply the hard TCP-Z angle before
-                grasp NMS and truncation. False preserves the legacy pool.
+            filter_alignment_before_ranking: Apply the configured angle during
+                sampling and live label ranking. Otherwise, the live pool uses
+                the wider of 20 degrees and the configured angle, and IK
+                screening applies the configured angle after truncation.
             env_ids: Robot environments matching the input rows, or all
                 environments when omitted. A single-row screen in a batched
                 robot must identify that environment explicitly.
@@ -1666,9 +1693,8 @@ class AtomicSkillScenario(ScenarioProvider):
             seed=seed,
             n_sample=n_sample,
             max_candidates=max_candidates,
-            alignment_max_angle_deg=(
-                alignment_max_angle_deg if filter_alignment_before_ranking else None
-            ),
+            alignment_max_angle_deg=alignment_max_angle_deg,
+            filter_alignment_before_ranking=filter_alignment_before_ranking,
             rank=rank,
             row_rank=row_rank,
         )
@@ -1706,7 +1732,8 @@ class AtomicSkillScenario(ScenarioProvider):
         seed: int,
         n_sample: int,
         max_candidates: int,
-        alignment_max_angle_deg: float | None = None,
+        alignment_max_angle_deg: float = DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+        filter_alignment_before_ranking: bool = False,
         allow_empty: bool = False,
         rank: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
         row_rank: (
@@ -1741,15 +1768,29 @@ class AtomicSkillScenario(ScenarioProvider):
                 **self._closing_grasp_options(),
                 **(
                     {"approach_alignment_angle": math.radians(alignment_max_angle_deg)}
-                    if alignment_max_angle_deg is not None
+                    if filter_alignment_before_ranking
                     else {}
                 ),
             )
-            candidate_pools = generator.get_valid_grasp_poses(
+            labels = generator.validated_labels
+            labels.precompute(
+                affordance.mesh_vertices,
+                affordance.mesh_triangles,
+                affordance.validation_attrs,
+            )
+            candidate_pools = labels.ranked_world_poses(
                 mesh_vertices=affordance.mesh_vertices,
                 mesh_triangles=affordance.mesh_triangles,
+                attrs=affordance.validation_attrs,
                 obj_poses=object_pose,
                 approach_direction=approach_direction,
+                tcp_tolerance_deg=(
+                    alignment_max_angle_deg
+                    if filter_alignment_before_ranking
+                    else max(
+                        DEFAULT_TCP_APPROACH_TOLERANCE_DEG, alignment_max_angle_deg
+                    )
+                ),
             )
         batch_size = object_pose.shape[0]
         if len(candidate_pools) != batch_size:
@@ -1809,7 +1850,7 @@ class AtomicSkillScenario(ScenarioProvider):
         """Return independently accepted rows without discarding unresolved ones.
 
         Existing selections are owned copies and remain frozen. Unresolved rows
-        keep the declared candidate/half-turn order and complete IK-chain gate.
+        keep the validated candidate order and complete IK-chain gate.
         The strict public screen raises when any row remains unresolved.
         """
         assert self.robot is not None
@@ -1836,25 +1877,21 @@ class AtomicSkillScenario(ScenarioProvider):
                 if candidate_index < len(pool):
                     grasp[row] = pool[candidate_index]
             grasp = torch.where(found[:, None, None], selected, grasp)
-            mirrored = grasp.clone()
-            mirrored[:, :3, :2] = -mirrored[:, :3, :2]
-            for variant in (grasp, mirrored):
-                variant = torch.where(found[:, None, None], selected, variant)
-                alignment = torch.sum(variant[:, :3, 2] * approach_direction, dim=-1)
-                eligible = available & ~found & (alignment >= minimum_alignment)
-                if not bool(eligible.any().item()):
-                    continue
-                feasible = self._ik_chain_feasible_rows(
-                    start_qpos,
-                    waypoint_poses(variant),
-                    eligible=eligible,
-                    env_ids=env_ids,
-                    reference_protocol=reference_protocol,
-                )
-                selected[feasible] = variant[feasible]
-                found |= feasible
-                if bool(found.all().item()):
-                    return selected, found
+            alignment = torch.sum(grasp[:, :3, 2] * approach_direction, dim=-1)
+            eligible = available & ~found & (alignment >= minimum_alignment)
+            if not bool(eligible.any().item()):
+                continue
+            feasible = self._ik_chain_feasible_rows(
+                start_qpos,
+                waypoint_poses(grasp),
+                eligible=eligible,
+                env_ids=env_ids,
+                reference_protocol=reference_protocol,
+            )
+            selected[feasible] = grasp[feasible]
+            found |= feasible
+            if bool(found.all().item()):
+                return selected, found
         return selected, found
 
     def _ik_chain_feasible_rows(
@@ -1941,19 +1978,15 @@ class AtomicSkillScenario(ScenarioProvider):
         alignment_max_angle_deg: float,
     ) -> torch.Tensor:
         """Freeze a mounted-hand grasp that can complete a Slide path."""
-        translation_sign = -1.0 if direction == "pull" else 1.0
 
         def slide_poses(grasp: torch.Tensor) -> list[torch.Tensor]:
-            translated = grasp.clone()
-            translated[:, :3, 3] += (
-                approach_direction * translation_sign * translation_distance
+            return _slide_poses(
+                grasp,
+                approach_direction,
+                direction=direction,
+                approach_distance=approach_distance,
+                translation_distance=translation_distance,
             )
-            approach = grasp.clone()
-            approach[:, :3, 3] -= approach_direction * approach_distance
-            poses = [approach, grasp, translated]
-            if direction == "push":
-                poses.append(approach)
-            return poses
 
         return self.screen_articulation_grasp(
             mesh_vertices=mesh_vertices,
@@ -2046,11 +2079,15 @@ class AtomicSkillScenario(ScenarioProvider):
                 gripper_data=self.grasp_model(),
                 root_from_tcp=self.grasp_root_from_tcp(),
             )
-            candidates, costs = generator.get_valid_grasp_poses(
+            labels = generator.validated_labels
+            labels.precompute(mesh_vertices, mesh_triangles)
+            candidates, costs = labels.ranked_world_poses(
                 mesh_vertices=mesh_vertices,
                 mesh_triangles=mesh_triangles,
                 obj_poses=target_pose[:1],
                 approach_direction=approach_direction[:1],
+                tcp_tolerance_deg=alignment_max_angle_deg,
+                on_support=False,
             )[0]
         finite_indices = torch.nonzero(torch.isfinite(costs), as_tuple=False).flatten()
         if finite_indices.numel() == 0:
@@ -2071,15 +2108,11 @@ class AtomicSkillScenario(ScenarioProvider):
                 target_pose,
                 target_to_grasp.expand(target_pose.shape[0], -1, -1),
             )
-            mirrored = grasp.clone()
-            mirrored[:, :3, 0] = -mirrored[:, :3, 0]
-            mirrored[:, :3, 1] = -mirrored[:, :3, 1]
-            for variant in (grasp, mirrored):
-                alignment = torch.sum(variant[:, :3, 2] * approach_direction, dim=-1)
-                if not bool((alignment >= minimum_alignment).all().item()):
-                    continue
-                if self._ik_chain_feasible(start_qpos, waypoint_poses(variant)):
-                    return variant
+            alignment = torch.sum(grasp[:, :3, 2] * approach_direction, dim=-1)
+            if not bool((alignment >= minimum_alignment).all().item()):
+                continue
+            if self._ik_chain_feasible(start_qpos, waypoint_poses(grasp)):
+                return grasp
         raise RuntimeError(
             "No independently reachable antipodal articulation grasp remained after "
             f"screening {len(ranked)} candidates."

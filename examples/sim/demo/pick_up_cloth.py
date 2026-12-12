@@ -301,7 +301,7 @@ def get_grasp_traj(
     if root_pose_value is None:
         root_pose_value = np.eye(4, dtype=np.float32)
         root_pose_value[:3, :3] = Rotation.from_euler(
-            "xyz", robot.cfg.init_rot, degrees=True
+            "XYZ", robot.cfg.init_rot, degrees=True
         ).as_matrix()
         root_pose_value[:3, 3] = np.asarray(robot.cfg.init_pos, dtype=np.float32)
     root_pose = torch.as_tensor(

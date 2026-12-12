@@ -118,11 +118,11 @@ embodiment:
   component: ../../../components/embodiments/<embodiment_id>.yaml
 ```
 
-Optional robot installation `overrides` are limited to `uid`, `init_pos`,
-`init_rot`, `init_qpos`, and bounded calibration: replacing existing named
-`joint_drive_props.stiffness`/`damping` values and a declared hand's complete
-`open`/`grasp` commands. Prefer these over copying a component for task-local
-gains or commands. The separate `camera_overrides` mapping may select
+Use the deployment's closed `embodiment.overrides` for robot installation,
+task-local tools, and bounded calibration. A task can append `urdf_attachments`,
+add distinct `link_attrs` groups, and extend named `target_mode` or
+`passive_damping` rules from the shared component. Keep the shared robot and
+skill profile in the component. The separate `camera_overrides` mapping may select
 an ordinary Camera UID explicitly declared in `sensor` or `simulation.sensors`
 and change only intrinsics/extrinsics. Keep sensor membership, parent, resolution
 and output flags with the component. Do not repeat inline `robot` or `sensor`

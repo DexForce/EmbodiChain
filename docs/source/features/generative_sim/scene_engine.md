@@ -5,6 +5,9 @@ table and visible objects, segments their masks, generates simulation-ready
 meshes, refines the object layout on the table, and exports a scene that can be
 loaded by EmbodiChain.
 
+For generation with an installed third-party module in `gensim run`, see
+[External scene providers](scene_providers.md).
+
 ## Quick Start
 
 Install EmbodiChain with the `gensim` extra first; see

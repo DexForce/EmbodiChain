@@ -13,6 +13,11 @@ resolves source metadata before its first immutable build. Do not implement
 initial configuration as finalize-then-rebuild or duplicate descriptor writes
 inside `Articulation._apply_spawn_config()`.
 
+For robots with mounted gripper bindings and task-owned `urdf_attachments`,
+the manager attaches the tools before validating the grippers. Gripper
+validation uses the complete URDF to resolve joint limits and initial positions,
+including movable tool joints.
+
 URDF continuous joints retain unbounded source limits during resolution. Native
 Skeleton metadata may expose zero-filled limits; those must not become a locked
 joint at the Newton boundary. Caller-authored limits and later config overlays
@@ -42,6 +47,10 @@ command components. Lowering masks inactive gains: none/effort clear both,
 velocity clears position gain. Newton rejects active acceleration drives;
 non-MuJoCo position mode is gain-based emulation with zero velocity target.
 Exact field options and defaults remain in `cfg/articulation.py`.
+Current DexSim MuJoCo solvers require the actuator layout selected at build
+time and reject live maximum-velocity edits. Author target modes that change
+the actuator layout before `prepare()`. When the SDK exposes native drive
+validation, `set_joint_drive()` checks all selected arenas before writing.
 Newton-specific `joint_drive_props.passive_damping` lowers to passive DOF
 damping, separately from the drive's velocity gain. It retains the same
 exact-name/regex/control-part matching and remains active for passive or effort
@@ -52,6 +61,9 @@ Newton joint descriptor before configured overlays. Passive damping is
 independent of the velocity target gain `joint_drive_props.damping`;
 none/effort modes clear PD gains without removing source dissipation. Explicit
 descriptor values, including zero, retain ownership over source defaults.
+When loading a `RobotCfg` file, keep an authored DexUni effort limit if
+`joint_drive_props.max_effort` is omitted or has the legacy scalar default
+`1e10`. An explicit all-joint override of that value serializes as `{".*": 1e10}`.
 On Default, a partial overlay `joint_drive_props` completes omitted drive fields
 from the native instance. A passive URDF joint can therefore keep a zero
 `max_effort`, and its `<dynamics friction>`, authored in N or N·m, becomes the

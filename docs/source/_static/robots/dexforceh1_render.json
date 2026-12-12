@@ -1,0 +1,189 @@
+{
+  "description": "DexForce H1 in the default pose with the W1 V030 body plastics.",
+  "catalog_id": "DexforceH1",
+  "image": "dexforceh1.png",
+  "asset": {
+    "dataset_id": "DexforceH1",
+    "path": "dexforce_h1/h1.zip",
+    "md5": "87d8b594c5af23843fd49c2f0bdb18f9",
+    "sha256": "d2b9392ba5c6e29ac43844229b8bf7a1d3d36f446c6d9b43bbcf54a3a4df10e7",
+    "body_plastics": {
+      "yellow_plastic": {
+        "base_color_texture_srgb": "#F8C349",
+        "base_color_factor_linear": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "roughness": 0.408248290463863,
+        "metallic": 0.0,
+        "ior": 1.5,
+        "specular_factor": 1.0
+      },
+      "dark_plastic": {
+        "base_color_texture_srgb": "#2E2E2E",
+        "base_color_factor_linear": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "roughness": 0.408248290463863,
+        "metallic": 0.0,
+        "ior": 1.5,
+        "specular_factor": 1.0
+      }
+    }
+  },
+  "reference_manifest": "https://dexforce.github.io/EmbodiChain/main/_downloads/54151d03f8d974087cfd580b940ba039/dexforcew1_render.json",
+  "render_cfg": {
+    "renderer": "rt",
+    "gaussian": {
+      "enabled": false,
+      "enable_render_profiler": false,
+      "lod_mode": "disabled",
+      "max_resident_nodes": 0,
+      "resource_attribute_budget_mb": 0,
+      "workspace_memory_budget_mb": 0,
+      "workspace_slot_count": 0,
+      "lod_target_pixel_size": 2.0,
+      "lod_max_nodes_per_camera": 0,
+      "apply_display_srgb": true
+    },
+    "spp": 1,
+    "denoising": {
+      "window": "dlss",
+      "offscreen": "dlss"
+    },
+    "dlss": {
+      "dlss_quality": 2,
+      "upsample_ratio": null,
+      "render_width": 0,
+      "render_height": 0,
+      "target_width": 0,
+      "target_height": 0,
+      "tiled_enabled": true,
+      "tiled_gutter_pixels": 16,
+      "tiled_overscan_pixels": null,
+      "frame_time_delta_ms": 0.0,
+      "exposure_compensation": 1.0
+    },
+    "nrd": {
+      "max_indirect_bounces": 1,
+      "denoising_range": 500000.0,
+      "disocclusion_threshold": 0.01,
+      "disocclusion_threshold_alternate": 0.05,
+      "disocclusion_threshold_mix_enabled": true,
+      "history_confidence_enabled": true,
+      "history_confidence_probe_stride": 5,
+      "history_confidence_sigma_scale": 2.0,
+      "history_confidence_sensitivity": 1.0,
+      "max_accumulated_frame_num": 30,
+      "max_fast_accumulated_frame_num": 6,
+      "history_fix_frame_num": 3,
+      "diffuse_prepass_blur_radius": 30.0,
+      "specular_prepass_blur_radius": 50.0,
+      "anti_firefly_enabled": false,
+      "sh_mode_enabled": false,
+      "validation_enabled": false,
+      "max_stabilized_frame_num": 63,
+      "min_blur_radius": 1.0,
+      "max_blur_radius": 30.0,
+      "antilag_luminance_sigma_scale": 2.0,
+      "antilag_luminance_sensitivity": 3.0,
+      "taa_min_current_weight": 0.0625,
+      "taa_sigma_scale": 2.0,
+      "taa_depth_rejection_enabled": true,
+      "taa_tone_mapping_enabled": false
+    },
+    "tone_mapping_enabled": false,
+    "tone_mapping_type": "modified-reinhard",
+    "tone_mapping_exposure": 1.0,
+    "min_bounces": 4,
+    "max_bounces": 8
+  },
+  "camera": {
+    "width": 960,
+    "height": 1200,
+    "intrinsics": [
+      2350.0,
+      2350.0,
+      480.0,
+      600.0
+    ],
+    "eye": [
+      2.4,
+      -3.2,
+      2.2
+    ],
+    "target": [
+      0.06,
+      0.0,
+      0.94
+    ],
+    "up": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "near": 0.03,
+    "far": 60.0
+  },
+  "scene": {
+    "presentation": "SimulationManager defaults",
+    "direct_lights": [],
+    "emission_color": [
+      0.92,
+      0.95,
+      1.0
+    ],
+    "emission_intensity": 80.0
+  },
+  "warmup_frames": 48,
+  "physics_stepped": false,
+  "joint_positions": {
+    "head_z_joint": 0.0,
+    "l_shoulder_y_joint": 0.0,
+    "r_shoulder_y_joint": 0.0,
+    "waist_y_joint": 0.0,
+    "head_y_joint": 0.0,
+    "l_shoulder_x_joint": 0.0,
+    "r_shoulder_x_joint": 0.0,
+    "waist_x_joint": 0.0,
+    "l_shoulder_z_joint": 0.0,
+    "r_shoulder_z_joint": 0.0,
+    "waist_z_joint": 0.0,
+    "l_elbow_y_joint": 0.0,
+    "r_elbow_y_joint": 0.0,
+    "l_hip_y_joint": 0.0,
+    "r_hip_y_joint": 0.0,
+    "l_wrist_x_joint": 0.0,
+    "r_wrist_x_joint": 0.0,
+    "l_hip_x_joint": 0.0,
+    "r_hip_x_joint": 0.0,
+    "l_wrist_y_joint": 0.0,
+    "r_wrist_y_joint": 0.0,
+    "l_hip_z_joint": 0.0,
+    "r_hip_z_joint": 0.0,
+    "l_wrist_z_joint": 0.0,
+    "r_wrist_z_joint": 0.0,
+    "l_knee_y_joint": 0.0,
+    "r_knee_y_joint": 0.0,
+    "l_ankle_y_joint": 0.0,
+    "r_ankle_y_joint": 0.0,
+    "l_ankle_x_joint": 0.0,
+    "r_ankle_x_joint": 0.0
+  },
+  "root_pos": [
+    -3.4924596548080444e-10,
+    1.0186340659856796e-10,
+    1.065000057220459
+  ],
+  "runtime": {
+    "dexsim": "0.6.1+6c2cbe147b727f0e83d4420c7e66fb3419290e81",
+    "torch": "2.11.0+cu130",
+    "gpu": "NVIDIA GeForce RTX 5090"
+  },
+  "image_sha256": "ac1eef8464796215ce6d8945f3cb071e14c7cdd12c4b97a12d314f071cc14b6b"
+}

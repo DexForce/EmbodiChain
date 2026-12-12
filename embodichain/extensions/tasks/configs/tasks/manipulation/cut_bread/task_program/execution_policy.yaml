@@ -1,0 +1,23 @@
+policy_id: w1_material_slice_v1
+preset_id: material_slice
+requires:
+  embodiment_contract: dexforce_w1_030_mpm
+motion:
+  strategy: ik_interp
+  sample_count: 90
+  acceleration_limit: null
+  interpolation_mode: fixed_grid
+  ik_seed_mode: sequential
+  dynamic_collision_mode: 'off'
+tracking:
+  kind: timed
+recovery:
+  max_replans: 0
+  max_skill_retries: 0
+workflow_recovery:
+  max_recovery_attempts: 0
+runner:
+  minimum_cycle_time: 0.0
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: projected

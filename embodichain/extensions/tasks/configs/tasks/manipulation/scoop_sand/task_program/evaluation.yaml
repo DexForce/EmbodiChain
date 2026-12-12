@@ -1,0 +1,33 @@
+graph:
+  roots:
+  - transfer_complete
+  rules:
+    delivered:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/in_receiver
+      params:
+        minimum: 0.6
+        maximum: 1
+    spill_safe:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/spilled
+      params:
+        minimum: 0
+        maximum: 0.05
+    conserved_mass:
+      kind: scalar_range
+      bindings:
+        value: material_points/material/mass
+      params:
+        minimum: 0.20929379873208237
+        maximum: 0.2092979846499162
+    transfer_complete:
+      kind: all
+      refs:
+      - delivered
+      - spill_safe
+      - conserved_mass
+final_acceptance:
+- transfer_complete

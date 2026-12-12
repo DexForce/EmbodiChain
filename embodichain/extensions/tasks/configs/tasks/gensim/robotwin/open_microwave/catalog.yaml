@@ -1,0 +1,8 @@
+task_key: robotwin_open_microwave
+title: RoboTwin Open Microwave
+summary: Swing an ajar microwave door open with a finger behind its free edge.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml

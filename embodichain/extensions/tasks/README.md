@@ -8,6 +8,104 @@ inside the core `embodichain` import package. It is bundled into the main
 registered through the `embodichain.tasks` entry point. It has no independent
 distribution metadata or version.
 
+## Browse the official tasks
+
+Start with `embodichain list-task --featured` for representative training recipes and capability demonstrations. Use `embodichain show-task <key>` to inspect each deployment’s environment ID, configuration, supported execution paths, scope and available validation report.
+
+| Purpose | Task families and starting points |
+| --- | --- |
+| Training | PushCube for state RL or visual imitation learning, Go2 and G1 for flat velocity tracking, G1 rough terrain and reference motion tracking, LEAP cube and Shadow pen for in-hand control. |
+| Showcase | Drawer storage, cable routing, measured fluid pouring, cloth folding, bimanual transfer, Real2Sim carton stocking and captured-background pick and place. |
+| Research | Nominal peg, gear and nut assembly deployments, policy-controlled two-block stacking and tableware environments with geometric success criteria. Assembly reference configurations have explicit qualification prerequisites. |
+| Reference | CartPole, PointMass, differentiable Franka reaching and workspace-conditioned pose coverage. |
+
+```bash
+embodichain list-task --purpose training
+embodichain list-task --purpose research --category manipulation/assembly
+embodichain list-task --all
+embodichain list-task --export-html task-gallery.html
+embodichain list-task --all --export-html task-inventory.html
+```
+
+The CLI lists all discovered tasks when called without flags. The default HTML gallery features starting deployments. Purpose describes the intended workflow. Training recipes and expert demonstrations have separate evidence requirements; checkpoint performance belongs to the evaluated deployment and conditions.
+
+## DexUni task deployments
+
+Select the `dexuni` entry in `embodichain show-task <key>`. Each entry points
+to a deployment that owns or selects a Newton environment with an explicit
+DexUni solver. CartPole, Humanoid Run and PushCube have PPO configurations.
+Assembly PPO recipes are listed under `dexuni_nominal`. The `dexuni` assembly
+deployments use the Rizon4S with a Robotiq 2F85 for reference rollouts.
+
+Use `--preview` with the listed run command to inspect a scene. Launch a task
+with an expert to execute its measured demonstration. For PushCube, select
+`franka_visual_dexuni`. The assembly examples document the peg policy and the
+geometry-informed gear and nut controllers. Install the pinned MJFit provider
+to generate assembly assets. The nominal PPO variants additionally use the
+prepared public Rizon4S parallel-jaw assets.
+
+```bash
+python -m pip install 'mjfit @ git+https://github.com/younghyopark/mjfit.git@5833f465896e1e06bc4be4f003be847f5183a4db'
+python -m embodichain.extensions.benchmarks.assembly.robot_reference --gripper-model parallel_jaw
+```
+
+## Pick and place
+
+Run `embodichain list-task --category manipulation/pick_place` to browse
+these three tasks. Use `embodichain show-task <task>` for deployments and commands.
+
+| Task | Goal |
+| --- | --- |
+| `repeated_pick_place` | Move a cube between two targets. The `ur5_rubiks_cube` deployment uses a Rubik’s cube. |
+| `workspace_pose_pick_place` | Place a cuboid at a scene-relative position and yaw, with an optional obstacle. |
+| `gaussian_pick_place` | Record physical pick and place from two cameras in three captured Gaussian scenes. |
+
+## RoboTwin tasks on GenSim scenes
+
+Run `embodichain list-task --category gensim/robotwin` to browse tabletop
+tasks from the RoboTwin 2.0 benchmark rebuilt on GenSim-generated scenes for two
+ARX5 arms. Each is a configuration-defined Task Program on one fixed scene; see
+[the task family notes](configs/tasks/gensim/robotwin/README.md) for the
+task table, run commands and scope.
+
+## W1 V030 material-point tasks
+
+The four workbench tasks use the V030 body with CobotMagic V100 grippers,
+MuJoCo Warp, and two-way DexUni MPM. Task Program plans with existing Atomic
+Skills, dispatches at 60 Hz, and qualifies each episode with measured
+material outcomes. The workbench uses DemoStudio and shared area lights. Bread
+retains the textured loaf and board from `DexUniMpmDemoAssets`.
+
+| Task key | W1 deployment |
+| --- | --- |
+| `pour_rice` | `PourRice-DexforceW1V030-DexUni-v1` |
+| `cut_bread` | `CutBread-DexforceW1V030-DexUni-v1` |
+| `scoop_sand` | `ScoopSand-DexforceW1V030-DexUni-v1` |
+| `roll_dough` | `RollDough-DexforceW1V030-DexUni-v1` |
+
+```bash
+embodichain show-task pour_rice
+embodichain run-task --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/pour_rice/task.w1_v030.yaml --headless
+```
+
+Each deployment selects its physical environment, W1 embodiment, Task
+Program, and evaluation graph from configuration. The shared embodiment
+selects the registered `DexforceW1` V030 bare-body preset and mounts two
+`CobotMagicV100Gripper` instances through `grippers`. This embodiment owns the
+gripper installation, drive calibration, and right-arm manipulation skill profile.
+Each task deployment owns its tools and tool-specific physics.
+The installed DexSim SDK provides the simulator and renderer.
+The workbench deployments use fixed OfflineRT on SDKs with unified rendering.
+EmbodiChain's asset cache resolves the gripper, loaf, and studio assets.
+The bread, dough and sand tool URDFs resolve from the pinned `DexUniMpmTaskTools` demo archive.
+The rice cooker fixtures download from the DexSim asset server.
+
+An episode reset restores the native arena, joint-target interpolation, and
+material evidence. The cuttable loaf also restores its cohesive connections
+and damage.
+
+## Task layout
+
 Tasks are organized by task family, optional subdomain, and task identity, not
 by solution method. Import-registered tasks keep their environment
 registration in a task-named Python module; simulator scene and MDP settings
@@ -195,6 +293,10 @@ The following tasks provide `dual_ur5_dh_pgi_140_80` and
 | `tableware/match_object_container` | Environment and success checks |
 | `tableware/place_object_drawer` | Environment and success checks |
 | `tableware/stack_cups` | Environment and success checks |
+
+Hand Over defaults to the dual UR5 with Robotiq 2F-140 grippers.
+Its [deployment instructions](configs/tasks/manipulation/hand_over/README.md)
+cover cache preparation and windowed execution.
 
 Select the file named by the catalog deployment. Most use
 `task.<catalog-deployment>.yaml`; the shared-tabletop UR5 hand-over variant uses

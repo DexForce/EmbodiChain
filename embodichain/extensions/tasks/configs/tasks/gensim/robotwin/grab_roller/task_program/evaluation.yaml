@@ -1,0 +1,27 @@
+# Checks of the coordinated transport that the end pose alone cannot show.
+# rolling_pin_lifted: at one control step at least of the segment the rolling pin was 5 cm or more above the
+# height it had when the segment started (the transport lifts it 8 cm before it moves it over the table).
+# both_hands_open: both grippers are back at their open command (0.044 m per finger, 2 mm tolerance).
+graph:
+  roots: [rolling_pin_lifted, both_hands_open]
+  rules:
+    rolling_pin_above_start:
+      kind: lift
+      bindings:
+        pose: rigid_objects/rolling_pin_001/frame
+        baseline: rigid_objects/rolling_pin_001/segment_start_frame
+      params: {minimum_lift: 0.05}
+    rolling_pin_lifted:
+      kind: milestone
+      refs: [rolling_pin_above_start]
+    left_hand_open:
+      kind: command_preset_match
+      bindings: {position: robot/left/grasp/qpos}
+      params: {preset: open, tolerance: 0.002}
+    right_hand_open:
+      kind: command_preset_match
+      bindings: {position: robot/right/grasp/qpos}
+      params: {preset: open, tolerance: 0.002}
+    both_hands_open:
+      kind: all
+      refs: [left_hand_open, right_hand_open]

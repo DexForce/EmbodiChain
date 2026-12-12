@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_pose_batch
-suite_version: atomic_franka_robotiq_pose_batch_v7
+suite_version: atomic_franka_robotiq_pose_batch_v8
 profile: coverage
 
 robot:
@@ -19,7 +19,6 @@ planners:
     enabled: false
     config:
       onnx_model_path: null
-      num_waypoints: 5
       steps_per_waypoint: 30
       max_steps: 150
       action_scale: 0.2

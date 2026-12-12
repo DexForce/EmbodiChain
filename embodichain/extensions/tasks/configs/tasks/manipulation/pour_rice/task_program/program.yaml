@@ -1,0 +1,63 @@
+program_id: pour_rice
+instruction: Pour rice into the cooker and return the cup.
+targets:
+  cup_lifted:
+    kind: pose
+    position: [0.49, -0.25, 1.135]
+    quaternion_xyzw: [0, 0, 0, 1]
+  cup_over_cooker:
+    kind: pose
+    position: [0.49, -0.1254, 1.135]
+    quaternion_xyzw: [0, 0, 0, 1]
+  cup_return:
+    kind: pose
+    position: [0.49, -0.25, 0.865]
+    quaternion_xyzw: [0, 0, 0, 1]
+program:
+- segment: grasp_and_lift
+  steps:
+    pick:
+      object: cup
+      grasp: cup_grasp
+  validators:
+  - kind: condition
+    ref: cup_filled
+  - kind: object_near_target
+    object: cup
+    target: cup_lifted
+    position_tolerance: 0.025
+- segment: move_above_cooker
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments: {target: cooker_staging}
+  validators:
+  - kind: condition
+    ref: cup_filled
+  - kind: object_near_target
+    object: cup
+    target: cup_over_cooker
+    position_tolerance: 0.025
+- segment: pour_and_upright
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.pour
+      arguments:
+        object: cup
+  validators:
+  - kind: condition
+    ref: pour_complete
+- segment: return_cup
+  steps:
+    place:
+      object: cup
+      at: cup_return
+  validators:
+  - kind: condition
+    ref: return_complete
+  - kind: object_near_target
+    object: cup
+    target: cup_return
+    position_tolerance: 0.025

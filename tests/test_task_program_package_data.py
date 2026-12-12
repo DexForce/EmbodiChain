@@ -62,6 +62,11 @@ _PROGRAMS = (
     ),
 )
 _DEPLOYMENTS = {
+    Path("tasks/manipulation/cable/franka_rj45_cycle/task.franka.yaml"): (
+        "franka_rj45_cycle",
+        "rj45_cycle",
+        "franka_rj45",
+    ),
     Path("tasks/manipulation/drawer_storage/task.ur5.long_horizon.yaml"): (
         "drawer_storage_long_horizon",
         "task_program_drawer_storage_long_horizon",
@@ -130,12 +135,22 @@ _DEPLOYMENTS = {
         "task_program_open_drawer",
         "franka_panda",
     ),
+    Path("tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml"): (
+        "dual_ur5_hand_over",
+        "dual_ur5_handover_v1",
+        "dual_ur5_robotiq_arg2f_140",
+    ),
     Path("tasks/manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml"): (
         "dual_ur5_hand_over",
         "dual_ur5_handover_v1",
         "dual_ur5_dh_pgi_140_80",
     ),
     Path("tasks/manipulation/tableware/pour_water/task.cobotmagic.yaml"): (
+        "pour_water_with_right_arm",
+        "task_program_pour_water",
+        "cobotmagic",
+    ),
+    Path("tasks/manipulation/tableware/pour_water/task.cobotmagic.fluid.yaml"): (
         "pour_water_with_right_arm",
         "task_program_pour_water",
         "cobotmagic",
@@ -162,6 +177,14 @@ for _variant in (
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
     ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
+for _variant in ("so101_follower", "so101_follower.dexuni"):
+    _DEPLOYMENTS[
+        Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
+    ] = (
+        "repeated_tabletop_cube_pick_place",
+        "repeated_pick_place_so101_workbench",
+        "so101_follower",
+    )
 _DEPLOYMENTS[Path("tasks/manipulation/carton_stocking/task.panda.rgbd.yaml")] = (
     "real2sim_carton_stocking",
     "carton_worktop",
@@ -257,6 +280,35 @@ _RESOURCE_PATHS = frozenset(
         Path("tasks/manipulation/gaussian_pick_place/catalog.yaml"),
         Path("tasks/manipulation/gaussian_pick_place/README.md"),
         Path("tasks/manipulation/cable/route_the_cable/cable.usda"),
+        Path("components/embodiments/franka_flat_pads.yaml"),
+        *(
+            Path("tasks/manipulation/cable/franka_rope_wrap") / filename
+            for filename in (
+                "README.md",
+                "cable.usda",
+                "catalog.yaml",
+                "config.json",
+                "env.yaml",
+                "task.franka.yaml",
+                "task_program/evaluation.yaml",
+                "task_program/integration.yaml",
+                "task_program/program.yaml",
+            )
+        ),
+        Path("components/embodiments/franka_rj45.yaml"),
+        *(
+            Path("tasks/manipulation/cable/franka_rj45_cycle") / filename
+            for filename in (
+                "catalog.yaml",
+                "config.json",
+                "env.yaml",
+                "task.franka.yaml",
+                "task_program/evaluation.yaml",
+                "task_program/execution_policy.yaml",
+                "task_program/integration.yaml",
+                "task_program/program.yaml",
+            )
+        ),
         Path("tasks/manipulation/tableware/pour_cup/task.franka.fluid.yaml"),
         Path("tasks/manipulation/tableware/pour_cup/env.fluid.yaml"),
         Path("tasks/manipulation/tableware/pour_cup/task_program/program.fluid.yaml"),
@@ -332,6 +384,9 @@ _RESOURCE_PATHS = frozenset(
         ),
         Path("tasks/manipulation/repeated_pick_place/catalog.yaml"),
         Path("tasks/manipulation/repeated_pick_place/README.md"),
+        Path(
+            "tasks/manipulation/repeated_pick_place/task_program/execution_policy.so101.yaml"
+        ),
         Path("tasks/manipulation/repeated_pick_place/objective.yaml"),
         Path("tasks/manipulation/push_cube/catalog.yaml"),
         Path("tasks/manipulation/push_cube/README.md"),
@@ -347,6 +402,7 @@ _RESOURCE_PATHS = frozenset(
         Path("components/randomization_profiles/rgb_visual.yaml"),
         Path("components/embodiments/cobotmagic.yaml"),
         Path("components/embodiments/dual_ur5_dh_pgi_140_80.yaml"),
+        Path("components/embodiments/dual_ur5_robotiq_arg2f_140.yaml"),
         Path("components/embodiments/franka_panda.yaml"),
         Path("components/embodiments/tianji_marvin.yaml"),
         Path("components/embodiments/ur5_dh_pgi_140_80.yaml"),
@@ -385,6 +441,9 @@ _RESOURCE_PATHS = frozenset(
         Path("tasks/manipulation/rubiks_cube_pick_place/env.yaml"),
         Path("tasks/manipulation/rubiks_cube_pick_place/task_program/integration.yaml"),
         Path("tasks/manipulation/tableware/pour_water/env.yaml"),
+        Path("tasks/manipulation/tableware/pour_water/boundaries/bottle.obj"),
+        Path("tasks/manipulation/tableware/pour_water/boundaries/cup.obj"),
+        Path("tasks/manipulation/tableware/pour_cup/task_program/evaluation.yaml"),
         Path("tasks/manipulation/tableware/pour_water/env.tianji_marvin.yaml"),
         Path("tasks/manipulation/tableware/pour_water/README.md"),
         Path("tasks/manipulation/tableware/pour_water/task_program/integration.yaml"),
@@ -437,9 +496,10 @@ def staged_config_package(
     assert type(include_package_data) is bool
 
     build_lib = tmp_path_factory.mktemp("task-config-build")
+    packages = get_packages()
     distribution = Distribution(
         {
-            "packages": get_packages(),
+            "packages": packages,
             "package_data": package_data,
             "include_package_data": include_package_data,
         }
@@ -502,7 +562,6 @@ import sys
 build_lib = Path(sys.argv[1]).resolve()
 expected_deployments = json.loads(sys.argv[2])
 import embodichain.extensions.tasks.configs as config_package
-from embodichain.lab.task_program import load_task_program
 from embodichain.lab.task_program.integrations._configured_composition import (
     _load_configured_task_program_deployment,
 )
@@ -525,12 +584,7 @@ for relative_path, expected_ids in expected_deployments.items():
         base_dir=env_path.parent,
         evaluation=physical.evaluation,
     )
-    program = load_task_program(
-        deployment.program_path,
-        integration=deployment.selection,
-        validation_context=deployment.integration.registration.catalog,
-    )
-    deployment.integration.registration.catalog.preflight(program)
+    program = deployment.load_program()
     actual_ids = [
         program.program_id,
         deployment.integration.registration.scene_binding.registry_id,
@@ -650,7 +704,7 @@ installed = Path(sys.argv[1])
 sys.path.insert(0, str(installed))
 from embodichain.lab.gym.envs import EmbodiedEnv
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-from embodichain.lab.gym.utils.registration import get_env_spec
+from embodichain.lab.gym.utils.registration import discover_task_packages, get_env_spec
 from embodichain.utils.utility import load_config
 from gymnasium import registry
 from embodichain.lab.sim.cfg import RobotPresetCfg
@@ -660,7 +714,6 @@ import embodichain
 assert Path(embodichain.__file__).is_relative_to(installed)
 
 configs = installed / "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage"
-assert not (installed / "embodichain/extensions/tasks/manipulation/drawer_storage.py").exists()
 assert (configs / "task_program/evaluation.yaml").is_file()
 assert "embodichain.extensions.tasks" not in sys.modules
 
@@ -733,18 +786,25 @@ assert len(shared_embodiments) == 1
 assert not (installed / "embodichain/extensions/tasks/manipulation/gaussian_pick_place.py").exists()
 assert not (installed / "share/embodichain/examples/gym/gaussian_pick_place/configs").exists()
 
-import embodichain.extensions.tasks
+assert "embodichain.extensions.tasks.manipulation.drawer_storage" not in sys.modules
 from embodichain.cli.list_task import _collect_environment_entries
 from embodichain.cli.main import main
 
-assert Path(embodichain.extensions.tasks.__file__).is_relative_to(installed)
-assert "embodichain.extensions.tasks.manipulation.drawer_storage" not in sys.modules
+assert "official_tasks" in discover_task_packages()
+assert Path(sys.modules["embodichain.extensions.tasks"].__file__).is_relative_to(installed)
 assert {entry.env_id for entry in _collect_environment_entries()} >= {
     "TaskProgramDrawerStorage-UR5-v1",
     "TaskProgramDrawerStorage-Franka-v1",
     "TaskProgramDrawerStorage-UR5-LongHorizon-v1",
+    "DrawerStorage-UR5-DexUni-v1",
+    "PlaceObjectDrawer-UR5-DexUni-v1",
     *gaussian_ids.values(),
 }
+for env_id in ("DrawerStorage-UR5-DexUni-v1", "PlaceObjectDrawer-UR5-DexUni-v1"):
+    spec = get_env_spec(env_id)
+    assert spec.cls.create_demo_segments is not EmbodiedEnv.create_demo_segments
+    assert spec.task_program_registration is None
+assert (configs.parent / "tableware/place_object_drawer/tabletop_drawer.urdf").is_file()
 with redirect_stdout(StringIO()) as details:
     main(["show-task", "embodichain.extensions.tasks:pour_water"])
 assert "pour_water" in details.getvalue()

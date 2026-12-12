@@ -22,6 +22,7 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+from threading import Barrier
 from types import SimpleNamespace
 import pytest
 from PIL import Image
@@ -42,6 +43,7 @@ from embodichain.gen_sim.services import (
     GeometryResult,
 )
 from embodichain.gen_sim.services.config import resolve_profile, load_services_config
+from embodichain.gen_sim.services.compat import VisionFacade
 
 
 class Chat:
@@ -61,6 +63,30 @@ def configured(adapter="test", roles=("task_interpretation",)):
     return GenSimServicesCfg(
         profiles={"chosen": {"adapter": adapter}},
         roles={role: "chosen" for role in roles},
+    )
+
+
+def test_vision_facade_preserves_order_of_multiple_reference_images(
+    tmp_path: Path,
+) -> None:
+    client = Chat()
+    reference = tmp_path / "source.png"
+    candidates = tmp_path / "candidates.png"
+    with GenSimServices(
+        configured(roles=("scene_understanding",)),
+        injected={"scene_understanding": client},
+    ) as services:
+        response = VisionFacade(services, "scene_understanding").complete_images(
+            system_prompt="Review heading.",
+            user_prompt="Reference first.",
+            image_paths=(reference, candidates),
+        )
+
+    assert response == "ok"
+    assert client.requests[0].messages[1].content == (
+        TextPart("Reference first."),
+        ImagePart(reference),
+        ImagePart(candidates),
     )
 
 
@@ -92,6 +118,32 @@ def test_profiles_and_concurrent_runs_are_isolated():
                 ]
     assert len(created) == 2
     assert [client.closed for client in created] == [1, 1]
+
+
+def test_captures_isolate_concurrent_invocations_on_the_same_service_run():
+    role = "task_interpretation"
+    entered = Barrier(2)
+
+    class ConcurrentChat(Chat):
+        def complete(self, request: ChatRequest) -> ChatResponse:
+            entered.wait(timeout=5)
+            return ChatResponse("ok")
+
+    def complete(run: GenSimServices, model: str) -> list[dict[str, object]]:
+        with run.capture_records() as records:
+            run.get(role).complete(ChatRequest((), model=model))
+        return records
+
+    with (
+        GenSimServices(configured(), injected={role: ConcurrentChat()}) as run,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        first = pool.submit(complete, run, "first")
+        second = pool.submit(complete, run, "second")
+        first_records, second_records = first.result(), second.result()
+        assert [record["model"] for record in first_records] == ["first"]
+        assert [record["model"] for record in second_records] == ["second"]
+        assert {record["model"] for record in run.records()} == {"first", "second"}
 
 
 def test_borrowed_instances_bypass_configuration_and_are_not_closed():
@@ -130,13 +182,33 @@ def test_partial_initialization_closes_owned_clients_on_failure():
         "test", factory, roles=("task_interpretation", "scene_understanding")
     )
     cfg = configured(roles=("task_interpretation", "scene_understanding"))
-    cfg.profiles["bad"] = {"adapter": "test", "model": "bad"}
+    cfg.profiles["bad"] = {
+        "adapter": "test",
+        "model": "bad",
+        "api_key": "hidden",
+        "base_url": "http://internal",
+    }
     cfg.roles["scene_understanding"] = "bad"
-    with pytest.raises(RuntimeError, match="unhealthy"):
-        with GenSimServices(cfg, registry=registry) as run:
-            run.get("task_interpretation")
-            run.get("scene_understanding")
+    with (
+        pytest.raises(RuntimeError, match="unhealthy"),
+        GenSimServices(cfg, registry=registry) as run,
+        run.capture_records() as records,
+    ):
+        run.get("task_interpretation")
+        run.get("scene_understanding")
     assert [client.closed for client in created] == [1, 1]
+    assert records == [
+        {
+            "role": "scene_understanding",
+            "operation": "initialize",
+            "status": "failed",
+            "error": "RuntimeError",
+            "attempts": 0,
+            "adapter": "test",
+            "model": "bad",
+            "source": "python",
+        }
+    ]
 
 
 def test_role_capability_is_checked_before_factory():
@@ -539,6 +611,135 @@ def test_uncertain_generation_submissions_are_never_retried(tmp_path, kind):
     assert session.calls == 1
 
 
+@pytest.mark.parametrize(
+    ("outcomes", "error_code"),
+    [
+        (("timeout", "timeout"), "timeout"),
+        (("transport", "transport"), "transport"),
+        (("timeout", "malformed"), "response"),
+    ],
+    ids=["timeout", "transport", "malformed-after-retry"],
+)
+def test_articulation_generation_records_health_failure(
+    tmp_path: Path, outcomes: tuple[str, ...], error_code: str
+) -> None:
+    import requests
+
+    from embodichain.gen_sim.asset_engine.pipeline._generation import (
+        generate_articulation,
+    )
+    from embodichain.gen_sim.services import (
+        ServiceResponseError,
+        ServiceTimeout,
+        ServiceTransportError,
+    )
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    class Session:
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            outcome = outcomes[len(self.urls)]
+            self.urls.append(url)
+            if outcome == "timeout":
+                raise requests.Timeout("provider timeout")
+            if outcome == "transport":
+                raise requests.ConnectionError("provider unavailable")
+            return SimpleNamespace(content=b"[]", raise_for_status=lambda: None)
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=2,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    error_type = {
+        "timeout": ServiceTimeout,
+        "transport": ServiceTransportError,
+        "response": ServiceResponseError,
+    }[error_code]
+    output = tmp_path / "run"
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        pytest.raises(error_type) as error,
+    ):
+        generate_articulation("a hinged box", output, services=run)
+
+    assert session.urls == ["http://test/health", "http://test/health"]
+    if error_code != "response":
+        assert error.value.attempts == len(session.urls)
+    manifest = json.loads((output / "run_manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["error"] == error_code
+    assert not (output / "asset.usdc").exists()
+    (record,) = json.loads((output / "service_calls.json").read_text())["calls"]
+    assert record["operation"] == "initialize"
+    assert record["status"] == "failed"
+    assert record["error"] == error_code
+    assert record["attempts"] == len(session.urls)
+
+
+@pytest.mark.parametrize("interrupt", [False, True], ids=["failed", "interrupted"])
+def test_articulation_records_submitted_id_after_polling_failure(
+    tmp_path: Path, interrupt: bool
+) -> None:
+    from embodichain.gen_sim.services import ArticulationRequest, ServiceResponseError
+    from embodichain.gen_sim.services.adapters.normalized import ArticulationAdapter
+
+    request_id = "accepted-articulation"
+
+    def response(payload: dict[str, object]) -> SimpleNamespace:
+        return SimpleNamespace(
+            content=json.dumps(payload).encode(), raise_for_status=lambda: None
+        )
+
+    class Session:
+        posts = 0
+
+        def post(self, url: str, **kwargs: object) -> SimpleNamespace:
+            self.posts += 1
+            return response({"request_id": request_id})
+
+        def get(self, url: str, **kwargs: object) -> SimpleNamespace:
+            if url.endswith("/health"):
+                return response({"ok": True})
+            assert url.endswith(f"/tasks/{request_id}")
+            if interrupt:
+                raise KeyboardInterrupt
+            return response({"status": "failed", "error": "provider diagnostic"})
+
+    role = "articulated_generation"
+    session = Session()
+    adapter = ArticulationAdapter(
+        base_url="http://test",
+        timeout_s=1,
+        max_attempts=3,
+        health_path="/health",
+        generate_path="/generate",
+        session=session,
+    )
+    expected = KeyboardInterrupt if interrupt else ServiceResponseError
+    with (
+        GenSimServices(configured(roles=(role,)), injected={role: adapter}) as run,
+        run.capture_records() as records,
+        pytest.raises(expected),
+    ):
+        run.get(role).generate(
+            ArticulationRequest("a hinged box", tmp_path / "box.usdc")
+        )
+
+    (record,) = records
+    assert session.posts == 1
+    assert record["request_id"] == request_id
+    assert record["status"] == "failed"
+    assert not record["artifacts"]
+
+
 def test_contract_import_has_no_configuration_or_provider_side_effects():
     script = "from embodichain.gen_sim.services import ChatRequest, ChatService; import sys; assert not any(name in sys.modules for name in ('torch', 'openai', 'requests', 'bpy', 'embodichain.lab.sim'))"
     result = subprocess.run(
@@ -760,6 +961,8 @@ def test_registered_services_run_scene_stages_with_canonical_geometry(
         return scene, graph
 
     def refine(**kwargs):
+        # Asset physics resolves its role from the run, not from a client.
+        assert kwargs["services"] is run
         result = kwargs["geometry_generation_client"].reconstruct(
             GeometryRequest(image, (("table", image),), tmp_path)
         )
@@ -841,12 +1044,199 @@ def test_legacy_public_client_uses_same_transport_and_response_contract(tmp_path
     assert original[0]["rotation_quaternion_wxyz"] == [1.0, 0.0, 0.0, 0.0]
 
 
+@pytest.mark.parametrize(
+    ("configured", "result_declaration", "object_declaration", "expected", "source"),
+    [
+        (None, None, None, (0.5, 0.5, 0.5, 0.5), "default"),
+        ("glb_column", None, None, (0.5, 0.5, 0.5, 0.5), "configuration"),
+        (
+            "sam3d_row_conjugated",
+            None,
+            None,
+            (-0.5, -0.5, -0.5, 0.5),
+            "configuration",
+        ),
+        (
+            "glb_column",
+            "sam3d_row_conjugated",
+            None,
+            (-0.5, -0.5, -0.5, 0.5),
+            "response_result",
+        ),
+        (
+            "sam3d_row_conjugated",
+            "sam3d_row_conjugated",
+            "glb_column",
+            (0.5, 0.5, 0.5, 0.5),
+            "response_object",
+        ),
+    ],
+)
+def test_legacy_geometry_pose_conventions_preserve_translation_scale_and_wire_audit(
+    tmp_path: Path,
+    configured: str | None,
+    result_declaration: str | None,
+    object_declaration: str | None,
+    expected: tuple[float, float, float, float],
+    source: str,
+) -> None:
+    from embodichain.gen_sim.services.adapters.geometry_generation import (
+        _parse_objects_response,
+    )
+    from embodichain.gen_sim.services.adapters.normalized import (
+        GeometryAdapter,
+        geometry_result,
+    )
+
+    raw_object = {
+        "name": "cabinet",
+        "mesh": "/cabinet.glb",
+        "rotation_quaternion_wxyz": [0.5, 0.5, 0.5, 0.5],
+        "translation": [1.0, 2.0, 3.0],
+        "scale": [2.0, 3.0, 4.0],
+        "pose_coordinate_system": "glb_y_up",
+    }
+    raw = {"ok": True, "result": {"objects": [raw_object]}}
+    if result_declaration is not None:
+        raw["result"]["pose_convention"] = result_declaration
+    if object_declaration is not None:
+        raw_object["pose_convention"] = object_declaration
+    original = json.loads(json.dumps(raw))
+    client = GeometryAdapter(
+        base_url="http://unused",
+        timeout_s=1,
+        max_attempts=1,
+        health_path="/health",
+        generate_objects_path="/objects",
+        pose_convention=configured,
+    )
+    client.generate_objects = lambda **_: (
+        raw,
+        _parse_objects_response(raw, object_ids=["cabinet"]),
+    )
+    try:
+        result = geometry_result(
+            client,
+            GeometryRequest(tmp_path / "image.png", (("cabinet", tmp_path),), tmp_path),
+        )
+    finally:
+        client.close()
+    obj = result.objects[0]
+
+    assert obj.quaternion_xyzw == expected
+    assert obj.position == (1.0, 2.0, 3.0)
+    assert obj.scale == (2.0, 3.0, 4.0)
+    assert obj.source_quaternion_wxyz == (0.5, 0.5, 0.5, 0.5)
+    assert obj.pose_coordinate_system == "glb_y_up"
+    assert obj.pose_convention == (
+        object_declaration or result_declaration or configured or "glb_column"
+    )
+    assert obj.pose_convention_source == source
+    assert json.loads(result.audit_path.read_text()) == original == raw
+
+
+@pytest.mark.parametrize(
+    ("field", "declaration"),
+    [("pose_convention", "unknown"), ("pose_coordinate_system", "camera_z_up")],
+)
+def test_legacy_geometry_rejects_unknown_pose_declarations(
+    tmp_path: Path, field: str, declaration: str
+) -> None:
+    from embodichain.gen_sim.services import ServiceResponseError
+    from embodichain.gen_sim.services.adapters.geometry_generation import (
+        _parse_objects_response,
+    )
+    from embodichain.gen_sim.services.adapters.normalized import geometry_result
+
+    raw = {
+        "ok": True,
+        "result": {
+            "objects": [
+                {
+                    "name": "cabinet",
+                    "mesh": "/cabinet.glb",
+                    "rotation_quaternion_wxyz": [1.0, 0.0, 0.0, 0.0],
+                    "translation": [1.0, 2.0, 3.0],
+                    "scale": [2.0, 3.0, 4.0],
+                    field: declaration,
+                }
+            ]
+        },
+    }
+    client = SimpleNamespace(
+        generate_objects=lambda **_: (
+            raw,
+            _parse_objects_response(raw, object_ids=["cabinet"]),
+        )
+    )
+
+    with pytest.raises(ServiceResponseError, match=field):
+        geometry_result(
+            client,
+            GeometryRequest(tmp_path / "image.png", (("cabinet", tmp_path),), tmp_path),
+        )
+    assert (
+        json.loads((tmp_path / "geometry_generation_response.json").read_text()) == raw
+    )
+
+
+def test_geometry_profile_and_legacy_env_resolve_pose_convention(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.gen_sim.services.adapters import geometry_generation
+    from embodichain.gen_sim.services.runtime import _http_adapter
+
+    env_key = "SCENE_ENGINE_GEOMETRY_GENERATION_POSE_CONVENTION"
+    monkeypatch.setattr(
+        geometry_generation,
+        "read_scene_engine_env_values",
+        lambda *_: {
+            "SCENE_ENGINE_GEOMETRY_GENERATION_BASE_URL": "http://unused",
+            "SCENE_ENGINE_GEOMETRY_GENERATION_TIMEOUT_S": "1",
+            "SCENE_ENGINE_GEOMETRY_GENERATION_MAX_ATTEMPTS": "1",
+            "SCENE_ENGINE_GEOMETRY_GENERATION_HEALTH_PATH": "/health",
+            "SCENE_ENGINE_GEOMETRY_GENERATION_OBJECTS_PATH": "/objects",
+        },
+    )
+    monkeypatch.setattr(
+        geometry_generation, "_load_local_env", lambda: {env_key: "glb_column"}
+    )
+    monkeypatch.setenv(env_key, "sam3d_row_conjugated")
+    cfg = geometry_generation._load_dotenv_config()
+    assert cfg["pose_convention"] == "sam3d_row_conjugated"
+
+    client = _http_adapter(
+        "geometry_reconstruction",
+        {
+            "base_url": "http://unused",
+            "timeout_s": 1,
+            "max_attempts": 1,
+            "options": {
+                "health_path": "/health",
+                "generate_objects_path": "/objects",
+                "pose_convention": cfg["pose_convention"],
+            },
+        },
+    )
+    try:
+        assert client.pose_convention == "sam3d_row_conjugated"
+        assert client.pose_convention_source == "configuration"
+    finally:
+        client.close()
+    monkeypatch.delenv(env_key)
+    assert geometry_generation._load_dotenv_config()["pose_convention"] == "glb_column"
+    monkeypatch.setenv(env_key, "unknown")
+    with pytest.raises(ValueError, match="pose_convention"):
+        geometry_generation.GeometryGenerationClient.from_dotenv()
+
+
 def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
     client = Chat()
     run = GenSimServices(configured(), injected={"task_interpretation": client})
     service = run.get("task_interpretation")
     run.close()
     from embodichain.gen_sim.services import ServiceError
+    from embodichain.gen_sim.services.runtime import validate_service_record_destination
 
     with pytest.raises(ServiceError, match="closed"):
         service.complete(ChatRequest(()))
@@ -854,11 +1244,16 @@ def test_closed_run_rejects_use_and_cannot_write_into_sealed_bundle(tmp_path):
     bundle.mkdir()
     (bundle / "integration_fingerprint.json").write_text("{}")
     with pytest.raises(ServiceConfigurationError, match="sealed"):
+        validate_service_record_destination(bundle / "fresh" / "service_calls.json")
+    assert not (bundle / "fresh").exists()
+    with pytest.raises(ServiceConfigurationError, match="sealed"):
         run.write_records(bundle / "service_calls.json")
 
 
-@pytest.mark.parametrize("outcome", ["poll_failure", "malformed_response"])
-def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
+@pytest.mark.parametrize(
+    "outcome", ["succeeded", "poll_failure", "download_failure", "malformed_response"]
+)
+def test_geometry_job_records_request_id_without_resubmitting(tmp_path, outcome):
     from embodichain.gen_sim.services.adapters.normalized import GeometryAdapter
     from embodichain.gen_sim.services import ServiceResponseError
 
@@ -866,25 +1261,54 @@ def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
     Image.new("RGB", (2, 2)).save(image)
 
     class Response:
+        def __init__(self, payload, content=b""):
+            self.payload = payload
+            self.content = content
+
         def raise_for_status(self):
             pass
 
         def json(self):
-            return (
-                {"status": "waiting", "request_id": "accepted"}
-                if outcome == "poll_failure"
-                else {"unexpected": True}
-            )
+            if self.payload is None:
+                raise ValueError("malformed task JSON")
+            return self.payload
 
     class Session:
         posts = 0
 
         def post(self, *args, **kwargs):
             self.posts += 1
-            return Response()
+            if outcome == "malformed_response":
+                return Response({"unexpected": True})
+            return Response({"status": "waiting", "request_id": "accepted"})
 
-        def get(self, *args, **kwargs):
-            raise ValueError("malformed task JSON")
+        def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return Response({"ok": True})
+            if url.endswith("/tasks/accepted"):
+                if outcome == "poll_failure":
+                    return Response(None)
+                return Response(
+                    {
+                        "status": "succeeded",
+                        "ok": True,
+                        "result": {
+                            "objects": [
+                                {
+                                    "name": "one",
+                                    "mesh": "/one.glb",
+                                    "rotation_quaternion_wxyz": [1, 0, 0, 0],
+                                    "translation": [0, 0, 0],
+                                    "scale": [1, 1, 1],
+                                }
+                            ]
+                        },
+                    }
+                )
+            assert url.endswith("/one.glb")
+            return Response(
+                {}, b"invalid" if outcome == "download_failure" else b"glTF"
+            )
 
         def close(self):
             pass
@@ -898,8 +1322,24 @@ def test_accepted_geometry_job_is_not_resubmitted(tmp_path, outcome):
         generate_objects_path="/objects",
         session=session,
     )
-    with pytest.raises(ServiceResponseError):
-        client.reconstruct(GeometryRequest(image, (("one", image),), tmp_path))
+    role = "geometry_reconstruction"
+    with GenSimServices(configured(roles=(role,)), injected={role: client}) as run:
+        geometry = run.get(role)
+        request = GeometryRequest(image, (("one", image),), tmp_path)
+        if outcome == "succeeded":
+            assert geometry.reconstruct(request).objects[0].mesh_path.is_file()
+        else:
+            expected = (
+                SubmissionUnknown if outcome == "poll_failure" else ServiceResponseError
+            )
+            with pytest.raises(expected):
+                geometry.reconstruct(request)
+        (record,) = run.records()
+
+    assert record["status"] == ("succeeded" if outcome == "succeeded" else "failed")
+    assert record.get("request_id") == (
+        None if outcome == "malformed_response" else "accepted"
+    )
     assert session.posts == 1
 
 

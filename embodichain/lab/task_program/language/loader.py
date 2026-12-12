@@ -297,6 +297,35 @@ _UniqueKeySafeLoader.add_constructor(
 )
 
 
+def _read_task_program_data(program_path: Path) -> object:
+    """Read a size-bounded program declaration with unique mapping keys."""
+    if not program_path.is_file():
+        raise FileNotFoundError(f"Task Program path is not a file: {program_path}.")
+    suffix = program_path.suffix.lower()
+    if suffix not in {".json", ".yaml", ".yml"}:
+        raise ValueError(
+            "Task Program must use a .json, .yaml, or .yml extension; "
+            f"got {program_path.name!r}."
+        )
+
+    payload = program_path.read_bytes()
+    if len(payload) > MAX_TASK_PROGRAM_BYTES:
+        raise TaskProgramDecodeError(
+            "input_too_large",
+            (),
+            "Task Program exceeds the " f"{MAX_TASK_PROGRAM_BYTES}-byte input limit.",
+        )
+    text = payload.decode("utf-8")
+    if suffix == ".json":
+        return parse_task_program_json(text)
+    try:
+        return yaml.load(text, Loader=_UniqueKeySafeLoader)
+    except yaml.YAMLError as error:
+        raise ValueError(
+            f"Invalid Task Program YAML in {program_path}: {error}"
+        ) from error
+
+
 def load_task_program(
     path: str | os.PathLike[str],
     *,
@@ -332,35 +361,7 @@ def load_task_program(
     program_path = Path(path).expanduser()
     if base_dir is not None and not program_path.is_absolute():
         program_path = Path(base_dir).expanduser() / program_path
-    if not program_path.is_file():
-        raise FileNotFoundError(f"Task Program path is not a file: {program_path}.")
-    suffix = program_path.suffix.lower()
-    if suffix not in {".json", ".yaml", ".yml"}:
-        raise ValueError(
-            "Task Program must use a .json, .yaml, or .yml extension; "
-            f"got {program_path.name!r}."
-        )
-
-    payload = program_path.read_bytes()
-    if len(payload) > MAX_TASK_PROGRAM_BYTES:
-        raise TaskProgramDecodeError(
-            "input_too_large",
-            (),
-            "Task Program exceeds the " f"{MAX_TASK_PROGRAM_BYTES}-byte input limit.",
-        )
-    text = payload.decode("utf-8")
-    if suffix == ".json":
-        return loads_task_program_json(
-            text,
-            integration=integration,
-            validation_context=validation_context,
-        )
-    try:
-        data = yaml.load(text, Loader=_UniqueKeySafeLoader)
-    except yaml.YAMLError as error:
-        raise ValueError(
-            f"Invalid Task Program YAML in {program_path}: {error}"
-        ) from error
+    data = _read_task_program_data(program_path)
     if type(data) is not dict:
         return decode_task_program(
             data,

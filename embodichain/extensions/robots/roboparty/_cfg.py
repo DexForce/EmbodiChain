@@ -218,7 +218,11 @@ def _read_usd_joints(path: str, source: UsdSourceCfg | None) -> list[_Joint]:
             name=joint.name,
             effort_limit=joint.effort_limit,
             velocity_limit=joint.velocity_limit,
-            mimic_parent=joint.mimic_parent,
+            mimic_parent=(
+                articulation.get_joint_desc(joint.mimic_parent).name
+                if joint.mimic_parent
+                else None
+            ),
             lower_limit=(
                 float(joint.lower_limit)
                 if isinstance(joint.lower_limit, Real)

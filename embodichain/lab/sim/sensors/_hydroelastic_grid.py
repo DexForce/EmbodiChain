@@ -35,11 +35,22 @@ from embodichain.utils.device_utils import current_warp_stream
 from .attachment import _resolve_link
 
 if TYPE_CHECKING:
-    from dexsim.scene import HydroelasticContactSurface, Scene
+    from dexsim.scene import (
+        HydroelasticContactDeviceSurface,
+        HydroelasticContactSurface,
+        Scene,
+    )
     from tensordict import TensorDict
 
     from embodichain.lab.sim.sim_manager import SimulationManager
     from .base_sensor import SensorCfg
+
+    _SurfaceSnapshot = HydroelasticContactDeviceSurface | HydroelasticContactSurface
+
+
+def _surface_separation(surface: _SurfaceSnapshot) -> torch.Tensor:
+    """Read the signed face separation from the kernel's device snapshot."""
+    return surface.depths if hasattr(surface, "depths") else surface.separation
 
 
 class _HydroelasticPadSource:
@@ -61,6 +72,10 @@ class _HydroelasticPadSource:
         capabilities = scene.get_hydroelastic_contact_capabilities()
         if not capabilities.available:
             raise NotImplementedError(capabilities.unavailable_reason)
+        if not getattr(capabilities, "device_snapshot", True):
+            raise NotImplementedError(
+                "Hydroelastic pad projection requires device contact snapshots."
+            )
         if mount.parent is None:
             raise ValueError(
                 "Hydroelastic pad projection requires a physical mount parent."
@@ -134,7 +149,7 @@ class _HydroelasticPadSource:
         )
         return uid, link
 
-    def read(self) -> HydroelasticContactSurface | None:
+    def read(self) -> _SurfaceSnapshot | None:
         manager = self._manager_ref()
         if (
             manager is None
@@ -155,16 +170,21 @@ class _HydroelasticPadSource:
                         surface.face_count,
                         surface.vertices,
                         surface.shape_pairs,
-                        surface.separation,
+                        _surface_separation(surface),
                         surface.body_poses,
                     ):
                         tensor.record_stream(consumer)
             return surface
 
-        surface = self.scene.get_hydroelastic_contact_surface()
+        get_surface = getattr(
+            self.scene,
+            "get_hydroelastic_contact_surface_device",
+            self.scene.get_hydroelastic_contact_surface,
+        )
+        surface = get_surface()
         if (
             surface is None
-            or surface.step != step
+            or getattr(surface, "step_index", getattr(surface, "step", None)) != step
             or surface.topology_revision != self.topology
         ):
             if reads is not None:
@@ -237,7 +257,7 @@ class _HydroelasticPadProjection:
                     count,
                     wp.from_torch(snapshot.vertices, dtype=wp.vec3),
                     wp.from_torch(snapshot.shape_pairs, dtype=wp.vec2i),
-                    wp.from_torch(snapshot.separation),
+                    wp.from_torch(_surface_separation(snapshot)),
                     wp.from_torch(snapshot.body_poses, dtype=wp.transform),
                     *self._inputs,
                 ],

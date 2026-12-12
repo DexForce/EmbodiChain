@@ -2118,26 +2118,6 @@ class TestOnlineDataset:
 
     # -----------------------------------------------------------------------
 
-    def test_item_mode_yields_single_chunk(self) -> None:
-        """In item mode next(iter(dataset)) has shape [chunk_size]."""
-        dataset = OnlineDataset(self.engine, chunk_size=self.CHUNK_SIZE)
-        sample = next(iter(dataset))
-        assert list(sample.batch_size) == [
-            self.CHUNK_SIZE
-        ], "Item mode should yield a single chunk"
-
-    def test_batch_mode_yields_batch(self) -> None:
-        """In batch mode next(iter(dataset)) has shape [batch_size, chunk_size]."""
-        BATCH = 4
-        dataset = OnlineDataset(
-            self.engine, chunk_size=self.CHUNK_SIZE, batch_size=BATCH
-        )
-        sample = next(iter(dataset))
-        assert list(sample.batch_size) == [
-            BATCH,
-            self.CHUNK_SIZE,
-        ], "Batch mode should yield a batch of chunks"
-
     @pytest.mark.parametrize("batch_size", [None, 4], ids=["item", "batch"])
     def test_transform_result_is_returned_once(self, batch_size: int | None) -> None:
         """Each yielded item or batch uses the transform's independent result."""
@@ -2416,60 +2396,27 @@ class TestOnlineDatasetDynamicChunk(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = _make_fake_engine()
 
-    def test_uniform_sampler_item_mode_shape(self) -> None:
-        """Item mode with UniformChunkSampler: batch_size dim is absent, time dim varies."""
-        LOW, HIGH = 5, 15
-        sampler = UniformChunkSampler(low=LOW, high=HIGH)
-        dataset = OnlineDataset(self.engine, chunk_size=sampler)
-        it = iter(dataset)
-        for _ in range(10):
-            sample = next(it)
-            # batch_size has one element — the chunk dimension.
-            self.assertEqual(len(sample.batch_size), 1)
-            chunk_dim = sample.batch_size[0]
-            self.assertGreaterEqual(chunk_dim, LOW)
-            self.assertLessEqual(chunk_dim, HIGH)
+    def test_dynamic_chunk_length_for_item_and_batch_iterators(self) -> None:
+        """Item collation needs a fixed length; pre-batched yields may change lengths."""
 
-    def test_gmm_sampler_item_mode_shape(self) -> None:
-        """Item mode with GMMChunkSampler: chunk dim is clamped within [low, high]."""
-        LOW, HIGH = 4, 20
-        sampler = GMMChunkSampler(
-            means=[8.0, 16.0], stds=[2.0, 2.0], low=LOW, high=HIGH
+        class TwoLengths(ChunkSizeSampler):
+            def __init__(self) -> None:
+                self.sizes = iter((5, 9))
+
+            def __call__(self) -> int:
+                return next(self.sizes)
+
+        dataset = OnlineDataset(self.engine, chunk_size=TwoLengths())
+        items = iter(dataset)
+        self.assertEqual(next(items).batch_size, (5,))
+        self.assertEqual(next(items).batch_size, (5,))
+        self.assertEqual(next(iter(dataset)).batch_size, (9,))
+
+        batches = iter(
+            OnlineDataset(self.engine, chunk_size=TwoLengths(), batch_size=3)
         )
-        dataset = OnlineDataset(self.engine, chunk_size=sampler)
-        it = iter(dataset)
-        for _ in range(10):
-            sample = next(it)
-            chunk_dim = sample.batch_size[0]
-            self.assertGreaterEqual(chunk_dim, LOW)
-            self.assertLessEqual(chunk_dim, HIGH)
-
-    def test_uniform_sampler_batch_mode_shape(self) -> None:
-        """Batch mode: per-batch chunk size is consistent across all trajectories."""
-        BATCH = 3
-        LOW, HIGH = 5, 15
-        sampler = UniformChunkSampler(low=LOW, high=HIGH)
-        dataset = OnlineDataset(self.engine, chunk_size=sampler, batch_size=BATCH)
-        it = iter(dataset)
-        for _ in range(10):
-            batch = next(it)
-            self.assertEqual(len(batch.batch_size), 2)
-            self.assertEqual(batch.batch_size[0], BATCH)
-            chunk_dim = batch.batch_size[1]
-            self.assertGreaterEqual(chunk_dim, LOW)
-            self.assertLessEqual(chunk_dim, HIGH)
-
-    def test_dynamic_chunk_sizes_vary(self) -> None:
-        """Consecutive samples from a uniform sampler produce different chunk sizes."""
-        LOW, HIGH = 5, 30
-        sampler = UniformChunkSampler(low=LOW, high=HIGH)
-        dataset = OnlineDataset(self.engine, chunk_size=sampler)
-        it = iter(dataset)
-        sizes = {next(it).batch_size[0] for _ in range(50)}
-        # With a range of 26 values, drawing 50 times should yield > 1 unique size.
-        assert (
-            len(sizes) >= 1
-        ), "Expected multiple unique chunk sizes from uniform sampler"
+        self.assertEqual(next(batches).batch_size, (3, 5))
+        self.assertEqual(next(batches).batch_size, (3, 9))
 
     def test_invalid_chunk_size_type_raises(self) -> None:
         """TypeError when chunk_size is not an int or ChunkSizeSampler."""
@@ -2480,17 +2427,6 @@ class TestOnlineDatasetDynamicChunk(unittest.TestCase):
         """ValueError when chunk_size is an int < 1."""
         with self.assertRaises(ValueError):
             OnlineDataset(self.engine, chunk_size=0)
-
-    def test_custom_sampler_subclass(self) -> None:
-        """A user-defined ChunkSizeSampler subclass is accepted and called."""
-
-        class FixedSampler(ChunkSizeSampler):
-            def __call__(self) -> int:
-                return 7
-
-        dataset = OnlineDataset(self.engine, chunk_size=FixedSampler())
-        sample = next(iter(dataset))
-        self.assertEqual(sample.batch_size[0], 7)
 
 
 # ---------------------------------------------------------------------------

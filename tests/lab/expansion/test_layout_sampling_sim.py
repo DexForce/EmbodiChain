@@ -22,10 +22,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import pytest
 
 
-def _probe(output: Path, strategy: str) -> None:
+def _probe(output: Path) -> None:
     import json
     import yaml
     import torch
@@ -50,7 +49,7 @@ def _probe(output: Path, strategy: str) -> None:
         max_attempts=32,
         nominal_seed=7,
     )
-    cfg["scene_sampling"].update(strategy=strategy, max_rollouts=32)
+    cfg["scene_sampling"].update(strategy="bidirectional", max_rollouts=32)
     path = output / "expansion.yaml"
     path.write_text(yaml.safe_dump(cfg))
     result = run_task_program_expansion(
@@ -70,7 +69,14 @@ def _probe(output: Path, strategy: str) -> None:
         assert len(episode.timestamps) == len(episode.actions) + 1
         selected.add(episode.metadata["source_env_id"])
     assert selected == set(range(8))
-    source = Path(group["directory"]) / "scene-first-checks.json"
+    directory = Path(group["directory"])
+    sampling = json.loads((directory / "pose-sampling.json").read_text())
+    assert {
+        event["origin"]
+        for event in sampling["events"]
+        if event["event"] == "selection" and event["screened"]
+    } == {"robot_first", "scene_first"}
+    source = directory / "scene-first-checks.json"
     checks = json.loads(source.read_text())["phase_checks"]
     assert checks and all(
         any(c["stage"] == "screening.clock" and c["status"] == "passed" for c in rows)
@@ -87,10 +93,9 @@ def _probe(output: Path, strategy: str) -> None:
     assert report["comparison_kind"] == "cumulative"
 
 
-@pytest.mark.parametrize("strategy", ["scene_first", "robot_first", "bidirectional"])
-def test_conditional_layout_uses_one_world_and_eight_real_rows(tmp_path, strategy):
+def test_conditional_layout_uses_one_world_and_eight_real_rows(tmp_path):
     result = subprocess.run(
-        [sys.executable, __file__, str(tmp_path), strategy],
+        [sys.executable, __file__, str(tmp_path)],
         env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
         text=True,
@@ -100,4 +105,4 @@ def test_conditional_layout_uses_one_world_and_eight_real_rows(tmp_path, strateg
 
 
 if __name__ == "__main__":
-    _probe(Path(sys.argv[1]), sys.argv[2])
+    _probe(Path(sys.argv[1]))

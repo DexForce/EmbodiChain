@@ -26,6 +26,7 @@ from embodichain.gen_sim.services.contracts import GeometryRequest
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
+from typing import TYPE_CHECKING
 
 from PIL import Image
 
@@ -36,7 +37,7 @@ from embodichain.gen_sim.scene_engine.core.scene import Scene
 from embodichain.gen_sim.scene_engine.core.scene_edit_plan import SceneEditPlan
 from embodichain.gen_sim.scene_engine.core.scene_object import SceneObject
 from embodichain.gen_sim.services.compat import VisionClient
-from embodichain.gen_sim.scene_engine.pipeline.utils.image_segmentation_utils import (
+from embodichain.gen_sim.scene_engine.pipeline.utils._image_segmentation_utils import (
     MaskCandidate,
     build_mask_candidates,
     invert_mask_if_foreground_is_off_center,
@@ -47,6 +48,9 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor import (
     SimReadyProcessor,
     SimReadyProcessorConfig,
 )
+
+if TYPE_CHECKING:
+    from embodichain.gen_sim.services.runtime import GenSimServices
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ def prepare_scene_edit_assets(
     geometry_generation_client: GeometryClient,
     image_segmentation_client: SegmentationClient,
     vlm_client: VisionClient | None = None,
+    services: GenSimServices | None = None,
 ) -> list[SceneObject]:
     """Generate canonical SimReady assets for a scene edit's add operations.
 
@@ -89,6 +94,8 @@ def prepare_scene_edit_assets(
             in each image.
         vlm_client: Optional VLM used by SimReady processing to estimate asset
             scale and orientation.
+        services: Optional model services whose ``asset_physics`` role
+            estimates each added asset's mass and friction.
 
     Returns:
         Added ``SceneObject`` assets in edit-plan order, or an empty list when
@@ -147,7 +154,7 @@ def prepare_scene_edit_assets(
         # Every added asset uses the VLM's pose and post-pose XY footprint scale.
         config=SimReadyProcessorConfig(
             use_vlm_scale=vlm_client is not None,
-            use_vlm_rotation=vlm_client is not None,
+            use_vlm_rest_pose=vlm_client is not None,
             # Explicit edit pose descriptions override the default stable pose.
             pose_descriptions_by_id={
                 operation.object_id: operation.pose_description
@@ -160,6 +167,7 @@ def prepare_scene_edit_assets(
             },
         ),
         vlm_client=vlm_client,
+        services=services,
     )
     # process_assets() validates and processes assets only; it does not require a table.
     simready_processor.process_assets()

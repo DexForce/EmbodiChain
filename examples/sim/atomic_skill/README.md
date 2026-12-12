@@ -18,8 +18,19 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
 `push_object`. Defaults are `--robot ur5 --physics default --planner trapezoidal`.
+For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
+either physically validated jaw orientation. `--tcp-symmetry none` selects only
+validated original orientations. Both settings use the same label file.
 Pickup, Place, MoveJoint, and Handover also accept `franka` and `ur10`; other
 scenes currently require UR5. Unsupported selectors fail before simulation.
+
+The standalone cube PickUp prepares physical labels for the mounted hand before
+planning. The first run validates candidates on the cube mesh. Repeating the
+same command reuses the labels. Add `--force_reannotate` to regenerate them.
+
+```bash
+python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
+```
 
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm

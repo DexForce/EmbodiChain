@@ -1,0 +1,8 @@
+task_key: cut_bread
+title: Cut Bread
+summary: Cut a loaf twice with the wrist-mounted blade.
+tags: [material_point, manipulation]
+default_deployment: w1_v030
+deployments:
+  w1_v030:
+    config: task.w1_v030.yaml

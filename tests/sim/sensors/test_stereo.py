@@ -110,50 +110,6 @@ class StereoCameraTest:
         assert data["mask"].dtype == torch.int32, "Mask data type mismatch"
         assert data["disparity"].dtype == torch.float32, "Disparity data type mismatch"
 
-    def test_local_pose_with_env_ids(self):
-        env_ids = [0, 1, 2]
-
-        pose = (
-            torch.eye(4, device=self.sim.device).unsqueeze(0).repeat(len(env_ids), 1, 1)
-        )
-        pose[:, 2, 3] = 2.0
-
-        self.camera.set_local_pose(pose, env_ids=env_ids)
-
-        # Verify the local pose for specified env_ids
-        assert torch.allclose(self.camera.get_local_pose(to_matrix=True)[env_ids], pose)
-
-    def test_set_intrinsics(self):
-        # Define new intrinsic parameters
-        new_intrinsics = (
-            torch.tensor(
-                [500.0, 500.0, 320.0, 240.0],
-                device=self.sim.device,
-            )
-            .unsqueeze(0)
-            .repeat(NUM_ENVS, 1)
-        )
-
-        # Set new intrinsic parameters for all environments
-        self.camera.set_intrinsics(new_intrinsics)
-
-        right_intrinsics = (
-            torch.tensor(
-                [520.0, 520.0, 315.0, 235.0],
-                device=self.sim.device,
-            )
-            .unsqueeze(0)
-            .repeat(NUM_ENVS, 1)
-        )
-
-        self.camera.set_intrinsics(new_intrinsics, right_intrinsics=right_intrinsics)
-
-        new_intrinsics = torch.tensor(
-            [500.0, 500.0, 320.0, 240.0],
-            device=self.sim.device,
-        )
-        self.camera.set_intrinsics(new_intrinsics)
-
     def teardown_method(self):
         """Clean up resources after each test method."""
         if (

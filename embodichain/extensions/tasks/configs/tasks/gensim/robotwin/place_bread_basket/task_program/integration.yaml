@@ -1,0 +1,77 @@
+integration_id: robotwin_place_bread_basket_v1
+program_id: robotwin_place_bread_basket
+requires:
+  scene_contract: robotwin_place_bread_basket
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_bread_basket
+  registry_id: robotwin_place_bread_basket
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: basket
+    simulation_uid: obj_076_breadbasket
+    dynamics: dynamic
+    semantic_type: bread_basket
+    affordances:
+    - entity_id: basket_left_half
+      kind: container
+      native_name: basket_left_half
+      is_default: true
+      object_target_pose: [0.424448779, 0.000105586, 0.905451944, -0.040006348, 0.001164491, 0.999999103, -0.000662491,
+        0.046304864, -0.905451201, 0.001335584, 0.424448275, -2.1729e-05, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: basket_right_half
+      kind: container
+      native_name: basket_right_half
+      object_target_pose: [0.970680167, -0.001009098, 0.240372618, 0.04000664, -3.5966e-05, 0.999990568, 0.004343253,
+        0.046313364, -0.240374732, -0.004224555, 0.970670975, 2.0374e-05, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: square_bread
+    simulation_uid: obj_075_bread_2
+    dynamics: dynamic
+    semantic_type: bread
+    affordances:
+    - entity_id: square_bread_grasp
+      kind: antipodal_grasp
+  - entity_id: round_bun
+    simulation_uid: obj_075_bread
+    dynamics: dynamic
+    semantic_type: bread
+    affordances:
+    - entity_id: round_bun_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.1
+      prefer_least_joint_motion: true
+      hand_interp_steps: 12
+      grasp_settle_steps: 6
+      fixed_object_to_eef:
+        position: [0.0, 0.018, 0.0]
+        rotation_matrix: [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]]
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

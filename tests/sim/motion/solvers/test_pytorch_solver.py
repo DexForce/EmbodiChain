@@ -113,6 +113,7 @@ def test_return_all_solutions_preserves_candidate_validity(monkeypatch) -> None:
     solver._num_samples = 2
     solver._is_only_position_constraint = False
     solver._seed_sampler = None
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
     solver.lower_qpos_limits = torch.tensor([-2.0])
     solver.upper_qpos_limits = torch.tensor([2.0])
     solver.set_tcp(np.eye(4))
@@ -151,6 +152,132 @@ def test_continuous_path_selection_holds_last_solution_on_failure() -> None:
     torch.testing.assert_close(path, torch.tensor([[[0.1], [0.1], [0.3]]]))
 
 
+def _wide_limit_solver(
+    monkeypatch, solutions: torch.Tensor, wrap: bool
+) -> PytorchSolver:
+    """One-joint solver with +-10 rad limits returning fixed multi-start solutions."""
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.dof = 1
+    solver._num_samples = len(solutions)
+    solver._is_only_position_constraint = False
+    solver._seed_sampler = None
+    solver._solution_selection = "nearest"
+    solver._wrap_to_seed = wrap
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
+    solver.ik_nearest_weight = torch.ones(1)
+    solver.lower_qpos_limits = torch.tensor([-10.0])
+    solver.upper_qpos_limits = torch.tensor([10.0])
+    solver.set_tcp(np.eye(4))
+    monkeypatch.setattr(
+        solver,
+        "_compute_inverse_kinematics",
+        lambda target_pose, joint_seed: (
+            torch.ones(len(solutions), dtype=torch.bool),
+            solutions,
+        ),
+    )
+    return solver
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_nearest_selection_compares_whole_turn_equivalents(monkeypatch, wrap) -> None:
+    """A joint near +pi: the candidate just across pi is the nearest only after wrapping."""
+    # 3.2 rad is folded to 3.2 - 2*pi = -3.08, which looks 6.1 rad from the seed;
+    # 0.9 rad (another branch) looks nearer under the folded comparison.
+    solver = _wide_limit_solver(monkeypatch, torch.tensor([[3.2], [0.9]]), wrap)
+
+    success, qpos = solver.get_ik(torch.eye(4)[None], qpos_seed=torch.tensor([[3.0]]))
+
+    assert success.tolist() == [True]
+    expected = 3.2 if wrap else 0.9
+    torch.testing.assert_close(qpos, torch.tensor([[[expected]]]))
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_continuous_path_selection_compares_whole_turn_equivalents(wrap) -> None:
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.dof = 1
+    solver._wrap_to_seed = wrap
+    solver._periodic_joint_mask = torch.ones(1, dtype=torch.bool)
+    solver.ik_nearest_weight = torch.ones(1)
+    solver.lower_qpos_limits = torch.tensor([-10.0])
+    solver.upper_qpos_limits = torch.tensor([10.0])
+    # Previous waypoint at 3.0 rad; the next is 3.25 rad, folded to -3.03 rad.
+    candidates = torch.tensor([[[[-3.0332], [1.0]]]])
+    valid = torch.ones(1, 1, 2, dtype=torch.bool)
+
+    _, path = solver._select_continuous_ik_path(
+        candidates, valid, torch.tensor([[3.0]])
+    )
+
+    expected = -3.0332 + 2.0 * torch.pi if wrap else 1.0
+    torch.testing.assert_close(path, torch.tensor([[[expected]]]))
+
+
+@pytest.mark.no_sim
+def test_whole_turn_wrap_leaves_prismatic_joints_unchanged() -> None:
+    """Only revolute joints of the chain are shifted by whole turns."""
+    import pytorch_kinematics as pk
+
+    chain = pk.build_serial_chain_from_urdf(
+        '<robot name="r"><link name="a"/><link name="b"/><link name="c"/>'
+        '<joint name="turn" type="revolute"><parent link="a"/><child link="b"/>'
+        '<axis xyz="0 0 1"/><limit lower="-10" upper="10" effort="1" velocity="1"/>'
+        '</joint><joint name="slide" type="prismatic"><parent link="b"/>'
+        '<child link="c"/><axis xyz="1 0 0"/>'
+        '<limit lower="-4" upper="4" effort="1" velocity="1"/></joint></robot>',
+        "c",
+    )
+    solver = object.__new__(PytorchSolver)
+    solver.device = torch.device("cpu")
+    solver.pk_serial_chain = chain
+    solver._wrap_to_seed = True
+    solver.lower_qpos_limits = torch.tensor([-10.0, -4.0])
+    solver.upper_qpos_limits = torch.tensor([10.0, 4.0])
+
+    wrapped = solver._wrap_candidates_to_reference(
+        torch.tensor([[-3.0, -3.0]]), torch.tensor([[3.0, 3.0]])
+    )
+
+    assert solver.get_periodic_joint_mask().tolist() == [True, False]
+    torch.testing.assert_close(wrapped, torch.tensor([[-3.0 + 2.0 * torch.pi, -3.0]]))
+
+
+@pytest.mark.no_sim
+def test_whole_turn_wrap_option_is_keyword_only() -> None:
+    """The option keeps the positional order of the existing seed-selection fields."""
+    import inspect
+
+    parameters = inspect.signature(PytorchSolverCfg).parameters
+    positional = [
+        name
+        for name, parameter in parameters.items()
+        if parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    ]
+    assert parameters["ik_wrap_to_seed"].kind is inspect.Parameter.KEYWORD_ONLY
+    index = positional.index("ik_solution_selection")
+    assert positional[index + 1] == "enable_seed_selection"
+
+
+@pytest.mark.no_sim
+def test_whole_turn_wrap_keeps_joints_limited_to_one_turn() -> None:
+    solver = object.__new__(PytorchSolver)
+    solver._wrap_to_seed = True
+    solver._periodic_joint_mask = torch.ones(2, dtype=torch.bool)
+    solver.lower_qpos_limits = torch.tensor([-3.2, -10.0])
+    solver.upper_qpos_limits = torch.tensor([3.2, 10.0])
+
+    wrapped = solver._wrap_candidates_to_reference(
+        torch.tensor([[-3.0, -3.0]]), torch.tensor([[3.0, 3.0]])
+    )
+
+    torch.testing.assert_close(wrapped, torch.tensor([[-3.0, -3.0 + 2.0 * torch.pi]]))
+
+
 @pytest.fixture
 def planar_cfg(tmp_path: Path) -> PytorchSolverCfg:
     """A two-link planar arm cannot satisfy a rotation about X."""
@@ -179,6 +306,45 @@ def planar_cfg(tmp_path: Path) -> PytorchSolverCfg:
         dt=0.5,
         num_samples=1,
     )
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("wrap", (False, True))
+def test_prismatic_solution_beyond_pi_round_trips_through_fk(
+    tmp_path: Path, wrap: bool
+) -> None:
+    """A prismatic joint is never folded by a turn when mapped into its limits."""
+    source = tmp_path / "slide.urdf"
+    source.write_text(
+        '<robot name="slide"><link name="base"/><link name="carriage"/>'
+        '<joint name="x" type="prismatic"><parent link="base"/>'
+        '<child link="carriage"/><axis xyz="1 0 0"/>'
+        '<limit lower="-4" upper="4" effort="1" velocity="1"/></joint></robot>'
+    )
+    solver = PytorchSolverCfg(
+        urdf_path=str(source),
+        root_link_name="base",
+        end_link_name="carriage",
+        joint_names=["x"],
+        is_only_position_constraint=True,
+        pos_eps=1e-4,
+        rot_eps=1e-4,
+        max_iterations=120,
+        dt=0.5,
+        num_samples=1,
+        ik_wrap_to_seed=wrap,
+    ).init_solver(device="cpu")
+    target = torch.eye(4)[None].clone()
+    target[0, 0, 3] = 3.5
+
+    success, qpos = solver.get_ik(target, qpos_seed=torch.tensor([[3.0]]))
+
+    assert success.tolist() == [True]
+    torch.testing.assert_close(
+        qpos.reshape(1, 1), torch.tensor([[3.5]]), atol=1e-3, rtol=0
+    )
+    fk = solver.get_fk(qpos.reshape(1, 1))
+    torch.testing.assert_close(fk[0, 0, 3], torch.tensor(3.5), atol=1e-3, rtol=0)
 
 
 def _planar_fk(qpos: torch.Tensor, tcp: np.ndarray) -> torch.Tensor:

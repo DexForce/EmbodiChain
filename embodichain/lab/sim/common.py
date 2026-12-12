@@ -34,7 +34,7 @@ T = TypeVar("T")
 def _validated_env_ids(
     env_ids: Sequence[int] | torch.Tensor | None, count: int
 ) -> list[int]:
-    """Validate complete visual/semantic selections before reading or writing."""
+    """Validate the complete selection before reading or writing arena state."""
     if isinstance(env_ids, torch.Tensor):
         env_ids = env_ids.detach().cpu().tolist()
     ids = list(range(count)) if env_ids is None else list(env_ids)
@@ -45,9 +45,9 @@ def _validated_env_ids(
         or index >= count
         for index in ids
     ):
-        raise IndexError("Visual environment indices are out of range.")
+        raise IndexError("Environment indices are out of range.")
     if len(set(ids)) != len(ids):
-        raise ValueError("Visual environment indices must be unique.")
+        raise ValueError("Environment indices must be unique.")
     return [int(index) for index in ids]
 
 

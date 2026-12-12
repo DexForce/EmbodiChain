@@ -1,0 +1,67 @@
+integration_id: robotwin_stack_bowls_two_v1
+program_id: robotwin_stack_bowls_two
+requires:
+  scene_contract: robotwin_stack_bowls_two
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_stack_bowls_two
+  registry_id: robotwin_stack_bowls_two
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+    affordances:
+    - entity_id: table__surface
+      kind: support_surface
+      native_name: table_middle
+      is_default: true
+      object_target_pose: [0.0, -0.000296, 1.0, 0.0, 1.0, 8.0e-06, 0.0, -0.1, -8.0e-06, 1.0, 0.000296, 0.030008,
+        0.0, 0.0, 0.0, 1.0]
+  - entity_id: closer_bowl
+    simulation_uid: obj_002_bowl
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: closer_bowl_grasp
+      kind: antipodal_grasp
+    - entity_id: inside__closer_bowl__farther_bowl
+      kind: container
+      native_name: closer_bowl_inside
+      is_default: true
+      object_target_frame: world_axes
+      object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.035, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: farther_bowl
+    simulation_uid: obj_002_bowl_2
+    dynamics: dynamic
+    semantic_type: bowl
+    affordances:
+    - entity_id: farther_bowl_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+      approach_direction: [-0.34, 0.0, -0.94]
+      approach_alignment_max_angle: 0.3
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

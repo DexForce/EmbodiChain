@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_smoke
-suite_version: atomic_franka_robotiq_smoke_v6
+suite_version: atomic_franka_robotiq_smoke_v7
 profile: smoke
 
 robot:
@@ -19,7 +19,6 @@ planners:
     enabled: false
     config:
       onnx_model_path: null
-      num_waypoints: 5
       steps_per_waypoint: 30
       max_steps: 150
       action_scale: 0.2

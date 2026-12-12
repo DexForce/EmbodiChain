@@ -1,0 +1,11 @@
+# ANYmal-C velocity tracking through its existing DexSim Policy Spec.
+# Write the Spec next to this file first:
+#   python examples/learning/policy_evaluation/export_spec.py \
+#       examples/sim/dexsim_session/anymal_c_velocity.policy.yaml
+schema_version: 1
+id: anymal_c_velocity
+roles: {robot: articulation}
+spec: ./anymal_c_velocity.policy.yaml
+apply_drive_control: false
+commands:
+  velocity: {fields: [vx_mps, vy_mps, yaw_rate_radps], control_key: command}

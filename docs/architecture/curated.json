@@ -1027,9 +1027,9 @@
         {
           "path": "embodichain/lab/scripts/run_task.py",
           "symbol": "cli",
-          "start_line": 994,
-          "end_line": 994,
-          "excerpt": "def cli(argv: Sequence[str] | None = None) -> None:"
+          "start_line": 2083,
+          "end_line": 2087,
+          "excerpt": "def cli(\n    argv: Sequence[str] | None = None,\n    *,\n    replay_observer: Callable[[Any, int, int], None] | None = None,\n) -> None:"
         }
       ],
       "documentation": [
@@ -1815,8 +1815,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/train_script",
-          "label": "Training assembly documentation"
+          "docname": "tutorial/rl",
+          "label": "RL training tutorial"
         }
       ]
     },
@@ -1843,8 +1843,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/algorithm",
-          "label": "RL algorithms documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.algo",
+          "label": "RL algorithms reference"
         }
       ]
     },
@@ -1871,8 +1871,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/models",
-          "label": "Policy models documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.policies",
+          "label": "RL policies reference"
         }
       ]
     },
@@ -1927,8 +1927,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/buffer",
-          "label": "Rollout buffer documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.buffer",
+          "label": "Rollout buffer reference"
         }
       ]
     },
@@ -3467,7 +3467,7 @@
           "label": "Official model library"
         },
         {
-          "docname": "features/neural_dynamics/nerd",
+          "docname": "resources/models/neural_dynamics/nerd",
           "label": "NeRD data and training workflow"
         }
       ]
@@ -3496,7 +3496,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/neural_dynamics/nerd",
+          "docname": "resources/models/neural_dynamics/nerd",
           "label": "NeRD showcase commands"
         }
       ]
@@ -3587,7 +3587,7 @@
           "label": "RWM state, objectives, prediction, replay and SL recipe"
         },
         {
-          "docname": "features/neural_dynamics/rwm",
+          "docname": "resources/models/neural_dynamics/rwm",
           "label": "RWM principles and usage"
         }
       ]
@@ -3622,7 +3622,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/neural_dynamics/lewm",
+          "docname": "resources/models/neural_dynamics/lewm",
           "label": "LeWM model and Cube workflow"
         },
         {
@@ -4295,15 +4295,15 @@
       "source": "env-launcher",
       "target": "task-discovery",
       "relation": "calls",
-      "description": "Discover installed task packages before loading the deployment.",
-      "scope": "Environment launcher setup path, before configuration decoding.",
+      "description": "Discover installed task packages before decoding the Gym deployment.",
+      "scope": "Gym launcher setup after CLI routing, before configuration decoding.",
       "provenance": "source-reviewed",
       "evidence": [
         {
           "path": "embodichain/lab/scripts/run_task.py",
-          "symbol": "cli",
-          "start_line": 1018,
-          "end_line": 1018,
+          "symbol": "_run_gym_task",
+          "start_line": 2228,
+          "end_line": 2228,
           "excerpt": "    discover_task_packages()"
         }
       ]
@@ -4346,14 +4346,14 @@
       "target": "config-loader",
       "relation": "calls",
       "description": "Build the typed environment configuration from launcher arguments.",
-      "scope": "After discovery and init hooks, before gymnasium.make.",
+      "scope": "In the Gym launcher after discovery and init hooks, before gymnasium.make.",
       "provenance": "source-reviewed",
       "evidence": [
         {
           "path": "embodichain/lab/scripts/run_task.py",
-          "symbol": "cli",
-          "start_line": 1628,
-          "end_line": 1628,
+          "symbol": "_run_gym_task",
+          "start_line": 2233,
+          "end_line": 2233,
           "excerpt": "    env_cfg, gym_config, action_config = build_env_cfg_from_args(args)"
         }
       ]
@@ -4395,15 +4395,15 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 1497,
-          "end_line": 1502,
-          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            gym_config,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
+          "start_line": 2073,
+          "end_line": 2078,
+          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            config_for_registration,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
         },
         {
           "path": "embodichain/lab/scripts/run_task.py",
-          "symbol": "cli",
-          "start_line": 2180,
-          "end_line": 2180,
+          "symbol": "_run_gym_task",
+          "start_line": 2365,
+          "end_line": 2365,
           "excerpt": "        env = gymnasium.make(id=gym_config[\"id\"], cfg=env_cfg, **action_config)"
         }
       ]
@@ -5423,9 +5423,9 @@
       "evidence": [
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generate.py",
-          "symbol": "generate_scene_from_image",
-          "start_line": 64,
-          "end_line": 64,
+          "symbol": "_generate_scene_assets",
+          "start_line": 188,
+          "end_line": 188,
           "excerpt": "        scene, scene_graph = understand_scene("
         }
       ]
@@ -5441,9 +5441,9 @@
       "evidence": [
         {
           "path": "embodichain/gen_sim/scene_engine/pipeline/generate.py",
-          "symbol": "generate_scene_from_image",
-          "start_line": 86,
-          "end_line": 86,
+          "symbol": "_generate_scene_assets",
+          "start_line": 211,
+          "end_line": 211,
           "excerpt": "        scene = generate_scene_and_refine("
         }
       ]
@@ -5959,9 +5959,9 @@
       "evidence": [
         {
           "path": "embodichain/lab/sim/scene/_support_cpu.py",
-          "symbol": "SupportSurfaceDetector.detect",
-          "start_line": 142,
-          "end_line": 142,
+          "symbol": "SupportSurfaceDetector._select_support_level",
+          "start_line": 170,
+          "end_line": 170,
           "excerpt": "        face_normals, _, valid_faces = triangle_geometry("
         }
       ]

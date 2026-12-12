@@ -1,0 +1,49 @@
+{
+  "max_bounces": 8,
+  "samples_per_pixel": 1,
+  "repeats": 1,
+  "point_light_policy": "two-bush-lights-only",
+  "tone_mapping": {
+    "enabled": true,
+    "engines": {
+      "dexsim": "aces",
+      "isaacsim": "modified-reinhard"
+    },
+    "exposure": 1.0
+  },
+  "raytrace_gaussian_hit_limits": {
+    "primary": 0,
+    "secondary": "max_bounces"
+  },
+  "batch": {
+    "resolution": [
+      640,
+      360
+    ],
+    "cameras": [
+      1,
+      4,
+      16,
+      32
+    ]
+  },
+  "quality": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "cameras": [
+      1
+    ],
+    "capture_only": true
+  },
+  "single_camera_efficiency_sheet": false,
+  "note": "One-camera efficiency is the batch baseline. All five cases run in both batch and 1080p visual workloads. Raytrace-quality is the sole Raytrace indirect-on case and keeps the approved 1 SPP/16 path bounces, unlimited GS coverage, no GI opacity cutoff and split glass paths; standard cases retain max_bounces. Every DexSim relighting case uses ACES and bush powers 25/25. IsaacSim retains full native GI, 90/54 powers and its native tone mapper. All shadow controls stay on.",
+  "engines": [
+    "dexsim-hybrid-raytracing",
+    "dexsim-hybrid-raytracing-indirect",
+    "dexsim-raytrace",
+    "dexsim-raytrace-quality",
+    "isaacsim"
+  ]
+}

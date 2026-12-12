@@ -36,6 +36,7 @@ from embodichain.robot_registry import resolve_gripper_defaults
         ("DHPGI14080", None, 0.1, 0.0, 0.024),
         ("CobotMagicV100Gripper", None, 0.1, 0.05, 0.0),
         ("PikaGripper", None, 0.094, 0.05, 0.0),
+        ("SO101Follower", None, 0.032, 0.65, 0.0),
         ("TianjiMarvinGripper", "left", 0.095, 0.0, -0.05),
         ("TianjiMarvinGripper", "right", 0.095, 0.0, -0.05),
         ("RobotiqArg2F85", None, 0.085, 0.0, 0.8),
@@ -70,7 +71,7 @@ class Fence:
             raise AssertionError("Unexpected runtime import: " + fullname)
 sys.meta_path.insert(0, Fence())
 from embodichain.robot_registry import resolve_gripper_defaults
-for name in ("FrankaPandaHand", "DHPGI14080", "CobotMagicV100Gripper", "PikaGripper", "RobotiqArg2F85", "RobotiqArg2F140"):
+for name in ("FrankaPandaHand", "DHPGI14080", "CobotMagicV100Gripper", "PikaGripper", "RobotiqArg2F85", "RobotiqArg2F140", "SO101Follower"):
     resolve_gripper_defaults(name)
 for side in ("left", "right"):
     resolve_gripper_defaults("TianjiMarvinGripper", variant=side)
@@ -554,6 +555,19 @@ def test_static_decode_rejects_missing_physical_geometry(tmp_path):
     with pytest.raises(ValueError, match="root_link|collision_links"):
         _decode_grasp_generator(
             {"kind": "antipodal_parallel_jaw", "gripper": description}, path="test"
+        )
+
+
+def test_static_decode_requires_pad_contacts_for_antipodal():
+    from embodichain.lab.task_program.integrations.configured import (
+        _decode_grasp_generator,
+    )
+
+    hand = resolve_gripper_defaults("DHPGI14080")
+    del hand["pad_links"]
+    with pytest.raises(ValueError, match=r"test.gripper.pad_links"):
+        _decode_grasp_generator(
+            {"kind": "antipodal_parallel_jaw", "gripper": hand}, path="test"
         )
 
 

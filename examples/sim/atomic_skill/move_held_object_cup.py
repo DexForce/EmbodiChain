@@ -44,6 +44,7 @@ from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
+    _compile_demo,
     DEFAULT_GRIPPER_CLOSE_QPOS,
     add_tutorial_robot,
     broadcast_pose_batch,
@@ -178,9 +179,11 @@ def main() -> None:
         },
         grasp_pose_generators={
             "eef": create_parallel_jaw_grasp_pose_generator(
+                hand_commands=(hand_open, hand_close),
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
             )
         },
     )
@@ -201,7 +204,9 @@ def main() -> None:
 
     motion_mapping = {"primary": {"motion": "arm"}}
     manipulation_mapping = {"primary": {"motion": "arm", "grasp": "eef"}}
-    compiled = engine.compile(
+    compiled = _compile_demo(
+        engine,
+        args,
         (
             engine.make_invocation(
                 "move_end_effector",

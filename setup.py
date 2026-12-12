@@ -41,19 +41,24 @@ EXAMPLES_DIR = THIS_DIR / "examples"
 
 
 class BuildPy(build_py):
-    """Remove retired extension packages from reused build staging."""
+    """Remove retired packages from reused build staging."""
 
     def run(self) -> None:
-        if not self.dry_run:
-            for extension in (
-                "benchmarks",
-                "models",
-                "robots",
-                "sensors",
-                "solvers",
-                "tasks",
+        if not (self.dry_run or getattr(self.distribution, "dry_run", False)):
+            for retired_path in (
+                "embodichain_benchmarks",
+                "embodichain_models",
+                "embodichain_robots",
+                "embodichain_sensors",
+                "embodichain_solvers",
+                "embodichain_tasks",
+                "embodichain/extensions/models/policies",
+                "embodichain/extensions/tasks/manipulation/cable",
+                "embodichain/lab/_scene_config",
+                "embodichain/lab/sim/atomic_actions",
+                "embodichain/toolkits/graspkit/scripts",
             ):
-                stale_package = Path(self.build_lib) / f"embodichain_{extension}"
+                stale_package = Path(self.build_lib) / retired_path
                 if stale_package.is_symlink():
                     stale_package.unlink(missing_ok=True)
                 elif stale_package.is_dir():
@@ -121,6 +126,13 @@ def get_package_data() -> dict[str, list[str]]:
             "web_assets/*.css",
         ],
         "embodichain.data": ["default_materials.json"],
+        "embodichain.lab.sim.dexsim_session": [
+            "dexpilot_plugin/.claude-plugin/plugin.json",
+            "dexpilot_plugin/.mcp.json",
+            "dexpilot_plugin/skills/*/SKILL.md",
+            "dexpilot_plugin/capabilities/*.yaml",
+            "dexpilot_plugin/prepare/*.py",
+        ],
         "embodichain.compute.kinematics._warp": [
             "ssik_LICENSE.txt",
             "data/*.npz",
@@ -139,6 +151,7 @@ def get_package_data() -> dict[str, list[str]]:
         "embodichain.extensions": [
             "tasks/configs/tasks/manipulation/cloth_fold/task_program/trajectory.npz",
             "tasks/configs/**/*.usda",
+            "tasks/configs/tasks/manipulation/tableware/pour_water/boundaries/*.obj",
             "**/*.json",
             "**/*.yaml",
             "**/*.yml",
@@ -198,7 +211,7 @@ def main() -> None:
         version=version,
         url="https://github.com/DexForce/EmbodiChain",
         author="EmbodiChain Developers",
-        description="An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence.",
+        description="Generative Simulation and Model Learning for Physical AI",
         packages=get_packages(),
         package_data=get_package_data(),
         data_files=get_example_data_files(),

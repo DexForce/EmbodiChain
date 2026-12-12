@@ -28,7 +28,7 @@ from functools import cached_property
 
 from dexsim.scene import Scene
 from dexsim.engine import MaterialInst
-from dexsim.types import RigidBodyShape
+from dexsim.types import Renderer, RigidBodyShape
 from embodichain.lab.sim.cfg import RigidBodyPhysicsCfg, RigidObjectCfg
 from embodichain.lab.sim.objects.backends import (
     SceneRigidBodyView,
@@ -106,6 +106,7 @@ class CollisionShapeDesc:
     construct input envelopes; their provenance belongs to that provider and
     must not be confused with native cooked geometry. Consumers must not apply
     :attr:`RigidObjectCfg.body_scale` again to either already-scaled description.
+    Capsule snapshots use local Z as the longitudinal axis.
     Cylinder descriptors use a circumscribed 128-sided convex proxy for
     planning; their simulation shape remains analytic.
 
@@ -570,7 +571,8 @@ class RigidObject(BatchEntity):
         self.is_shared_visual_material = False
 
         super().__init__(cfg, entities, self.device)
-        self._apply_spawn_visual_uv()
+        if self._world.get_renderer_type() != Renderer.NORENDER:
+            self._apply_spawn_visual_uv()
         self._initialize_existing_visual_material()
         self._apply_initial_state()
         if self._data is not None:
