@@ -58,9 +58,9 @@ from embodichain.extensions.benchmarks.motion_generation.metrics.trajectory impo
     match_ordered_joint_waypoints,
     match_ordered_waypoints,
 )
-from embodichain.extensions.benchmarks.motion_generation import (
+from embodichain.extensions.benchmarks.motion_generation import (  # noqa: F401 - registration
     scenarios as _scenarios,
-)  # noqa: F401
+)
 from embodichain.extensions.benchmarks.motion_generation.models import (
     AlgorithmRole,
     BenchmarkCase,
@@ -1903,6 +1903,7 @@ def test_atomic_skill_antipodal_grasp_uses_standalone_generator(
         force_refresh=False,
         max_candidates=8,
         gripper_data=None,
+        ray_deviation_angle=None,
         root_from_tcp=tcp,
     )
     call = generator.validated_labels.ranked_world_poses.call_args.kwargs

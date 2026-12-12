@@ -677,7 +677,10 @@ def _compile_reference(
         sample_method=TrajectorySampleMethod.QUANTITY,
         sample_interval=scenario.suite.protocol.sample_interval,
     )
-    invocations = tuple(with_plan_options(item, plan_opts) for item in build(engine))
+    invocations = tuple(
+        scenario.with_track_waypoints(with_plan_options(item, plan_opts))
+        for item in build(engine)
+    )
     context = engine.initial_context(
         control_dt=float(scenario.simulation.sim_config.physics_dt)
     )
@@ -1139,8 +1142,11 @@ class _HandOverCases(AtomicSkillCaseProvider):
             int(config.get("grasp_sample_count", 10_000)),
             gripper_data=scenario.grasp_model(),
             root_from_tcp=scenario.grasp_root_from_tcp(),
+            ray_deviation_angle=scenario.grasp_ray_deviation_angle(),
             grasp_depth_offset_m=float(parameters["grasp_depth_offset_m"]),
         )
+        if isinstance(getattr(sampler, "validated_labels", None), ValidatedGraspCache):
+            scenario.configure_validation_directions(sampler.validated_labels)
         semantics = _antipodal_semantics(handle)
         reference = _compile_reference(
             scenario,
@@ -1163,13 +1169,15 @@ class _HandOverCases(AtomicSkillCaseProvider):
         _require_hand_over_samples(reference, batch_size=batch_size)
         # HandOver samples one grasp per gripper: the pickup grasp on the
         # settled object, then the receiving grasp on the predicted handover
-        # pose.  Each arm's first request ends at its grasp.
+        # pose.  Each arm's first request ends at its grasp, after the optional
+        # approach keyframes and the pre-grasp.
+        grasp_index = scenario.hand_over_approach_waypoints() + 1
         frozen: dict[str, list] = {}
         for part, obj_poses in reference.grasp_requests:
             if part in frozen:
                 continue
             arm = next(v["motion"] for v in parts.values() if v["grasp"] == part)
-            grasp = reference.arm_poses(arm)[:, 1]
+            grasp = reference.arm_poses(arm)[:, grasp_index]
             frozen[part] = [obj_poses.cpu().tolist(), grasp.cpu().tolist()]
         if set(frozen) != set(grasp_parts):
             raise RuntimeError("The reference HandOver did not sample both grasps.")
@@ -1376,6 +1384,7 @@ class _CoordinatedPickmentCases(AtomicSkillCaseProvider):
             int(parameters["grasp_sample_count"]),
             gripper_data=scenario.grasp_model(),
             root_from_tcp=scenario.grasp_root_from_tcp(),
+            ray_deviation_angle=scenario.grasp_ray_deviation_angle(),
         )
         semantics = _antipodal_semantics(handle)
         reference = _compile_reference(
@@ -1523,11 +1532,24 @@ def _placement_pose_row(
         device,
         z_clearance=float(config.get("placing_grasp_z_clearance_m", 0.018)),
     )
+    half_turn = config.get("placing_grasp_half_turn", False)
+    if not isinstance(half_turn, bool):
+        raise ValueError("placing_grasp_half_turn must be a boolean.")
+    if half_turn:
+        # Swap the two parallel jaws without moving the pinch centre or
+        # changing the approach. This keeps Franka q7 away from its stop.
+        placing_grasp[:3, :2] *= -1
     support_grasp = placement_geometry.build_pan_handle_grasp_pose(
         support_pose,
         support_vertices,
         device,
         z_clearance=float(config.get("support_grasp_z_clearance_m", 0.0)),
+        root_offset=float(
+            config.get(
+                "support_grasp_handle_root_offset_m",
+                placement_geometry.PAN_HANDLE_ROOT_OFFSET,
+            )
+        ),
         pan_frame=str(config.get("support_mesh_frame", "authored_z_up")),
     )
     if placing_target_frame_pose is None:

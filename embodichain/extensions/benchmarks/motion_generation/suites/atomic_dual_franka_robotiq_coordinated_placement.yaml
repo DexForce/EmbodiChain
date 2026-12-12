@@ -3,7 +3,7 @@
 # its arm-local observations with the checked base and tool transforms below.
 schema_version: 1
 name: atomic_dual_franka_robotiq_coordinated_placement
-suite_version: atomic_dual_franka_robotiq_coordinated_placement_v3
+suite_version: atomic_dual_franka_robotiq_coordinated_placement_v6
 profile: smoke
 robot:
   id: dual_franka_robotiq_coordinated_placement
@@ -33,7 +33,12 @@ planners:
   adapter: curobo
   role: primary_baseline
   enabled: true
-  config: {}
+  config:
+    # Divides the compiled control period, so retiming keeps solved acceleration;
+    # coarser samples keep long slow plans within cuRobo's interpolation buffer.
+    interpolation_dt: 0.04
+    # Native samples avoid resampling the solved timing before compilation.
+    preserve_plan_samples: true
 - id: nmg
   adapter: nmg_onnx
   role: candidate
@@ -144,6 +149,12 @@ tracks:
   enabled: true
   config:
     grasp_model: RobotiqArg2F140
+    # The open hand reaches its pre-grasp on a straight line from its start.
+    pick_reach_waypoints: 5
+    # Straight-line poses keep the open hand from sweeping the target.
+    pick_approach_waypoints: 5
+    # Straight vertical lift keeps the held object off the support.
+    pick_lift_waypoints: 4
     batch_sizes:
     - 1
     seeds:
@@ -187,6 +198,7 @@ tracks:
       - -0.7
       - -0.7
       - 0.7
+    # The distributed GLBs retain the authored Z-up mesh coordinates.
     fixtures:
     - id: table
       kind: mesh
@@ -197,9 +209,9 @@ tracks:
       - 0.000233
       - 0.268229
       rotation_deg:
-      - 90.755789
-      - 89.343732
-      - 179.244269
+      - 0.00010757
+      - 0.00865573
+      - -90.65621092
       mass: 10.0
       dynamic_friction: 0.9
       static_friction: 0.95
@@ -217,9 +229,9 @@ tracks:
       - 0.172187
       - 0.700881
       rotation_deg:
-      - 88.282569
-      - -85.590228
-      - -1.661869
+      - 179.93952104
+      - -0.12776176
+      - 85.59207552
       max_convex_hull_num: 8
       mass: 0.01
       restitution: 0.01
@@ -238,9 +250,9 @@ tracks:
       - -0.141895
       - 0.656
       rotation_deg:
-      - 90.589028
-      - -8.186552
-      - -179.231704
+      - 0.47961882
+      - -0.76046636
+      - 171.81272191
       max_convex_hull_num: 16
       mass: 0.01
       dynamic_friction: 0.97
@@ -253,7 +265,7 @@ tracks:
       settle_steps: 100
     skills:
     - id: coordinated_placement
-      support_mesh_frame: native_glb
+      support_mesh_frame: authored_z_up
       sample_count: 120
       placing_height_offset_m: 0.1
       support_height_offset_m: 0.0
@@ -268,8 +280,12 @@ tracks:
       support_pick_sample_count: 130
       support_pick_lift_height_m: 0.1
       support_pick_hand_interp_steps: 32
+      placing_grasp_half_turn: true
       placing_grasp_z_clearance_m: 0.0
       support_grasp_z_clearance_m: 0.0
+      # The support hand takes the free end of the handle, away from the
+      # placing hand.
+      support_grasp_handle_root_offset_m: -0.035
       pre_action_settle_steps: 100
       cases:
       - name: bread_onto_pan

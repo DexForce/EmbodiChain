@@ -105,8 +105,14 @@ from .atomic_policy import (
     benchmark_motion_attribution,
     benchmark_motion_policy_strategy,
     policy_motion_budget,
+    with_axis_align_rotation_waypoints,
+    with_hand_over_approach_waypoints,
+    with_pick_approach_waypoints,
+    with_pick_lift_waypoints,
+    with_pick_reach_waypoints,
     with_motion_budget,
     with_plan_options,
+    with_pour_rotation_waypoints,
 )
 from .atomic_evaluation import executed_final_pose_errors, motion_valid_mask
 
@@ -232,6 +238,72 @@ class AtomicSkillScenario(ScenarioProvider):
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("track.config.grasp_model must be a non-empty model id.")
         return resolve_gripper_defaults(model_id)
+
+    def configure_validation_directions(self, labels: ValidatedGraspCache) -> None:
+        """Bind the track's approach vectors before physical label preparation.
+
+        The label cache normalizes these vectors and includes them in the key.
+        The same drop, close, hold and disturbance trials apply to every pose.
+        """
+        if self.track is None:
+            return
+        directions = self.track.config.get("grasp_validation_directions")
+        if directions is not None:
+            from embodichain.lab.sim.affordance.grasp.config import (
+                _normalize_validation_directions,
+            )
+
+            unit = _normalize_validation_directions(directions)
+            labels.validation_approach_directions = tuple(
+                tuple(row) for row in unit.tolist()
+            )
+
+    def grasp_closure_sweep(self) -> bool:
+        """Whether the mounted hand qualifies closure against the support plane.
+
+        Only the migrated six-joint Robotiq hand opts in. The PGI fixture keeps
+        its legacy open-hand qualification so existing baselines are unchanged.
+        """
+        model = self.grasp_model()
+        return bool(model is not None and model.get("model_id") == "robotiq_arg2f_140")
+
+    def grasp_ray_deviation_angle(self) -> float | None:
+        """Maximum antipodal ray deviation for the mounted hand, in radians.
+
+        Robotiq's flat pads rotate an object onto a contact face when the
+        closing axis leaves that face's normal, so its candidates stay within
+        two degrees. The PGI fixture keeps the generator default.
+        """
+        model = self.grasp_model()
+        if model is None or model.get("model_id") != "robotiq_arg2f_140":
+            return None
+        return math.radians(2.0)
+
+    def with_track_waypoints(self, item: SkillInvocation) -> SkillInvocation:
+        """Use the same intermediate poses in reference and candidate plans."""
+        for name, apply in (
+            ("pick_approach_waypoints", with_pick_approach_waypoints),
+            ("pick_reach_waypoints", with_pick_reach_waypoints),
+            ("hand_over_approach_waypoints", with_hand_over_approach_waypoints),
+            ("pick_lift_waypoints", with_pick_lift_waypoints),
+            ("axis_align_rotation_waypoints", with_axis_align_rotation_waypoints),
+            ("pour_rotation_waypoints", with_pour_rotation_waypoints),
+        ):
+            count = self._track_waypoint_count(name)
+            if count:
+                item = apply(item, count)
+        return item
+
+    def hand_over_approach_waypoints(self) -> int:
+        """Number of extra poses before the recorded handover grasp."""
+        return self._track_waypoint_count("hand_over_approach_waypoints")
+
+    def _track_waypoint_count(self, key: str) -> int:
+        """Read one optional non-negative waypoint count from the track config."""
+        value = 0 if self.track is None else self.track.config.get(key, 0)
+        if type(value) is not int or value < 0:
+            raise ValueError(f"track.config.{key} must be a non-negative int.")
+        return value
 
     def grasp_root_from_tcp(self) -> list[list[float]] | None:
         """Bind flange-mounted hand geometry to this fixture's solver TCP.
@@ -701,6 +773,7 @@ class AtomicSkillScenario(ScenarioProvider):
                         count,
                         gripper_data=self.grasp_model(),
                         root_from_tcp=self.grasp_root_from_tcp(),
+                        ray_deviation_angle=self.grasp_ray_deviation_angle(),
                     )
                     for count in sorted(sampling_counts)
                 },
@@ -993,7 +1066,8 @@ class AtomicSkillScenario(ScenarioProvider):
                 invocations = (*prefix, invocation)
         if self.suite is not None:
             invocations = tuple(
-                with_motion_budget(item, self.suite.protocol) for item in invocations
+                self.with_track_waypoints(with_motion_budget(item, self.suite.protocol))
+                for item in invocations
             )
         physics = (
             {} if self.track is None else dict(self.track.config.get("physics", {}))
@@ -1666,7 +1740,9 @@ class AtomicSkillScenario(ScenarioProvider):
             The selected grasp batch with shape ``(B, 4, 4)``.
 
         Raises:
-            RuntimeError: No candidate variant reaches every skill pose.
+            _AntipodalGraspSearchError: No candidate variant reaches every
+                skill pose. This input qualification failure lets a track that
+                opts into ``case_generation_attempts`` propose another batch.
         """
         if self.robot is None:
             raise RuntimeError("Atomic Skill runtime is not configured.")
@@ -1723,6 +1799,48 @@ class AtomicSkillScenario(ScenarioProvider):
             },
         )
 
+    def _screen_closure(
+        self,
+        labels: ValidatedGraspCache,
+        height: float,
+        rotation: torch.Tensor | None,
+    ) -> ValidatedGraspCache:
+        """Check the swept hand at the TCP orientation used during closure."""
+        from embodichain.compute.geometry.gripper import closing_ground_clearance
+        from embodichain.lab.sim.utility.gripper_geometry import (
+            build_gripper_closing_geometry,
+        )
+
+        if self._closing_grasp_geometry is None:
+            self._closing_grasp_geometry = build_gripper_closing_geometry(
+                labels.hand, sample_count=64
+            )
+        stroke = self._closing_grasp_geometry
+
+        def qualify(world: torch.Tensor, widths: torch.Tensor) -> torch.Tensor:
+            if rotation is not None:
+                # Rotation is about the runtime TCP, which may be offset from
+                # the canonical grasp centre used by the label cache.
+                contact_from_tcp = world.new_tensor(
+                    labels.geometry.provenance["grasp_from_tcp"]
+                )
+                tcp = world @ contact_from_tcp
+                tcp[:, :3, :3] = rotation.to(tcp) @ tcp[:, :3, :3]
+                world = tcp @ pose_inv(contact_from_tcp)
+            return (
+                closing_ground_clearance(
+                    stroke.body,
+                    stroke.pads,
+                    stroke.gaps,
+                    widths,
+                    world,
+                    ground_height=height,
+                )
+                >= 0
+            )
+
+        return replace(labels, qualify=qualify)
+
     def _ranked_antipodal_grasp_pools(
         self,
         handle: AtomicObjectHandle,
@@ -1739,8 +1857,15 @@ class AtomicSkillScenario(ScenarioProvider):
         row_rank: (
             Callable[[int, torch.Tensor, torch.Tensor], torch.Tensor] | None
         ) = None,
+        closure_tcp_rotation: torch.Tensor | None = None,
     ) -> list[torch.Tensor]:
-        """Sample/rank one frozen pool per row for reuse across goal variants."""
+        """Sample/rank one frozen pool per row for reuse across goal variants.
+
+        ``closure_tcp_rotation`` is an optional ``(B, 3, 3)`` world rotation
+        that a skill applies to each row's TCP orientation before closing. Only
+        the generator's closure support check sees it; ``None`` keeps the
+        original sampling call.
+        """
         assert self.robot is not None
         from .._atomic_fixtures import (
             create_antipodal_semantics,
@@ -1765,6 +1890,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 max_candidates=max_candidates,
                 gripper_data=self.grasp_model(),
                 root_from_tcp=self.grasp_root_from_tcp(),
+                ray_deviation_angle=self.grasp_ray_deviation_angle(),
                 **self._closing_grasp_options(),
                 **(
                     {"approach_alignment_angle": math.radians(alignment_max_angle_deg)}
@@ -1773,17 +1899,16 @@ class AtomicSkillScenario(ScenarioProvider):
                 ),
             )
             labels = generator.validated_labels
+            self.configure_validation_directions(labels)
             labels.precompute(
                 affordance.mesh_vertices,
                 affordance.mesh_triangles,
                 affordance.validation_attrs,
             )
-            candidate_pools = labels.ranked_world_poses(
+            query = dict(
                 mesh_vertices=affordance.mesh_vertices,
                 mesh_triangles=affordance.mesh_triangles,
                 attrs=affordance.validation_attrs,
-                obj_poses=object_pose,
-                approach_direction=approach_direction,
                 tcp_tolerance_deg=(
                     alignment_max_angle_deg
                     if filter_alignment_before_ranking
@@ -1792,6 +1917,35 @@ class AtomicSkillScenario(ScenarioProvider):
                     )
                 ),
             )
+            if self.grasp_closure_sweep() and labels.qualify is None:
+                # Infer a separate support plane for each free object. Mounted
+                # links use screen_articulation_grasp and have no such plane.
+                vertices = affordance.mesh_vertices.to(object_pose)
+                heights = (object_pose[:, 2, :3] @ vertices.T).amin(-1) + object_pose[
+                    :, 2, 3
+                ]
+                directions = approach_direction.expand(len(object_pose), 3)
+                candidate_pools = []
+                for row, height in enumerate(heights.cpu().tolist()):
+                    rotation = (
+                        None
+                        if closure_tcp_rotation is None
+                        else closure_tcp_rotation[row]
+                    )
+                    screened = self._screen_closure(labels, height, rotation)
+                    candidate_pools.extend(
+                        screened.ranked_world_poses(
+                            obj_poses=object_pose[row : row + 1],
+                            approach_direction=directions[row : row + 1],
+                            **query,
+                        )
+                    )
+            else:
+                candidate_pools = labels.ranked_world_poses(
+                    obj_poses=object_pose,
+                    approach_direction=approach_direction,
+                    **query,
+                )
         batch_size = object_pose.shape[0]
         if len(candidate_pools) != batch_size:
             raise RuntimeError(
@@ -1976,6 +2130,8 @@ class AtomicSkillScenario(ScenarioProvider):
         n_sample: int,
         max_candidates: int,
         alignment_max_angle_deg: float,
+        grasp_depth_offset_m: float = 0.0,
+        handle_grasp_poses: Sequence[Sequence[Sequence[float]]] | None = None,
     ) -> torch.Tensor:
         """Freeze a mounted-hand grasp that can complete a Slide path."""
 
@@ -1999,6 +2155,8 @@ class AtomicSkillScenario(ScenarioProvider):
             max_candidates=max_candidates,
             alignment_max_angle_deg=alignment_max_angle_deg,
             waypoint_poses=slide_poses,
+            grasp_depth_offset_m=grasp_depth_offset_m,
+            handle_grasp_poses=handle_grasp_poses,
         )
 
     def screen_articulation_grasp(
@@ -2014,12 +2172,13 @@ class AtomicSkillScenario(ScenarioProvider):
         max_candidates: int,
         alignment_max_angle_deg: float,
         waypoint_poses: Callable[[torch.Tensor], Sequence[torch.Tensor]],
+        grasp_depth_offset_m: float = 0.0,
+        handle_grasp_poses: Sequence[Sequence[Sequence[float]]] | None = None,
     ) -> torch.Tensor:
         """Freeze the first sampled link grasp whose skill poses are reachable.
 
-        All rows share one target-link mesh and differ only by the articulation
-        root pose, so candidates are sampled once and the selected target-local
-        grasp is preserved across the batch.
+        Explicit mounted-handle TCPs are screened in author order per row.
+        Otherwise sample one shared target-local grasp from the label cache.
 
         Args:
             mesh_vertices: Target-link vertices in the link frame.
@@ -2034,12 +2193,17 @@ class AtomicSkillScenario(ScenarioProvider):
                 approach axis in every row.
             waypoint_poses: Skill poses that a batched grasp variant must reach,
                 in order.
+            handle_grasp_poses: Optional ordered link-to-TCP transforms.
+            grasp_depth_offset_m: Contact-centre shift toward the hand, applied
+                to the hand surfaces before candidate qualification.
 
         Returns:
             The selected grasp batch with shape ``(B, 4, 4)``.
 
         Raises:
-            RuntimeError: No candidate variant reaches every skill pose.
+            _AntipodalGraspSearchError: No candidate variant reaches every
+                skill pose. This input qualification failure lets a track that
+                opts into ``case_generation_attempts`` propose another batch.
         """
         if self.robot is None:
             raise RuntimeError("Atomic Skill runtime is not configured.")
@@ -2061,6 +2225,38 @@ class AtomicSkillScenario(ScenarioProvider):
             )
         if not 0.0 < alignment_max_angle_deg <= 90.0:
             raise ValueError("grasp_alignment_max_angle_deg must be in (0, 90].")
+        if handle_grasp_poses is not None:
+            from embodichain.lab.sim.atomic_skills import OpenDoorOptions
+
+            local = OpenDoorOptions(
+                handle_grasp_poses=torch.as_tensor(
+                    handle_grasp_poses, dtype=torch.float32
+                )
+            ).handle_grasp_poses
+            selected = target_pose.clone()
+            pending = torch.ones(
+                len(target_pose), dtype=torch.bool, device=target_pose.device
+            )
+            for candidate in local[:max_candidates].to(target_pose):
+                grasp = target_pose @ candidate
+                alignment = (grasp[:, :3, 2] * approach_direction).sum(-1)
+                eligible = pending & (
+                    alignment >= math.cos(math.radians(alignment_max_angle_deg))
+                )
+                if not bool(eligible.any()):
+                    continue
+                valid = self._ik_chain_feasible_rows(
+                    start_qpos, waypoint_poses(grasp), eligible=eligible
+                )
+                selected[valid] = grasp[valid]
+                pending &= ~valid
+                if not bool(pending.any()):
+                    return selected
+            rows = pending.nonzero().flatten().tolist()
+            raise _CaseQualificationError(
+                f"No reachable mounted handle grasp for rows {rows}.",
+                evidence={"kind": "mounted_handle", "rows": rows},
+            )
         from .._atomic_fixtures import (
             create_parallel_jaw_grasp_pose_generator,
         )
@@ -2078,6 +2274,8 @@ class AtomicSkillScenario(ScenarioProvider):
                 max_candidates=max_candidates,
                 gripper_data=self.grasp_model(),
                 root_from_tcp=self.grasp_root_from_tcp(),
+                ray_deviation_angle=self.grasp_ray_deviation_angle(),
+                grasp_depth_offset_m=grasp_depth_offset_m,
             )
             labels = generator.validated_labels
             labels.precompute(mesh_vertices, mesh_triangles)
@@ -2113,9 +2311,13 @@ class AtomicSkillScenario(ScenarioProvider):
                 continue
             if self._ik_chain_feasible(start_qpos, waypoint_poses(grasp)):
                 return grasp
-        raise RuntimeError(
+        raise _AntipodalGraspSearchError(
             "No independently reachable antipodal articulation grasp remained after "
-            f"screening {len(ranked)} candidates."
+            f"screening {len(ranked)} candidates.",
+            evidence={
+                "kind": "articulation_grasp_reference",
+                "candidates": len(ranked),
+            },
         )
 
     def restore_base_robot(self) -> None:

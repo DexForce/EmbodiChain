@@ -58,7 +58,7 @@ def test_pose_batch_suite_declares_translation_only_batched_trials() -> None:
     track = suite.enabled_tracks()[0]
 
     settings = resolve_atomic_pose_randomization(track)
-    assert suite.suite_version == "atomic_franka_robotiq_pose_batch_v8"
+    assert suite.suite_version == "atomic_franka_robotiq_pose_batch_v15"
     assert settings.enabled is True
     assert settings.mode == "translation"
     assert settings.pose_batch_size == 8
@@ -227,7 +227,7 @@ def test_spatial_generalization_suite_covers_task_level_single_arm_skills() -> N
         ),
     }
 
-    assert suite.suite_version == "atomic_franka_robotiq_spatial_generalization_v12"
+    assert suite.suite_version == "atomic_franka_robotiq_spatial_generalization_v23"
     assert len(suite.evaluation_tracks()) == 79
     assert set(expected) == {track.id for track in suite.tracks}
     for track in suite.tracks:
@@ -235,6 +235,9 @@ def test_spatial_generalization_suite_covers_task_level_single_arm_skills() -> N
         assert {entry["id"] for entry in track.config["skills"]} == skills
         assert {domain.id for domain in track.domains} == domain_ids
         assert all(set(domain.applicability) == skills for domain in track.domains)
+        rotation_waypoints = 8 if skills & {"pour", "axis_align"} else 0
+        for key in ("axis_align_rotation_waypoints", "pour_rotation_waypoints"):
+            assert track.config.get(key, 0) == rotation_waypoints
 
 
 def test_cube_primitive_domains_parameterize_only_geometry_for_every_skill() -> None:
@@ -378,6 +381,85 @@ def test_dual_arm_spatial_suites_cover_meaningful_domains(
         [entry["id"] for entry in track.config["skills"]] == [skill_id]
         for track in tracks
     )
+
+
+def test_articulation_only_tracks_declare_rigid_solver_iterations() -> None:
+    """GPU physics solves a scene at its largest per-actor solver iterations.
+
+    Atomic rigid objects default to 32/8, which also covers every articulation
+    in their scene; without one, articulations otherwise run at the native 4/1
+    and the closing fingers pass through their handles.
+    """
+    from importlib.resources import files
+
+    suites = files("embodichain.extensions.benchmarks.motion_generation").joinpath(
+        "suites"
+    )
+    checked = 0
+    for path in sorted(suites.iterdir(), key=lambda entry: entry.name):
+        if not path.name.endswith(".yaml"):
+            continue
+        for track in load_suite(path.name[: -len(".yaml")]).tracks:
+            if track.config.get("objects") or not track.config.get("articulations"):
+                continue
+            for articulation in track.config["articulations"]:
+                checked += 1
+                assert articulation.get("min_position_iters", 4) >= 32, (
+                    path.name,
+                    track.id,
+                    articulation["id"],
+                )
+                assert articulation.get("min_velocity_iters", 1) >= 8, (
+                    path.name,
+                    track.id,
+                    articulation["id"],
+                )
+    # The spatial suite's control-panel, drawer and door tracks.
+    assert checked >= 3
+
+
+def test_robotiq_articulations_declare_friction_and_drive_type() -> None:
+    """A partial drive keeps the asset's friction and drive type unless declared.
+
+    The URDF coefficients (1.0 on the drawer slide) scale constraint force in
+    PhysX and held the drawer and door still in replay. The asset imports its
+    joints undriven, so configured gains act only with a declared force drive.
+    """
+    from importlib.resources import files
+
+    suites = files("embodichain.extensions.benchmarks.motion_generation").joinpath(
+        "suites"
+    )
+    checked = 0
+    for path in sorted(suites.iterdir(), key=lambda entry: entry.name):
+        if not path.name.startswith("atomic_franka_robotiq_"):
+            continue
+        for track in load_suite(path.name[: -len(".yaml")]).tracks:
+            for articulation in track.config.get("articulations", []):
+                checked += 1
+                drive = articulation["drive"]
+                label = (path.name, track.id, articulation["id"])
+                assert drive["friction"] == 0.0, label
+                gains = "stiffness" in drive or "damping" in drive
+                assert drive["drive_type"] == ("force" if gains else "none"), label
+    assert checked >= 9
+
+
+def test_spatial_door_qualifies_inputs_and_seeds_its_approach() -> None:
+    """Only the door's robustness domains resample unreachable batches."""
+    suite = load_suite("atomic_franka_robotiq_spatial_generalization")
+    doors = 0
+    for track in suite.evaluation_tracks():
+        attempts = track.config.get("case_generation_attempts")
+        if not track.id.startswith("spatial-door@"):
+            assert attempts is None, track.id
+            continue
+        doors += 1
+        nominal = track.domain is not None and track.domain.kind == "nominal"
+        assert attempts == (None if nominal else 16), track.id
+        (skill,) = track.config["skills"]
+        assert skill["approach_ik_seeds"] == 8
+    assert doors == 8
 
 
 def test_spatial_suites_cover_every_non_motion_atomic_skill() -> None:
@@ -1279,7 +1361,7 @@ def test_randomize_articulation_root_pose_is_deterministic() -> None:
     scenario.simulation.update.assert_called_with(step=1)
 
 
-@pytest.mark.parametrize("model_id", [None, "franka_panda_hand"])
+@pytest.mark.parametrize("model_id", [None, "franka_panda_hand", "robotiq_arg2f_140"])
 def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
     monkeypatch: pytest.MonkeyPatch,
     model_id: str | None,
@@ -1331,7 +1413,13 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
     scenario.robot = robot
     scenario.control_part = "arm"
     scenario.track = Mock(
-        config={"grasp_model": "FrankaPandaHand" if model_id else None}
+        config={
+            "grasp_model": {
+                None: None,
+                "franka_panda_hand": "FrankaPandaHand",
+                "robotiq_arg2f_140": "RobotiqArg2F140",
+            }[model_id]
+        }
     )
 
     grasp = scenario.resolve_articulation_grasp(
@@ -1347,21 +1435,28 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
         n_sample=32,
         max_candidates=8,
         alignment_max_angle_deg=10.0,
+        grasp_depth_offset_m=0.011,
     )
 
     expected = target_pose.clone()
     expected[:, :3, :3] = candidate[:3, :3]
     expected[:, 0, 3] += 0.01
     torch.testing.assert_close(grasp, expected)
+    # The depth shift qualifies candidates against the rebased hand surfaces.
+    assert factory.call_args.kwargs["grasp_depth_offset_m"] == pytest.approx(0.011)
     selected_model = factory.call_args.kwargs["gripper_data"]
     if model_id is None:
         assert selected_model is None
     else:
         assert selected_model["model_id"] == model_id
-        assert selected_model["max_opening_width"] == pytest.approx(0.08)
+        assert selected_model["max_opening_width"] == pytest.approx(
+            {"franka_panda_hand": 0.08, "robotiq_arg2f_140": 0.15}[model_id]
+        )
+    # A mounted handle rests on no support, even for the Robotiq closure sweep.
     sampled = generator.validated_labels.ranked_world_poses.call_args.kwargs
     assert sampled["obj_poses"].shape == (1, 4, 4)
     assert sampled["approach_direction"].shape == (1, 3)
+    assert sampled["on_support"] is False
     assert sampled["tcp_tolerance_deg"] == 10.0
     assert robot.compute_ik.call_count == 4
     poses = [call.kwargs["pose"] for call in robot.compute_ik.call_args_list]
@@ -1375,6 +1470,130 @@ def test_resolve_articulation_grasp_broadcasts_one_local_candidate_over_batch(
         call.kwargs["pose"].shape == (batch_size, 4, 4)
         for call in robot.compute_ik.call_args_list
     )
+
+
+def test_mounted_handle_selects_first_reachable_grasp_per_row() -> None:
+    from embodichain.extensions.benchmarks.motion_generation.scenarios._case_qualification import (
+        _CaseQualificationError,
+    )
+
+    scenario = AtomicSkillScenario()
+    scenario.robot = Mock(device=torch.device("cpu"))
+    scenario.control_part = "arm"
+    scenario.robot.compute_ik.side_effect = lambda pose, joint_seed, name: (
+        pose[:, 2, 3] >= 0.01,
+        joint_seed.clone(),
+    )
+    handles = torch.eye(4).repeat(2, 1, 1)
+    handles[0, 2, 3] = 0.02
+    candidates = torch.eye(4).repeat(3, 1, 1)
+    candidates[0, :3, 1:3] *= -1  # Reachable but facing away from the handle.
+    candidates[0, 2, 3] = 0.04
+    candidates[2, 2, 3] = 0.03
+    kwargs = dict(
+        mesh_vertices=torch.zeros(3, 3),
+        mesh_triangles=torch.tensor([[0, 1, 2]]),
+        target_pose=handles,
+        approach_direction=handles[:, :3, 2],
+        start_qpos=torch.zeros(2, 7),
+        seed=11,
+        n_sample=32,
+        alignment_max_angle_deg=10.0,
+        waypoint_poses=lambda pose: (pose,),
+        handle_grasp_poses=candidates.tolist(),
+    )
+    selected = scenario.screen_articulation_grasp(**kwargs, max_candidates=3)
+    torch.testing.assert_close(selected[:, 2, 3], torch.tensor([0.02, 0.03]))
+    with pytest.raises(_CaseQualificationError, match=r"rows \[1\]"):
+        scenario.screen_articulation_grasp(**kwargs, max_candidates=2)
+
+
+def test_label_preparation_uses_the_track_directions_only_when_declared() -> None:
+    scenario = AtomicSkillScenario()
+    labels = Mock(validation_approach_directions=None)
+    scenario.track = Mock(config={})
+    scenario.configure_validation_directions(labels)
+    assert labels.validation_approach_directions is None
+
+    scenario.track.config["grasp_validation_directions"] = [[0, 0, -2], [0, -1, -1]]
+    scenario.configure_validation_directions(labels)
+    vectors = torch.tensor(labels.validation_approach_directions)
+    torch.testing.assert_close(vectors[0], torch.tensor([0.0, 0.0, -1.0]))
+    torch.testing.assert_close(vectors.norm(dim=1), torch.ones(2))
+
+    scenario.track.config["grasp_validation_directions"] = [[0, 0, 0]]
+    with pytest.raises(ValueError, match="nonzero"):
+        scenario.configure_validation_directions(labels)
+
+
+def test_free_object_closure_rotates_about_offset_tcp() -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    scenario = AtomicSkillScenario()
+    scenario._closing_grasp_geometry = Mock(
+        body=torch.zeros(2, 1, 3),
+        pads=torch.zeros(2, 2, 1, 3),
+        gaps=torch.tensor([0.10, 0.01]),
+    )
+    offset = torch.eye(4)
+    offset[0, 3] = 0.02
+    labels = ValidatedGraspCache(
+        hand={},
+        algorithm={},
+        collision_cfg=Mock(),
+        geometry=Mock(provenance={"grasp_from_tcp": offset.tolist()}),
+    )
+    contacts = torch.eye(4).repeat(2, 1, 1)
+    contacts[:, 2, 3] = torch.tensor([0.61, 0.63])
+    rotation = torch.tensor([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    screened = scenario._screen_closure(labels, 0.60, rotation)
+    assert screened.qualify(contacts, torch.full((2,), 0.05)).tolist() == [False, True]
+    assert labels.qualify is None
+
+
+def test_unreachable_articulation_grasp_is_an_input_qualification_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tracks with case_generation_attempts draw another batch on this error."""
+    from embodichain.extensions.benchmarks.motion_generation import _atomic_fixtures
+    from embodichain.extensions.benchmarks.motion_generation.scenarios._case_qualification import (
+        _CaseQualificationError,
+    )
+
+    target_pose = torch.eye(4).repeat(2, 1, 1)
+    generator = Mock()
+    generator.validated_labels.ranked_world_poses.return_value = [
+        (target_pose[:1].clone(), torch.zeros(1))
+    ]
+    monkeypatch.setattr(
+        _atomic_fixtures,
+        "create_parallel_jaw_grasp_pose_generator",
+        Mock(return_value=generator),
+    )
+    robot = Mock(device=torch.device("cpu"))
+    robot.cfg.solver_cfg = {"arm": {"tcp": torch.eye(4).tolist()}}
+    robot.compute_ik.side_effect = lambda pose, joint_seed, name: (
+        torch.tensor([True, False]),
+        joint_seed.clone(),
+    )
+    scenario = AtomicSkillScenario()
+    scenario.robot = robot
+    scenario.control_part = "arm"
+    scenario.track = Mock(config={})
+
+    with pytest.raises(_CaseQualificationError, match="articulation grasp"):
+        scenario.screen_articulation_grasp(
+            mesh_vertices=torch.zeros(3, 3),
+            mesh_triangles=torch.tensor([[0, 1, 2]]),
+            target_pose=target_pose,
+            approach_direction=torch.tensor([0.0, 0.0, 1.0]).repeat(2, 1),
+            start_qpos=torch.zeros(2, 7),
+            seed=11,
+            n_sample=32,
+            max_candidates=1,
+            alignment_max_angle_deg=10.0,
+            waypoint_poses=lambda pose: (pose,),
+        )
 
 
 def test_pickup_case_pins_settle_steps_in_pose_manifest() -> None:

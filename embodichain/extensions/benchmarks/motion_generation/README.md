@@ -164,8 +164,35 @@ with the URDF mimic signs, and two actual finger-pad links per hand. The
 single-arm and placement fixtures use the mounted Robotiq TCP rotation and
 0.21 m offset. NMG mappings preserve the policy's original flange-relative
 TCP after this change. Handover retains its separately calibrated 0.20 m TCP
-and limited closure described below. Task motion parameters retain their
-existing values; physical skill calibration and qualification are follow-up work.
+and limited closure described below.
+
+Generate new manifests for all seven Robotiq suites. The single-arm
+fixtures use the mounted six-joint drive and measured pad geometry. Sampled
+free-object grasps use the physical label cache with a two-degree antipodal
+ray tolerance. On horizontal supports the benchmark checks a 64-sample
+closing stroke at the executed TCP orientation, including the turn before
+AxisAlign. Tracks may declare `grasp_validation_directions` to prepare only
+the relevant approach directions per stable placement. These vectors are
+part of the cache key. The first run includes physical label generation
+with hold and disturbance trials.
+Mounted microwave and drawer handles have ordered link-local TCP candidates.
+Preparation checks approach direction and the IK chain per row before
+freezing the first feasible grasp. No free-object drop test applies to a
+handle fixed to an articulation.
+
+The suites can insert straight approach and lift waypoints and intermediate
+rotation poses. Cartesian contact paths opt into whole-path FEP continuity.
+AxisAlign records the accepted inward offset and failed attempts. PushObject
+uses the cube face and hand command declared in the case. Compare the
+realized targets and input qualification coverage alongside the replay
+success rate, especially for randomized doors.
+
+CoordinatedPlacement uses the Z-up meshes in the registered asset archive.
+A half turn about the bread grasp's approach axis swaps the parallel jaws to
+avoid the left wrist limit. Its endpoint and containment checks cannot
+detect slip during physical transport. Review the measured alignment and
+release stages before using this fixture as a baseline.
+
 The native Franka hand remains available
 for custom robot configurations; packaged Franka Atomic suites use Robotiq.
 
@@ -195,14 +222,14 @@ Each hand exposes its six authored linkage joints in explicit command order.
 Opening commands are six zeros; closing commands are
 `[0.45, -0.45, 0.45, -0.45, -0.45, 0.45]` on both hands, matching the URDF mimic
 multipliers. This limits the commanded closure to `0.45 rad` within the authored
-`0.7 rad` range to reduce squeezing the can. Suite version `v6` requires fresh
+`0.7 rad` range to reduce squeezing the can. Suite version `v10` requires fresh
 frozen inputs.
 Contact scoring uses the two actual inner finger pads on each assembled hand,
 with the standard 5 mm separation threshold.
 
 The suite sets `robot.config.tcp_z: 0.20` on both arms, reducing the
 flange-relative solver TCP from `Z=0.21 m` while retaining `Rz(90 degrees)`.
-`grasp_model: robotiq_arg2f_140` supplies the complete open-hand collision
+`grasp_model: RobotiqArg2F140` supplies the complete open-hand collision
 geometry; preparation and replay pass the solver TCP to GraspKit so its
 registered `Z=0.20 m` contact frame maps to the runtime tool point once.
 TCP calibration alone preserves the physical contact location. The handover
@@ -386,9 +413,8 @@ by a vertical ray through the basin center, so a raised rim does not set the
 resting height. Missing center support raises an error; bounds-only callers
 retain the upper-bound rule. The dual Franka fixture uses bread scale 1.20,
 chosen from the gripper opening and object footprint clearance.
-The Franka/PGI placing grasp uses zero TCP clearance above the mesh top, allowing
-the authored fingertips (about 15 mm beyond its 150 mm TCP) to overlap the object
-sides. Independent physical qualification is still required for each fixture.
+The grasp offsets apply in the contact frame before the mounted TCP
+conversion. Independent physical qualification is still required for each fixture.
 Previously frozen cases retain their recorded grasps and targets.
 
 ## Read the results
@@ -564,6 +590,11 @@ before simulation even when the public name and DOF match. Declared performance
 subsets and batch sizes retain that identity without regenerating tasks; keep
 timing replicas separate from quality denominators.
 
+Provider-backed identities also include provider-declared effective defaults.
+In particular, an omitted dual-Franka hand selector resolves to Robotiq before
+hashing, so custom suites cannot reuse former implicit-PGI manifests with the
+same raw configuration. Regenerate those manifests after the migration.
+
 Omitting `sampling_method` retains the legacy `joint_templates` population.
 Its L/S/wrist templates describe joint displacements; those labels do not certify
 Cartesian geometry or measured singularity. Keep its results under their original
@@ -599,10 +630,13 @@ sample's maximum interval, with shorter rows holding; completion time includes
 the actual scheduled ticks and terminal settling. Segment indices remain
 unchanged. Legacy `fixed_samples` is retained when the clock is omitted and
 uses `steps_per_waypoint` physics ticks for every sample. The clock and command
-period are recorded in trial metadata. Use `randomization.pose_batch_size: K` with `batch_sizes: [K]`
+period are recorded in trial metadata. Franka fixtures preserve native
+cuRobo samples and choose an interpolation interval that divides the
+command period to avoid acceleration spikes from resampling.
+Use `randomization.pose_batch_size: K` with `batch_sizes: [K]`
 for one vectorized skill request over `K` independently perturbed environment
-rows. The supplied pose-batch suite uses fixed cube grasps; articulated Slide
-shares one target-local grasp across its translated rows. Track configs may
+rows. The supplied pose-batch suite uses fixed cube grasps; Robotiq Slide
+checks its link-local candidates independently for each row. Track configs may
 select `grippers` for multiple hands and `fixtures` for static supports. Cases
 can retain extra objects through `scene_object_poses`.
 

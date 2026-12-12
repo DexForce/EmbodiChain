@@ -67,6 +67,10 @@ def test_handle_grasp_points_down_and_moves_toward_handle_root() -> None:
     grasp = build_pan_handle_grasp_pose(torch.eye(4), pan, _CPU)
     torch.testing.assert_close(grasp[:3, 3], torch.tensor([0.0, 0.115, 0.056]))
     torch.testing.assert_close(grasp[:3, 2], torch.tensor([0.0, 0.0, -1.0]))
+    # A negative root offset grasps nearer the free end, at the same height.
+    end_grasp = build_pan_handle_grasp_pose(torch.eye(4), pan, _CPU, root_offset=-0.03)
+    torch.testing.assert_close(end_grasp[:3, 3], torch.tensor([0.0, 0.18, 0.056]))
+    torch.testing.assert_close(end_grasp[:3, :3], grasp[:3, :3])
     torch.testing.assert_close(grasp[:3, :3].T @ grasp[:3, :3], torch.eye(3))
     assert torch.linalg.det(grasp[:3, :3]).item() == pytest.approx(1.0)
 
@@ -196,7 +200,7 @@ def test_suite_pan_frame_matches_actual_native_glb_loading(suite_name, backend):
     skill = next(
         skill for skill in config["skills"] if skill["id"] == "coordinated_placement"
     )
-    assert skill["support_mesh_frame"] == "native_glb"
+    z_up = skill["support_mesh_frame"] == "authored_z_up"
     physics = (
         DefaultPhysicsCfg()
         if backend == "default"
@@ -207,20 +211,23 @@ def test_suite_pan_frame_matches_actual_native_glb_loading(suite_name, backend):
         pan = create_atomic_object(sim, pan_cfg, initialize=False).entity
         sim.prepare()
         vertices = get_local_vertices(pan)
-        # Exercise the suite's unchanged GLB, scale and native loader. Its
-        # handle extends along local Z, while Y contains only thickness.
-        handle = vertices[vertices[:, 2] >= 0.04]
+        handle_axis = 1 if z_up else 2
+        assert (vertices.amax(0) - vertices.amin(0)).argmax().item() == handle_axis
+        handle = vertices[vertices[:, handle_axis] >= 0.04]
         basin = get_pan_basin_vertices(vertices, pan_frame=skill["support_mesh_frame"])
         assert 0 < len(handle) < len(vertices)
         assert 0 < len(basin) < len(vertices)
-        assert vertices[:, 1].max() <= 1e-6
+        if z_up:
+            assert vertices[:, 2].min() >= -1e-6
+        else:
+            assert vertices[:, 1].max() <= 1e-6
         pose = pan.get_local_pose(to_matrix=True)[0]
         grasp = build_pan_handle_grasp_pose(
             pose, vertices, sim.device, pan_frame=skill["support_mesh_frame"]
         )
         assert torch.isfinite(grasp).all()
         grasp_in_pan = pose[:3, :3].T @ (grasp[:3, 3] - pose[:3, 3])
-        assert grasp_in_pan[2] >= 0.04
+        assert grasp_in_pan[handle_axis] >= 0.04
         torch.testing.assert_close(
             grasp[:3, :3].T @ grasp[:3, :3],
             torch.eye(3, device=sim.device),

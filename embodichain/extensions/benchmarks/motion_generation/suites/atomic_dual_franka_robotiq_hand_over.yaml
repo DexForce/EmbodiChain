@@ -2,7 +2,7 @@
 # Hand asset: Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf
 schema_version: 1
 name: atomic_dual_franka_robotiq_hand_over
-suite_version: atomic_dual_franka_robotiq_hand_over_v7
+suite_version: atomic_dual_franka_robotiq_hand_over_v10
 profile: smoke
 robot:
   id: dual_franka_robotiq_hand_over
@@ -150,3 +150,25 @@ tracks:
         - -0.22
         - 0.06
     grasp_model: RobotiqArg2F140
+    # HandOver approaches vertically or 30 degrees below horizontal.
+    # A 30-degree azimuth grid covers both wrists within 15 degrees.
+    grasp_validation_directions:
+    - [0, 0, -1]
+    - [1.732051, 0, -1]
+    - [1.5, 0.866025, -1]
+    - [0.866025, 1.5, -1]
+    - [0, 1.732051, -1]
+    - [-0.866025, 1.5, -1]
+    - [-1.5, 0.866025, -1]
+    - [-1.732051, 0, -1]
+    - [-1.5, -0.866025, -1]
+    - [-0.866025, -1.5, -1]
+    - [0, -1.732051, -1]
+    - [0.866025, -1.5, -1]
+    - [1.5, -0.866025, -1]
+    # Each empty hand reaches its pre-grasp on a straight line from its start.
+    hand_over_approach_waypoints: 5
+    # Straight-line poses keep the open hand from sweeping the target.
+    pick_approach_waypoints: 5
+    # Straight vertical lift keeps the held object off the support.
+    pick_lift_waypoints: 4

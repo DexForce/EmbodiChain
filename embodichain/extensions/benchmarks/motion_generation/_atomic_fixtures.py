@@ -44,6 +44,7 @@ from embodichain.lab.sim.cfg import (
     RobotCfg,
     JointDrivePropertiesCfg,
     LinkPhysicsOverrideCfg,
+    MimicComplianceCfg,
     NewtonCollisionPropertiesCfg,
     NewtonRigidBodyMaterialCfg,
     RigidBodyPhysicsCfg,
@@ -104,6 +105,10 @@ _ROBOTIQ_HAND_JOINTS = (
     "right_inner_knuckle_joint",
     "right_inner_finger_joint",
 )
+
+# Robotiq closing torque. A rigid mimic transmits linkage constraint loads to
+# the hand root in proportion to grip force; 40 N*m deflected the wrist.
+_ROBOTIQ_MAX_EFFORT = 5.0
 
 
 _UR_TUTORIAL_QPOS_LIMITS: tuple[tuple[float, float], ...] = tuple(
@@ -168,6 +173,7 @@ def create_parallel_jaw_grasp_pose_generator(
     gripper_data: dict[str, object] | None = None,
     root_from_tcp: Sequence[Sequence[float]] | None = None,
     grasp_depth_offset_m: float = 0.0,
+    ray_deviation_angle: float | None = None,
     closing_geometry: SampledHandGeometry | None = None,
     closing_ground_height_m: float | None = None,
     closing_ground_clearance_m: float = 0.0,
@@ -186,6 +192,8 @@ def create_parallel_jaw_grasp_pose_generator(
         grasp_depth_offset_m: Move the physical contact centre toward the hand
             by this distance along canonical approach Z. Collision surfaces and
             output poses are rebuilt in that contact frame before sampling.
+        ray_deviation_angle: Maximum antipodal ray deviation from the sampled
+            surface normal in radians; ``None`` keeps the generator default.
         closing_geometry: Optional model stroke in the canonical contact frame.
         closing_ground_height_m: Explicit world ground plane for that stroke.
         closing_ground_clearance_m: Minimum floor clearance through each
@@ -266,6 +274,8 @@ def create_parallel_jaw_grasp_pose_generator(
         max_candidates=max_candidates,
         approach_alignment_angle=approach_alignment_angle,
     )
+    if ray_deviation_angle is not None:
+        algorithm["ray_deviation_angle"] = ray_deviation_angle
     collision = ParallelJawGraspCollisionCfg(filter_ground_collision=False)
     qualify = None
     if closing_geometry is not None:
@@ -611,10 +621,23 @@ def _create_franka_robotiq_cfg(overrides: dict[str, Any]) -> RobotCfg:
     cfg.control_parts["eef"] = list(_ROBOTIQ_HAND_JOINTS)
     cfg.init_qpos = list(cfg.init_qpos[:7]) + [0.0] * 6
     cfg.solver_cfg["arm"].tcp = sample_tool_tcp("franka", gripper="robotiq_2f_140")
+    # Native stiffness and damping with the reduced closing torque.
     hand_drives = resolve_gripper_defaults("RobotiqArg2F140")["joint_drive_props"]
-    for field in ("stiffness", "damping", "max_effort"):
+    for field in ("stiffness", "damping"):
         for joint in _ROBOTIQ_HAND_JOINTS:
             getattr(cfg.joint_drive_props, field)[joint] = hand_drives[field]
+    for joint in _ROBOTIQ_HAND_JOINTS:
+        cfg.joint_drive_props.max_effort[joint] = _ROBOTIQ_MAX_EFFORT
+    # The native compliant mimic lets the linkage fold under a held load, so the
+    # pads lose parallel contact and the object slips. Couple it rigidly.
+    cfg.mimic_compliance = {"finger_joint": MimicComplianceCfg(0.0, 0.0)}
+    # Position-only replay lags a 1e4 servo by tens of mrad at the end of a
+    # move; this stiffness matches the Panda arm preset.
+    cfg.joint_drive_props.stiffness["fr3_joint[1-7]"] = 1e5
+    # Omitted drive fields keep the URDF values since #1168, which gave the
+    # arm 0.2 joint friction, scaled by constraint force in PhysX. The
+    # calibration ran with the former zero, and pushes lost rows without it.
+    cfg.joint_drive_props.friction = {"fr3_joint[1-7]": 0.0}
     cfg.link_attrs = {
         **(cfg.link_attrs or {}),
         "newton_gripper_contacts": _newton_gripper_contacts(
@@ -812,7 +835,7 @@ def create_dual_tutorial_robot_cfg(
     right_arm_home: Sequence[float] | None = None,
     hand_stiffness: float = 1e3,
     hand_damping: float = 1e2,
-    hand_max_effort: float = 1e4,
+    hand_max_effort: float | None = None,
 ) -> RobotCfg:
     """Build a dual tutorial robot from the selected arm and hand.
 
@@ -848,7 +871,8 @@ def create_dual_tutorial_robot_cfg(
         right_arm_home: Optional right-arm initial configuration.
         hand_stiffness: Hand joint drive stiffness.
         hand_damping: Hand joint drive damping.
-        hand_max_effort: Hand joint maximum effort.
+        hand_max_effort: Hand joint maximum effort. ``None`` selects the
+            Franka Robotiq closing torque, or 1e4 for other hands.
 
     Returns:
         A dual-arm robot configuration with two matching grippers.
@@ -924,6 +948,12 @@ def create_dual_tutorial_robot_cfg(
     hand_joint_patterns = (
         ["fr3_finger_joint[1-2]"] if native_panda else base_cfg.control_parts["eef"]
     )
+    if hand_max_effort is None:
+        hand_max_effort = (
+            _ROBOTIQ_MAX_EFFORT
+            if gripper == "robotiq_2f_140" and robot_type == "franka"
+            else 1e4
+        )
     for property_name, value in (
         ("stiffness", hand_stiffness),
         ("damping", hand_damping),
