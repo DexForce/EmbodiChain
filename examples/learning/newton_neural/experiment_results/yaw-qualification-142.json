@@ -1,0 +1,92 @@
+{
+  "qualified": true,
+  "replay": {
+    "passed": true,
+    "initial_state_max_error": 0.0,
+    "applied_target_max_error_rad": 0.0,
+    "failure_rate": {
+      "dexuni": 0.0,
+      "newton_neural": 0.0
+    },
+    "tracking_error_ratios": {
+      "linear_velocity_error": 1.01374286006763,
+      "yaw_rate_error": 1.0978003933278517
+    },
+    "horizons": {
+      "1": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 7.716286927461624e-05,
+        "base_xy_velocity_error_m_s": 0.0007168528391048312,
+        "base_rotation_error_degrees": 0.005201650783419609,
+        "foot_contact_disagreement": 0.0
+      },
+      "16": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.0011493172496557236,
+        "base_xy_velocity_error_m_s": 0.015656016767024994,
+        "base_rotation_error_degrees": 0.40432944893836975,
+        "foot_contact_disagreement": 0.03125
+      },
+      "32": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.0028964183293282986,
+        "base_xy_velocity_error_m_s": 0.028281664475798607,
+        "base_rotation_error_degrees": 0.9054461717605591,
+        "foot_contact_disagreement": 0.0234375
+      },
+      "64": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.005122561939060688,
+        "base_xy_velocity_error_m_s": 0.05414728447794914,
+        "base_rotation_error_degrees": 2.1110053062438965,
+        "foot_contact_disagreement": 0.03125
+      }
+    }
+  },
+  "cross_evaluation": {
+    "passed": true,
+    "tracking_error_ratios": {
+      "linear_velocity_error": 0.9894942711888305,
+      "yaw_rate_error": 0.9472620887241946
+    },
+    "failure_rate_delta": 0.0,
+    "dexuni": {
+      "average_return": 27.551013723015785,
+      "mean_episode_steps": 1000.0,
+      "failure_rate": 0.0,
+      "linear_velocity_error": 0.08566823789442424,
+      "yaw_rate_error": 0.04770498782454524
+    },
+    "newton_neural": {
+      "average_return": 27.667677506804466,
+      "mean_episode_steps": 1000.0,
+      "failure_rate": 0.0,
+      "linear_velocity_error": 0.08476823061937466,
+      "yaw_rate_error": 0.045189126409241
+    }
+  },
+  "tracking_ratio_limit": 1.1,
+  "failure_rate_delta_limit": 0.05,
+  "worlds": 64,
+  "episodes_per_solver": 128,
+  "seed": 142,
+  "teacher_policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/dexuni-4096-seed42/model.pt",
+  "normalized_bounds": null,
+  "reference_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/configs-unbounded/ppo.dexuni.yaml",
+  "neural_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/configs-unbounded/ppo.newton_neural.yaml",
+  "runtime": {
+    "python": "3.12.16",
+    "device": "cuda:0",
+    "hardware": "NVIDIA RTX PRO 5000 72GB Blackwell",
+    "cuda": "12.8",
+    "versions": {
+      "embodichain": "0.3.3",
+      "dexsim-engine": "0.7.0rc1",
+      "newton": "1.8.0",
+      "newton-neural": "0.2.0.dev0",
+      "warp-lang": "1.17.0",
+      "torch": "2.11.0+cu128",
+      "mujoco-warp": "3.17.0"
+    }
+  }
+}

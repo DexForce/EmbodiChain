@@ -1,0 +1,66 @@
+{
+  "qualification": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/qualification-unbounded-142.json",
+  "comparison": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/comparison.json",
+  "phase_timings": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/phase-timings.json",
+  "training_data_action_coverage": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/balanced-starts/coverage.json",
+  "imitation_teacher_in_neural": {
+    "source_policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/../dexuni-4096-seed42/model.pt",
+    "evaluated_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed42/ppo.yaml",
+    "solver": "newton_neural",
+    "seed": 142,
+    "worlds": 64,
+    "episodes": 256,
+    "average_return": 27.696740597486496,
+    "mean_episode_steps": 1000.0,
+    "failure_rate": 0.0,
+    "linear_velocity_error": 0.08392678620293736,
+    "yaw_rate_error": 0.04452269356988836,
+    "target_coverage": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/balanced-starts/coverage.json",
+    "target_coordinate_outside_fraction": 0.0349326171875,
+    "any_target_outside_fraction": 0.30498046875
+  },
+  "seeds": {
+    "42": {
+      "dexuni_ppo_failure_rate": 0.0078125,
+      "transferred_failure_rate": 1.0,
+      "transferred_mean_episode_steps": 44.4921875,
+      "clipped_transferred_failure_rate": 0.98046875,
+      "in_domain_failure_rate": 0.00390625,
+      "in_domain_mean_episode_steps": 999.046875,
+      "target_coordinate_outside_fraction": 0.21084309895833334,
+      "any_target_outside_fraction": 0.9634453125,
+      "same_actions_surviving_at_64": {
+        "dexuni": 7,
+        "newton_neural": 64
+      }
+    },
+    "43": {
+      "dexuni_ppo_failure_rate": 0.0078125,
+      "transferred_failure_rate": 1.0,
+      "transferred_mean_episode_steps": 47.04296875,
+      "clipped_transferred_failure_rate": 0.9765625,
+      "in_domain_failure_rate": 0.0,
+      "in_domain_mean_episode_steps": 1000.0,
+      "target_coordinate_outside_fraction": 0.2500029296875,
+      "any_target_outside_fraction": 0.9553203125,
+      "same_actions_surviving_at_64": {
+        "dexuni": 15,
+        "newton_neural": 64
+      }
+    },
+    "44": {
+      "dexuni_ppo_failure_rate": 0.01171875,
+      "transferred_failure_rate": 1.0,
+      "transferred_mean_episode_steps": 36.28125,
+      "clipped_transferred_failure_rate": 1.0,
+      "in_domain_failure_rate": 0.00390625,
+      "in_domain_mean_episode_steps": 998.73046875,
+      "target_coordinate_outside_fraction": 0.1640595703125,
+      "any_target_outside_fraction": 0.9142890625,
+      "same_actions_surviving_at_64": {
+        "dexuni": 7,
+        "newton_neural": 64
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "worlds": 4096,
+  "warmup": 3,
+  "measured_updates": 12,
+  "reset_check": {
+    "dexuni": {
+      "frames": 20,
+      "reset_frames": 16,
+      "reset_rows": 16,
+      "max_absolute_difference": {
+        "policy_obs": 4.152953624725342e-05,
+        "reward": 1.3969838619232178e-08,
+        "terminated": 0.0,
+        "truncated": 0.0,
+        "terminal_env_ids": 0.0,
+        "terminal_obs": 7.331371307373047e-06
+      }
+    },
+    "newton_neural": {
+      "frames": 20,
+      "reset_frames": 16,
+      "reset_rows": 16,
+      "max_absolute_difference": {
+        "policy_obs": 0.0,
+        "reward": 0.0,
+        "terminated": 0.0,
+        "truncated": 0.0,
+        "terminal_env_ids": 0.0,
+        "terminal_obs": 0.0
+      }
+    }
+  },
+  "solvers": {
+    "dexuni": {
+      "on": 59758.77777178008,
+      "off": 205248.5162321738,
+      "off_over_on": 3.4346170367811375
+    },
+    "newton_neural": {
+      "on": 86076.98282764677,
+      "off": 333266.2927780313,
+      "off_over_on": 3.871723680711897
+    }
+  },
+  "neural_over_dexuni": {
+    "on": 1.4404073516425726,
+    "off": 1.6237208380159294
+  }
+}

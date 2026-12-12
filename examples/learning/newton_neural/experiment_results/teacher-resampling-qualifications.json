@@ -1,0 +1,175 @@
+{
+  "tracking_ratio_limit": 1.1,
+  "failure_rate_delta_limit": 0.05,
+  "qualified": [],
+  "experiments": {
+    "expanded-bounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.3517645775686076,
+        "yaw_rate_error": 2.298315486239832
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.18715715408325195,
+      "frame_64_base_rotation_error_degrees": 9.16143798828125,
+      "frame_64_foot_contact_disagreement": 0.10546875,
+      "cross_passed": true,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 1.0421118639470566,
+        "yaw_rate_error": 0.9995771785389077
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-expanded-bounded.json"
+    },
+    "expanded-unbounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.3457441278094877,
+        "yaw_rate_error": 2.256511214467824
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.17439714074134827,
+      "frame_64_base_rotation_error_degrees": 8.281262397766113,
+      "frame_64_foot_contact_disagreement": 0.09765625,
+      "cross_passed": true,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 1.0377632295351447,
+        "yaw_rate_error": 1.004935336135873
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-expanded-unbounded.json"
+    },
+    "mature-bounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.6995832282553338,
+        "yaw_rate_error": 2.9913219310977373
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.21288862824440002,
+      "frame_64_base_rotation_error_degrees": 14.367332458496094,
+      "frame_64_foot_contact_disagreement": 0.1525423675775528,
+      "cross_passed": false,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 0.9700054117987775,
+        "yaw_rate_error": 0.8290004894430999
+      },
+      "dexuni_failure_rate": 0.0625,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-mature-bounded.json"
+    },
+    "mature-unbounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.8948322033259835,
+        "yaw_rate_error": 3.6869976189963864
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.22951725125312805,
+      "frame_64_base_rotation_error_degrees": 15.55262279510498,
+      "frame_64_foot_contact_disagreement": 0.1640625,
+      "cross_passed": false,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 1.1256728933415632,
+        "yaw_rate_error": 0.9804274680148113
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-mature-unbounded.json"
+    },
+    "old-bounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 3.7337445704608485,
+        "yaw_rate_error": 6.700522038015867
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.750762939453125,
+      "frame_64_base_rotation_error_degrees": 34.50353240966797,
+      "frame_64_foot_contact_disagreement": 0.43644067645072937,
+      "cross_passed": false,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 6.6172186946702345,
+        "yaw_rate_error": 11.769639839988908
+      },
+      "dexuni_failure_rate": 0.078125,
+      "neural_failure_rate": 0.8984375,
+      "report": "qualify-old-bounded.json"
+    },
+    "old-unbounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 4.314319580842359,
+        "yaw_rate_error": 8.431453726276512
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.8164622187614441,
+      "frame_64_base_rotation_error_degrees": 36.13666534423828,
+      "frame_64_foot_contact_disagreement": 0.41796875,
+      "cross_passed": false,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 8.948935228853038,
+        "yaw_rate_error": 6.77303145831039
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.984375,
+      "report": "qualify-old-unbounded.json"
+    },
+    "start-weighted-bounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.143917146562845,
+        "yaw_rate_error": 1.62350848833154
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.13479432463645935,
+      "frame_64_base_rotation_error_degrees": 5.46053409576416,
+      "frame_64_foot_contact_disagreement": 0.0625,
+      "cross_passed": true,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 1.0416547969983103,
+        "yaw_rate_error": 0.9941763408589066
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-start-weighted-bounded.json"
+    },
+    "start-weighted-unbounded": {
+      "qualified": false,
+      "replay_passed": false,
+      "replay_tracking_error_ratios": {
+        "linear_velocity_error": 1.10379597670423,
+        "yaw_rate_error": 1.650141508461507
+      },
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "frame_64_base_xy_velocity_error_m_s": 0.12341666966676712,
+      "frame_64_base_rotation_error_degrees": 5.567137718200684,
+      "frame_64_foot_contact_disagreement": 0.07421875,
+      "cross_passed": true,
+      "cross_tracking_error_ratios": {
+        "linear_velocity_error": 1.0378098455362779,
+        "yaw_rate_error": 0.9976611151661169
+      },
+      "dexuni_failure_rate": 0.0,
+      "neural_failure_rate": 0.0,
+      "report": "qualify-start-weighted-unbounded.json"
+    }
+  }
+}

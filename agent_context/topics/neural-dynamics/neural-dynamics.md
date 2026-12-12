@@ -60,6 +60,38 @@ owns complete resource/configuration/step/reset/close instructions;
 [validation](../../../examples/learning/nerd/VALIDATION.md) owns measured budgets,
 runtime identity and viewer limits.
 
+## Newton Neural inference
+
+The optional `newton_neural` Provider lives in
+`embodichain/extensions/solvers/physics/newton_neural.py`. The Provider binds
+one state-increment checkpoint to a finalized Newton model and delegates
+native stepping and selected-world resets to upstream `SolverNeRD`. The
+checkpoint determines its control fields and solver substep duration. The
+upstream solver owns its optional CUDA graph. Existing `nerd` exports and
+functional stepping use the local transition described above.
+
+The [Newton Neural example](../../../examples/learning/newton_neural/README.md)
+owns dependency installation, reference recording, training and evaluation.
+The ANYmal-C benchmark uses a separate registered environment and a shared,
+post-step ground geometry query. Official ANYmal-C provides the reference
+evaluation environment with solver-native reward and termination measurements.
+The example audits training-world coverage, optionally applies the same
+calibrated action bounds to both solvers, and qualifies the model using
+paired live rollouts and a frozen reference policy before PPO. Its PPO
+configs omit episode-context snapshots from training info.
+`finetune-anymal` keeps the fitted checkpoint's normalization and trains short
+autoregressive rollouts alongside the one-step objective. It recomputes
+contacts from each predicted state in the recorded DexUni scene and selects a
+checkpoint using longer live-contact rollouts on separate validation worlds.
+Optional native supervision queries paired perturbed DexUni steps with the
+same joint targets to label yaw-rate response and full next states on the
+model's own rollouts.
+`record-ppo-dynamics` labels fixed PPO control sequences in DexUni, including
+branches from model-visited and pre-failure states. Mixed fine-tuning keeps
+the expert and PPO world splits independent. `capture-ppo-replay` freezes
+held-out PPO controls for `qualify-anymal --ppo-replay`, which checks failure
+agreement in both directions alongside the original teacher gates.
+
 ## RigidFormer author model
 
 The native family lives in

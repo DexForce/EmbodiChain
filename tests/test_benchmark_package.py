@@ -378,6 +378,10 @@ assert len(entries) == 1
 assert entries[0].value == 'embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider'
 provider = entries[0].load()
 assert provider.capabilities.supported_control_fields == ('joint_f',)
+entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'newton_neural']
+assert len(entries) == 1
+assert entries[0].load().__name__ == '_NewtonNeuralProvider'
+assert 'newton_neural' not in sys.modules
 entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'worldparticle']
 assert len(entries) == 1
 assert entries[0].value == 'embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider'

@@ -33,6 +33,11 @@ Reinstall the editable checkout to refresh its solver entry-point metadata.
 `examples/learning/nerd` owns checkpoint and asset preparation along with the
 task and benchmark workflows.
 
+The `newton_neural` entry point deploys an upstream `SolverNeRD` from a
+state-increment `.pt` checkpoint. Its Provider checks the articulation,
+control fields, solver substep duration, and required collision inputs during
+scene preparation. See the [installation, training and validation examples](../../../examples/learning/newton_neural/README.md).
+
 `physics.worldparticle.provider` supplies the optional `worldparticle` name.
 See the [complete WorldParticle solver quickstart](../../../examples/learning/worldparticle/DEPLOYMENT.md),
 [input contract](../../../examples/learning/worldparticle/INPUTS.md),

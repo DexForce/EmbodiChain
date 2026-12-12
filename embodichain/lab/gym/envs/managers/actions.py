@@ -400,6 +400,9 @@ class DefaultJointPositionAction(_JointAction):
 
     ``clip`` defaults to ``1.0``; ``None`` preserves the unbounded behavior of
     legacy ``DefaultJointPositionTerm`` snapshots.
+    ``normalized_bounds`` accepts per-joint lower and upper vectors in control
+    order. Their intersection with ``clip`` limits the normalized action
+    before applying the position offset, scale, and encoder bias.
     """
 
     contract_id: ClassVar[str] = "joint_position.default_offset@1"
@@ -429,10 +432,31 @@ class DefaultJointPositionAction(_JointAction):
         )
         clip = cfg.params.get("clip", 1.0)
         self._clip = None if clip is None else float(clip)
+        self._normalized_bounds: tuple[torch.Tensor, torch.Tensor] | None = None
+        bounds = cfg.params.get("normalized_bounds")
+        if bounds is not None:
+            limits = torch.as_tensor(bounds, dtype=torch.float32, device=env.device)
+            if limits.shape != (2, self.action_dim) or not bool(
+                torch.isfinite(limits).all()
+            ):
+                raise ValueError(
+                    "normalized_bounds must contain finite lower and upper joint vectors"
+                )
+            lower, upper = limits.unbind()
+            if self._clip is not None:
+                lower, upper = lower.clamp_min(-self._clip), upper.clamp_max(self._clip)
+            if bool((lower > upper).any()):
+                raise ValueError("normalized action bounds have an empty interval")
+            self._normalized_bounds = lower, upper
         self.position_bias = torch.zeros_like(self._raw_actions)
 
     @property
     def action_space(self) -> gym.spaces.Box:
+        if self._normalized_bounds is not None:
+            lower, upper = self._normalized_bounds
+            return gym.spaces.Box(
+                low=lower.cpu().numpy(), high=upper.cpu().numpy(), dtype=np.float32
+            )
         if self._clip is None:
             bounds = np.full(self.action_dim, np.inf, dtype=np.float32)
         else:
@@ -445,7 +469,9 @@ class DefaultJointPositionAction(_JointAction):
 
     def process_actions(self, actions: torch.Tensor) -> None:
         self._store_raw(actions)
-        if self._clip is not None:
+        if self._normalized_bounds is not None:
+            self._raw_actions.clamp_(*self._normalized_bounds)
+        elif self._clip is not None:
             self._raw_actions.clamp_(-self._clip, self._clip)
         self._processed_actions.copy_(
             self._offset + self._scale * self._raw_actions - self.position_bias

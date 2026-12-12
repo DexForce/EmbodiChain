@@ -1,0 +1,19 @@
+{
+  "nominal_windows_in_original_range": 16,
+  "max_absolute_normalized_output_difference": 1.9073486328125e-06,
+  "widening": {
+    "base_twist": [
+      1.0,
+      1.0,
+      2.8447701930999756,
+      3.382744073867798,
+      2.1435885429382324,
+      1.0
+    ],
+    "gravity": [
+      1.6398773193359375,
+      1.6911219358444214,
+      15.103601455688477
+    ]
+  }
+}

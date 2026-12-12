@@ -97,6 +97,7 @@ embodichain = "embodichain.__main__:main"
 
 [project.entry-points."dexsim.newton_solvers"]
 nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
+newton_neural = "embodichain.extensions.solvers.physics.newton_neural:_NewtonNeuralProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
 
 [project.entry-points."embodichain.tasks"]

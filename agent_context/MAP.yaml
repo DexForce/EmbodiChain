@@ -348,11 +348,14 @@ topics:
   keywords: [NeRDStateCodec, NeRDModel, NeRDGeometry, NeRDState, NeRDTransition, NeRDModelEnv, DynamicsGenerationCfg,
     DynamicsShardWriter, DynamicsWindowDataset, DynamicsTrainer, embodichain.extensions.models,
     learning/nerd, nerd reference assets, RigidFormerModel, MOViSequenceSource, build_rigidformer_trainer,
-    WorldParticleModel, WorldParticleProvider, learning/worldparticle, 官方训练精度对比]
+    WorldParticleModel, WorldParticleProvider, learning/worldparticle, newton_neural, FlashNeRD,
+    ANYmalCFlatNeuralBench-v1, 官方训练精度对比]
   paths: [topics/neural-dynamics/neural-dynamics.md]
   source_of_truth:
   - embodichain/extensions/models/dynamics/nerd/
   - embodichain/extensions/solvers/physics/nerd/
+  - embodichain/extensions/solvers/physics/newton_neural.py
+  - examples/learning/newton_neural/
   - examples/learning/nerd/__main__.py
   - examples/learning/nerd/_resources.py
   - examples/learning/nerd/_support/

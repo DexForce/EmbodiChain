@@ -1,0 +1,94 @@
+{
+  "failure-trace-policy42-seed622": {
+    "dexuni": {
+      "joint_position": {
+        "fraction_over_10_std": 0.0003370945923961699,
+        "p99": 7.094670295715332
+      },
+      "base_twist": {
+        "fraction_over_10_std": 0.06731247156858444,
+        "p99": 18.28089714050293
+      },
+      "joint_velocity": {
+        "fraction_over_10_std": 0.0015080547891557217,
+        "p99": 6.809316635131836
+      },
+      "gravity": {
+        "fraction_over_10_std": 0.11894116550683975,
+        "p99": 52.420738220214844
+      },
+      "joint_targets": {
+        "fraction_over_10_std": 0.0,
+        "p99": 5.308103561401367
+      }
+    },
+    "neural": {
+      "joint_position": {
+        "fraction_over_10_std": 0.0,
+        "p99": 6.6925201416015625
+      },
+      "base_twist": {
+        "fraction_over_10_std": 0.0,
+        "p99": 2.4510483741760254
+      },
+      "joint_velocity": {
+        "fraction_over_10_std": 0.0,
+        "p99": 4.894430160522461
+      },
+      "gravity": {
+        "fraction_over_10_std": 0.0,
+        "p99": 1.3540279865264893
+      },
+      "joint_targets": {
+        "fraction_over_10_std": 0.0,
+        "p99": 4.991494178771973
+      }
+    }
+  },
+  "failure-trace-policy43-seed623": {
+    "dexuni": {
+      "joint_position": {
+        "fraction_over_10_std": 0.00014323364302981645,
+        "p99": 7.705355644226074
+      },
+      "base_twist": {
+        "fraction_over_10_std": 0.04162369668483734,
+        "p99": 15.48115348815918
+      },
+      "joint_velocity": {
+        "fraction_over_10_std": 0.0005586111801676452,
+        "p99": 6.38015604019165
+      },
+      "gravity": {
+        "fraction_over_10_std": 0.0690959095954895,
+        "p99": 39.87578582763672
+      },
+      "joint_targets": {
+        "fraction_over_10_std": 0.0,
+        "p99": 5.4041972160339355
+      }
+    },
+    "neural": {
+      "joint_position": {
+        "fraction_over_10_std": 0.000335693359375,
+        "p99": 7.6020684242248535
+      },
+      "base_twist": {
+        "fraction_over_10_std": 0.0,
+        "p99": 2.7510054111480713
+      },
+      "joint_velocity": {
+        "fraction_over_10_std": 0.0,
+        "p99": 4.159736633300781
+      },
+      "gravity": {
+        "fraction_over_10_std": 0.0,
+        "p99": 1.6501790285110474
+      },
+      "joint_targets": {
+        "fraction_over_10_std": 0.0,
+        "p99": 5.490757942199707
+      }
+    }
+  }
+}

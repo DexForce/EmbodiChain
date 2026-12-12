@@ -18,6 +18,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import Any
+
+import torch
+
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.learning.rl.policy_evaluation.camera import PolicyViewerCameraCfg
 
@@ -64,3 +70,56 @@ class ANYmalCFlatEnv(EmbodiChainVelocityEnv):
         "RH_THIGH",
     )
     orientation_link_name = _CONFIG.data["robot"]["frames"]["orientation_link_name"]
+
+
+@register_env(
+    "ANYmalCFlatNeuralBench-v1",
+    max_episode_steps=_CONFIG.max_episode_steps,
+    supports_rl=True,
+)
+class _ANYmalCFlatNeuralBenchEnv(ANYmalCFlatEnv):
+    """Use the same control-frame geometry rewards for both Newton solvers."""
+
+    velocity_task_config = replace(_CONFIG, physics_dt=_CONFIG.control_dt)
+    _record_dynamics_frame: Callable[[], None] | None = None
+
+    def _initialize_contact_histories(self) -> None:
+        from ._anymal_geometry import _GroundContactHistory
+
+        self._ground_contacts = _GroundContactHistory(
+            self.sim, self.foot_link_names, self.illegal_contact_link_names
+        )
+
+    def _initialize_episode(
+        self, env_ids: Sequence[int] | None = None, **kwargs: Any
+    ) -> None:
+        super()._initialize_episode(env_ids=env_ids, **kwargs)
+        self._ground_contacts.reset(env_ids)
+
+    def _advance_physics(self) -> None:
+        if self._record_dynamics_frame is not None:
+            self._record_dynamics_frame()
+        super()._advance_physics()
+
+    def _update_sim_state(self, **kwargs: Any) -> dict[str, torch.Tensor] | None:
+        with self._profiler.section("ground_contact_query"):
+            self._ground_contacts.sample(self.step_dt)
+        return super()._update_sim_state(**kwargs)
+
+    def _contact_and_effort_state(self) -> dict[str, torch.Tensor | None]:
+        contact = self._ground_contacts
+        return {
+            "foot_air_time": contact.air_time,
+            "last_foot_air_time": contact.last_air_time,
+            "first_foot_contact": contact.first_contact,
+            "illegal_contact_by_body": contact.illegal,
+            "illegal_contact_force_by_body": None,
+            "joint_torque": None,
+        }
+
+    def close(self, *, exit_process: bool | None = None) -> None:
+        """Release the benchmark query before destroying its Newton World."""
+        self._record_dynamics_frame = None
+        if hasattr(self, "_ground_contacts"):
+            del self._ground_contacts
+        super().close(exit_process=exit_process)

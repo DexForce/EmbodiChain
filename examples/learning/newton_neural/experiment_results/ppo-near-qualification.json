@@ -1,0 +1,145 @@
+{
+  "qualified": false,
+  "same_action_replay_passed": false,
+  "replay": {
+    "passed": false,
+    "initial_state_max_error": 0.0,
+    "applied_target_max_error_rad": 0.0,
+    "failure_rate": {
+      "dexuni": 0.0,
+      "newton_neural": 0.0
+    },
+    "tracking_error_ratios": {
+      "linear_velocity_error": 1.014048103050842,
+      "yaw_rate_error": 1.1117956946488685
+    },
+    "horizons": {
+      "1": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 7.29002058506012e-05,
+        "base_xy_velocity_error_m_s": 0.0009155825828202069,
+        "base_rotation_error_degrees": 0.0029253452084958553,
+        "foot_contact_disagreement": 0.0
+      },
+      "16": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.0011942759156227112,
+        "base_xy_velocity_error_m_s": 0.015065504238009453,
+        "base_rotation_error_degrees": 0.4574197232723236,
+        "foot_contact_disagreement": 0.02734375
+      },
+      "32": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.002793469000607729,
+        "base_xy_velocity_error_m_s": 0.030092010274529457,
+        "base_rotation_error_degrees": 0.9704552888870239,
+        "foot_contact_disagreement": 0.02734375
+      },
+      "64": {
+        "surviving_pairs": 64,
+        "base_height_mae_m": 0.0050989058800041676,
+        "base_xy_velocity_error_m_s": 0.060576777905225754,
+        "base_rotation_error_degrees": 2.3652729988098145,
+        "foot_contact_disagreement": 0.015625
+      }
+    }
+  },
+  "ppo_replays": {
+    "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/heldout-ppo44-seed144.pt": {
+      "passed": false,
+      "initial_state_max_error": 0.0,
+      "applied_target_max_error_rad": 0.0,
+      "failure_rate": {
+        "dexuni": 0.890625,
+        "newton_neural": 0.8125
+      },
+      "tracking_error_ratios": {
+        "linear_velocity_error": 0.737199350528081,
+        "yaw_rate_error": 0.7327620438342952
+      },
+      "horizons": {
+        "1": {
+          "surviving_pairs": 64,
+          "base_height_mae_m": 0.00010955054312944412,
+          "base_xy_velocity_error_m_s": 0.007051263935863972,
+          "base_rotation_error_degrees": 0.0774107426404953,
+          "foot_contact_disagreement": 0.03515625
+        },
+        "16": {
+          "surviving_pairs": 64,
+          "base_height_mae_m": 0.041439734399318695,
+          "base_xy_velocity_error_m_s": 0.21499165892601013,
+          "base_rotation_error_degrees": 10.866257667541504,
+          "foot_contact_disagreement": 0.23046875
+        },
+        "32": {
+          "surviving_pairs": 35,
+          "base_height_mae_m": 0.06415419280529022,
+          "base_xy_velocity_error_m_s": 0.43048596382141113,
+          "base_rotation_error_degrees": 21.016159057617188,
+          "foot_contact_disagreement": 0.33571428060531616
+        },
+        "64": {
+          "surviving_pairs": 5,
+          "base_height_mae_m": 0.09122900664806366,
+          "base_xy_velocity_error_m_s": 0.9514549374580383,
+          "base_rotation_error_degrees": 45.4385871887207,
+          "foot_contact_disagreement": 0.25
+        }
+      },
+      "seed": 144,
+      "policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed44/model.pt",
+      "source_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/full-ppo/newton_neural-seed44/ppo.yaml",
+      "source_initial_state_max_error": 0.0,
+      "source_applied_target_max_error_rad": 0.0,
+      "absolute_failure_rate_delta": 0.078125,
+      "row_failure_disagreement": 0.140625
+    }
+  },
+  "cross_evaluation": {
+    "passed": true,
+    "tracking_error_ratios": {
+      "linear_velocity_error": 0.988268116824265,
+      "yaw_rate_error": 0.9414390340674564
+    },
+    "failure_rate_delta": 0.0,
+    "dexuni": {
+      "average_return": 27.550633668899536,
+      "mean_episode_steps": 1000.0,
+      "failure_rate": 0.0,
+      "linear_velocity_error": 0.08569105391507037,
+      "yaw_rate_error": 0.047705982127808966
+    },
+    "newton_neural": {
+      "average_return": 27.67129437625408,
+      "mean_episode_steps": 1000.0,
+      "failure_rate": 0.0,
+      "linear_velocity_error": 0.08468573648133315,
+      "yaw_rate_error": 0.044912273733643815
+    }
+  },
+  "tracking_ratio_limit": 1.1,
+  "failure_rate_delta_limit": 0.05,
+  "worlds": 64,
+  "episodes_per_solver": 128,
+  "seed": 142,
+  "teacher_policy": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/dexuni-4096-seed42/model.pt",
+  "normalized_bounds": null,
+  "reference_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/yaw-followup/live-h64/configs-unbounded/ppo.dexuni.yaml",
+  "neural_config": "@EMBODICHAIN_ROOT@/outputs/newton_neural/anymal_c/followup/ppo-transfer/joint-near-pair/qualification-config/ppo.newton_neural.yaml",
+  "runtime": {
+    "python": "3.12.16",
+    "device": "cuda:0",
+    "hardware": "NVIDIA RTX PRO 5000 72GB Blackwell",
+    "cuda": "12.8",
+    "versions": {
+      "embodichain": "0.3.3",
+      "dexsim-engine": "0.7.0rc1",
+      "newton": "1.8.0",
+      "newton-neural": "0.2.0.dev0",
+      "warp-lang": "1.17.0",
+      "torch": "2.11.0+cu128",
+      "mujoco-warp": "3.17.0"
+    }
+  }
+}
