@@ -296,24 +296,38 @@ def _scan(
             image = None  # Release the final loop binding as well as its record.
             del record, targets, mask, executed, qpos, image, tick
     incomplete = []
+    student_truncated = []
     for episode, frames in episodes.items():
-        if sorted(frames) != list(range(horizon)):
+        ordered = sorted(frames)
+        length = len(ordered)
+        has_student = any(not bool(item["source"]) for item in frames.values())
+        honest_student_truncation = (
+            has_student
+            and 1 <= length < horizon
+            and ordered == list(range(length))
+            and bool(frames[length - 1]["done"])
+            and all(not bool(frames[f]["done"]) for f in range(length - 1))
+        )
+        if honest_student_truncation:
+            student_truncated.append(dict(episode_id=episode, frames=length))
+        elif ordered != list(range(horizon)):
             incomplete.append(
                 dict(
                     episode_id=episode,
-                    frames=len(frames),
+                    frames=length,
                     missing=[i for i in range(horizon) if i not in frames],
                     extra=[i for i in frames if not 0 <= i < horizon],
                 )
             )
         prefix = False
+        final_index = (length - 1) if honest_student_truncation else (horizon - 1)
         for frame, item in sorted(frames.items()):
             if bool(item["prefix"]) != prefix:
                 errors["student_prefix_history_mismatch"] += 1
             prefix |= not bool(item["source"])
-            if item["done"] and frame != horizon - 1:
+            if item["done"] and frame != final_index:
                 errors["early_terminal_record"] += 1
-        if horizon - 1 in frames and not frames[horizon - 1]["done"]:
+        if final_index in frames and not frames[final_index]["done"]:
             errors["missing_final_terminal_record"] += 1
     errors["incomplete_episodes"] += len(incomplete)
     result = dict(
@@ -327,7 +341,9 @@ def _scan(
         policy_version_steps=dict(policy_versions),
         stack_corrections=dict(special),
         episode_horizon=horizon,
-        complete_episodes=len(episodes) - len(incomplete),
+        complete_episodes=len(episodes) - len(incomplete) - len(student_truncated),
+        student_truncated_episodes=len(student_truncated),
+        student_truncated_details=student_truncated[:100],
         incomplete_episode_details=incomplete[:100],
         errors={k: v for k, v in errors.items() if v},
         scan=dict(

@@ -394,9 +394,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "A checkpoint requires explicit bootstrap normalization"
                 )
             reference = protocol.get("action_reference", "absolute")
-            _encoder_id(reference)
+            include_tcp_fk = bool(protocol.get("include_tcp_fk", False))
+            two_view_mosaic = bool(
+                protocol.get("two_view_mosaic", False) and len(CAMERAS[args.task]) == 2
+            )
+            _encoder_id(
+                reference,
+                include_tcp_fk=include_tcp_fk,
+                two_view_mosaic=two_view_mosaic,
+            )
             factory = ModelFactory(
-                args.task, read(args.normalizer), action_reference=reference
+                args.task,
+                read(args.normalizer),
+                action_reference=reference,
+                include_tcp_fk=include_tcp_fk,
+                two_view_mosaic=two_view_mosaic,
             )
             model = factory.model(pretrained=False)
             saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)

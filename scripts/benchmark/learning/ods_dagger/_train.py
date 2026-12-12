@@ -49,6 +49,7 @@ from ._factory import (
     CONFIGS,
     ModelFactory,
     _encoder_id,
+    panda_tcp_fk,
     make_collector,
     make_environment,
 )
@@ -121,14 +122,18 @@ def _dataset(
     factory: ModelFactory | None = None,
     *,
     action_reference: str | None = None,
+    include_tcp_fk: bool = False,
+    two_view_mosaic: bool = False,
 ) -> DaggerDataset:
     options = {} if factory is None else {"encoder": factory.encoder()}
-    reference = (
-        (factory.action_reference if factory else "absolute")
-        if action_reference is None
-        else action_reference
-    )
-    identity = _encoder_id(reference)
+    if factory is not None:
+        identity = factory.encoder_id
+    else:
+        identity = _encoder_id(
+            action_reference or "absolute",
+            include_tcp_fk=include_tcp_fk,
+            two_view_mosaic=two_view_mosaic,
+        )
     if factory is not None and factory.encoder_id != identity:
         raise ValueError("Dataset codec differs from its model factory")
     return DaggerDataset(
@@ -257,8 +262,15 @@ def _normalizer(
     task: str,
     *,
     action_reference: str = "absolute",
+    include_tcp_fk: bool = False,
+    two_view_mosaic: bool = False,
 ) -> dict[str, Any]:
-    _encoder_id(action_reference)
+    effective_mosaic = bool(two_view_mosaic and len(CAMERAS[task]) == 2)
+    _encoder_id(
+        action_reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=effective_mosaic,
+    )
     view = dataset.view()
     qpos, action = [], []
     for start in range(0, view.size, 64):
@@ -289,6 +301,14 @@ def _normalizer(
         result["action_delta_std"] = delta_std.tolist()
     if action_reference != "absolute":
         result["action_reference"] = action_reference
+    if include_tcp_fk:
+        arms = [i for i in range(qpos.shape[-1]) if i not in fingers]
+        tcp_pos = panda_tcp_fk(qpos[:, arms])[:, :3, 3]
+        result["tcp_pos_mean"] = tcp_pos.mean(0).tolist()
+        result["tcp_pos_std"] = tcp_pos.std(0).clamp_min(0.02).tolist()
+        result["include_tcp_fk"] = True
+    if effective_mosaic:
+        result["two_view_mosaic"] = True
     return result
 
 
@@ -307,7 +327,13 @@ def bootstrap(root: Path, task: str, seed: int) -> None:
     _seed(seed)
     protocol = read(root / "protocol.json")
     reference = protocol.get("action_reference", "absolute")
-    _encoder_id(reference)
+    include_tcp_fk = bool(protocol.get("include_tcp_fk", False))
+    two_view_mosaic = bool(
+        protocol.get("two_view_mosaic", False) and len(CAMERAS[task]) == 2
+    )
+    _encoder_id(
+        reference, include_tcp_fk=include_tcp_fk, two_view_mosaic=two_view_mosaic
+    )
     directory = root / task / str(seed) / "bootstrap"
     directory.mkdir(parents=True, exist_ok=False)
     env = make_environment(task, seed=seed)
@@ -327,13 +353,27 @@ def bootstrap(root: Path, task: str, seed: int) -> None:
         directory / "data",
         _schema(task, expert.expert_id, env),
         action_reference=reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=two_view_mosaic,
     )
     started = time.monotonic()
     try:
         request = CollectionRequest(0, 0, protocol["bootstrap_episodes"], 1.0, seed)
         collector.collect_into(_HoldPolicy(), expert, request, dataset)
         manifest = dataset.commit()
-        normalizer = _normalizer(dataset, env, task, action_reference=reference)
+        expected_frames = protocol["bootstrap_episodes"] * 300
+        if dataset.view().size != expected_frames:
+            raise RuntimeError(
+                f"Nominal bootstrap expected {expected_frames} frames, got {dataset.view().size}"
+            )
+        normalizer = _normalizer(
+            dataset,
+            env,
+            task,
+            action_reference=reference,
+            include_tcp_fk=include_tcp_fk,
+            two_view_mosaic=two_view_mosaic,
+        )
         write(directory / "normalizer.json", normalizer)
         write(
             directory / "data.json",
@@ -347,7 +387,13 @@ def bootstrap(root: Path, task: str, seed: int) -> None:
     finally:
         expert.close()
         env.close(exit_process=False)
-    factory = ModelFactory(task, normalizer, action_reference=reference)
+    factory = ModelFactory(
+        task,
+        normalizer,
+        action_reference=reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=two_view_mosaic,
+    )
     _fit_bootstrap(
         directory, dataset, factory, protocol, seed, manifest=manifest, started=started
     )
@@ -541,9 +587,22 @@ def _ods(
         lifecycle_event_capacity=32,
     )
     manifest = root / "manifests" / task / f"collection-{seed}.json"
-    reference = read(root / "protocol.json").get("action_reference", "absolute")
-    factory = ModelFactory(task, normalizer, action_reference=reference)
-    _encoder_id(reference)
+    proto_ods = read(root / "protocol.json")
+    reference = proto_ods.get("action_reference", "absolute")
+    include_tcp_fk = bool(proto_ods.get("include_tcp_fk", False))
+    two_view_mosaic = bool(
+        proto_ods.get("two_view_mosaic", False) and len(CAMERAS[task]) == 2
+    )
+    factory = ModelFactory(
+        task,
+        normalizer,
+        action_reference=reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=two_view_mosaic,
+    )
+    _encoder_id(
+        reference, include_tcp_fk=include_tcp_fk, two_view_mosaic=two_view_mosaic
+    )
     adapter = ODSDaggerCollector(
         cfg,
         dataset,
@@ -554,6 +613,8 @@ def _ods(
             task=task,
             normalizer=normalizer,
             action_reference=reference,
+            include_tcp_fk=include_tcp_fk,
+            two_view_mosaic=two_view_mosaic,
             encoder_id=factory.encoder_id,
             collection_manifest=str(manifest),
             collection_manifest_sha256=digest(manifest),
@@ -587,9 +648,21 @@ def train(root: Path, task: str, seed: int, arm: str) -> None:
     if not isinstance(dtype, torch.dtype) or not dtype.is_floating_point:
         raise ValueError("Bootstrap declares an invalid native controller dtype")
     action_reference = protocol.get("action_reference", "absolute")
-    _encoder_id(action_reference)
+    include_tcp_fk = bool(protocol.get("include_tcp_fk", False))
+    two_view_mosaic = bool(
+        protocol.get("two_view_mosaic", False) and len(CAMERAS[task]) == 2
+    )
+    _encoder_id(
+        action_reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=two_view_mosaic,
+    )
     factory = ModelFactory(
-        task, read(common / "normalizer.json"), action_reference=action_reference
+        task,
+        read(common / "normalizer.json"),
+        action_reference=action_reference,
+        include_tcp_fk=include_tcp_fk,
+        two_view_mosaic=two_view_mosaic,
     )
     policy_factory = partial(
         factory.policy,
@@ -668,7 +741,9 @@ def train(root: Path, task: str, seed: int, arm: str) -> None:
         # outside the shared post-warmup dropout RNG stream.
         _restore_rng(warmup["rng"])
         if arm in "ACD":
-            recent_fraction = float(protocol.get("recent_fraction", 0.0)) if arm in "BCDE" else 0.0
+            recent_fraction = (
+                float(protocol.get("recent_fraction", 0.0)) if arm in "BCDE" else 0.0
+            )
             recent_episodes = int(protocol.get("recent_episodes", 10))
             cfg = DaggerCfg(
                 rounds=rounds,

@@ -23,11 +23,13 @@ import copy
 import hashlib
 import importlib
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
 
 import torch
+from torch import nn
 from torch.nn import functional as F
 
 from embodichain.extensions.models.policy.act.dagger import (
@@ -63,11 +65,114 @@ _ENCODERS = {
 _RESIDUAL_REFERENCES = frozenset({"arm_current_q", "arm_current_q_delta"})
 
 
-def _encoder_id(action_reference: str) -> str:
-    """Identify a supported experiment target interpretation."""
+def _encoder_id(
+    action_reference: str,
+    *,
+    include_tcp_fk: bool = False,
+    two_view_mosaic: bool = False,
+) -> str:
+    """Identify a supported experiment target and observation interpretation."""
     if not isinstance(action_reference, str) or action_reference not in _ENCODERS:
         raise ValueError("Unsupported action_reference")
-    return _ENCODERS[action_reference]
+    if type(include_tcp_fk) is not bool or type(two_view_mosaic) is not bool:
+        raise ValueError("Observation codec flags must be Booleans")
+    identity = _ENCODERS[action_reference]
+    if include_tcp_fk:
+        identity += "+fk"
+    if two_view_mosaic:
+        identity += "+mosaic"
+    return identity
+
+
+def _rx(angle: float) -> torch.Tensor:
+    c, s = math.cos(angle), math.sin(angle)
+    return torch.tensor(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, c, -s, 0.0],
+            [0.0, s, c, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=torch.float64,
+    )
+
+
+def _rz_const(angle: float) -> torch.Tensor:
+    c, s = math.cos(angle), math.sin(angle)
+    return torch.tensor(
+        [
+            [c, -s, 0.0, 0.0],
+            [s, c, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=torch.float64,
+    )
+
+
+def _trans(x: float, y: float, z: float) -> torch.Tensor:
+    m = torch.eye(4, dtype=torch.float64)
+    m[0, 3], m[1, 3], m[2, 3] = x, y, z
+    return m
+
+
+# Exact Franka Panda URDF chain from panda_link0 to panda_tcp (joint1..joint7 + flange/hand/tcp).
+_PANDA_FIXED_TRANSFORMS = (
+    _trans(0.0, 0.0, 0.333),
+    _rx(-math.pi / 2),
+    _trans(0.0, -0.316, 0.0) @ _rx(math.pi / 2),
+    _trans(0.0825, 0.0, 0.0) @ _rx(math.pi / 2),
+    _trans(-0.0825, 0.384, 0.0) @ _rx(-math.pi / 2),
+    _rx(math.pi / 2),
+    _trans(0.088, 0.0, 0.0) @ _rx(math.pi / 2),
+    _trans(0.0, 0.0, 0.214) @ _rz_const(-math.pi / 4),
+)
+
+
+def panda_tcp_fk(q7: torch.Tensor) -> torch.Tensor:
+    """Compute exact pure-proprioception Panda TCP 4x4 pose from 7 arm joint angles."""
+    if q7.ndim != 2 or q7.shape[-1] != 7:
+        raise ValueError("Panda TCP FK expects [B, 7] arm joint angles")
+    batch = q7.shape[0]
+    device, dtype = q7.device, q7.dtype
+    transform = (
+        torch.eye(4, device=device, dtype=dtype)
+        .unsqueeze(0)
+        .expand(batch, 4, 4)
+        .clone()
+    )
+    cos_q, sin_q = torch.cos(q7), torch.sin(q7)
+    eye = torch.eye(4, device=device, dtype=dtype).unsqueeze(0).repeat(batch, 1, 1)
+    for idx in range(7):
+        transform = transform @ _PANDA_FIXED_TRANSFORMS[idx].to(
+            device=device, dtype=dtype
+        )
+        rot = eye.clone()
+        rot[:, 0, 0] = cos_q[:, idx]
+        rot[:, 0, 1] = -sin_q[:, idx]
+        rot[:, 1, 0] = sin_q[:, idx]
+        rot[:, 1, 1] = cos_q[:, idx]
+        transform = transform @ rot
+    return transform @ _PANDA_FIXED_TRANSFORMS[7].to(device=device, dtype=dtype)
+
+
+class _TwoViewBackbone(nn.Module):
+    """Run one shared visual backbone per view, then tile maps side-by-side.
+
+    Preserves distinct 2D sinusoidal positional embeddings across front and wrist
+    views instead of aliasing both cameras onto the same 7x7 coordinate grid.
+    """
+
+    def __init__(self, backbone: nn.Module, *, side: int = 224) -> None:
+        super().__init__()
+        self.shared = backbone
+        self.side = side
+
+    def forward(self, mosaic: torch.Tensor) -> dict[str, torch.Tensor]:
+        front, wrist = mosaic.split(self.side, dim=-1)
+        maps = self.shared(torch.cat((front, wrist), dim=0))["feature_map"]
+        left, right = maps.chunk(2, dim=0)
+        return {"feature_map": torch.cat((left, right), dim=-1)}
 
 
 class _ArmCurrentQEncoder:
@@ -225,6 +330,8 @@ class ModelFactory:
         *,
         device: str = "cuda:0",
         action_reference: str | None = None,
+        include_tcp_fk: bool | None = None,
+        two_view_mosaic: bool | None = None,
     ) -> None:
         self.task, self.normalizer, self.device = (
             task,
@@ -233,14 +340,32 @@ class ModelFactory:
         )
         self.dof = len(normalizer["qpos_mean"])
         self.action_reference = self.normalizer.get("action_reference", "absolute")
-        self.encoder_id = _encoder_id(self.action_reference)
+        self.include_tcp_fk = bool(self.normalizer.get("include_tcp_fk", False))
+        self.two_view_mosaic = bool(
+            self.normalizer.get("two_view_mosaic", False)
+            and len(CAMERAS[self.task]) == 2
+        )
         if action_reference is not None and action_reference != self.action_reference:
             raise ValueError("Protocol and normalizer action references differ")
+        if include_tcp_fk is not None and bool(include_tcp_fk) != self.include_tcp_fk:
+            raise ValueError("Protocol and normalizer include_tcp_fk differ")
+        expected_mosaic = (
+            None
+            if two_view_mosaic is None
+            else bool(two_view_mosaic and len(CAMERAS[self.task]) == 2)
+        )
+        if expected_mosaic is not None and expected_mosaic != self.two_view_mosaic:
+            raise ValueError("Protocol and normalizer two_view_mosaic differ")
+        self.encoder_id = _encoder_id(
+            self.action_reference,
+            include_tcp_fk=self.include_tcp_fk,
+            two_view_mosaic=self.two_view_mosaic,
+        )
         self._arms = tuple(
             i for i in range(self.dof) if i not in self.normalizer["finger_indices"]
         )
         self._is_residual = self.action_reference in _RESIDUAL_REFERENCES
-        if self._is_residual and (
+        if (self._is_residual or self.include_tcp_fk) and (
             self.dof != 9
             or len(self._arms) != 7
             or len(self.normalizer["finger_indices"]) != 2
@@ -250,26 +375,47 @@ class ModelFactory:
                 for i in self.normalizer["finger_indices"]
             )
         ):
-            raise ValueError("Residual arm codec requires seven arm and two finger joints")
+            raise ValueError(
+                "Residual/FK arm codec requires seven arm and two finger joints"
+            )
         if self.action_reference == "arm_current_q_delta":
             scale = self.normalizer.get("action_delta_std")
             if not isinstance(scale, list) or len(scale) != self.dof:
-                raise ValueError("arm_current_q_delta requires action_delta_std in normalizer")
+                raise ValueError(
+                    "arm_current_q_delta requires action_delta_std in normalizer"
+                )
+        if self.include_tcp_fk:
+            for key in ("tcp_pos_mean", "tcp_pos_std"):
+                val = self.normalizer.get(key)
+                if not isinstance(val, list) or len(val) != 3:
+                    raise ValueError(f"include_tcp_fk requires 3D {key} in normalizer")
 
-    def _checkpoint_metadata(self) -> dict[str, str]:
-        """Keep legacy absolute artifacts unchanged; identify residual artifacts."""
-        if self.action_reference == "absolute":
+    def _checkpoint_metadata(self) -> dict[str, Any]:
+        """Keep legacy absolute artifacts unchanged; identify residual/FK/mosaic artifacts."""
+        if (
+            self.action_reference == "absolute"
+            and not self.include_tcp_fk
+            and not self.two_view_mosaic
+        ):
             return {}
-        return dict(action_reference=self.action_reference, encoder_id=self.encoder_id)
+        meta: dict[str, Any] = dict(
+            action_reference=self.action_reference, encoder_id=self.encoder_id
+        )
+        if self.include_tcp_fk:
+            meta["include_tcp_fk"] = True
+        if self.two_view_mosaic:
+            meta["two_view_mosaic"] = True
+        return meta
 
     def _validate_checkpoint(self, saved: Mapping[str, Any]) -> None:
-        """Reject a learned checkpoint interpreted with another target codec."""
+        """Reject a learned checkpoint interpreted with another target or obs codec."""
         encoder = saved.get(
             "encoder_id",
             saved.get("contract", {}).get("encoder_id", _ENCODERS["absolute"]),
         )
         reference = saved.get(
-            "action_reference", {v: k for k, v in _ENCODERS.items()}.get(encoder)
+            "action_reference",
+            {v: k for k, v in _ENCODERS.items()}.get(encoder.split("+", 1)[0]),
         )
         if encoder != self.encoder_id or reference != self.action_reference:
             raise ValueError("Checkpoint codec/encoder differs from normalization")
@@ -280,19 +426,26 @@ class ModelFactory:
         from lerobot.policies.act.configuration_act import ACTConfig
         from lerobot.policies.act.modeling_act import ACTPolicy
 
+        fk_dim = 9 if self.include_tcp_fk else 0
         inputs = {
             "observation.state": PolicyFeature(
-                FeatureType.STATE, (self.dof + 1 + 18 * len(CAMERAS[self.task]),)
+                FeatureType.STATE,
+                (self.dof + fk_dim + 1 + 18 * len(CAMERAS[self.task]),),
             )
         }
-        inputs.update(
-            {
-                f"observation.images.{camera}": PolicyFeature(
-                    FeatureType.VISUAL, (3, 224, 224)
-                )
-                for camera in CAMERAS[self.task]
-            }
-        )
+        if self.two_view_mosaic:
+            inputs["observation.images.front_wrist"] = PolicyFeature(
+                FeatureType.VISUAL, (3, 224, 448)
+            )
+        else:
+            inputs.update(
+                {
+                    f"observation.images.{camera}": PolicyFeature(
+                        FeatureType.VISUAL, (3, 224, 224)
+                    )
+                    for camera in CAMERAS[self.task]
+                }
+            )
         cfg = ACTConfig(
             device=self.device,
             push_to_hub=False,
@@ -315,7 +468,10 @@ class ModelFactory:
                 "ResNet18_Weights.IMAGENET1K_V1" if pretrained else None
             ),
         )
-        return ACTPolicy(cfg).to(self.device)
+        policy = ACTPolicy(cfg)
+        if self.two_view_mosaic:
+            policy.model.backbone = _TwoViewBackbone(policy.model.backbone, side=224)
+        return policy.to(self.device)
 
     def _value(self, key: str, reference: torch.Tensor) -> torch.Tensor:
         return torch.as_tensor(
@@ -325,8 +481,17 @@ class ModelFactory:
     def encode_observation(self, obs: Mapping[str, Any]) -> dict[str, torch.Tensor]:
         """Apply the same frozen RGB/proprioception transform in fit and acting."""
         q = obs["qpos"].to(self.device, dtype=torch.float32)
-        state = (q - self._value("qpos_mean", q)) / self._value("qpos_std", q)
+        state_parts = [(q - self._value("qpos_mean", q)) / self._value("qpos_std", q)]
+        if self.include_tcp_fk:
+            tcp = panda_tcp_fk(q[:, list(self._arms)])
+            tcp_pos = (tcp[:, :3, 3] - self._value("tcp_pos_mean", q)) / self._value(
+                "tcp_pos_std", q
+            )
+            # Continuous 6D rotation representation (first two columns of R) in [-1, 1].
+            tcp_rot6d = torch.cat((tcp[:, :3, 0], tcp[:, :3, 1]), dim=-1)
+            state_parts.extend((tcp_pos, tcp_rot6d))
         descriptors = []
+        views = []
         output = {}
         for camera in CAMERAS[self.task]:
             native = obs["images"][camera].to(self.device).permute(0, 3, 1, 2).float()
@@ -336,9 +501,15 @@ class ModelFactory:
                 rgb = F.interpolate(rgb, size=(224, 224), mode="area")
             mean = rgb.new_tensor([0.485, 0.456, 0.406]).reshape(1, 3, 1, 1)
             std = rgb.new_tensor([0.229, 0.224, 0.225]).reshape(1, 3, 1, 1)
-            output[f"observation.images.{camera}"] = (rgb - mean) / std
+            norm_rgb = (rgb - mean) / std
+            if self.two_view_mosaic:
+                views.append(norm_rgb)
+            else:
+                output[f"observation.images.{camera}"] = norm_rgb
+        if self.two_view_mosaic:
+            output["observation.images.front_wrist"] = torch.cat(views, dim=-1)
         output["observation.state"] = torch.cat(
-            (state, *descriptors, obs["tick"].to(q) / 300), dim=-1
+            (*state_parts, *descriptors, obs["tick"].to(q) / 300), dim=-1
         )
         return output
 
@@ -492,7 +663,9 @@ def make_collector(
 ) -> tuple[DaggerCollector, TaskProgramExpert]:
     """Bind collection to the common Task Program query/actual-action lifecycle."""
     env.cfg.ignore_terminations = True
-    expert = TaskProgramExpert(env, TaskProgramExpertCfg(mode="feedback"))
+    expert = TaskProgramExpert(
+        env, TaskProgramExpertCfg(mode="feedback", truncate_on_unavailable=True)
+    )
 
     def stage(obs: Any) -> torch.Tensor:
         from ._native import _measure
@@ -569,8 +742,14 @@ def worker_factory(
         options["task"],
         options["normalizer"],
         action_reference=options.get("action_reference", "absolute"),
+        include_tcp_fk=options.get("include_tcp_fk"),
+        two_view_mosaic=options.get("two_view_mosaic"),
     )
-    _encoder_id(options.get("action_reference", "absolute"))
+    _encoder_id(
+        options.get("action_reference", "absolute"),
+        include_tcp_fk=factory.include_tcp_fk,
+        two_view_mosaic=factory.two_view_mosaic,
+    )
     if options.get("encoder_id", _ENCODERS["absolute"]) != factory.encoder_id:
         raise ValueError("ODS worker codec/encoder differs from the owner")
     model = factory.model(pretrained=False)
