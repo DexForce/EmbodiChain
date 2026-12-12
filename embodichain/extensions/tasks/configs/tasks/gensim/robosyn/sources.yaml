@@ -1,3 +1,10 @@
+scene_assets:
+  repository: DexForceAI/embodichain_data
+  revision: 19c834fa3cb8c28f2bafaf6f1aef7f200eeb7afb
+  path: gen_sim_assets/robosyn/scene_assets/manifest.json
+  sha256: 1b6fd5ce324928312f984a77e93867460071459028c953a821d59ef47ba96119
+
+# Legacy Task Program bundles, only used with an explicit archive argument.
 archives:
   task06_franka_generated:
     repository: DexForceAI/embodichain_data

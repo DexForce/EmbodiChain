@@ -32,6 +32,9 @@ import yaml
 pytestmark = pytest.mark.no_sim
 
 _EXAMPLE = Path("examples/gensim/robosyn/prepare_assets.py")
+_SOURCES = Path(
+    "embodichain/extensions/tasks/configs/tasks/gensim/robosyn/sources.yaml"
+)
 _ASSETS = {
     "inputs/assets/Franka/robot.urdf": b'<robot name="arm"/>',
     "variants/scene.obj": b"v 0 0 0\n",
@@ -90,9 +93,7 @@ def _pinned_example(
         "sha256": sha256(archive.read_bytes()).hexdigest(),
         "source_root": "scene",
     }
-    sources = (
-        root / "embodichain/extensions/tasks/configs/tasks/gensim/robosyn/sources.yaml"
-    )
+    sources = root / _SOURCES
     sources.parent.mkdir(parents=True)
     sources.write_text(
         yaml.safe_dump({"archives": {"task10_franka_generated": source}})
@@ -139,3 +140,101 @@ def test_rejects_corrupt_member_in_pinned_archive(
     with pytest.raises(ValueError, match="Archive member digest differs"):
         runpy.run_path(str(script), run_name="__main__")
     assert not (tmp_path / "state/asset-inputs.json").exists()
+
+
+def test_split_scene_reuses_only_the_selected_robot_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / _EXAMPLE
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(Path(__file__).resolve().parents[2] / _EXAMPLE, script)
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+
+    def pack(name: str, member: str, payload: bytes) -> dict:
+        path = dataset / name
+        with ZipFile(path, "w") as bundle:
+            bundle.writestr(member, payload)
+            bundle.writestr("unlisted.obj", b"not selected")
+        return {
+            "path": name,
+            "sha256": sha256(path.read_bytes()).hexdigest(),
+            "files": {member: sha256(payload).hexdigest()},
+        }
+
+    manifest = {
+        "scenes": {
+            "task10": pack(
+                "scene.zip", "variants/scene.obj", _ASSETS["variants/scene.obj"]
+            )
+        },
+        "robots": {"franka": ["Franka", "Robotiq"], "tianji": ["TianjiMarvin"]},
+        "components": {
+            "Franka": pack("franka.zip", "robot.urdf", b"arm"),
+            "Robotiq": pack("hand.zip", "pad.stl", b"pad"),
+            "TianjiMarvin": pack("tianji.zip", "robot.urdf", b"dual"),
+        },
+    }
+    index = dataset / "manifest.json"
+    index.write_text(json.dumps(manifest))
+    source = {
+        "repository": "test/assets",
+        "revision": "test",
+        "path": index.name,
+        "sha256": sha256(index.read_bytes()).hexdigest(),
+    }
+    sources = tmp_path / _SOURCES
+    sources.parent.mkdir(parents=True)
+    sources.write_text(yaml.safe_dump({"scene_assets": source}))
+    requested = set()
+
+    def download(*, repo_id: str, repo_type: str, revision: str, filename: str) -> str:
+        assert (repo_id, repo_type, revision) == ("test/assets", "dataset", "test")
+        requested.add(filename)
+        return str(dataset / filename)
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", download)
+    for robot, model, payload in (
+        ("franka", "Franka", b"arm"),
+        ("tianji", "TianjiMarvin", b"dual"),
+    ):
+        state = tmp_path / robot
+        requested.clear()
+        offline = ["--dataset-root", str(dataset)] if robot == "tianji" else []
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                str(script),
+                "--task",
+                "10",
+                "--robot",
+                robot,
+                *offline,
+                "--state-root",
+                str(state),
+            ],
+        )
+        runpy.run_path(str(script), run_name="__main__")
+        data = state / "data"
+        assert (
+            data / "RoboSynAssets/task10/variants/scene.obj"
+        ).read_bytes() == _ASSETS["variants/scene.obj"]
+        assert (data / model).is_symlink()
+        assert (data / model / "robot.urdf").read_bytes() == payload
+        if robot == "franka":
+            assert requested == {"manifest.json", "scene.zip", "franka.zip", "hand.zip"}
+            assert (data / "Robotiq/pad.stl").read_bytes() == b"pad"
+            assert not (data / "TianjiMarvin").exists()
+        else:
+            assert not requested
+            assert not (data / "Robotiq").exists()
+            assert not (data / "Franka").exists()
+        assert not list(data.rglob("unlisted.obj"))
+
+    (dataset / "tianji.zip").write_bytes(b"wrong robot")
+    with pytest.raises(ValueError, match="SHA-256"):
+        runpy.run_path(str(script), run_name="__main__")
+    index.write_text("{}")
+    with pytest.raises(ValueError, match="SHA-256"):
+        runpy.run_path(str(script), run_name="__main__")

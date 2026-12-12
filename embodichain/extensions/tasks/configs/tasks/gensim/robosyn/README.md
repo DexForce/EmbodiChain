@@ -21,11 +21,12 @@ deployments. Prepare the source assets before using `run-task --gym-config`.
 ## Prepare the source assets
 
 Use the Python 3.12 dependency profile of the checkout being tested.
-[sources.yaml](sources.yaml) pins each
-public archive revision and SHA-256. The preparation tool verifies each selected
-scene and robot file and records its hash in `asset-inputs.json`. It does not
-extract home seeds, recorded trajectories, helper code, or historical grasp and
-collision caches. Use a fresh state directory for each embodiment.
+[sources.yaml](sources.yaml) pins the [shared scene index](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/main/gen_sim_assets/robosyn/scene_assets)
+by revision and SHA-256. Preparation selects one scene ZIP and the required
+official robot ZIPs (FrankaV4 and Robotiq_V2, or TianjiMarvin). Both robots
+use the same scene bytes. The tool verifies archives and individual files,
+then records their provenance in `asset-inputs.json`. Use a fresh state
+directory for each deployment. The Hub download cache can be shared.
 
 Example from the checkout root (Task10 Franka):
 
@@ -35,13 +36,8 @@ suite="$repo/embodichain/extensions/tasks/configs/tasks/gensim/robosyn"
 state="$(mktemp -d /tmp/rs.XXXXXX)"
 task=10
 robot=franka
-name=sample_loading
-revision=3f148904900af603206639ba398d81c572f22587
-archive="$state/$name.zip"
 cfg="$suite/$(printf 'task%02d' "$task")/task.$robot.yaml"
-curl --fail --location --output "$archive" \
-  "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/robosyn/$robot/$name.zip"
-python -m embodichain run-example gensim/robosyn/prepare_assets "$archive" \
+python -m embodichain run-example gensim/robosyn/prepare_assets \
   --state-root "$state" --task "$task" --robot "$robot"
 ```
 
@@ -51,6 +47,14 @@ configuration directory before setting `cfg`:
 ```bash
 suite="$(python -c 'from embodichain.utils import resolve_config_path; print(resolve_config_path("embodichain/extensions/tasks/configs/tasks/gensim/robosyn", base_dir=".").resolve())')"
 ```
+
+For offline preparation, pass `--dataset-root /path/to/embodichain_data`.
+Preserve the dataset-relative paths of `gen_sim_assets/robosyn/scene_assets/manifest.json`,
+the selected scene ZIP, and the robot ZIPs under `robot_assets/` and
+`eef_assets/`. This mode makes no Hub requests. To use a legacy Task Program
+bundle instead, pass its ZIP as a positional argument, not `--dataset-root`.
+Only its selected source files are used, never the old wheels, scripts,
+trajectories, home seeds or grasp and collision caches.
 
 An already unpacked source-asset export can be used without this tool. Put
 its task tree at `$state/data/RoboSynAssets/task10/` and its matching robot
