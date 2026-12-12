@@ -27,7 +27,11 @@ from embodichain.learning.rl.utils import (
     dict_to_tensordict,
     flatten_observation_groups,
 )
-from embodichain.learning.rl.utils.helper import _pack_observation_groups
+from embodichain.learning.rl.utils.helper import (
+    _pack_observation_groups,
+    _resolve_env_attr,
+    _resolve_rollout_hooks,
+)
 from .base import BaseCollector
 
 __all__ = ["SyncCollector"]
@@ -74,7 +78,8 @@ class SyncCollector(BaseCollector):
             policy_module, "training_observation_groups", {}
         )
         self.training_field_specs = getattr(policy_module, "training_field_specs", {})
-        self._supports_shared_rollout = hasattr(self.env, "set_rollout_buffer")
+        _, setter = _resolve_rollout_hooks(self.env)
+        self._supports_shared_rollout = callable(setter)
         self.obs_td = self._reset_env()
 
     @torch.no_grad()
@@ -89,21 +94,26 @@ class SyncCollector(BaseCollector):
             raise ValueError(
                 "SyncCollector.collect() requires a preallocated rollout TensorDict."
             )
-        if tuple(rollout.batch_size) != (self.env.num_envs, num_steps + 1):
+        if tuple(rollout.batch_size) != (
+            _resolve_env_attr(self.env, "num_envs"),
+            num_steps + 1,
+        ):
             raise ValueError(
                 "Preallocated rollout batch size mismatch: "
-                f"expected ({self.env.num_envs}, {num_steps + 1}), got {tuple(rollout.batch_size)}."
+                f"expected ({_resolve_env_attr(self.env, 'num_envs')}, {num_steps + 1}), got {tuple(rollout.batch_size)}."
             )
         self._validate_rollout(rollout, num_steps)
         if self.bootstrap_timeouts and "timeout_value" in rollout.keys():
             # A caller may reuse the TensorDict without starting a new buffer rollout.
             rollout["timeout_value"].fill_(float("nan"))
-        scope = getattr(self.env, "_action_history_scope", None)
-        with scope() if scope is not None else nullcontext() as update_history:
+        scope, set_rollout_buffer = _resolve_rollout_hooks(self.env)
+        supports_shared_rollout = callable(set_rollout_buffer)
+        self._supports_shared_rollout = supports_shared_rollout
+        with scope() if callable(scope) else nullcontext() as update_history:
             if self.reset_every_rollout:
                 self.obs_td = self._reset_env()
-            if update_history is None and self._supports_shared_rollout:
-                self.env.set_rollout_buffer(rollout)
+            if update_history is None and supports_shared_rollout:
+                set_rollout_buffer(rollout)
 
             self._write_observations(rollout, 0, self.obs_td)
             for step_idx in range(num_steps):
@@ -225,7 +235,9 @@ class SyncCollector(BaseCollector):
                     fields["critic_obs"].dtype
                 )
         terminal_td = TensorDict(
-            fields, batch_size=[self.env.num_envs], device=self.device
+            fields,
+            batch_size=[_resolve_env_attr(self.env, "num_envs")],
+            device=self.device,
         )
         # Value inference must not update running statistics or sample Dropout.
         modes = [(module, module.training) for module in self.policy.modules()]
@@ -317,30 +329,42 @@ class SyncCollector(BaseCollector):
     def _validate_rollout(self, rollout: TensorDict, num_steps: int) -> None:
         """Validate rollout layout expected by the collector."""
         expected_shapes = {
-            "obs": (self.env.num_envs, num_steps + 1, self.obs_dim),
-            "action": (self.env.num_envs, num_steps + 1, self.action_dim),
-            "sample_log_prob": (self.env.num_envs, num_steps + 1),
-            "value": (self.env.num_envs, num_steps + 1),
-            "reward": (self.env.num_envs, num_steps + 1),
-            "done": (self.env.num_envs, num_steps + 1),
-            "terminated": (self.env.num_envs, num_steps + 1),
-            "truncated": (self.env.num_envs, num_steps + 1),
+            "obs": (
+                _resolve_env_attr(self.env, "num_envs"),
+                num_steps + 1,
+                self.obs_dim,
+            ),
+            "action": (
+                _resolve_env_attr(self.env, "num_envs"),
+                num_steps + 1,
+                self.action_dim,
+            ),
+            "sample_log_prob": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
+            "value": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
+            "reward": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
+            "done": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
+            "terminated": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
+            "truncated": (_resolve_env_attr(self.env, "num_envs"), num_steps + 1),
         }
         if self.uses_separate_critic_obs:
             expected_shapes["critic_obs"] = (
-                self.env.num_envs,
+                _resolve_env_attr(self.env, "num_envs"),
                 num_steps + 1,
                 self.critic_obs_dim,
             )
         if all(name in rollout.keys() for name in ("action_mean", "action_std")):
             for name in ("action_mean", "action_std"):
                 expected_shapes[name] = (
-                    self.env.num_envs,
+                    _resolve_env_attr(self.env, "num_envs"),
                     num_steps + 1,
                     self.distribution_param_dim,
                 )
         for name, (shape, _) in self.training_field_specs.items():
-            expected_shapes[name] = (self.env.num_envs, num_steps + 1, *shape)
+            expected_shapes[name] = (
+                _resolve_env_attr(self.env, "num_envs"),
+                num_steps + 1,
+                *shape,
+            )
         for key, expected_shape in expected_shapes.items():
             actual_shape = tuple(rollout[key].shape)
             if actual_shape != expected_shape:

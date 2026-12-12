@@ -162,3 +162,69 @@ def dict_to_tensordict(
             f"got {type(obs_dict)!r}."
         )
     return TensorDict.from_dict(dict(obs_dict), device=device)
+
+
+def _iter_env_chain(env: Any) -> list[Any]:
+    """Return outer-to-inner wrapper layers without relying on Wrapper.__getattr__."""
+    layers: list[Any] = []
+    seen: set[int] = set()
+    current = env
+    while current is not None and id(current) not in seen:
+        layers.append(current)
+        seen.add(id(current))
+        current = getattr(current, "__dict__", {}).get(
+            "env", getattr(current, "env", None)
+        )
+    unwrapped = getattr(env, "unwrapped", None)
+    if unwrapped is not None and id(unwrapped) not in seen:
+        layers.append(unwrapped)
+    return layers
+
+
+def _owns_attr(obj: Any, name: str) -> bool:
+    """Return True when obj or its class hierarchy directly defines name."""
+    instance_dict = getattr(obj, "__dict__", None)
+    if isinstance(instance_dict, Mapping) and name in instance_dict:
+        return True
+    return any(name in cls.__dict__ for cls in type(obj).__mro__)
+
+
+def _resolve_env_attr(env: Any, name: str, default: Any = None) -> Any:
+    """Resolve an environment attribute across Gymnasium wrapper boundaries."""
+    if env is None:
+        return default
+    for layer in _iter_env_chain(env):
+        if _owns_attr(layer, name):
+            return getattr(layer, name)
+    for layer in _iter_env_chain(env):
+        value = getattr(layer, name, None)
+        if value is not None:
+            return value
+    return default
+
+
+def _resolve_rollout_hooks(
+    env: Any,
+) -> tuple[Any | None, Any | None]:
+    """Resolve (_action_history_scope, set_rollout_buffer) across wrapper boundaries.
+
+    Any outer wrapper that explicitly defines ``set_rollout_buffer`` without
+    defining ``_action_history_scope`` takes precedence over inner storage hooks.
+    """
+    scope = None
+    setter = None
+    for layer in _iter_env_chain(env):
+        owns_scope = _owns_attr(layer, "_action_history_scope")
+        owns_setter = _owns_attr(layer, "set_rollout_buffer")
+        if owns_setter and setter is None:
+            setter = getattr(layer, "set_rollout_buffer")
+            if not owns_scope:
+                return None, setter
+        if owns_scope:
+            scope = getattr(layer, "_action_history_scope")
+            if setter is None and owns_setter:
+                setter = getattr(layer, "set_rollout_buffer")
+            return scope, setter
+    if setter is None:
+        setter = getattr(env, "set_rollout_buffer", None)
+    return scope, setter

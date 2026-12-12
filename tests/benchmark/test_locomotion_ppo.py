@@ -489,3 +489,146 @@ def test_default_benchmark_workload_uses_the_task_batch(
     monkeypatch.setattr(benchmark, "_run", run)
     benchmark.main()
     assert json.loads((output / "result.json").read_text())["num_envs"] == expected_envs
+
+
+@pytest.mark.no_sim
+def test_profile_flag_attaches_profiler_after_warmup_and_documents_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attach EnvProfiler at index == warmup and emit diagnostic disclaimer."""
+    from tensordict import TensorDict
+    from embodichain.lab.gym.utils import registration
+    from embodichain.learning.rl import runtime as policy_runtime
+    from scripts.benchmark.rl import runtime as benchmark_runtime
+
+    env_config = tmp_path / "input.yaml"
+    env_config.write_text("physics: default\nphysics_config: {}\n")
+    output = tmp_path / "profiled"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "locomotion_ppo",
+            "--backend",
+            "default",
+            "--output",
+            str(output),
+            "--envs",
+            "4",
+            "--steps",
+            "4",
+            "--warmup",
+            "1",
+            "--updates",
+            "1",
+            "--profile",
+        ],
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "_load_config",
+        lambda *args: {
+            "trainer": {"gym_config": str(env_config), "buffer_size": 4},
+            "policy": {},
+            "algorithm": {"cfg": {"batch_size": 4}},
+        },
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "test GPU")
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda device: SimpleNamespace(uuid="test-device"),
+    )
+    monkeypatch.setattr(torch, "set_num_threads", lambda count: None)
+    monkeypatch.setattr(benchmark_runtime, "set_random_seed", lambda *args: None)
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
+    monkeypatch.setattr(
+        benchmark,
+        "_measure",
+        lambda operation, **kwargs: (
+            operation(),
+            {"wall_s": 0.1, "cpu_delta_mb": 1, "gpu_delta_mb": 2, "peak_gpu_mb": 3},
+        ),
+    )
+    monkeypatch.setattr(
+        ProcessResources,
+        "sample",
+        lambda self, label: {"label": label, "cpu_rss_mib": 10.0},
+    )
+    monkeypatch.setattr(benchmark, "_check_backend", lambda env, name: None)
+    import sys as _sys
+
+    monkeypatch.setitem(_sys.modules, "dexsim", SimpleNamespace())
+
+    unwrapped_env = SimpleNamespace(
+        _profiler=None,
+        sim=SimpleNamespace(
+            profiler=None, physics=SimpleNamespace(name="default"), device="cpu"
+        ),
+    )
+    policy = torch.nn.Linear(2, 2)
+    profiler_snapshots: list[tuple[object, object]] = []
+
+    class FakeTrainer:
+        def __init__(self) -> None:
+            self.num_updates = 0
+            self.buffer = SimpleNamespace(
+                get=lambda flatten=False: TensorDict(
+                    {
+                        "obs": torch.ones(4, 5, 2),
+                        "critic_obs": torch.ones(4, 5, 2),
+                        "action": torch.ones(4, 5, 2),
+                        "reward": torch.ones(4, 5),
+                    },
+                    batch_size=[4, 5],
+                )
+            )
+            self.algorithm = SimpleNamespace(
+                update=self._update, bind_schedule=lambda total_updates: None
+            )
+
+        def _collect_rollout(self) -> None:
+            profiler_snapshots.append(
+                (unwrapped_env._profiler, unwrapped_env.sim.profiler)
+            )
+
+        def _update(self, batch: TensorDict) -> dict[str, float]:
+            with torch.no_grad():
+                for param in policy.parameters():
+                    param.add_(0.1)
+            return {"total": 1.0}
+
+        def save_checkpoint(self, path: str) -> str:
+            Path(path).write_bytes(b"ckpt")
+            return path
+
+    fake_runtime = SimpleNamespace(
+        env=SimpleNamespace(unwrapped=unwrapped_env),
+        policy=policy,
+        close=lambda: None,
+    )
+    monkeypatch.setattr(
+        policy_runtime, "build_gym_policy_runtime", lambda *args, **kwargs: fake_runtime
+    )
+    monkeypatch.setattr(
+        benchmark, "_build_trainer", lambda *args, **kwargs: FakeTrainer()
+    )
+
+    benchmark.main()
+
+    assert len(profiler_snapshots) == 2
+    assert profiler_snapshots[0] == (None, None)
+    attached_env_prof, attached_sim_prof = profiler_snapshots[1]
+    assert attached_env_prof is not None and attached_env_prof is attached_sim_prof
+    assert attached_env_prof.cfg.sync_cuda is True
+    assert attached_env_prof.cfg.warmup_steps == 0
+    assert attached_env_prof.cfg.output_path == str(output / "profile.json")
+
+    saved = json.loads((output / "result.json").read_text())
+    assert saved["profile"] is True
+    report = (output / "report.md").read_text()
+    assert "Diagnostic profiling synchronizes CUDA at every section boundary." in report
+    assert "profile.json" in report

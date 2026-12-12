@@ -108,8 +108,10 @@ def _check_terminal_info(
     terminal_count = count
     ids = info.get("terminal_env_ids")
     if ids is not None:
-        if not isinstance(ids, torch.Tensor) or ids.ndim != 1:
+        if not isinstance(ids, torch.Tensor):
             raise TypeError("info.terminal_env_ids must be a one-dimensional tensor.")
+        if ids.ndim != 1:
+            raise ValueError("info.terminal_env_ids must be a one-dimensional tensor.")
         _check_tensor(
             ids, shape=(ids.numel(),), device=device, path="info.terminal_env_ids"
         )

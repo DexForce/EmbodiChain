@@ -103,6 +103,17 @@ def _gym_snapshot_fingerprint(config: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _normalize_gym_identity(gym_data: Mapping[str, Any]) -> dict[str, Any]:
+    """Strip non-semantic runtime provenance toggles from Gym checkpoint identity."""
+    normalized = dict(gym_data)
+    env_block = normalized.get("env")
+    if isinstance(env_block, Mapping) and "episode_context_in_info" in env_block:
+        env_copy = dict(env_block)
+        env_copy.pop("episode_context_in_info", None)
+        normalized["env"] = env_copy
+    return normalized
+
+
 def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
     """Record stable CLI declarations, including an explicitly empty event set."""
     policy = dict(cfg_data["policy"])
@@ -110,7 +121,11 @@ def _checkpoint_context(cfg_data: dict, gym_data: dict | None = None) -> dict:
     trainer = cfg_data["trainer"]
     result = {"policy": policy, "learning_env": trainer.get("learning_env")}
     if gym_data is not None:
-        result["gym"] = gym_data
+        result["gym"] = (
+            _normalize_gym_identity(gym_data)
+            if isinstance(gym_data, Mapping)
+            else gym_data
+        )
         # Raw declarations are stable across runs; resolved recorder output
         # directories and instantiated functors are runtime-owned state.
         result["train_events"] = trainer.get("events", {}).get("train", {})
@@ -150,9 +165,12 @@ def _legacy_training_context(
         events = recovered.pop("train_events")
         if not isinstance(events, Mapping):
             raise ValueError("Source training events must be a mapping.")
+        saved_normalized = dict(saved)
+        if isinstance(saved_normalized.get("gym"), Mapping):
+            saved_normalized["gym"] = _normalize_gym_identity(saved_normalized["gym"])
         if snapshot_hash == _gym_snapshot_fingerprint(gym):
-            recovered["gym"] = saved["gym"]
-        differences = _differences(saved, recovered, "metadata.context")
+            recovered["gym"] = saved_normalized["gym"]
+        differences = _differences(saved_normalized, recovered, "metadata.context")
         if differences:
             raise ValueError(
                 "Source snapshots differ from checkpoint: " + ", ".join(differences)
@@ -394,6 +412,22 @@ def _validate(
             "Checkpoint metadata.context must contain the current configuration mapping."
         )
     saved_context = saved_metadata["context"]
+    if isinstance(saved_context, Mapping) and isinstance(
+        saved_context.get("gym"), Mapping
+    ):
+        saved_context = {
+            **saved_context,
+            "gym": _normalize_gym_identity(saved_context["gym"]),
+        }
+        saved_metadata["context"] = saved_context
+    if isinstance(current_context, Mapping) and isinstance(
+        current_context.get("gym"), Mapping
+    ):
+        current_context = {
+            **current_context,
+            "gym": _normalize_gym_identity(current_context["gym"]),
+        }
+        current_metadata["context"] = current_context
     if (
         "gym" in saved_context
         and "gym" in current_context
@@ -604,7 +638,12 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
         original = payload["metadata"].get("context") or {}
         if context is not None and "gym" in context and "gym" in original:
             # Retain the source identity across successive snapshot-based resumes.
-            context["gym"] = deepcopy(original["gym"])
+            restored_gym = deepcopy(original["gym"])
+            context["gym"] = (
+                _normalize_gym_identity(restored_gym)
+                if isinstance(restored_gym, Mapping)
+                else restored_gym
+            )
         environment_states = payload["environment_state_by_rank"]
         if environment_states[rank] is not None:
             trainer.env.load_training_state(environment_states[rank])

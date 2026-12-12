@@ -655,10 +655,12 @@ def _reuse_probe(output: str) -> None:
                 pose = np.array(nominal)
                 changes = ()
                 if ordinal == 0:
-                    # Violate the initial pose check while keeping stable support.
-                    cube_pose = np.array(cube_nominal)
-                    cube_pose[0, 3] -= 0.2
-                    changes = (ScenePoseChange("cube", cube_pose.tolist()),)
+                    # Displace the robot on the supported floor onto the cube so
+                    # RobotDeploymentCandidate fails initial collision without
+                    # underground contact-band singularities, exercising row-0
+                    # robot pose recovery on subsequent candidates.
+                    pose[0, 3] = cube_nominal[0][3]
+                    pose[1, 3] = cube_nominal[1][3]
                 elif ordinal == 2:
                     pose[0, 3] += 0.02
                 return JointSceneCandidate(

@@ -243,6 +243,8 @@ class ActorCritic(Policy):
             type(self) is not ActorCritic
             or getattr(self.evaluate_actions, "__func__", None)
             is not ActorCritic.evaluate_actions
+            or getattr(self._critic_observation, "__func__", None)
+            is not ActorCritic._critic_observation
         ):
             return _TrainingInputSpec(normalization_fields=normalization_fields)
         if (

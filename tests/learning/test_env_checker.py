@@ -317,3 +317,23 @@ def test_action_sampling_preserves_shared_space_random_state():
     check_learning_env(factory, seed=17)
 
     assert shared_space.np_random.bit_generator.state == original_state
+
+
+@pytest.mark.parametrize(
+    ("bad_ids", "expected_exc"),
+    [([0], TypeError), (torch.zeros((1, 1), dtype=torch.long), ValueError)],
+)
+def test_terminal_env_ids_separates_type_and_rank_errors(bad_ids, expected_exc):
+    env = _Environment()
+    original_step = env.step
+
+    def step(action):
+        result = original_step(action)
+        result[4]["terminal_env_ids"] = bad_ids
+        result[4]["terminal_observation"] = env._observation(1)
+        return result
+
+    env.step = step
+    with pytest.raises(expected_exc, match="terminal_env_ids"):
+        check_learning_env(lambda: env)
+    assert env.closed

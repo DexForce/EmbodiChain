@@ -399,23 +399,23 @@ def test_reset_root_and_joint_pose_writes_preserve_physics_state(
             )
 
         new_qpos = torch.tensor([[0.6], [0.7]], device=sim.device)
-        expected_qpos[selected_rows] = new_qpos[selected_rows]
-        art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
-        assert_state()
-
-        # Binary fractions stay exact when arena offsets are added/subtracted.
-        root_pose[selected_rows, :3] = torch.tensor(
-            [0.25, -0.125, 1.5], device=sim.device
-        )
-        if device == "cuda:0" and env_ids is not None:
-            _write_root_pose_with_pending_gpu_selection(
-                art, root_pose[selected_rows], env_ids, monkeypatch
-            )
-        else:
-            art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
-        assert_state()
-
         for clear_dynamics in (False, True):
+            expected_qpos[selected_rows] = new_qpos[selected_rows]
+            art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
+            assert_state()
+
+            # Binary fractions stay exact when arena offsets are added/subtracted.
+            root_pose[selected_rows, :3] = torch.tensor(
+                [0.25, -0.125, 1.5], device=sim.device
+            )
+            if device == "cuda:0" and env_ids is not None:
+                _write_root_pose_with_pending_gpu_selection(
+                    art, root_pose[selected_rows], env_ids, monkeypatch
+                )
+            else:
+                art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
+            assert_state()
+
             # Distinct commands make reset's hold targets and clearing observable.
             changed_target_qpos = torch.tensor([[-0.7], [-0.9]], device=sim.device)
             changed_target_qvel = torch.tensor([[0.4], [0.6]], device=sim.device)

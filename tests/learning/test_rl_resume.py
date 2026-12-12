@@ -1287,3 +1287,41 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
     assert actual.robot.uid == expected.robot.uid
     assert "embodiment" in frozen
     assert raw == original
+
+
+def test_checkpoint_resume_ignores_non_semantic_episode_context_in_info(tmp_path):
+    """Toggling or adding env.episode_context_in_info must keep checkpoints resumable."""
+    run = tmp_path / "run"
+    run.mkdir()
+    pre_pr_gym = {"id": "FlatLocomotion-v1", "env": {"num_envs": 4}}
+    trainer = _trainer(run / "checkpoints")
+    _configure_checkpoints(
+        trainer,
+        _config("ppo"),
+        "train.yaml",
+        run,
+        gym_config="env.yaml",
+        gym_data=pre_pr_gym,
+    )
+    trainer.train(16)
+    ckpt = trainer.save_checkpoint()
+
+    for toggle in (False, True):
+        updated_gym = {
+            "id": "FlatLocomotion-v1",
+            "env": {"num_envs": 4, "episode_context_in_info": toggle},
+        }
+        restored = _trainer(tmp_path / f"resume_{toggle}" / "checkpoints")
+        _configure_checkpoints(
+            restored,
+            _config("ppo"),
+            "train.yaml",
+            tmp_path / f"resume_{toggle}",
+            gym_config="env.yaml",
+            gym_data=updated_gym,
+        )
+        restored.load_checkpoint(ckpt)
+        assert restored.global_step == 16
+        assert (
+            "episode_context_in_info" not in restored._checkpoint_context["gym"]["env"]
+        )

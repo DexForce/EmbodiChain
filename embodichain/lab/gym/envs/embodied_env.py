@@ -239,10 +239,16 @@ def _outcome_row(value: Any, env_id: int) -> Any:
 
 
 def _demo_recorded_length(env: EmbodiedEnv, env_id: int) -> int:
+    if env.rollout_buffer is None and getattr(env, "_action_history_active", False):
+        return 0
     rollout_steps = getattr(env, "rollout_steps", None)
     steps = (
         rollout_steps
-        if rollout_steps is not None and env.rollout_buffer is not None
+        if rollout_steps is not None
+        and (
+            env.rollout_buffer is not None
+            or getattr(env, "_action_history_active", False)
+        )
         else env._demo_steps
     )
     return int(steps[env_id].item())
@@ -2615,7 +2621,10 @@ class EmbodiedEnv(BaseEnv):
                 else env_ids_to_process.tolist()
             )
             unsealed_lengths: dict[int, int] | None = None
-            if getattr(self, "_demo_steps", None) is not None:
+            if getattr(self, "_demo_steps", None) is not None and not (
+                self.rollout_buffer is None
+                and getattr(self, "_action_history_active", False)
+            ):
                 unsealed_rows = [
                     env_id
                     for env_id in row_ids
@@ -2625,7 +2634,11 @@ class EmbodiedEnv(BaseEnv):
                     rollout_steps = getattr(self, "rollout_steps", None)
                     steps_tensor = (
                         rollout_steps
-                        if rollout_steps is not None and self.rollout_buffer is not None
+                        if rollout_steps is not None
+                        and (
+                            self.rollout_buffer is not None
+                            or getattr(self, "_action_history_active", False)
+                        )
                         else self._demo_steps
                     )
                     unsealed_idx = torch.tensor(

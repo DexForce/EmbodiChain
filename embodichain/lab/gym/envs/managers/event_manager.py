@@ -227,25 +227,33 @@ class EventManager(ManagerBase):
         # EmbodiedEnv follows manager reset hooks with apply("reset"). Keep
         # both phases on the same membership so a newly attached term cannot
         # run before receiving its first reset hook.
-        self._reset_dispatch_count = len(self._mode_functor_cfgs.get("reset", ()))
+        initial_reset_count = len(self._mode_functor_cfgs.get("reset", ()))
+        self._reset_dispatch_count = initial_reset_count
         interval_count = len(self._mode_functor_cfgs.get("interval", ()))
-        for mode, count in functor_counts:
-            for index in range(count):
-                functor_name = self._mode_functor_names[mode][index]
-                functor_cfg = self._mode_functor_cfgs[mode][index]
-                if isinstance(functor_cfg.func, Functor):
-                    with self._functor_seed_scope(
-                        phase="reset",
-                        mode=mode,
-                        functor_name=functor_name,
-                    ):
-                        functor_cfg.func.reset(env_ids=env_ids)
+        try:
+            for mode, count in functor_counts:
+                for index in range(count):
+                    functor_name = self._mode_functor_names[mode][index]
+                    functor_cfg = self._mode_functor_cfgs[mode][index]
+                    if isinstance(functor_cfg.func, Functor):
+                        with self._functor_seed_scope(
+                            phase="reset",
+                            mode=mode,
+                            functor_name=functor_name,
+                        ):
+                            functor_cfg.func.reset(env_ids=env_ids)
 
-        for index in range(interval_count):
-            cfg = self._mode_functor_cfgs["interval"][index]
-            if not cfg.is_global:
-                ids = slice(None) if env_ids is None else env_ids
-                self._interval_functor_step_count[index][ids] = 0
+            for index in range(interval_count):
+                cfg = self._mode_functor_cfgs["interval"][index]
+                if not cfg.is_global:
+                    ids = slice(None) if env_ids is None else env_ids
+                    self._interval_functor_step_count[index][ids] = 0
+        except BaseException:
+            self._reset_dispatch_count = None
+            raise
+
+        if len(self._mode_functor_cfgs.get("reset", ())) <= initial_reset_count:
+            self._reset_dispatch_count = None
 
         # nothing to log here
         return {}

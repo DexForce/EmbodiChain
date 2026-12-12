@@ -7544,7 +7544,7 @@ and scalar metadata, with explicit batch and row identity.
 
 
 embodichain.learning.rl.env_checker
-----------------------------------
+-----------------------------------
 
 Offline checks validate sampled learning-environment tensors using a disposable
 environment while restoring the caller's existing global random states.

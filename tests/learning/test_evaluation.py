@@ -224,7 +224,12 @@ def test_trainer_metric_means_transfer_only_one_scalar_batch(
                 },
             }
         )
-        values = trainer._materialize_log_dicts([snapshot])[0]
+        second_snapshot = trainer._reduce_log_dicts(
+            {"rewards": {"progress": torch.tensor([5.0, 7.0])}}
+        )
+        materialized = trainer._materialize_log_dicts([snapshot, second_snapshot])
+        values = materialized[0]
+    assert materialized[1] == {"rewards/progress": 6.0}
     assert list(values) == [
         "rewards/progress",
         "rewards/other",
@@ -235,13 +240,13 @@ def test_trainer_metric_means_transfer_only_one_scalar_batch(
     ]
     assert list(values.values())[:-1] == [2.0, 3.0, 0.5, 2.0, 3.0]
     assert math.isnan(values["metrics/empty"])
-    assert transferred_shapes == [(5,)]
+    assert transferred_shapes == [(6,)]
     # A subsequent real batch remains a separate request: redispatch handling
     # must not hide another transfer or retain its reentrancy state.
     with torch.device("cpu") if default_device_context else nullcontext():
         snapshot = trainer._reduce_log_dicts({"metrics": {"next": torch.ones(2)}})
         assert trainer._materialize_log_dicts([snapshot])[0] == {"metrics/next": 1.0}
-    assert transferred_shapes == [(5,), (1,)]
+    assert transferred_shapes == [(6,), (1,)]
 
 
 @pytest.mark.parametrize(
@@ -271,6 +276,8 @@ def test_trainer_rollout_logging_reuses_means_for_both_sinks(
         side_effect=OSError("tracking unavailable") if wandb_failure else None
     )
     monkeypatch.setattr("embodichain.learning.rl.utils.trainer.wandb.log", wandb_log)
+    reduce_spy = MagicMock(wraps=Trainer._reduce_log_dicts)
+    monkeypatch.setattr(Trainer, "_reduce_log_dicts", staticmethod(reduce_spy))
 
     def collect(*, num_steps, rollout, on_step_callback):
         reused_metric = torch.tensor([1.0, 3.0])
@@ -303,6 +310,7 @@ def test_trainer_rollout_logging_reuses_means_for_both_sinks(
         ]
     else:
         wandb_log.assert_not_called()
+        reduce_spy.assert_not_called()
     if wandb_failure:
         # A failed sink must not prevent consuming the completed rollout or
         # leave the next update blocked by an unconsumed buffer.
@@ -982,3 +990,155 @@ def test_evaluation_preserves_separate_actor_and_critic_inputs() -> None:
     )
 
     assert result["eval/avg_length"] == 1.0
+
+
+def test_trainer_validates_preconditions_before_binding_events_and_rejects_positional_shift(
+    tmp_path: Path,
+) -> None:
+    """Failed construction or legacy positional batch_size must not mutate env."""
+    from contextlib import contextmanager
+    import gymnasium as gym
+    from embodichain.learning.rl.collector.sync_collector import SyncCollector
+    from embodichain.learning.rl.policies import ActorCritic
+
+    bound_events: list[object] = []
+
+    class BaseHost(gym.Env):
+        num_envs = 2
+
+        def __init__(self) -> None:
+            self.history_updates: list[tuple[torch.Tensor, torch.Tensor]] = []
+            self.flushed = 0
+
+        def add_events(self, cfg: object) -> None:
+            bound_events.append(cfg)
+
+        def flush_recordings(self) -> None:
+            self.flushed += 1
+
+        @contextmanager
+        def _action_history_scope(self):
+            yield lambda action, done: self.history_updates.append(
+                (action.clone(), done.clone())
+            )
+
+        def set_rollout_buffer(self, buf):
+            raise AssertionError(
+                "set_rollout_buffer must not be called when _action_history_scope is active"
+            )
+
+        def reset(self, *, seed=None, options=None):
+            return torch.zeros(2, 1), {}
+
+        def step(self, action):
+            return (
+                torch.zeros(2, 1),
+                torch.ones(2),
+                torch.zeros(2, dtype=torch.bool),
+                torch.zeros(2, dtype=torch.bool),
+                {},
+            )
+
+    class TruncatingWrapper(gym.Wrapper):
+        def step(self, action):
+            obs, reward, terminated, truncated, info = self.env.step(action)
+            return obs, reward, terminated, torch.ones_like(truncated), info
+
+    host = BaseHost()
+    wrapped = TruncatingWrapper(host)
+    policy = ActorCritic(
+        1, 1, torch.device("cpu"), torch.nn.Linear(1, 1), torch.nn.Linear(1, 1)
+    )
+    algo = SimpleNamespace(device=torch.device("cpu"))
+
+    with pytest.raises(TypeError):
+        Trainer(policy, wrapped, algo, 2, 64, None, 0, 0, str(tmp_path), "legacy")
+    assert bound_events == []
+
+    invalid_eval_env = SimpleNamespace(num_envs=2)
+    with pytest.raises(ValueError, match="add_events"):
+        Trainer(
+            policy,
+            wrapped,
+            algo,
+            buffer_size=2,
+            writer=None,
+            eval_freq=0,
+            save_freq=0,
+            checkpoint_dir=str(tmp_path),
+            exp_name="precheck",
+            use_wandb=False,
+            eval_env=invalid_eval_env,
+            event_cfg={"train_ev": object()},
+            eval_event_cfg={"eval_ev": object()},
+        )
+    assert bound_events == []
+
+    eval_host = BaseHost()
+    wrapped_eval = TruncatingWrapper(eval_host)
+    trainer = Trainer(
+        policy,
+        wrapped,
+        algo,
+        buffer_size=2,
+        writer=None,
+        eval_freq=0,
+        save_freq=0,
+        checkpoint_dir=str(tmp_path),
+        exp_name="wrapped",
+        use_wandb=False,
+        eval_env=wrapped_eval,
+        event_cfg={"train_ev": object()},
+        eval_event_cfg={"eval_ev": object()},
+    )
+    assert len(bound_events) == 2
+    trainer._flush_eval_recordings()
+    assert eval_host.flushed == 1
+
+    rollout = trainer.buffer.start_rollout()
+    trainer.collector.collect(2, rollout)
+    assert len(host.history_updates) == 2
+    assert bool(rollout["truncated"][:, :2].all())
+
+    custom_bound = []
+
+    class CustomRolloutWrapper(gym.Wrapper):
+        def set_rollout_buffer(self, buf):
+            custom_bound.append(buf)
+
+    custom_collector = SyncCollector(
+        CustomRolloutWrapper(BaseHost()), policy, torch.device("cpu")
+    )
+    custom_rollout = trainer.buffer.start_rollout()
+    custom_collector.collect(2, custom_rollout)
+    assert custom_bound == [custom_rollout]
+
+
+def test_actor_critic_instance_critic_observation_override_disables_field_projection() -> (
+    None
+):
+    """An instance-level _critic_observation override must keep conservative input spec."""
+    from embodichain.learning.rl.policies import ActorCritic
+
+    policy = ActorCritic(
+        1, 1, torch.device("cpu"), torch.nn.Linear(1, 1), torch.nn.Linear(1, 1)
+    )
+    assert policy._training_input_spec().fields is not None
+    policy._critic_observation = lambda td: td["obs"]
+    spec = policy._training_input_spec()
+    assert spec.fields is None
+    assert spec.mutates_inputs is True
+
+
+def test_demo_recorded_length_returns_zero_during_active_action_history() -> None:
+    """Action-history RL scope must not fall through to _demo_steps on unsealed resets."""
+    from embodichain.lab.gym.envs.embodied_env import _demo_recorded_length
+
+    fake_env = SimpleNamespace(
+        rollout_buffer=None,
+        _action_history_active=True,
+        rollout_steps=torch.zeros(2, dtype=torch.long),
+        _demo_steps=torch.tensor([15, 20], dtype=torch.long),
+    )
+    assert _demo_recorded_length(fake_env, 0) == 0
+    assert _demo_recorded_length(fake_env, 1) == 0

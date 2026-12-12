@@ -389,3 +389,43 @@ def test_cuda_event_stream_replays_and_restores_device_rng() -> None:
 
     torch.testing.assert_close(actual_after_event, expected_after_event)
     assert env_a.samples["target"] == env_b.samples["target"]
+
+
+def test_event_manager_clears_reset_dispatch_count_without_reset_events_or_on_failure() -> (
+    None
+):
+    """Out-of-band reset event registration must not be skipped by a stale latch."""
+    from types import SimpleNamespace
+    from embodichain.lab.gym.envs.managers.cfg import EventCfg
+    from embodichain.lab.gym.envs.managers.event_manager import EventManager
+    from embodichain.lab.gym.envs.managers import Functor
+
+    env = SimpleNamespace(num_envs=2, device=torch.device("cpu"))
+    manager = EventManager({}, env)
+    manager.reset()
+    assert manager._reset_dispatch_count is None
+
+    calls: list[object] = []
+    manager.add_events(
+        {"late_reset": EventCfg(func=lambda e, ids: calls.append(ids), mode="reset")}
+    )
+    manager.apply("reset", env_ids=[0])
+    assert calls == [[0]]
+
+    class FailingFunctor(Functor):
+        def __init__(self, cfg, env):
+            super().__init__(cfg, env)
+
+        def reset(self, env_ids=None):
+            raise RuntimeError("boom")
+
+        def __call__(self, env, env_ids):
+            pass
+
+    failing_manager = EventManager(
+        {"fail_term": EventCfg(func=FailingFunctor, mode="interval", interval_step=1)},
+        env,
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        failing_manager.reset()
+    assert failing_manager._reset_dispatch_count is None

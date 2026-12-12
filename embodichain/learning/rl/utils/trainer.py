@@ -36,6 +36,7 @@ from embodichain.learning.rl._trainer_reporting import (
 )
 from embodichain.learning.rl.checkpoint import _load, _save, _sync_errors
 from embodichain.learning.rl.buffer import RolloutBuffer
+from embodichain.learning.rl.utils.helper import _resolve_env_attr
 from embodichain.learning.rl.collector import SyncCollector
 from embodichain.learning.rl.evaluation import evaluate_episodes
 
@@ -56,6 +57,7 @@ class Trainer:
         env,
         algorithm,
         buffer_size: int,
+        *,
         writer: SummaryWriter | None,
         eval_freq: int,
         save_freq: int,
@@ -73,7 +75,7 @@ class Trainer:
         best_eval_metric: str = "eval/avg_reward",
         best_eval_mode: str = "max",
         save_frequency_updates: int = 0,
-    ):
+    ) -> None:
         if best_eval_mode not in {"min", "max"}:
             raise ValueError("best_eval_mode must be 'min' or 'max'.")
         self.policy = policy
@@ -98,10 +100,6 @@ class Trainer:
         self.best_eval_value: float | None = None
         self.best_checkpoint_path: str | None = None
 
-        self._bind_events(self.env, event_cfg)
-        if self.eval_env is not None:
-            self._bind_events(self.eval_env, eval_event_cfg)
-
         self.device = self.algorithm.device
         self.global_step = 0
         self._training_start_step = 0
@@ -119,6 +117,8 @@ class Trainer:
         self._next_save_step = save_freq if save_freq > 0 else None
         num_envs = getattr(self.env, "num_envs", None)
         if num_envs is None:
+            num_envs = _resolve_env_attr(self.env, "num_envs")
+        if num_envs is None:
             raise RuntimeError("Env must expose num_envs for trainer statistics.")
         policy_module = getattr(self.policy, "module", self.policy)
         obs_dim = getattr(policy_module, "obs_dim", None)
@@ -128,6 +128,12 @@ class Trainer:
         critic_obs_dim = (
             getattr(policy_module, "critic_obs_dim", None)
             if getattr(policy_module, "uses_separate_critic_obs", False)
+            else None
+        )
+        train_add_events = self._resolve_event_adder(self.env, event_cfg)
+        eval_add_events = (
+            self._resolve_event_adder(self.eval_env, eval_event_cfg)
+            if self.eval_env is not None
             else None
         )
 
@@ -145,6 +151,10 @@ class Trainer:
             ),
             training_field_specs=getattr(policy_module, "training_field_specs", None),
         )
+        if train_add_events is not None:
+            train_add_events(event_cfg)
+        if eval_add_events is not None:
+            eval_add_events(eval_event_cfg)
         self.collector = SyncCollector(
             env=self.env,
             policy=self.policy,
@@ -169,22 +179,29 @@ class Trainer:
         )
 
     @staticmethod
-    def _bind_events(env: Any, event_cfg: object) -> None:
-        """Attach event declarations to their environment's lifecycle."""
+    def _resolve_event_adder(env: Any, event_cfg: object) -> Any | None:
+        """Validate event declarations and resolve add_events() before mutating env."""
         if event_cfg is None:
-            return
+            return None
         declarations = event_cfg if isinstance(event_cfg, Mapping) else vars(event_cfg)
         if not declarations:
-            return
-        add_events = getattr(env, "add_events", None)
+            return None
+        add_events = _resolve_env_attr(env, "add_events")
         if not callable(add_events):
             if not any(cfg is not None for cfg in declarations.values()):
-                return
+                return None
             raise ValueError(
                 "Trainer events require an environment with add_events() "
                 "that owns event execution, reset and cleanup."
             )
-        add_events(event_cfg)
+        return add_events
+
+    @classmethod
+    def _bind_events(cls, env: Any, event_cfg: object) -> None:
+        """Attach event declarations to their environment's lifecycle."""
+        add_events = cls._resolve_event_adder(env, event_cfg)
+        if add_events is not None:
+            add_events(event_cfg)
 
     @staticmethod
     def _reduce_log_dicts(
@@ -536,7 +553,7 @@ class Trainer:
 
     def _flush_eval_recordings(self) -> None:
         """Drain host recordings without closing reusable event functors."""
-        flush_recordings = getattr(self.eval_env, "flush_recordings", None)
+        flush_recordings = _resolve_env_attr(self.eval_env, "flush_recordings")
         if callable(flush_recordings):
             flush_recordings()
 
