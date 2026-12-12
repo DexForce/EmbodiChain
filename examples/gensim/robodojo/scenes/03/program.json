@@ -1,0 +1,196 @@
+{
+  "program_id": "gensim_1766b316f9858829",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "red_t_block",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "red_t_block",
+              "target": "hold_red_left"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "blue_t_block",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "red_t_block",
+              "target": "red_above_the_blue_start_position"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "red_t_block",
+              "target": "red_block_at_the_blue_starting_position"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "red_t_block",
+            "on": "blue_start_spot",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "red_t_block"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "blue_t_block",
+            "on": "red_start_spot",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "blue_t_block"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Pick up the red T-shaped block with the left arm and hold it out to the left of the starting area. Pick up the blue T-shaped block with the right arm and hold it out to the right of the starting area. Place the red block at the blue block's starting position and orientation. Place the blue block at the red block's starting position and orientation. Return both arms to their starting poses. With the blue block still held on the right, carry the red block across the clear center before setting it down. Bring the red T block over the blue block starting position while the right gripper holds the blue block clear."
+}

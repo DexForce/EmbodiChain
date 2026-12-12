@@ -1,0 +1,827 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 2250
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  body_type: static
+  init_pos:
+  - 0.0
+  - 0.065
+  - 0.765
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 3.93
+        - 0.89
+        - 0.025
+      position:
+      - -0.08
+      - 0.0
+      - -0.0625
+    - shape:
+        shape_type: Cube
+        size:
+        - 2.13
+        - 0.89
+        - 0.025
+      position:
+      - 0.82
+      - 0.0
+      - -0.0125
+  render_enabled: false
+  attrs:
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+    material_props:
+      static_friction: 0.17
+      dynamic_friction: 0.14
+      restitution: 0.002
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: photo
+  init_local_pose:
+  - - 1.0
+    - -0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.7085183689947516
+    - 0.7056923698021801
+    - -0.37500000000000006
+  - - -0.0
+    - -0.7056923698021801
+    - 0.7085183689947516
+    - 1.0244
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.059740352600000005
+        - 0.00399999194
+        - 0.0889270656554733
+      position:
+      - -0.00018273000000000074
+      - 0.00017831406000000003
+      - 0.044463470672263354
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: photo_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/photo/board_001.obj
+      compute_uv: false
+rigid_object:
+- uid: basket
+  init_local_pose:
+  - - 2.220446049250313e-16
+    - -1.0
+    - 0.0
+    - 0.09368450613161446
+  - - 1.0
+    - 2.220446049250313e-16
+    - 0.0
+    - -0.01235532373150483
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8744
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.309
+        - 0.196
+        - 0.014
+      position:
+      - 0.0
+      - 0.0
+      - -0.102
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.009
+        - 0.209
+        - 0.115
+      position:
+      - -0.159
+      - 0.0
+      - -0.048
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.32
+        - 0.009
+        - 0.115
+      position:
+      - 0.0
+      - -0.102
+      - -0.048
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.015
+        - 0.23
+        - 0.014
+      position:
+      - -0.171
+      - 0.0
+      - 0.013
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.35
+        - 0.015
+        - 0.014
+      position:
+      - 0.0
+      - -0.111
+      - 0.013
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.009
+        - 0.209
+        - 0.115
+      position:
+      - 0.159
+      - 0.0
+      - -0.048
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.32
+        - 0.009
+        - 0.115
+      position:
+      - 0.0
+      - 0.102
+      - -0.048
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.015
+        - 0.23
+        - 0.014
+      position:
+      - 0.171
+      - 0.0
+      - 0.013
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.35
+        - 0.015
+        - 0.014
+      position:
+      - 0.0
+      - 0.111
+      - 0.013
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.022341727047066814
+        - 0.011
+      position:
+      - 0.0
+      - 0.11059596308218213
+      - 0.02656840016012152
+      quaternion:
+      - 0.756697484617532
+      - 0.0
+      - 0.0
+      - 0.6537651847364617
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02297562452876572
+        - 0.011
+      position:
+      - 0.0
+      - 0.1050502196847176
+      - 0.045225400942176516
+      quaternion:
+      - 0.8410339006734414
+      - 0.0
+      - 0.0
+      - 0.5409824192319154
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02406977873887577
+        - 0.011
+      position:
+      - 0.0
+      - 0.09423681962074515
+      - 0.06246706226198053
+      quaternion:
+      - 0.9036855310177715
+      - 0.0
+      - 0.0
+      - 0.4281967550427353
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.025359280647964444
+        - 0.011
+      position:
+      - 0.0
+      - 0.07869799192229875
+      - 0.07742881522605082
+      quaternion:
+      - 0.9468765003644103
+      - 0.0
+      - 0.0
+      - 0.32159740835032696
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02657836478816317
+        - 0.011
+      position:
+      - 0.0
+      - 0.05921291829467234
+      - 0.0893604150659293
+      quaternion:
+      - 0.9748464112327897
+      - 0.0
+      - 0.0
+      - 0.22287771200043907
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.027512227293223432
+        - 0.011
+      position:
+      - 0.0
+      - 0.03675866169213687
+      - 0.09766356154362243
+      quaternion:
+      - 0.9914000170263855
+      - 0.0
+      - 0.0
+      - 0.1308663678722789
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02801544436994151
+        - 0.011
+      position:
+      - 0.0
+      - 0.012461172301553613
+      - 0.10192190022381842
+      quaternion:
+      - 0.9990691438769004
+      - 0.0
+      - 0.0
+      - 0.04313752140628085
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02801544436994151
+        - 0.011
+      position:
+      - 0.0
+      - -0.0124611723015536
+      - 0.10192190022381842
+      quaternion:
+      - -0.9990691438769004
+      - 0.0
+      - 0.0
+      - 0.04313752140628085
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.027512227293223432
+        - 0.011
+      position:
+      - 0.0
+      - -0.03675866169213685
+      - 0.09766356154362243
+      quaternion:
+      - -0.9914000170263855
+      - 0.0
+      - 0.0
+      - 0.1308663678722789
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02657836478816317
+        - 0.011
+      position:
+      - 0.0
+      - -0.059212918294672325
+      - 0.0893604150659293
+      quaternion:
+      - -0.9748464112327897
+      - 0.0
+      - 0.0
+      - 0.22287771200043907
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02535928064796444
+        - 0.011
+      position:
+      - 0.0
+      - -0.07869799192229873
+      - 0.07742881522605083
+      quaternion:
+      - -0.9468765003644105
+      - 0.0
+      - 0.0
+      - 0.32159740835032613
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.02406977873887577
+        - 0.011
+      position:
+      - 0.0
+      - -0.09423681962074514
+      - 0.06246706226198055
+      quaternion:
+      - -0.9036855310177714
+      - 0.0
+      - 0.0
+      - 0.4281967550427357
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.022975624528765726
+        - 0.011
+      position:
+      - 0.0
+      - -0.10505021968471759
+      - 0.04522540094217653
+      quaternion:
+      - -0.8410339006734415
+      - 0.0
+      - 0.0
+      - 0.5409824192319151
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012
+        - 0.022341727047066818
+        - 0.011
+      position:
+      - 0.0
+      - -0.11059596308218213
+      - 0.026568400160121533
+      quaternion:
+      - -0.756697484617532
+      - 0.0
+      - 0.0
+      - 0.6537651847364617
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.021
+        - 0.026
+        - 0.014
+      position:
+      - 0.0
+      - -0.086
+      - 0.062
+  attrs:
+    mass_props:
+      mass: 0.086
+    material_props:
+      static_friction: 1.44
+      dynamic_friction: 1.19
+      restitution: 0.002
+    collision_props:
+      contact_offset: 0.0007
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.008
+      min_torsional_patch_radius: 0.004
+  visuals:
+  - id: basket_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/basket/basket_001.obj
+      compute_uv: false
+- uid: target
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -1.06
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.01
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.80635
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.03
+        half_height: 0.041
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  attrs:
+    mass_props:
+      mass: 0.09
+    material_props:
+      static_friction: 0.78
+      dynamic_friction: 0.61
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.0015
+  visuals:
+  - id: target_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/target/reviewed_purple_cup.obj
+      compute_uv: false
+- uid: object1
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.6438557168007605
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.015925469701942363
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.78335
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/object1/toy_car_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.055
+    material_props:
+      static_friction: 0.78
+      dynamic_friction: 0.61
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: object1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/object1/toy_car_001.obj
+      compute_uv: false
+- uid: object2
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -1.58
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.005
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.78035
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.052
+        - 0.04
+        - 0.03
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.055
+    material_props:
+      static_friction: 0.78
+      dynamic_friction: 0.61
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: object2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/object2/reviewed_box.obj
+      compute_uv: false
+- uid: object3
+  init_local_pose:
+  - - 0.9906715776251324
+    - 0.06590538110473428
+    - 0.11927407944382104
+    - -1.45
+  - - -0.10533395350715942
+    - 0.9256541934403498
+    - 0.3634130878282273
+    - -0.04
+  - - -0.08645567375414279
+    - -0.3725866273871555
+    - 0.9239613745000286
+    - 0.78955
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/object3/reviewed_teddy.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.055
+    material_props:
+      static_friction: 0.78
+      dynamic_friction: 0.61
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: object3_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/object3/reviewed_teddy.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: conveyor_render
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/conveyor_render/conveyor_station.obj
+    compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.19406275507184576
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.745
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/3f85a0396dc0/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_pick_from_conveyor_by_image_original_belt_qualified-v1-generated-r30-conveyor-source-park-visible
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1
+enable_ground_plane: true
+usd_scene:
+  name: conveyor_axles
+  source:
+    file_path: ./assets/conveyor/native_world_axles.usdc
+  asset_cfgs:
+    /MotorizedConveyor/Roller_00:
+      uid: roller_00
+    /MotorizedConveyor/Roller_01:
+      uid: roller_01
+    /MotorizedConveyor/Roller_02:
+      uid: roller_02
+    /MotorizedConveyor/Roller_03:
+      uid: roller_03
+    /MotorizedConveyor/Roller_04:
+      uid: roller_04
+    /MotorizedConveyor/Roller_05:
+      uid: roller_05
+    /MotorizedConveyor/Roller_06:
+      uid: roller_06
+    /MotorizedConveyor/Roller_07:
+      uid: roller_07
+    /MotorizedConveyor/Roller_08:
+      uid: roller_08
+    /MotorizedConveyor/Roller_09:
+      uid: roller_09
+    /MotorizedConveyor/Roller_10:
+      uid: roller_10
+    /MotorizedConveyor/Roller_11:
+      uid: roller_11
+    /MotorizedConveyor/Roller_12:
+      uid: roller_12
+    /MotorizedConveyor/Roller_13:
+      uid: roller_13
+    /MotorizedConveyor/Roller_14:
+      uid: roller_14
+    /MotorizedConveyor/Roller_15:
+      uid: roller_15
+    /MotorizedConveyor/Roller_16:
+      uid: roller_16
+    /MotorizedConveyor/Roller_17:
+      uid: roller_17
+    /MotorizedConveyor/Roller_18:
+      uid: roller_18
+    /MotorizedConveyor/Roller_19:
+      uid: roller_19
+    /MotorizedConveyor/Roller_20:
+      uid: roller_20
+    /MotorizedConveyor/Roller_21:
+      uid: roller_21
+    /MotorizedConveyor/Roller_22:
+      uid: roller_22
+    /MotorizedConveyor/Roller_23:
+      uid: roller_23
+    /MotorizedConveyor/Roller_24:
+      uid: roller_24
+    /MotorizedConveyor/Roller_25:
+      uid: roller_25
+    /MotorizedConveyor/Roller_26:
+      uid: roller_26
+    /MotorizedConveyor/Roller_27:
+      uid: roller_27
+    /MotorizedConveyor/Roller_28:
+      uid: roller_28
+    /MotorizedConveyor/Roller_29:
+      uid: roller_29
+    /MotorizedConveyor/Roller_30:
+      uid: roller_30
+    /MotorizedConveyor/Roller_31:
+      uid: roller_31
+    /MotorizedConveyor/Roller_32:
+      uid: roller_32
+    /MotorizedConveyor/Roller_33:
+      uid: roller_33
+    /MotorizedConveyor/Roller_34:
+      uid: roller_34
+    /MotorizedConveyor/Roller_35:
+      uid: roller_35
+    /MotorizedConveyor/Roller_36:
+      uid: roller_36
+    /MotorizedConveyor/Roller_37:
+      uid: roller_37

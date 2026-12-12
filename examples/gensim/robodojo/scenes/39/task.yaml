@@ -1,0 +1,850 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 5484
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 0.8680000000000001
+        - 0.05
+      position:
+      - 0.0
+      - 0.11600000000000002
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.33499999999999996
+        - 0.23200000000000004
+        - 0.05
+      position:
+      - -0.5325
+      - -0.43400000000000005
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.47
+        - 0.23200000000000004
+        - 0.05
+      position:
+      - 0.0
+      - -0.43400000000000005
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.33499999999999996
+        - 0.23200000000000004
+        - 0.05
+      position:
+      - 0.5325
+      - -0.43400000000000005
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/b6917e6cea39/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: basket0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.28
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8036
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.1679999978
+        - 0.0049999999999999975
+      position:
+      - -4.961999999997246e-06
+      - -8.158399999999566e-06
+      - -0.03606885060000001
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - -0.123504964
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - 0.12349504
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - -0.0815081573
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - 0.0814918405
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: basket0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/basket0/basket_001.obj
+      compute_uv: false
+- uid: basket1
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8036
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.1679999978
+        - 0.0049999999999999975
+      position:
+      - -4.961999999997246e-06
+      - -8.158399999999566e-06
+      - -0.03606885060000001
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - -0.123504964
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - 0.12349504
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - -0.0815081573
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - 0.0814918405
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: basket1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/basket1/basket_002.obj
+      compute_uv: false
+- uid: basket2
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.28
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8036
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.1679999978
+        - 0.0049999999999999975
+      position:
+      - -4.961999999997246e-06
+      - -8.158399999999566e-06
+      - -0.03606885060000001
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - -0.123504964
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0050000000000000044
+        - 0.1679999978
+        - 0.07700000330000001
+      position:
+      - 0.12349504
+      - -8.158399999999566e-06
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - -0.0815081573
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.252000004
+        - 0.0050000000000000044
+        - 0.07700000330000001
+      position:
+      - -4.961999999997246e-06
+      - 0.0814918405
+      - -6.88489500000021e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: basket2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/basket2/basket_003.obj
+      compute_uv: false
+rigid_object:
+- uid: cat0_0
+  init_local_pose:
+  - - 0.9948328069287826
+    - 0.10152677606522989
+    - -7.870513635963952e-18
+    - -0.3692826688411748
+  - - -0.10152677606522992
+    - 0.9948328069287826
+    - 1.5156102219054546e-18
+    - -0.10416579984642288
+  - - -1.6015013751403936e-17
+    - 1.8531347840272797e-17
+    - 1.0
+    - 0.7825
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat0_0/toy_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.042
+    material_props:
+      static_friction: 1.4
+      dynamic_friction: 1.18
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+      torsional_patch_radius: 0.006
+      min_torsional_patch_radius: 0.003
+  visuals:
+  - id: cat0_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat0_0/toy_001.obj
+      compute_uv: false
+- uid: cat0_1
+  init_local_pose:
+  - - -0.9934680004539859
+    - -0.015021941127312194
+    - -0.11311796214008953
+    - 0.38223429433848827
+  - - 0.08826473458404306
+    - -0.7294428940311904
+    - -0.6783232275075134
+    - -0.1972593026938342
+  - - -0.07232336208147128
+    - -0.6838767473983662
+    - 0.7260040810250751
+    - 0.7826442640374295
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat0_1/toy_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.055
+    material_props:
+      static_friction: 1.25
+      dynamic_friction: 1.08
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat0_1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat0_1/toy_002.obj
+      compute_uv: false
+- uid: cat1_0
+  init_local_pose:
+  - - -0.989900143217942
+    - 0.12218448991993558
+    - -0.07189337160060663
+    - -0.2106464635374204
+  - - -0.06350834885068658
+    - -0.8355937070034336
+    - -0.5456645915235104
+    - -0.09943468949954201
+  - - -0.1267453986673964
+    - -0.5355876279744194
+    - 0.8349140654446886
+    - 0.7840695528169643
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat1_0/toy_003.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.07
+    material_props:
+      static_friction: 1.25
+      dynamic_friction: 1.08
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat1_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat1_0/toy_003.obj
+      compute_uv: false
+- uid: cat1_1
+  init_local_pose:
+  - - -0.15687698537514014
+    - 0.9497640214757147
+    - 0.2708097394295221
+    - -0.09320455051718071
+  - - -0.7651604061489763
+    - 0.05648734679293499
+    - -0.6413569462586556
+    - -0.14184050448545824
+  - - -0.6244350761460644
+    - -0.30782703448945514
+    - 0.7178602597413274
+    - 0.7935578298412246
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat1_1/toy_004.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.07
+    material_props:
+      static_friction: 1.25
+      dynamic_friction: 1.08
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat1_1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat1_1/toy_004.obj
+      compute_uv: false
+- uid: cat2_0
+  init_local_pose:
+  - - -0.3144282828869078
+    - 0.9490726711140791
+    - -0.019897735177087848
+    - -0.28651777542202284
+  - - -0.4527438839558607
+    - -0.1683517018786598
+    - -0.8756030379202216
+    - -0.18731071858919554
+  - - -0.8343607316151406
+    - -0.2663057817978154
+    - 0.48262138381934716
+    - 0.7839289227405432
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat2_0/ring_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.052
+    material_props:
+      static_friction: 1.16
+      dynamic_friction: 0.92
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat2_0_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat2_0/ring_001.obj
+      compute_uv: false
+- uid: cat2_1
+  init_local_pose:
+  - - -0.605122887206301
+    - 0.5417590937137907
+    - -0.5833724160067236
+    - -0.03527601667417143
+  - - -0.32696504892042516
+    - -0.8372246183784319
+    - -0.4383478015977175
+    - -0.21355178371230468
+  - - -0.7258926560887452
+    - -0.07451189676488075
+    - 0.6837600668925655
+    - 0.7869582173269112
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat2_1/ring_002.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.046
+    material_props:
+      static_friction: 0.94
+      dynamic_friction: 0.77
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat2_1_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat2_1/ring_002.obj
+      compute_uv: false
+- uid: cat1_2
+  init_local_pose:
+  - - 0.991590385587404
+    - -0.11675804473381121
+    - 0.05582173591496987
+    - 0.276601240864967
+  - - 0.08161974134314275
+    - 0.8989426131604794
+    - 0.4303956273793767
+    - -0.09103038849619187
+  - - -0.10043268906935522
+    - -0.4222200104615437
+    - 0.9009126138156531
+    - 0.7815797938364333
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat1_2/toy_005.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.07
+    material_props:
+      static_friction: 1.25
+      dynamic_friction: 1.08
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat1_2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat1_2/toy_005.obj
+      compute_uv: false
+- uid: cat2_2
+  init_local_pose:
+  - - 0.8750798346194335
+    - -0.44019174576783704
+    - 0.2011628941934585
+    - 0.20043393516204186
+  - - 0.3784591744730577
+    - 0.8814560406084578
+    - 0.2824958437429341
+    - -0.13752068160657763
+  - - -0.30166858686246434
+    - -0.1710744733521768
+    - 0.9379390109531
+    - 0.7820248008188442
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/generated/cat2_2/ring_003.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.07
+    material_props:
+      static_friction: 1.25
+      dynamic_friction: 1.08
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.002
+      rest_offset: 0.0003
+  visuals:
+  - id: cat2_2_gensim
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/cat2_2/ring_003.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/3125b21751db/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_classify_objects_by_language_2_21_qualified-v1-generated-r29-language-sort-c-r30-39-native-with-bounded-relays
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

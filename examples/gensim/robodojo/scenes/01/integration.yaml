@@ -1,0 +1,136 @@
+integration_id: robodojo_01
+program_id: robodojo_01
+requires:
+  scene_contract: robodojo_01
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robodojo_01
+  registry_id: robodojo_01
+  articulations: []
+  rigid_objects:
+  - entity_id: scene_table
+    simulation_uid: table
+    dynamics: kinematic
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_bust_001
+    simulation_uid: bust_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_stapler_001
+    simulation_uid: stapler_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_packet_001
+    simulation_uid: packet_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_screwdriver_001
+    simulation_uid: screwdriver_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_die_001
+    simulation_uid: die_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_playing_cards_001
+    simulation_uid: playing_cards_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_plate_001
+    simulation_uid: plate_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_calculator_001
+    simulation_uid: calculator_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: scene_hammer_001
+    simulation_uid: hammer_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: plush_rabbit
+    simulation_uid: plush_toy_001
+    dynamics: dynamic
+    semantic_type: plush_rabbit
+    collision_role: none
+    affordances:
+    - entity_id: grasp_rabbit
+      kind: antipodal_grasp
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.27
+    move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.054
+      lift_height: 0.038
+      grasp_settle_steps: 15
+      hand_interp_steps: 18
+      fixed_object_to_eef:
+      - -0.17380888005768114
+      - -0.5153717938799742
+      - -0.8391557176580715
+      - 0.037
+      - -0.98193096734507
+      - 0.025932684187351285
+      - 0.18745431321915618
+      - 0.032
+      - -0.07484710961580276
+      - 0.856574296951294
+      - -0.5105668902397156
+      - 0.084
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.022
+    move_held_object:
+      kind: move_held_object
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: plush_rabbit
+      target_id: lift_pose_alias
+      pose:
+        kind: pose
+        position:
+        - 0.008707318929737716
+        - -0.013677857120053215
+        - 0.896
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.13052619222005155
+        - 0.9914448613738104
+      preserve_current_object_orientation: true

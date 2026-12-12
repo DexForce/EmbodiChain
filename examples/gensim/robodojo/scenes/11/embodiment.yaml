@@ -1,0 +1,808 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.025
+  - 0.006
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    right_hammer_001_clears_the_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_hammer_001_reaches_the_target:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_clears_the_carton_side:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_turns_above_the_carton_rim:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_sets_the_open_carton_grasp_angle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_approaches_the_hammer_handle_before_packing:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_straight_out_of_the_carton_after_the_sneaker:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_releases_the_car:
+    - left_joint7
+    - left_joint8
+    right_keeps_the_hammer_clear_of_the_carton_wall_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_keeps_the_hammer_clear_of_the_carton_wall_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_keeps_the_hammer_clear_of_the_carton_wall_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_keeps_the_hammer_clear_of_the_carton_wall_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_lifts_above_the_seated_remote:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_skirts_the_outside_of_the_carton:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_reaches_the_car_in_clear_space:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 55.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: right_opens_over_the_carton
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_eef
+      capabilities:
+      - motion.joint_position
+      command_preset: right_opens_over_the_carton
+  - resource_id: right_hammer_001_clears_the_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_hammer_001_clears_the_rim
+      capabilities:
+      - motion.joint_position
+      command_preset: right_hammer_001_clears_the_rim
+  - resource_id: right_hammer_001_reaches_the_target
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_hammer_001_reaches_the_target
+      capabilities:
+      - motion.joint_position
+      command_preset: right_hammer_001_reaches_the_target
+  - resource_id: left_clears_the_carton_side
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_carton_side
+      capabilities:
+      - motion.joint_position
+      command_preset: left_clears_the_carton_side
+  - resource_id: left_turns_above_the_carton_rim
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_turns_above_the_carton_rim
+      capabilities:
+      - motion.joint_position
+      command_preset: left_turns_above_the_carton_rim
+  - resource_id: left_sets_the_open_carton_grasp_angle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_sets_the_open_carton_grasp_angle
+      capabilities:
+      - motion.joint_position
+      command_preset: left_sets_the_open_carton_grasp_angle
+  - resource_id: right_approaches_the_hammer_handle_before_packing
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      capabilities:
+      - motion.joint_position
+      control_part: right_approaches_the_hammer_handle_before_packing
+      command_preset: right_approaches_the_hammer_handle_before_packing
+  - resource_id: right_lifts_straight_out_of_the_carton_after_the_sneaker
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      capabilities:
+      - motion.joint_position
+      control_part: right_lifts_straight_out_of_the_carton_after_the_sneaker
+      command_preset: right_lifts_straight_out_of_the_carton_after_the_sneaker
+  - resource_id: left_releases_the_car
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_the_car
+      command_preset: left_releases_the_car
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_keeps_the_hammer_clear_of_the_carton_wall_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_keeps_the_hammer_clear_of_the_carton_wall_1
+      command_preset: right_keeps_the_hammer_clear_of_the_carton_wall_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_keeps_the_hammer_clear_of_the_carton_wall_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_keeps_the_hammer_clear_of_the_carton_wall_2
+      command_preset: right_keeps_the_hammer_clear_of_the_carton_wall_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_keeps_the_hammer_clear_of_the_carton_wall_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_keeps_the_hammer_clear_of_the_carton_wall_3
+      command_preset: right_keeps_the_hammer_clear_of_the_carton_wall_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_keeps_the_hammer_clear_of_the_carton_wall_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_keeps_the_hammer_clear_of_the_carton_wall_4
+      command_preset: right_keeps_the_hammer_clear_of_the_carton_wall_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_above_the_seated_remote
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_above_the_seated_remote
+      command_preset: left_lifts_above_the_seated_remote
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_skirts_the_outside_of_the_carton
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_skirts_the_outside_of_the_carton
+      command_preset: left_skirts_the_outside_of_the_carton
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_reaches_the_car_in_clear_space
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_reaches_the_car_in_clear_space
+      command_preset: left_reaches_the_car_in_clear_space
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open: &id001
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_opens_over_the_carton
+    control_part: right_eef
+    commands:
+      park: *id001
+  - preset_id: right_hammer_001_clears_the_rim
+    control_part: right_hammer_001_clears_the_rim
+    commands:
+      park:
+      - 0.999305248260498
+      - 2.468637228012085
+      - 2.6901655197143555
+      - -1.9979374408721924
+      - 0.8973268270492554
+      - 1.7836061716079712
+  - preset_id: right_hammer_001_reaches_the_target
+    control_part: right_hammer_001_reaches_the_target
+    commands:
+      park:
+      - 1.0311397314071655
+      - 2.5113348960876465
+      - 2.6792380809783936
+      - -1.8439432382583618
+      - 0.9171908497810364
+      - 1.6626232862472534
+  - preset_id: left_clears_the_carton_side
+    control_part: left_clears_the_carton_side
+    commands:
+      park:
+      - 0.014136157929897308
+      - 0.8841864466667175
+      - 0.19301049411296844
+      - 0.628834068775177
+      - 0.4418531656265259
+      - -2.2983858585357666
+  - preset_id: left_turns_above_the_carton_rim
+    control_part: left_turns_above_the_carton_rim
+    commands:
+      park:
+      - -0.13206206262111664
+      - 1.1288014650344849
+      - 0.5608395934104919
+      - 0.17858466506004333
+      - 0.5125697255134583
+      - -1.4672152996063232
+  - preset_id: left_sets_the_open_carton_grasp_angle
+    control_part: left_sets_the_open_carton_grasp_angle
+    commands:
+      park:
+      - -0.42969366908073425
+      - 1.4877817630767822
+      - 1.1388546228408813
+      - -0.4330492913722992
+      - 0.1687058061361313
+      - -0.6629261374473572
+  - preset_id: right_approaches_the_hammer_handle_before_packing
+    control_part: right_approaches_the_hammer_handle_before_packing
+    commands:
+      park:
+      - 0.3350440561771393
+      - 2.1755189895629883
+      - 1.4866491556167603
+      - -1.2065926790237427
+      - 0.9260123372077942
+      - 1.9615792036056519
+  - preset_id: right_lifts_straight_out_of_the_carton_after_the_sneaker
+    control_part: right_lifts_straight_out_of_the_carton_after_the_sneaker
+    commands:
+      park:
+      - 0.5122659802436829
+      - 1.8919379711151123
+      - 2.4299890995025635
+      - -1.715403437614441
+      - -0.5014205574989319
+      - -0.8916429877281189
+  - preset_id: left_releases_the_car
+    control_part: left_releases_the_car
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_keeps_the_hammer_clear_of_the_carton_wall_1
+    control_part: right_keeps_the_hammer_clear_of_the_carton_wall_1
+    commands:
+      park:
+      - 0.5276287136477913
+      - 1.9769807518162632
+      - 2.2691046215110413
+      - -1.7581998244420458
+      - 0.11234695599231347
+      - 1.406976827602651
+  - preset_id: right_keeps_the_hammer_clear_of_the_carton_wall_2
+    control_part: right_keeps_the_hammer_clear_of_the_carton_wall_2
+    commands:
+      park:
+      - 0.48780791708227733
+      - 1.9840534445173448
+      - 2.2759503180568132
+      - -1.6348496413489433
+      - -0.12291619423379084
+      - 1.3816503590793232
+  - preset_id: right_keeps_the_hammer_clear_of_the_carton_wall_3
+    control_part: right_keeps_the_hammer_clear_of_the_carton_wall_3
+    commands:
+      park:
+      - 0.5252985667568612
+      - 2.203771482730508
+      - 2.5716338575114075
+      - -1.6797068155477275
+      - -0.1396523650173831
+      - 1.3881663530385417
+  - preset_id: right_keeps_the_hammer_clear_of_the_carton_wall_4
+    control_part: right_keeps_the_hammer_clear_of_the_carton_wall_4
+    commands:
+      park:
+      - 0.684972709105395
+      - 2.4357127799682647
+      - 2.9161738231202436
+      - -1.7420690112256754
+      - -0.10567193580364596
+      - 1.2991354903373757
+  - preset_id: left_lifts_above_the_seated_remote
+    control_part: left_lifts_above_the_seated_remote
+    commands:
+      park:
+      - -0.9418499513356808
+      - 1.9536705552475697
+      - 2.3316026681279096
+      - -1.8841405255744164
+      - 0.06424244162029172
+      - -0.1084450106714609
+  - preset_id: left_skirts_the_outside_of_the_carton
+    control_part: left_skirts_the_outside_of_the_carton
+    commands:
+      park:
+      - -0.7819514363033577
+      - 1.448751075436715
+      - 1.7257757135317482
+      - -1.8066971904476712
+      - 0.03185450932362042
+      - -0.4969851305799939
+  - preset_id: left_reaches_the_car_in_clear_space
+    control_part: left_reaches_the_car_in_clear_space
+    commands:
+      park:
+      - -0.027173051926250445
+      - 1.4870539381343344
+      - 1.5658428503780526
+      - -1.6437673022225074
+      - 0.011505791776193956
+      - -0.24311369254595055
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id003
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 48
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id002
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id002
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id002
+        sample_count: 8000
+      right_eef: *id003
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

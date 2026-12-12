@@ -1,0 +1,141 @@
+{
+  "program_id": "gensim_insert_key_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "key",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_ready_outside_the_key_exchange",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_ready_outside_the_key_exchange"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "key",
+              "target": "key_exchange_approach"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "hand_over",
+            "object": "key",
+            "resources": {
+              "source": "right",
+              "destination": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "key",
+              "target": "keyhole_approach"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "key",
+              "target": "keyhole_seated"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "key",
+              "target": "keyhole_turned"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Pick up the key from its starting position with the right arm. Present the bow of the key toward the left arm with the right arm. Hand the key directly from the right arm to the left arm. Bring the key tip over the keyhole with the left arm. Seat the key all the way into the vertical keyhole with the left arm. Turn the key with the left arm while it remains inserted. Return the right arm clear of the keyhole while the left arm holds the turned key."
+}

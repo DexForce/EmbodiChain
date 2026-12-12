@@ -1,0 +1,650 @@
+{
+  "program_id": "gensim_make_toast_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_at_the_clear_side_bread_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_the_open_jaw_with_bread_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "outer_slice",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "outer_slice",
+              "target": "right_presents_outer_slice_at_exchange"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_from_its_own_side_of_the_toast"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_reaches_the_exposed_crust"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "hand_over",
+            "object": "outer_slice",
+            "resources": {
+              "source": "right",
+              "destination": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "outer_slice",
+              "target": "outer_slice_moves_clear_at_the_received_grip_angle"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_starts_turn_away_from_forearm"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_turns_toast_upright_clear_of_slot_walls"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_centers_upright_slice_above_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_slice_to_first_slot_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "outer_slice",
+            "on": "first_toaster_slot_release",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_open_fingers_off_the_toaster"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_at_the_clear_side_bread_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_fingers_above_the_exposed_crust_bread_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_aligns_the_open_jaw_with_bread_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "next_slice",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "next_slice",
+              "target": "right_presents_next_slice_at_exchange"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_from_its_own_side_of_the_toast"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_22",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_reaches_the_exposed_crust"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_23",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "hand_over",
+            "object": "next_slice",
+            "resources": {
+              "source": "right",
+              "destination": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_24",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "next_slice",
+              "target": "next_slice_moves_clear_at_the_received_grip_angle"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_25",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_brings_second_slice_over_toaster_clearance_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_26",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_brings_second_slice_over_toaster_clearance_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_27",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_brings_second_slice_over_toaster_clearance_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_brings_second_slice_over_toaster_clearance_4"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_29",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "next_slice",
+            "on": "second_toaster_slot_release",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_30",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_clears_the_inner_slice_and_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_31",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_32",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_clears_the_raised_toaster_walls"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_33",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_over_toaster_lever_joint_target_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_34",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_sets_pad_for_toaster_lever"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_35",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_positions_pads_over_lever"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_36",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_contacts_raised_lever"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_37",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_presses_lever_partway"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_38",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_continues_press_along_lever_guide"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_39",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_presses_lever_to_its_stop"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_40",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_clear_of_the_lever"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_41",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_42",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Pick up the rightmost slice, pass it from right to left, and insert it into the first toaster slot. Pick up the next rightmost slice, pass it from right to left, and insert it into the second toaster slot. Press the toaster lever down with the left arm. Return both arms to their starting poses. Carry the first vertical slice toward the middle before passing its free edge to the left hand. Return the empty right hand to its ready pose before reaching down for the second slice. Raise the second slice toward the middle and present its exposed edge to the left hand. Approach the measured lever along its open side, then press down with the left hand."
+}

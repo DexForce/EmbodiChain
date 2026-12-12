@@ -1,0 +1,356 @@
+integration_id: gensim_dlc_episode0
+program_id: gensim_dlc_episode0
+requires:
+  scene_contract: gensim_dlc_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_dlc_episode0
+  registry_id: gensim_dlc_episode0
+  rigid_objects:
+  - entity_id: letter_R
+    simulation_uid: letter_R
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_R_grasp
+  - entity_id: letter_O1
+    simulation_uid: letter_O1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_O1_grasp
+  - entity_id: letter_B
+    simulation_uid: letter_B
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_B_grasp
+  - entity_id: letter_O2
+    simulation_uid: letter_O2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_O2_grasp
+  - entity_id: letter_D
+    simulation_uid: letter_D
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_D_grasp
+  - entity_id: letter_O3
+    simulation_uid: letter_O3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_O3_grasp
+  - entity_id: letter_J
+    simulation_uid: letter_J
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_J_grasp
+  - entity_id: letter_O4
+    simulation_uid: letter_O4
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: letter_O4_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      native_name: letter_position_1
+      entity_id: letter_position_1
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.255
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_2
+      entity_id: letter_position_2
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.181
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_3
+      entity_id: letter_position_3
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.109
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_4
+      entity_id: letter_position_4
+      object_target_pose:
+      - 0.9945218953682733
+      - 0.10452846326765347
+      - 0
+      - -0.037
+      - -0.10452846326765347
+      - 0.9945218953682733
+      - 0
+      - 0.010500000000000004
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_5
+      entity_id: letter_position_5
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.034
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_6
+      entity_id: letter_position_6
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.107
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_7
+      entity_id: letter_position_7
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.176
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      native_name: letter_position_8
+      entity_id: letter_position_8
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.248
+      - 0
+      - 1
+      - 0
+      - 0.019500000000000003
+      - 0
+      - 0
+      - 1
+      - 0.035500000000000004
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.025
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    place: safe
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 6.123233995736766e-17
+      - 1.0
+      - 0
+      - 0
+      - 1.0
+      - -6.123233995736766e-17
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0.0075
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.066
+      pre_grasp_distance: 0.048
+      approach_along_grasp_axis: true
+      hand_interp_steps: 9
+      grasp_settle_steps: 7
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      release_settle_duration: 0.2
+      lift_height: 0.037
+      cartesian_approach: false
+      approach_lift_height: 0.027
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: letter_D
+      target_id: above_fifth_letter_slot
+      pose:
+        kind: pose
+        position:
+        - 0.045
+        - -0.078
+        - 0.853
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.0
+        - 1.0
+      waypoints:
+      - kind: pose
+        position:
+        - 0.244
+        - -0.16
+        - 0.845
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.026176948307873153
+        - 0.9996573249755573
+      - kind: pose
+        position:
+        - 0.171
+        - -0.137
+        - 0.85
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.01745240643728351
+        - 0.9998476951563913
+      - kind: pose
+        position:
+        - 0.095
+        - -0.104
+        - 0.846
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.008726535498373935
+        - 0.9999619230641713

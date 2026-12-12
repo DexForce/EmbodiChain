@@ -1,0 +1,289 @@
+{
+  "program_id": "gensim_deposit_coin_dexuni",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "coin",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "coin",
+              "target": "coin_exchange_entry"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_brings_the_held_coin_to_open_exchange_space"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_preshapes_its_fingers_for_the_coin"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_brings_camera_and_elbow_clear_of_the_donor"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_enters_the_exchange"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_reaches_the_coin_edge"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_closes_on_the_coin"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_releases_the_coin_after_left_closes"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_leaves_the_exchange"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_the_coin_clear_to_the_piggy_bank"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_aligns_the_coin_above_the_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_the_coin_to_the_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_centers_the_held_disk_over_the_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_guides_the_disk_edge_into_the_open_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_the_coin_into_the_slot"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_clears_the_slot"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "coin"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "both_arms_return_home_after_deposit"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "Pick up the upright coin from its holder with the right arm. Hand the coin directly from the right arm to the left arm. Insert the coin edge-first into the slot on top of the piggy bank with the left arm. Return both arms to their initial poses. Carry the coin edge-up to the slot while the right hand remains clear. Turn the upright coin toward the actual slot after clearing the handover."
+}

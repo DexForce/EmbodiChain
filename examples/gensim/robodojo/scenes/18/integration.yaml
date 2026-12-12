@@ -1,0 +1,234 @@
+integration_id: gensim_cover_blocks_episode0
+program_id: gensim_cover_blocks_episode0
+requires:
+  scene_contract: gensim_cover_blocks_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_cover_blocks_episode0
+  registry_id: gensim_cover_blocks_episode0
+  rigid_objects:
+  - entity_id: green
+    simulation_uid: green
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: blue
+    simulation_uid: blue
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: red
+    simulation_uid: red
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: green_cup
+    simulation_uid: cup0
+    dynamics: dynamic
+    semantic_type: inverted_cup
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: green_cup_grasp
+  - entity_id: blue_cup
+    simulation_uid: cup1
+    dynamics: dynamic
+    semantic_type: inverted_cup
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: blue_cup_grasp
+  - entity_id: red_cup
+    simulation_uid: cup2
+    dynamics: dynamic
+    semantic_type: inverted_cup
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: red_cup_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: green_cover_site
+      native_name: green_cover_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.2
+      - 0
+      - -1
+      - 0
+      - -0.08
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: green_return_site
+      native_name: green_return_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - -0.2
+      - 0
+      - -1
+      - 0
+      - -0.18
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: blue_cover_site
+      native_name: blue_cover_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.0
+      - 0
+      - -1
+      - 0
+      - -0.08
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: blue_return_site
+      native_name: blue_return_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.0
+      - 0
+      - -1
+      - 0
+      - -0.18
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: red_cover_site
+      native_name: red_cover_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.2
+      - 0
+      - -1
+      - 0
+      - -0.08
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: red_return_site
+      native_name: red_return_site
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.2
+      - 0
+      - -1
+      - 0
+      - -0.18
+      - 0
+      - 0
+      - -1
+      - 0.064
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.291
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - -0.8910065241883678
+      - -0.45399049973954686
+      - 0
+      - 0
+      - 0.45399049973954686
+      - -0.8910065241883678
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - -0.01
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.066
+      pre_grasp_distance: 0.054
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 8
+      hand_interp_steps: 7
+    place:
+      kind: place
+      release_settle_duration: 0.12
+      lift_height: 0.065
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

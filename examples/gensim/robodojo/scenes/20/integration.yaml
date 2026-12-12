@@ -1,0 +1,183 @@
+integration_id: gensim_swap_blocks_episode0
+program_id: gensim_swap_blocks_episode0
+requires:
+  scene_contract: gensim_swap_blocks_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_swap_blocks_episode0
+  registry_id: gensim_swap_blocks_episode0
+  rigid_objects:
+  - entity_id: center_start_block
+    simulation_uid: target0
+    dynamics: dynamic
+    semantic_type: block
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: center_start_block_grasp
+  - entity_id: right_start_block
+    simulation_uid: target1
+    dynamics: dynamic
+    semantic_type: block
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: right_start_block_grasp
+  - entity_id: left_mat
+    simulation_uid: mat0
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: left_mat_center
+      native_name: left_mat_center
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.026
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+      is_default: true
+  - entity_id: center_mat
+    simulation_uid: mat1
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: center_mat_center
+      native_name: center_mat_center
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.026
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+      is_default: true
+  - entity_id: right_mat
+    simulation_uid: mat2
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: right_mat_center
+      native_name: right_mat_center
+      object_target_pose:
+      - 0
+      - -1
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.026
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+      is_default: true
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations:
+  - entity_id: button0
+    simulation_uid: button0
+    dynamics: dynamic
+    collision_role: none
+  links:
+  - entity_id: confirmation_button
+    articulation_id: button0
+    native_link_name: Cap
+    dynamics: dynamic
+    semantic_type: button
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.022
+  skill_presets:
+    press: safe
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 0
+      - 1
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0.007
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.062
+      pre_grasp_distance: 0.045
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 5
+      hand_interp_steps: 6
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      release_settle_duration: 0.08
+      lift_height: 0.023
+      preserve_current_object_orientation: true
+      cartesian_approach: true
+      approach_lift_height: 0.044
+      cartesian_waypoint_count: 3
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park

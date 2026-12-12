@@ -1,0 +1,1338 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 2000
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clouded_steel_worktop.glb
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: clutter_hourglass
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.4811456466340146
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2790587418104659
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8065
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_hourglass/clutter_hourglass_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_hourglass_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_hourglass/clutter_hourglass_fitted.obj
+      compute_uv: false
+- uid: clutter_packet
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.377936800282885
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.3831987637722159
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.768
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_packet/clutter_packet_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_packet_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_packet/clutter_packet_fitted.obj
+      compute_uv: false
+- uid: clutter_cube
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.2326822996195641
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.32648643751684986
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8005
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_cube/clutter_cube_dexgen.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_cube_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_cube/clutter_cube_dexgen.obj
+      compute_uv: false
+- uid: clutter_ball
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.025829422709093795
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.3613639350835683
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7985
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_ball/clutter_ball_dexgen.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_ball_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_ball/clutter_ball_dexgen.obj
+      compute_uv: false
+- uid: clutter_screwdriver
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.522722442127697
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.18619928596522334
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7955
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_screwdriver/clutter_screwdriver_dexgen.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_screwdriver_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_screwdriver/clutter_screwdriver_dexgen.obj
+      compute_uv: false
+- uid: clutter_utility_knife
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.289778620881555
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2182103007486847
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.778
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_utility_knife/clutter_utility_knife_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_utility_knife_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_utility_knife/clutter_utility_knife_fitted.obj
+      compute_uv: false
+- uid: clutter_gamepad
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.4415449510968996
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.08299340906881908
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.781
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_gamepad/clutter_gamepad_dexgen.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_gamepad_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_gamepad/clutter_gamepad_dexgen.obj
+      compute_uv: false
+- uid: clutter_croissant
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.09082281770580385
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.1500956301568777
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.792
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_croissant/clutter_croissant_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_croissant_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_croissant/clutter_croissant_fitted.obj
+      compute_uv: false
+- uid: clutter_dog_toy
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.14735267823497758
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.16722797267676265
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.796
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_dog_toy/clutter_dog_toy_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_dog_toy_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_dog_toy/clutter_dog_toy_fitted.obj
+      compute_uv: false
+- uid: clutter_color_toy
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.33653679688191873
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.2140456594865085
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.807
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_color_toy/clutter_color_toy_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_color_toy_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_color_toy/clutter_color_toy_fitted.obj
+      compute_uv: false
+- uid: clutter_wrench
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.4922256859012697
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.111052692760024
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.769
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_wrench/clutter_wrench_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_wrench_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_wrench/clutter_wrench_fitted.obj
+      compute_uv: false
+- uid: clutter_card
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.27795350804038826
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.2630445909131188
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.768
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_card/clutter_card_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_card_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_card/clutter_card_fitted.obj
+      compute_uv: false
+- uid: clutter_toy_plane
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.07256817345003783
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.3036932785717379
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7805
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_toy_plane/clutter_toy_plane_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_toy_plane_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_toy_plane/clutter_toy_plane_fitted.obj
+      compute_uv: false
+- uid: clutter_paper
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.42821504296566937
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.3297727182668322
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7656000000000001
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_paper/clutter_paper_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_paper_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_paper/clutter_paper_fitted.obj
+      compute_uv: false
+- uid: clutter_brass
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.5790861160256279
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.23338880868311734
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.772
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_brass/clutter_brass_dexgen.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_brass_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_brass/clutter_brass_dexgen.obj
+      compute_uv: false
+- uid: clutter_pencil
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.4640460120532918
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.15686565021869459
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.771
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_pencil/clutter_pencil_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_pencil_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_pencil/clutter_pencil_fitted.obj
+      compute_uv: false
+- uid: clutter_chip
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.05869851326996401
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.3541518288782765
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.76585
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_chip/clutter_chip_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_chip_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_chip/clutter_chip_fitted.obj
+      compute_uv: false
+- uid: clutter_remote
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.5897368840545351
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.2586409096392754
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7725
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_remote/clutter_remote_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_remote_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_remote/clutter_remote_fitted.obj
+      compute_uv: false
+- uid: clutter_ice_pop
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.45226345646767224
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.3912539492956118
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7795
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: static
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/regenerated_dlc/clutter_ice_pop/clutter_ice_pop_fitted.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: clutter_ice_pop_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/clutter_ice_pop/clutter_ice_pop_fitted.obj
+      compute_uv: false
+rigid_object:
+- uid: letter_R
+  body_type: dynamic
+  init_pos:
+  - -0.09470533051691091
+  - -0.1650766132471233
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - -14.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0356419
+        - 0.0394
+        - 0.015
+      position:
+      - -3.183000000000005e-05
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_R_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_R/letter_R_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 0.9702957262759965
+    - 0.2419218955996677
+    - 0.0
+    - -0.094705
+  - - -0.2419218955996677
+    - 0.9702957262759965
+    - -0.0
+    - -0.165077
+  - - -0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_O1
+  body_type: dynamic
+  init_pos:
+  - -0.36321225704006616
+  - -0.1825032116408288
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04086666
+        - 0.0414
+        - 0.015
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_O1_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_O1/letter_O1_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.363212
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.182503
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_B
+  body_type: dynamic
+  init_pos:
+  - -0.005932042731530816
+  - -0.186778437677302
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - 3.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.03556319
+        - 0.0424
+        - 0.015
+      position:
+      - -1.7349999999992372e-06
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_B_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_B/letter_B_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 0.9986295347545738
+    - -0.052335956242943835
+    - 0.0
+    - -0.005932000000000001
+  - - 0.052335956242943835
+    - 0.9986295347545738
+    - 0.0
+    - -0.186778
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_O2
+  body_type: dynamic
+  init_pos:
+  - -0.27358913702422816
+  - -0.15840394450392098
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04185334
+        - 0.0424
+        - 0.015
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_O2_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_O2/letter_O2_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.27358899999999997
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.158404
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_D
+  body_type: dynamic
+  init_pos:
+  - 0.31149760477308763
+  - -0.1606366720742204
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - -4.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.03728888
+        - 0.03939981
+        - 0.015
+      position:
+      - 0.0
+      - -9.499999999856845e-08
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_D_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_D/letter_D_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 0.9975640502598243
+    - 0.0697564737441253
+    - 0.0
+    - 0.311498
+  - - -0.0697564737441253
+    - 0.9975640502598243
+    - -0.0
+    - -0.160637
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_O3
+  body_type: dynamic
+  init_pos:
+  - 0.11886300352997667
+  - -0.18464482722951836
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04382666
+        - 0.0444
+        - 0.015
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_O3_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_O3/letter_O3_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.118863
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.184645
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_J
+  body_type: dynamic
+  init_pos:
+  - 0.3923143541932366
+  - -0.20149328840146044
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - -7.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01825864
+        - 0.04839892
+        - 0.015
+      position:
+      - -2.9999999999821836e-08
+      - 5.400000000002625e-07
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_J_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_J/letter_J_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 0.992546151641322
+    - 0.12186934340514748
+    - 0.0
+    - 0.392314
+  - - -0.12186934340514748
+    - 0.992546151641322
+    - -0.0
+    - -0.201493
+  - - -0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: letter_O4
+  body_type: dynamic
+  init_pos:
+  - 0.24168810717761918
+  - -0.18464482722951836
+  - 0.7726
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04284
+        - 0.0434
+        - 0.015
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  attrs:
+    mass_props:
+      mass: 0.045
+    collision_props:
+      contact_offset: 0.00065
+      rest_offset: 0.00011
+      torsional_patch_radius: 0.003
+      min_torsional_patch_radius: 0.001
+    material_props:
+      static_friction: 1.0
+      dynamic_friction: 0.85
+      restitution: 0.002
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: letter_O4_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/regenerated_dlc/letter_O4/letter_O4_fitted.obj
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.241688
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.184645
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7726
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/95788459fd1e/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_dlc_letter_puzzle_qualified-v1-generated-r30-spelling-source
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

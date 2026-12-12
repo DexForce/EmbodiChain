@@ -1,0 +1,436 @@
+{
+  "program_id": "gensim_put_bottles_into_dustbin_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_above_green_bottle"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "bottle_green",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle_green",
+              "target": "above_the_bin_edge"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "bottle_green",
+            "inside": "bin_release_green",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_of_bin_wall_clearance_1"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_of_bin_wall_clearance_2"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "bottle_yellow",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle_yellow",
+              "target": "yellow_bottle_clear_of_bin_wall"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "bottle_yellow",
+            "inside": "bin_release_yellow",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "bottle_yellow",
+            "preset": "bin_drop_settle"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_of_bin_wall_clearance_1"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_of_bin_wall_clearance_2"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "left_approaches_bottle_white_without_touching",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_bottle_white_without_touching"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "bottle_white",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle_white",
+              "target": "white_bottle_clear_of_previous_bottles"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "bottle_white",
+            "inside": "bin_release_white",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "bottle_white",
+            "preset": "bin_drop_settle"
+          },
+          {
+            "kind": "wait_stable",
+            "entity": "bottle_yellow",
+            "preset": "bin_drop_settle"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_to_the_pink_bottle_clearance_1"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_clear_to_the_pink_bottle_clearance_2"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "left_wrist_ready_outside_the_pink_bottle",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_ready_outside_the_pink_bottle"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "bottle_pink",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle_pink",
+              "target": "pink_bottle_above_the_near_bin_opening"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "bottle_pink",
+              "target": "pink_bottle_clear_of_the_bin_rim"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "bottle_pink",
+            "inside": "bin_release_pink",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "bottle_pink",
+            "preset": "landing_in_bin"
+          },
+          {
+            "kind": "wait_stable",
+            "entity": "bottle_green",
+            "preset": "landing_in_bin"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Pick up the bottles and throw them into the dustbin, using handover when needed."
+}

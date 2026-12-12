@@ -1,0 +1,2053 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm: &id001
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_open_hand_withdraws_past_holder_rim_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_elbow_leaves_the_near_holder_corner_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_open_wrist_turns_in_clear_space_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_gripper_aligns_beside_holder_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_gripper_reaches_sidewall_pregrasp_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_hand_moves_clear_toward_black_pen_1_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_hand_above_black_pen_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_open_wrist_clears_the_filled_holder_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_above_pen_holder:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_lifts_the_cyan_marker_clear:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_marker_to_point_down:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_centers_the_marker_over_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_the_marker_inside_the_opening:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_marker_in_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_over_the_holder:
+    - right_joint7
+    - right_joint8
+    right_clears_the_cyan_marker:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_above_the_holding_wrist:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_cyan_marker_over_the_holder_opening:
+    - right_joint7
+    - right_joint8
+    right_moves_up_clear_of_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aligns_to_the_purple_barrel_above_the_table:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_purple_marker_above_the_cup:
+    - right_joint7
+    - right_joint8
+    right_clears_the_purple_marker_grasp:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_clear_after_purple_release:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lines_up_above_green_barrel:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_over_the_green_pen_opening:
+    - right_joint7
+    - right_joint8
+    right_moves_away_without_brushing_the_inserted_pens:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_positions_over_the_black_pen_barrel:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_moves_around_the_held_pen_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_raises_the_green_pen_in_its_pickup_heading:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_green_tip_in_open_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_positions_the_green_tip_above_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_green_tip_down_the_open_side:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_retracts_from_the_released_green_pen:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_centers_the_gripped_green_tip_above_the_cup: *id001
+    right_seats_the_black_pen_between_its_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_pinches_the_black_pen_barrel:
+    - right_joint7
+    - right_joint8
+    right_lifts_the_black_pen_off_the_table:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_black_pen_upright_in_clear_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_brings_black_tip_above_the_opening:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_black_tip_into_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_fingers_after_black_tip_enters:
+    - right_joint7
+    - right_joint8
+    right_withdraws_from_the_released_black_pen:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rises_above_the_loaded_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_crosses_toward_black_pen_above_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_green_pen_after_verified_insertion:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_withdraws_vertically_clear_of_the_green_pen:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_rotates_the_green_pen_with_clearance:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_rises_above_the_holder_to_avoid_both_loaded_markers:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_green_tip_in_the_clear_space_above_the_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_centers_the_green_tip_over_the_unoccupied_opening:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_the_tip_through_the_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_the_green_pen_into_the_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_while_the_green_tip_is_inside:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_retracts_clear_of_the_loaded_holder:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_brings_the_cleared_green_tip_to_the_free_side:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_stabilizes_the_holder_at_the_green_pen_loading_height:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_releases_the_upright_holder_at_the_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    left_retracts_above_the_upright_holder:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    left_straightens_the_full_holder_in_clear_space:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_the_holder_vertically_toward_its_original_position:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_centers_the_holder_over_the_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lowers_the_upright_holder_toward_the_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_sets_the_holder_base_flat_on_the_table:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id002
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id002
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_open_hand_withdraws_past_holder_rim_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_elbow_leaves_the_near_holder_corner_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_open_wrist_turns_in_clear_space_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_gripper_aligns_beside_holder_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_gripper_reaches_sidewall_pregrasp_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_hand_moves_clear_toward_black_pen_1_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_hand_above_black_pen_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    left_open_wrist_clears_the_filled_holder_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 40.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      left_joint[78]: 0.1
+      right_joint[78]: 0.29
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_open_wrist_clears_the_filled_holder
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_open_wrist_clears_the_filled_holder_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_open_wrist_clears_the_filled_holder
+  - resource_id: left_approaches_above_pen_holder
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_above_pen_holder
+      capabilities:
+      - motion.joint_position
+      command_preset: left_approaches_above_pen_holder
+  - resource_id: right_lifts_the_cyan_marker_clear
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_cyan_marker_clear
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lifts_the_cyan_marker_clear
+  - resource_id: right_turns_the_marker_to_point_down
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_marker_to_point_down
+      capabilities:
+      - motion.joint_position
+      command_preset: right_turns_the_marker_to_point_down
+  - resource_id: right_centers_the_marker_over_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_centers_the_marker_over_the_holder
+      capabilities:
+      - motion.joint_position
+      command_preset: right_centers_the_marker_over_the_holder
+  - resource_id: right_lowers_the_marker_inside_the_opening
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_the_marker_inside_the_opening
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lowers_the_marker_inside_the_opening
+  - resource_id: right_seats_the_marker_in_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_marker_in_the_holder
+      capabilities:
+      - motion.joint_position
+      command_preset: right_seats_the_marker_in_the_holder
+  - resource_id: right_opens_over_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_over_the_holder
+      capabilities:
+      - motion.joint_position
+      command_preset: right_opens_over_the_holder
+  - resource_id: right_clears_the_cyan_marker
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_cyan_marker
+      capabilities:
+      - motion.joint_position
+      command_preset: right_clears_the_cyan_marker
+  - resource_id: right_lifts_above_the_holding_wrist
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_above_the_holding_wrist
+      command_preset: right_lifts_above_the_holding_wrist
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_cyan_marker_over_the_holder_opening
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_cyan_marker_over_the_holder_opening
+      command_preset: right_releases_the_cyan_marker_over_the_holder_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_moves_up_clear_of_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_moves_up_clear_of_the_holder
+      command_preset: right_moves_up_clear_of_the_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aligns_to_the_purple_barrel_above_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_to_the_purple_barrel_above_the_table
+      command_preset: right_aligns_to_the_purple_barrel_above_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_purple_marker_above_the_cup
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_purple_marker_above_the_cup
+      command_preset: right_releases_purple_marker_above_the_cup
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_purple_marker_grasp
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_purple_marker_grasp
+      command_preset: right_clears_the_purple_marker_grasp
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_clear_after_purple_release
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_lifts_clear_after_purple_release
+      control_part: right_lifts_clear_after_purple_release
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lines_up_above_green_barrel
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_lines_up_above_green_barrel
+      control_part: right_lines_up_above_green_barrel
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_over_the_green_pen_opening
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_over_the_green_pen_opening
+      command_preset: right_opens_over_the_green_pen_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_moves_away_without_brushing_the_inserted_pens
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_moves_away_without_brushing_the_inserted_pens
+      command_preset: right_moves_away_without_brushing_the_inserted_pens
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_positions_over_the_black_pen_barrel
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_positions_over_the_black_pen_barrel
+      command_preset: right_positions_over_the_black_pen_barrel
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_moves_around_the_held_pen_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_moves_around_the_held_pen_holder
+      command_preset: right_moves_around_the_held_pen_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_the_green_pen_in_its_pickup_heading
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_the_green_pen_in_its_pickup_heading
+      command_preset: right_raises_the_green_pen_in_its_pickup_heading
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_the_green_tip_in_open_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_green_tip_in_open_space
+      command_preset: right_turns_the_green_tip_in_open_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_positions_the_green_tip_above_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_positions_the_green_tip_above_the_holder
+      command_preset: right_positions_the_green_tip_above_the_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_green_tip_down_the_open_side
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_green_tip_down_the_open_side
+      command_preset: right_guides_green_tip_down_the_open_side
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_retracts_from_the_released_green_pen
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_retracts_from_the_released_green_pen
+      command_preset: right_retracts_from_the_released_green_pen
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_centers_the_gripped_green_tip_above_the_cup
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_centers_the_gripped_green_tip_above_the_cup
+      command_preset: right_centers_the_gripped_green_tip_above_the_cup
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_black_pen_between_its_pads
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_black_pen_between_its_pads
+      command_preset: right_seats_the_black_pen_between_its_pads
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_pinches_the_black_pen_barrel
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_pinches_the_black_pen_barrel
+      command_preset: right_pinches_the_black_pen_barrel
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_the_black_pen_off_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_black_pen_off_the_table
+      command_preset: right_lifts_the_black_pen_off_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_black_pen_upright_in_clear_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_black_pen_upright_in_clear_space
+      command_preset: right_turns_black_pen_upright_in_clear_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_black_tip_above_the_opening
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_black_tip_above_the_opening
+      command_preset: right_brings_black_tip_above_the_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_black_tip_into_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_black_tip_into_the_holder
+      command_preset: right_guides_black_tip_into_the_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_fingers_after_black_tip_enters
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_fingers_after_black_tip_enters
+      command_preset: right_opens_fingers_after_black_tip_enters
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_from_the_released_black_pen
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_from_the_released_black_pen
+      command_preset: right_withdraws_from_the_released_black_pen
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rises_above_the_loaded_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rises_above_the_loaded_holder
+      command_preset: right_rises_above_the_loaded_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_crosses_toward_black_pen_above_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_crosses_toward_black_pen_above_the_holder
+      command_preset: right_crosses_toward_black_pen_above_the_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_green_pen_after_verified_insertion
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_green_pen_after_verified_insertion
+      command_preset: right_releases_the_green_pen_after_verified_insertion
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_vertically_clear_of_the_green_pen
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_vertically_clear_of_the_green_pen
+      command_preset: right_withdraws_vertically_clear_of_the_green_pen
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rotates_the_green_pen_with_clearance
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rotates_the_green_pen_with_clearance
+      command_preset: right_rotates_the_green_pen_with_clearance
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rises_above_the_holder_to_avoid_both_loaded_markers
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_rises_above_the_holder_to_avoid_both_loaded_markers
+      command_preset: right_rises_above_the_holder_to_avoid_both_loaded_markers
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_the_green_tip_in_the_clear_space_above_the_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_green_tip_in_the_clear_space_above_the_rim
+      command_preset: right_turns_the_green_tip_in_the_clear_space_above_the_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_centers_the_green_tip_over_the_unoccupied_opening
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_centers_the_green_tip_over_the_unoccupied_opening
+      command_preset: right_centers_the_green_tip_over_the_unoccupied_opening
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_tip_through_the_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_tip_through_the_rim
+      command_preset: right_guides_the_tip_through_the_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lowers_the_green_pen_into_the_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_the_green_pen_into_the_holder
+      command_preset: right_lowers_the_green_pen_into_the_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_while_the_green_tip_is_inside
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_while_the_green_tip_is_inside
+      command_preset: right_opens_while_the_green_tip_is_inside
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_retracts_clear_of_the_loaded_holder
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_retracts_clear_of_the_loaded_holder
+      command_preset: right_retracts_clear_of_the_loaded_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_cleared_green_tip_to_the_free_side
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_cleared_green_tip_to_the_free_side
+      command_preset: right_brings_the_cleared_green_tip_to_the_free_side
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_stabilizes_the_holder_at_the_green_pen_loading_height
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_stabilizes_the_holder_at_the_green_pen_loading_height
+      command_preset: left_stabilizes_the_holder_at_the_green_pen_loading_height
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_releases_the_upright_holder_at_the_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_the_upright_holder_at_the_table
+      command_preset: left_releases_the_upright_holder_at_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_retracts_above_the_upright_holder
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retracts_above_the_upright_holder
+      command_preset: left_retracts_above_the_upright_holder
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_straightens_the_full_holder_in_clear_space
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_straightens_the_full_holder_in_clear_space
+      command_preset: left_straightens_the_full_holder_in_clear_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_the_holder_vertically_toward_its_original_position
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_the_holder_vertically_toward_its_original_position
+      command_preset: left_carries_the_holder_vertically_toward_its_original_position
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_centers_the_holder_over_the_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_centers_the_holder_over_the_table
+      command_preset: left_centers_the_holder_over_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lowers_the_upright_holder_toward_the_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lowers_the_upright_holder_toward_the_table
+      command_preset: left_lowers_the_upright_holder_toward_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_sets_the_holder_base_flat_on_the_table
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_sets_the_holder_base_flat_on_the_table
+      command_preset: left_sets_the_holder_base_flat_on_the_table
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open: &id003
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_open_wrist_clears_the_filled_holder
+    control_part: left_open_wrist_clears_the_filled_holder_arm
+    commands:
+      park:
+      - -0.4717974364757538
+      - 0.691044807434082
+      - 0.6471216678619385
+      - 0.3379477262496948
+      - 0.31427597999572754
+      - -0.02140122279524803
+  - preset_id: left_approaches_above_pen_holder
+    control_part: left_approaches_above_pen_holder
+    commands:
+      park:
+      - -0.5949751138687134
+      - 1.1778157949447632
+      - 0.4396626651287079
+      - 0.20847685635089874
+      - 0.2871134579181671
+      - 0.2873450219631195
+  - preset_id: right_lifts_the_cyan_marker_clear
+    control_part: right_lifts_the_cyan_marker_clear
+    commands:
+      park:
+      - 0.11456921696662903
+      - 1.219321370124817
+      - 0.9027454853057861
+      - -0.36684373021125793
+      - -0.19997788965702057
+      - -0.15603281557559967
+  - preset_id: right_turns_the_marker_to_point_down
+    control_part: right_turns_the_marker_to_point_down
+    commands:
+      park:
+      - 0.6545091271400452
+      - 1.2933601140975952
+      - 0.5638876557350159
+      - 0.8499195575714111
+      - 0.16743209958076477
+      - 0.1977846622467041
+  - preset_id: right_centers_the_marker_over_the_holder
+    control_part: right_centers_the_marker_over_the_holder
+    commands:
+      park: &id004
+      - 0.7563053369522095
+      - 1.6171531677246094
+      - 0.8722254037857056
+      - 1.2689675092697144
+      - -0.041947998106479645
+      - -0.13788320124149323
+  - preset_id: right_lowers_the_marker_inside_the_opening
+    control_part: right_lowers_the_marker_inside_the_opening
+    commands:
+      park:
+      - 0.7563049793243408
+      - 1.725854754447937
+      - 0.7847203612327576
+      - 1.4651740789413452
+      - -0.041947849094867706
+      - -0.13788238167762756
+  - preset_id: right_seats_the_marker_in_the_holder
+    control_part: right_seats_the_marker_in_the_holder
+    commands:
+      park:
+      - 0.7563047409057617
+      - 1.8153417110443115
+      - 0.7433953285217285
+      - 1.5959861278533936
+      - -0.0419476144015789
+      - -0.1378817856311798
+  - preset_id: right_opens_over_the_holder
+    control_part: right_opens_over_the_holder
+    commands:
+      park: *id003
+  - preset_id: right_clears_the_cyan_marker
+    control_part: right_clears_the_cyan_marker
+    commands:
+      park: *id004
+  - preset_id: right_lifts_above_the_holding_wrist
+    control_part: right_lifts_above_the_holding_wrist
+    commands:
+      park:
+      - 0.7383992671966553
+      - 1.1748607158660889
+      - 0.7180520296096802
+      - 0.9812940955162048
+      - -0.05745033919811249
+      - -0.12891188263893127
+  - preset_id: right_releases_the_cyan_marker_over_the_holder_opening
+    control_part: right_releases_the_cyan_marker_over_the_holder_opening
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_moves_up_clear_of_the_holder
+    control_part: right_moves_up_clear_of_the_holder
+    commands:
+      park:
+      - 0.6567632555961609
+      - 1.3111687898635864
+      - 0.7170218229293823
+      - 1.3934108018875122
+      - -0.0517488569021225
+      - 0.07785633951425552
+  - preset_id: right_aligns_to_the_purple_barrel_above_the_table
+    control_part: right_aligns_to_the_purple_barrel_above_the_table
+    commands:
+      park:
+      - 0.33725056052207947
+      - 1.7456640005111694
+      - 1.0123999118804932
+      - -0.0936504527926445
+      - -0.15528728067874908
+      - -2.9243505001068115
+  - preset_id: right_releases_purple_marker_above_the_cup
+    control_part: right_releases_purple_marker_above_the_cup
+    commands:
+      park:
+      - 0.044
+      - 0.044
+  - preset_id: right_clears_the_purple_marker_grasp
+    control_part: right_clears_the_purple_marker_grasp
+    commands:
+      park:
+      - 0.7947611212730408
+      - 1.538195252418518
+      - 0.7234048843383789
+      - 1.6083428859710693
+      - 0.2937702536582947
+      - -3.30898380279541
+  - preset_id: right_lifts_clear_after_purple_release
+    control_part: right_lifts_clear_after_purple_release
+    commands:
+      park:
+      - 0.8136423826217651
+      - 1.5760433673858643
+      - 0.9069428443908691
+      - -0.1363370567560196
+      - 0.4704665243625641
+      - -2.7007150650024414
+  - preset_id: right_lines_up_above_green_barrel
+    control_part: right_lines_up_above_green_barrel
+    commands:
+      park:
+      - 0.5852341651916504
+      - 2.0657339096069336
+      - 1.7159501314163208
+      - -1.2210124731063843
+      - -3.4388224321446614e-06
+      - -2.737478017807007
+  - preset_id: right_opens_over_the_green_pen_opening
+    control_part: right_opens_over_the_green_pen_opening
+    commands:
+      park:
+      - 0.041
+      - 0.041
+  - preset_id: right_moves_away_without_brushing_the_inserted_pens
+    control_part: right_moves_away_without_brushing_the_inserted_pens
+    commands:
+      park:
+      - 1.2135262489318848
+      - 1.7347495555877686
+      - 1.6768649816513062
+      - -0.6369748711585999
+      - 1.747029185295105
+      - -2.258096694946289
+  - preset_id: right_positions_over_the_black_pen_barrel
+    control_part: right_positions_over_the_black_pen_barrel
+    commands:
+      park:
+      - -0.09200282394886017
+      - 2.3213064670562744
+      - 2.0494203567504883
+      - -1.2382855415344238
+      - -0.5555579662322998
+      - -1.4562050104141235
+  - preset_id: right_moves_around_the_held_pen_holder
+    control_part: right_moves_around_the_held_pen_holder
+    commands:
+      park:
+      - 0.5288639664649963
+      - 1.6043609380722046
+      - 1.213027000427246
+      - 0.7006577849388123
+      - 0.2574872672557831
+      - -2.75295352935791
+  - preset_id: right_raises_the_green_pen_in_its_pickup_heading
+    control_part: right_raises_the_green_pen_in_its_pickup_heading
+    commands:
+      park:
+      - 0.5263115167617798
+      - 1.779323935508728
+      - 1.761154294013977
+      - -1.5511902570724487
+      - 0.0004523291136138141
+      - -2.9712798595428467
+  - preset_id: right_turns_the_green_tip_in_open_space
+    control_part: right_turns_the_green_tip_in_open_space
+    commands:
+      park:
+      - 0.5056112408638
+      - 1.3988723754882812
+      - 1.4378679990768433
+      - -0.6979234218597412
+      - -0.08806316554546356
+      - -3.024923086166382
+  - preset_id: right_positions_the_green_tip_above_the_holder
+    control_part: right_positions_the_green_tip_above_the_holder
+    commands:
+      park:
+      - 0.5624952912330627
+      - 1.7217549085617065
+      - 1.4859683513641357
+      - 0.38933050632476807
+      - -0.10564987361431122
+      - -2.9925501346588135
+  - preset_id: right_guides_green_tip_down_the_open_side
+    control_part: right_guides_green_tip_down_the_open_side
+    commands:
+      park:
+      - 0.5706576704978943
+      - 1.852990984916687
+      - 1.2521638870239258
+      - 0.7660508751869202
+      - -0.09251411259174347
+      - -2.982802629470825
+  - preset_id: right_retracts_from_the_released_green_pen
+    control_part: right_retracts_from_the_released_green_pen
+    commands:
+      park:
+      - 0.5400680303573608
+      - 1.659679889678955
+      - 1.2225244045257568
+      - 0.6029232740402222
+      - -0.12268644571304321
+      - -2.9777355194091797
+  - preset_id: right_centers_the_gripped_green_tip_above_the_cup
+    control_part: right_centers_the_gripped_green_tip_above_the_cup
+    commands:
+      park:
+      - 0.5397435426712036
+      - 1.749574065208435
+      - 1.436576008796692
+      - 0.47877272963523865
+      - -0.12300628423690796
+      - -2.9776811599731445
+  - preset_id: right_seats_the_black_pen_between_its_pads
+    control_part: right_seats_the_black_pen_between_its_pads
+    commands:
+      park:
+      - -0.02112818881869316
+      - 2.378483772277832
+      - 1.9290822744369507
+      - -1.0171864032745361
+      - -0.5534388422966003
+      - -1.3730818033218384
+  - preset_id: right_pinches_the_black_pen_barrel
+    control_part: right_pinches_the_black_pen_barrel
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: right_lifts_the_black_pen_off_the_table
+    control_part: right_lifts_the_black_pen_off_the_table
+    commands:
+      park:
+      - -0.03438179939985275
+      - 2.3274648189544678
+      - 2.085118293762207
+      - -1.2324012517929077
+      - -0.5547634959220886
+      - -1.3885897397994995
+  - preset_id: right_turns_black_pen_upright_in_clear_space
+    control_part: right_turns_black_pen_upright_in_clear_space
+    commands:
+      park:
+      - 0.12481264024972916
+      - 1.6189016103744507
+      - 1.2877342700958252
+      - 0.24667447805404663
+      - -0.9446701407432556
+      - -0.16128000617027283
+  - preset_id: right_brings_black_tip_above_the_opening
+    control_part: right_brings_black_tip_above_the_opening
+    commands:
+      park:
+      - 0.5757945775985718
+      - 1.9794893264770508
+      - 1.4693963527679443
+      - 1.168311357498169
+      - -0.2210630625486374
+      - 0.19735808670520782
+  - preset_id: right_guides_black_tip_into_the_holder
+    control_part: right_guides_black_tip_into_the_holder
+    commands:
+      park:
+      - 0.575794517993927
+      - 2.068561553955078
+      - 1.339444875717163
+      - 1.387335181236267
+      - -0.2210625261068344
+      - 0.1973584145307541
+  - preset_id: right_opens_fingers_after_black_tip_enters
+    control_part: right_opens_fingers_after_black_tip_enters
+    commands:
+      park:
+      - 0.036
+      - 0.04
+  - preset_id: right_withdraws_from_the_released_black_pen
+    control_part: right_withdraws_from_the_released_black_pen
+    commands:
+      park:
+      - 0.512413740158081
+      - 1.8491820096969604
+      - 1.215874433517456
+      - 1.3013274669647217
+      - -0.27101969718933105
+      - 0.23758086562156677
+  - preset_id: right_rises_above_the_loaded_holder
+    control_part: right_rises_above_the_loaded_holder
+    commands:
+      park:
+      - 0.5266818404197693
+      - 1.616161584854126
+      - 1.5683221817016602
+      - 0.2138945311307907
+      - -0.13588884472846985
+      - -2.975506544113159
+  - preset_id: right_crosses_toward_black_pen_above_the_holder
+    control_part: right_crosses_toward_black_pen_above_the_holder
+    commands:
+      park:
+      - 0.30007538199424744
+      - 1.428640365600586
+      - 1.4243890047073364
+      - 0.18009096384048462
+      - -0.3592226803302765
+      - -2.935828685760498
+  - preset_id: right_releases_the_green_pen_after_verified_insertion
+    control_part: right_releases_the_green_pen_after_verified_insertion
+    commands:
+      park:
+      - 1.0256021593071345
+      - 1.8362385086327113
+      - 1.0008676595693364
+      - 1.0256329775459159
+      - 0.7596170787475006
+      - -2.811338801056972
+      - 0.044
+      - 0.044
+  - preset_id: right_withdraws_vertically_clear_of_the_green_pen
+    control_part: right_withdraws_vertically_clear_of_the_green_pen
+    commands:
+      park:
+      - 1.011235398979184
+      - 1.6582574873336142
+      - 1.1065356619229483
+      - 0.7394572763716408
+      - 0.7455057384683887
+      - -2.8076425659215145
+      - 0.044
+      - 0.044
+  - preset_id: right_rotates_the_green_pen_with_clearance
+    control_part: right_rotates_the_green_pen_with_clearance
+    commands:
+      park:
+      - 0.4540242552757263
+      - 1.0580226182937622
+      - 0.937585175037384
+      - -0.2516225278377533
+      - 0.11009891331195831
+      - -2.762932777404785
+  - preset_id: right_rises_above_the_holder_to_avoid_both_loaded_markers
+    control_part: right_rises_above_the_holder_to_avoid_both_loaded_markers
+    commands:
+      park:
+      - 1.0056366920471191
+      - 1.6809874773025513
+      - 1.0749521255493164
+      - 0.7983682155609131
+      - 0.7411144971847534
+      - -2.8149030208587646
+  - preset_id: right_turns_the_green_tip_in_the_clear_space_above_the_rim
+    control_part: right_turns_the_green_tip_in_the_clear_space_above_the_rim
+    commands:
+      park:
+      - 1.0056600625561714
+      - 1.6239486072382956
+      - 1.2226518038506682
+      - 0.5835339253769458
+      - 0.7412314543840496
+      - -2.812438477736245
+  - preset_id: right_centers_the_green_tip_over_the_unoccupied_opening
+    control_part: right_centers_the_green_tip_over_the_unoccupied_opening
+    commands:
+      park:
+      - 1.0388274617913413
+      - 1.617063708829594
+      - 1.485275129282779
+      - 0.0449666285986834
+      - 0.566832519137476
+      - -2.7431767585122087
+  - preset_id: right_guides_the_tip_through_the_rim
+    control_part: right_guides_the_tip_through_the_rim
+    commands:
+      park:
+      - 1.0388328669631546
+      - 1.6175516047524583
+      - 1.2945018881633203
+      - 0.23622750187994568
+      - 0.5668380588129521
+      - -2.7431761112542645
+  - preset_id: right_lowers_the_green_pen_into_the_holder
+    control_part: right_lowers_the_green_pen_into_the_holder
+    commands:
+      park:
+      - 1.0388410836159112
+      - 1.6887650466671487
+      - 1.062930748425512
+      - 0.5390113595026528
+      - 0.5668461642713525
+      - -2.7431748018581255
+  - preset_id: right_opens_while_the_green_tip_is_inside
+    control_part: right_opens_while_the_green_tip_is_inside
+    commands:
+      park:
+      - 1.0388410836159112
+      - 1.6887650466671487
+      - 1.062930748425512
+      - 0.5390113595026528
+      - 0.5668461642713525
+      - -2.7431748018581255
+      - 0.044
+      - 0.044
+  - preset_id: right_retracts_clear_of_the_loaded_holder
+    control_part: right_retracts_clear_of_the_loaded_holder
+    commands:
+      park:
+      - 1.03883310256951
+      - 1.6187362645471253
+      - 1.2837435918240496
+      - 0.24817037621685142
+      - 0.5668382079432089
+      - -2.743176091477083
+      - 0.044
+      - 0.044
+  - preset_id: right_brings_the_cleared_green_tip_to_the_free_side
+    control_part: right_brings_the_cleared_green_tip_to_the_free_side
+    commands:
+      park:
+      - 1.0229033873183246
+      - 1.5878679198730656
+      - 1.3524863089841126
+      - 0.250608020643189
+      - 0.6356094554607488
+      - -2.763829048505665
+  - preset_id: left_stabilizes_the_holder_at_the_green_pen_loading_height
+    control_part: left_stabilizes_the_holder_at_the_green_pen_loading_height
+    commands:
+      park:
+      - 0.04636636665970918
+      - 2.0611157129511475
+      - 1.3586454882698198
+      - -1.1375206128164745
+      - 1.1252731665357716
+      - 1.9305033788174444
+  - preset_id: left_releases_the_upright_holder_at_the_table
+    control_part: left_releases_the_upright_holder_at_the_table
+    commands:
+      park:
+      - -0.3453436078108482
+      - 1.7251582009793966
+      - 0.2614833423201947
+      - 1.206801148529768
+      - 0.8010547751129831
+      - 0.25875763171846355
+      - 0.044
+      - 0.044
+  - preset_id: left_retracts_above_the_upright_holder
+    control_part: left_retracts_above_the_upright_holder
+    commands:
+      park:
+      - -0.3453425698869693
+      - 1.221901571819744
+      - 0.4355699498760857
+      - 0.5294610695922563
+      - 0.8010570864761785
+      - 0.2587531827788013
+      - 0.044
+      - 0.044
+  - preset_id: left_straightens_the_full_holder_in_clear_space
+    control_part: left_straightens_the_full_holder_in_clear_space
+    commands:
+      park:
+      - -0.2259866964911607
+      - 1.7779568978424762
+      - 1.518225734253338
+      - -0.27870781819911483
+      - 0.780578458531532
+      - 0.5306880815532369
+  - preset_id: left_carries_the_holder_vertically_toward_its_original_position
+    control_part: left_carries_the_holder_vertically_toward_its_original_position
+    commands:
+      park:
+      - -0.2200864822736773
+      - 1.563121406395735
+      - 1.0327073933232562
+      - 0.2336153451872756
+      - 0.9215787100199392
+      - 0.3112796380812871
+  - preset_id: left_centers_the_holder_over_the_table
+    control_part: left_centers_the_holder_over_the_table
+    commands:
+      park:
+      - -0.34534198996168114
+      - 1.136324168544178
+      - 0.5337515721117938
+      - 0.345702429280396
+      - 0.8010580104463851
+      - 0.2587526620890426
+  - preset_id: left_lowers_the_upright_holder_toward_the_table
+    control_part: left_lowers_the_upright_holder_toward_the_table
+    commands:
+      park:
+      - -0.34534315502293333
+      - 1.4267757820712552
+      - 0.3232303313491772
+      - 0.84667358557782
+      - 0.8010557392467208
+      - 0.2587548650033493
+  - preset_id: left_sets_the_holder_base_flat_on_the_table
+    control_part: left_sets_the_holder_base_flat_on_the_table
+    commands:
+      park:
+      - -0.3453436078108482
+      - 1.7251582009793966
+      - 0.2614833423201947
+      - 1.206801148529768
+      - 0.8010547751129831
+      - 0.25875763171846355
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id006
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 48
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id005
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id005
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id005
+        sample_count: 8000
+      right_eef: *id006
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.0032
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

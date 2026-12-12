@@ -1,0 +1,625 @@
+{
+  "program_id": "gensim_play_stacking_toy_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_ready_above_the_first_ring"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "leftmost_red_ring",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "leftmost_red_ring",
+            "on": "leftmost_red_ring_position",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "leftmost_red_ring"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "near_left_red_ring",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "near_left_red_ring",
+            "on": "near_left_red_ring_position",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "near_left_red_ring"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "far_left_red_ring",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "far_left_red_ring",
+            "on": "far_left_red_ring_position",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "far_left_red_ring"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_park_above_the_fourth_ring"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "right_red_ring",
+            "resources": {
+              "primary": "right_red_ring_hand"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "right_red_ring",
+              "target": "ring_clearance"
+            },
+            "resources": {
+              "primary": "right_red_ring_hand"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "right_red_ring",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "right_red_ring_hand"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "right_red_ring"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "right_clears_the_filled_red_peg",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "inner_yellow_square",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "inner_yellow_square_aligned_above_the_peg_tip",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "inner_yellow_square",
+              "target": "inner_yellow_square_aligned_above_the_peg_tip"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "inner_yellow_square",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "inner_yellow_square"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "middle_yellow_square",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "middle_yellow_square_aligned_above_the_peg_tip",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "middle_yellow_square",
+              "target": "middle_yellow_square_aligned_above_the_peg_tip"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "middle_yellow_square",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "middle_yellow_square"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "outer_yellow_square",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "outer_yellow_square_aligned_above_the_peg_tip",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "outer_yellow_square",
+              "target": "outer_yellow_square_aligned_above_the_peg_tip"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "outer_yellow_square",
+            "on": "outer_yellow_square_position",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "outer_yellow_square"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_clears_the_yellow_peg_before_the_purple_star"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "inner_purple_star",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "inner_purple_star",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "inner_purple_star"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_22",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "outer_purple_star",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_23",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "outer_purple_star",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "outer_purple_star"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_24",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_clears_the_stars_as_left_stages_above_the_blue_piece"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_25",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "blue_piece",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_26",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "blue_piece",
+              "target": "blue_piece_aligned_across_the_base"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_27",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.place_relative",
+            "arguments": {
+              "object": "blue_piece",
+              "reference": "stack_base",
+              "relation": "on"
+            },
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "blue_piece"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Place all stacking toy pieces onto the correct pegs."
+}

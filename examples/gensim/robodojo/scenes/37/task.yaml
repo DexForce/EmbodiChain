@@ -1,0 +1,1165 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 300
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/ee1faa5908b3/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: mat_0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0399999991
+        half_height: 0.00249999994
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.17
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7674999999441207
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: mat_0_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mat_0/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: mat_1
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0399999991
+        half_height: 0.00249999994
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.085
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7674999999441207
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: mat_1_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mat_1/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: mat_2
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0399999991
+        half_height: 0.00249999994
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7674999999441207
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: mat_2_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mat_2/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: mat_3
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0399999991
+        half_height: 0.00249999994
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.085
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7674999999441207
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: mat_3_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mat_3/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: mat_4
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0399999991
+        half_height: 0.00249999994
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.17
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7674999999441207
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: mat_4_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/mat_4/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: first_five
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.03241819213263333
+        - 0.050793961888149
+        - 0.011
+      position:
+      - 0.0003196542925023166
+      - -0.00012896453822090412
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.17060025794391784
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.0031839528096741115
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7811534578149724
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: first_five_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/first_five/audited_surface/rounded_digit_5.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: second_five
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.03550850815619587
+        - 0.050793961888149
+        - 0.011
+      position:
+      - 0.0010034188171385624
+      - -5.078186043443872e-05
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.0034403752814833625
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.00326213548746058
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7811534578149724
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: second_five_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/second_five/audited_surface/rounded_digit_5.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: equals
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0299999993
+        half_height: 0.004050000105
+      position:
+      - 0.0
+      - 0.0
+      - 5.000008499999979e-05
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.085
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7750000000226428
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: equals_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/equals/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: result_zero
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04662875032153596
+        - 0.056444830878928265
+        - 0.011
+      position:
+      - -0.00023222442225506734
+      - -0.0007734208737817591
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.16649148753235093
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.0037163494662639037
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7791643026050568
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: result_zero_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/result_zero/audited_surface/rounded_digit_0.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: plus
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0299999993
+        half_height: 0.004050000105
+      position:
+      - 0.0
+      - 0.0
+      - 4.999991500000004e-05
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.15
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.27
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7690000001899898
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: plus_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/plus/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: multiplication
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0299999977
+        half_height: 0.00405000028
+      position:
+      - 0.0
+      - 0.0
+      - 4.999985999999982e-05
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.05
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.27
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7690000004228205
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: multiplication_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/multiplication/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: division
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0299999993
+        half_height: 0.004050000105
+      position:
+      - 0.0
+      - 0.0
+      - 4.999991500000004e-05
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.15
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.27
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7690000001899898
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: division_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/division/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_0
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.05097119583544868
+        - 0.05671123391214555
+        - 0.011
+      position:
+      - -0.0006867937876468833
+      - -0.002923276109184969
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.36460850619762575
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.11242980237067648
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7731643026050568
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_0_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_0/audited_surface/rounded_digit_0.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_1
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.022592234573005406
+        - 0.05131481733797773
+        - 0.011
+      position:
+      - 0.00011944909097403623
+      - -0.002399417414718573
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.03292895305067227
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.11361487190223482
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7745539239492034
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_1_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_1/audited_surface/rounded_digit_1.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_2
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.051415786297509765
+        - 0.05692921468528103
+        - 0.011
+      position:
+      - -0.0005689003461537591
+      - -0.0001515924468165203
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.03166038865095524
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1646092141524671
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7748222202558672
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_2_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_2/audited_surface/rounded_digit_2.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_3
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.042911097905692044
+        - 0.05457233336261241
+        - 0.011
+      position:
+      - -0.0009625883077208422
+      - 0.00039203048376473815
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.11721122666575166
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1313339351553913
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.775126381972673
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_3_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_3/audited_surface/rounded_digit_3.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_4
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04037188753133747
+        - 0.04889417670886717
+        - 0.011
+      position:
+      - 8.640888738781216e-06
+      - 0.0029945410041434806
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.1380895599619796
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.10069765967867526
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7756045417908024
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_4_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_4/audited_surface/rounded_digit_4.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_5
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.037531589337872734
+        - 0.04962468290480207
+        - 0.011
+      position:
+      - 0.00047678099322519263
+      - -0.00041677587949330575
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.22025305581918506
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.17233126694207473
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7751534578149724
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_5_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_5/audited_surface/rounded_digit_5.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_6
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.04452802839252301
+        - 0.049290158654841904
+        - 0.011
+      position:
+      - 0.00030281871588566656
+      - -0.0002464599433990994
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.29091643683909996
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.17096610936762044
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7760656369688583
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_6_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_6/audited_surface/rounded_digit_6.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_7
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.03699407823098094
+        - 0.05283964116135459
+        - 0.011
+      position:
+      - -0.0029619078956062694
+      - -0.0037890909374921067
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.20812372037732854
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.20366106280752466
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7750588554757465
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_7_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_7/audited_surface/rounded_digit_7.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0452346067050092
+        - 0.05057743317685365
+        - 0.011
+      position:
+      - 3.278997259913152e-05
+      - 0.0005644186678066265
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.2541313109627199
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.23183602456901592
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7743841392399144
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_8_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_8/audited_surface/rounded_digit_8.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+- uid: source_digit_9
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.05725570661840744
+        - 0.05219509071137532
+        - 0.011
+      position:
+      - 0.004282265156399463
+      - 5.662001716297271e-06
+      - 0.0
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.13474021950649184
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1676723711006044
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7760656369688583
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: source_digit_9_rounded_digit
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/source_digit_9/audited_surface/rounded_digit_9.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+rigid_object:
+- uid: minus
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.0299999993
+        half_height: 0.004050000105
+      position:
+      - 0.0
+      - 0.0
+      - 4.999991500000004e-05
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.27
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7690000001899898
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.03
+    material_props:
+      static_friction: 0.64
+      dynamic_friction: 0.52
+      restitution: 0.0
+  visuals:
+  - id: minus_dexgen_refined
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/generated/minus/audited_surface/reference_profile.obj
+      compute_uv: false
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/10ca00d81586/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_solve_original_equation_qualified-v1-generated-r29-equation-source-r30-37-generated-qualification
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

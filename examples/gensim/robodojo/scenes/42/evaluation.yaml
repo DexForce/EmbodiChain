@@ -1,0 +1,28 @@
+graph:
+  roots:
+  - bottle_2_upright
+  - bottle_0_upright
+  - bottle_1_upright
+  rules:
+    bottle_2_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/red_bottle/frame
+      params:
+        maximum_tilt_degrees: 30.0
+    bottle_0_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/turquoise_bottle/frame
+      params:
+        maximum_tilt_degrees: 30.0
+    bottle_1_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/violet_bottle/frame
+      params:
+        maximum_tilt_degrees: 30.0
+final_acceptance:
+- bottle_2_upright
+- bottle_0_upright
+- bottle_1_upright

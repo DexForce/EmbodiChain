@@ -1,0 +1,399 @@
+physics: default
+physics_config:
+  physics_dt: 0.002
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 20
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1500
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/120246c26ea9/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: xylophone
+  init_local_pose:
+  - - -0.9870510289454633
+    - 0.16040656550684623
+    - 0.0
+    - -0.10607162858470136
+  - - -0.16040656550684623
+    - -0.9870510289454633
+    - 0.0
+    - -0.010596638128421144
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7650000127232234
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.420000001
+        - 0.2119999974
+        - 0.0100000127232234
+      position:
+      - -0.0011108294999999935
+      - -0.013317309299999996
+      - 0.0049999936383883
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.025999999999999995
+        - 0.11000000000000001
+        - 0.012000000000000002
+      position:
+      - 0.14800000000000002
+      - -0.013000000000000001
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.023000000000000007
+        - 0.1
+        - 0.012000000000000002
+      position:
+      - 0.10550000000000001
+      - -0.013000000000000001
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.024999999999999994
+        - 0.095
+        - 0.012000000000000002
+      position:
+      - 0.0615
+      - -0.010500000000000002
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.027000000000000003
+        - 0.09
+        - 0.012000000000000002
+      position:
+      - 0.0205
+      - -0.008
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.024999999999999998
+        - 0.08499999999999999
+        - 0.012000000000000002
+      position:
+      - -0.0235
+      - -0.005500000000000001
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.026000000000000002
+        - 0.07999999999999999
+        - 0.012000000000000002
+      position:
+      - -0.066
+      - -0.002999999999999999
+      - 0.015
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.024999999999999994
+        - 0.075
+        - 0.009
+      position:
+      - -0.1085
+      - -0.0005000000000000004
+      - 0.013499999999999998
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.025999999999999995
+        - 0.07
+        - 0.009
+      position:
+      - -0.15100000000000002
+      - 0.0019999999999999983
+      - 0.013499999999999998
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  visuals:
+  - id: xylophone_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/846323a2af16/xylophone_001.obj
+      compute_uv: false
+  - id: source_fitted_eight_single_keys
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/846323a2af16/eight_clean_keys.obj
+      compute_uv: false
+- uid: mallet_stand
+  init_local_pose:
+  - - 0.18702415402223938
+    - -0.9823553154598724
+    - 0.0
+    - 0.01691026422144448
+  - - 0.9823553154598724
+    - 0.18702415402223938
+    - 0.0
+    - -0.1494112790426669
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7725686452910304
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0680000037
+        - 0.031019438000000003
+        - 0.015106211880000001
+      position:
+      - -3.369155000000276e-05
+      - 4.1730700000000044e-05
+      - -1.553935000000008e-05
+      quaternion:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+rigid_object:
+- uid: mallet
+  init_local_pose:
+  - - 0.2153694478396928
+    - -0.9765326420234123
+    - 0.0
+    - 0.10825309896472944
+  - - 0.9765326420234123
+    - 0.2153694478396928
+    - 0.0
+    - -0.17580516704446827
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.783
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/mallet_collision/head_convex.obj
+        collision:
+          approximation: convex_hull
+        compute_uv: false
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+    - shape:
+        shape_type: Cylinder
+        axis: Y
+        radius: 0.0051
+        half_height: 0.094
+      position:
+      - 0.0
+      - 0.1065
+      - 0.0
+  attrs:
+    mass_props:
+      mass: 0.013
+    collision_props:
+      contact_offset: 0.0011
+      rest_offset: 0.0004
+    material_props:
+      static_friction: 1.24
+      dynamic_friction: 1.1
+      restitution: 0.04
+  visuals:
+  - id: mallet_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/65b5ff62cf9f/mallet_001.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/9a81f52dd5c1/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_play_xylophone_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

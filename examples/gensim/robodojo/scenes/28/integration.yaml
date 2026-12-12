@@ -1,0 +1,758 @@
+integration_id: gensim_fill_pen_holder_episode0
+program_id: gensim_fill_pen_holder_episode0
+requires:
+  scene_contract: gensim_fill_pen_holder_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_fill_pen_holder_episode0
+  registry_id: gensim_fill_pen_holder_episode0
+  rigid_objects:
+  - entity_id: faceted_holder
+    simulation_uid: pen_holder
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: cup_sidewall
+      pick_object_to_eef:
+      - -0.722712516784668
+      - -0.2665632963180542
+      - -0.6376760005950928
+      - 0.004707371816039085
+      - -0.6827603578567505
+      - 0.4186636805534363
+      - 0.5987979769706726
+      - -0.00815332680940628
+      - 0.10735424607992172
+      - 0.8681385517120361
+      - -0.4845724403858185
+      - 0.07060077041387558
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: cyan_marker_opening
+      native_name: cyan_marker_opening
+      object_target_pose:
+      - -0.9773404834688708
+      - -0.21167328450429032
+      - 0.0
+      - 0.014850080527124832
+      - 0.21167328450429027
+      - -0.9773404834688708
+      - 0.0
+      - 0.007526652729417752
+      - 0.0
+      - 0.0
+      - 1.0000000000000002
+      - 0.182
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: purple_marker_opening
+      native_name: purple_marker_opening
+      object_target_pose:
+      - -0.8655433299132882
+      - -0.21038139592837804
+      - 0.4545046086992058
+      - -0.017634040297976255
+      - 0.5008313916773319
+      - -0.3665358806391658
+      - 0.7841042253717605
+      - -0.029309946997854892
+      - 0.001631280349317776
+      - 0.9063062709946725
+      - 0.4226182486712553
+      - 0.16065057328292542
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: green_pen_opening
+      native_name: green_pen_opening
+      object_target_pose:
+      - -0.060283931303991886
+      - 0.28268546635859365
+      - -0.9573163436774548
+      - 0.03729309328740047
+      - -0.9981797207628949
+      - -0.015413794855006198
+      - 0.0583056584199432
+      - -0.009302259378475973
+      - 0.001726352867662729
+      - 0.9590887721977639
+      - 0.28310007829402783
+      - 0.2230310113058094
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: black_pen_opening
+      native_name: black_pen_opening
+      object_target_pose:
+      - -2.094672933396531e-08
+      - -0.9999999746592515
+      - 1.3891196309617092e-27
+      - 0.011000000470783509
+      - 0.9999999988362586
+      - 2.0946721313593292e-08
+      - 1.0922064315704133e-27
+      - -0.022000000338009862
+      - -7.057067404805861e-11
+      - -3.049903413365174e-11
+      - 0.9999999905687523
+      - 0.1769999993493049
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: antipodal_grasp
+      entity_id: cup_upper_edge
+  - entity_id: black_pen
+    simulation_uid: target0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: black_pen_barrel
+  - entity_id: green_pen
+    simulation_uid: target1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: green_pen_barrel
+      internal_axis:
+      - 0.0017262849012118935
+      - 0.9590888728268575
+      - 0.28310016834447255
+      pick_object_to_eef:
+      - -0.26128623302457565
+      - 0.23579518978231437
+      - 0.9360182332130875
+      - -0.008519493438137606
+      - -0.27283337525557555
+      - -0.9482031830638825
+      - 0.1627042500187736
+      - 0.05285533434348902
+      - 0.9259003476500466
+      - -0.21286463328379315
+      - 0.31208523534201177
+      - 0.058912292054126396
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: cyan_marker
+    simulation_uid: target2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: cyan_marker_barrel
+      internal_axis:
+      - 0.0
+      - 0.0
+      - 1.0
+      pick_object_to_eef:
+      - -1.0000001192092896
+      - -7.23800894775195e-08
+      - 1.67647300486351e-08
+      - -0.00011248886585235596
+      - 2.5125963809546903e-11
+      - -0.7877600193023682
+      - 0.6159822940826416
+      - -0.0023166537284851074
+      - -8.574699705832245e-08
+      - 0.6159822940826416
+      - 0.7877601385116577
+      - 0.00029170140624046326
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: purple_marker
+    simulation_uid: target3
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: purple_marker_barrel
+      internal_axis:
+      - 0.0016313055170723326
+      - 0.9063063579259371
+      - 0.4226182939669524
+      pick_object_to_eef:
+      - 0.9646812677383423
+      - 0.19113194942474365
+      - 0.1812698394060135
+      - 0.002339700236916542
+      - -0.07921376079320908
+      - -0.44580450654029846
+      - 0.8916184902191162
+      - 0.0011811256408691406
+      - 0.2512277364730835
+      - -0.8744865655899048
+      - -0.4149189591407776
+      - 0.03495936468243599
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: holder_rest
+      native_name: holder_rest
+      object_target_pose:
+      - -0.16985813728423427
+      - 0.9854685247121442
+      - 0.0
+      - -0.059247722673140386
+      - -0.9854685247121442
+      - -0.16985813728423427
+      - 0.0
+      - -0.14285394503065812
+      - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.027810438050846487
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: holder_temporary_setup
+      native_name: holder_temporary_setup
+      object_target_pose:
+      - -0.16985813728423427
+      - 0.9854685247121442
+      - 0.0
+      - -0.143
+      - -0.9854685247121442
+      - -0.16985813728423427
+      - 0.0
+      - -0.067
+      - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.027810438050846487
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: world_axes
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: &id001
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.024
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.axis_align: *id001
+  skill_presets:
+    pick_up: safe
+    place: safe
+    move_joints: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.031
+      lift_height: 0.067
+      hand_interp_steps: 9
+      grasp_settle_steps: 8
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.03
+      joint_motion_weights:
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 3.0
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+    place:
+      kind: place
+      cartesian_approach: true
+      lift_height: 0.036
+      release_settle_duration: 0.25
+      max_approach_retract_z: 1.25
+      cartesian_waypoint_count: 6
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.0
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+      preserve_uncontrolled_joint_commands: true
+    simulation.axis_align:
+      kind: axis_align
+      fixed_object_to_eef:
+      - 0.9999983801448223
+      - -0.0007260009791617968
+      - 0.0016470064690739974
+      - -8.999591180400282e-06
+      - -0.0017999188123122916
+      - -0.4033514168412896
+      - 0.9150433841214269
+      - -0.005445895533311377
+      - 1.3576002855435402e-17
+      - -0.9150448663615913
+      - -0.4033520702132288
+      - 0.048000988160417576
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      approach_direction:
+      - 0.14545803230306112
+      - -0.3754259139187811
+      - -0.9153673273592244
+      target_axis:
+      - -0.361278821804457
+      - 0.9324574910572632
+      - 0.0008001792158243428
+      lift_height: 0.072
+      pre_grasp_distance: 0.045
+      grasp_settle_steps: 10
+      hand_interp_steps: 8
+      approach_alignment_max_angle: 1.41
+    simulation.move_end_effector:
+      kind: move_end_effector
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: faceted_holder
+      target_id: holder_for_filling
+      pose:
+        kind: pose
+        position:
+        - 0.0029435741901397694
+        - -0.11111828064918518
+        - 0.9129358038902282
+        quaternion_xyzw:
+        - 0.018398864733142287
+        - -0.03483267658696533
+        - 0.9235528380781649
+        - -0.38144242251758836
+      preserve_current_object_orientation: false
+      waypoints: []
+    - object_id: cyan_marker
+      target_id: above_cyan_marker_opening
+      pose:
+        kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -0.977340483468871
+        - -0.21167328450429038
+        - -7.017393797816681e-20
+        - 0.014855366698459965
+        - 0.21167328450429024
+        - -0.9773404834688709
+        - 6.677333572801275e-19
+        - 0.0074732547787283495
+        - -1.5968657630457764e-19
+        - -5.431453035976476e-19
+        - 1.0000000000000002
+        - 0.22059991075420882
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -0.7870024600962712
+        - -0.3630988107320971
+        - -0.49878534068558833
+        - -0.0604209869333138
+        - 0.5910998988154491
+        - -0.6753466649428261
+        - -0.44103029419342016
+        - 0.046024019913284295
+        - -0.17671540592828502
+        - -0.6419238189519603
+        - 0.7461270452318925
+        - 0.23044817484404562
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: purple_marker
+      target_id: above_purple_marker_opening
+      pose:
+        kind: pose
+        position:
+        - 0.006064428045595137
+        - -0.09550046012292718
+        - 1.13477525486734
+        quaternion_xyzw:
+        - 0.5244003225085208
+        - 0.23363752994320625
+        - 0.27633878064476697
+        - 0.7707494305328808
+      waypoints:
+      - kind: pose
+        position:
+        - 0.1272622101194557
+        - -0.03528483152698683
+        - 0.9045402270377578
+        quaternion_xyzw:
+        - -0.23857262377919353
+        - 0.0851817563013598
+        - 0.21506232148877183
+        - 0.9431730326151122
+      - kind: pose
+        position:
+        - 0.101
+        - -0.097
+        - 1.107
+        quaternion_xyzw:
+        - 0.2721259145726255
+        - 0.1954003241724062
+        - 0.2753870937550722
+        - 0.901070556906875
+      - kind: pose
+        position:
+        - 0.044
+        - -0.12250046012292717
+        - 1.15677525486734
+        quaternion_xyzw:
+        - 0.5244003225085208
+        - 0.23363752994320625
+        - 0.27633878064476697
+        - 0.7707494305328808
+    - object_id: green_pen
+      target_id: above_green_pen_opening
+      pose:
+        kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -0.060283931303991886
+        - 0.28268546635859365
+        - -0.9573163436774548
+        - 0.03729309328740047
+        - -0.9981797207628949
+        - -0.015413794855006198
+        - 0.0583056584199432
+        - -0.009302259378475973
+        - 0.001726352867662729
+        - 0.9590887721977639
+        - 0.28310007829402783
+        - 0.27803101130580943
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints: []
+    - object_id: black_pen
+      target_id: above_black_pen_opening
+      pose:
+        kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -2.094672933396531e-08
+        - -0.9999999746592515
+        - 1.3891196309617092e-27
+        - 0.011000000470783509
+        - 0.9999999988362586
+        - 2.0946721313593292e-08
+        - 1.0922064315704133e-27
+        - -0.022000000338009862
+        - -7.057067404805861e-11
+        - -3.049903413365174e-11
+        - 0.9999999905687523
+        - 0.2319999993493049
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -2.094672933396531e-08
+        - -0.9999999746592515
+        - 1.3891196309617092e-27
+        - -0.03147181706186469
+        - 0.9999999988362586
+        - 2.0946721313593292e-08
+        - 1.0922064315704133e-27
+        - 0.07722774132465941
+        - -7.057067404805861e-11
+        - -3.049903413365174e-11
+        - 0.9999999905687523
+        - 0.2469999993493049
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: cyan_marker
+      target_id: cyan_marker_centers_over_the_holder
+      waypoints:
+      - kind: pose
+        position:
+        - 0.0751239988769405
+        - -0.17163441780668381
+        - 1.201991381013966
+        quaternion_xyzw:
+        - -0.054846442632283596
+        - -0.013221734766520662
+        - 0.36585746110817374
+        - 0.9289592949165365
+      pose:
+        kind: pose
+        position:
+        - 0.012124035312301981
+        - -0.1106344282971013
+        - 1.1549913302479722
+        quaternion_xyzw:
+        - -0.054846474360065095
+        - -0.013221748394142245
+        - 0.36585744931746367
+        - 0.9289592974929484
+    - object_id: cyan_marker
+      target_id: cyan_marker_first_enters_the_holder
+      pose:
+        kind: pose
+        position:
+        - -0.021089590716661895
+        - -0.11800680995356123
+        - 1.0805994366771383
+        quaternion_xyzw:
+        - -0.15201298829726329
+        - -0.13110577101376558
+        - 0.3341394241254914
+        - 0.9208985684867292
+    - object_id: green_pen
+      target_id: right_aligns_the_green_pen_in_clear_space
+      waypoints:
+      - kind: pose
+        position:
+        - 0.06087368253657153
+        - -0.09504922852804167
+        - 0.9449228261974507
+        quaternion_xyzw:
+        - -0.19661884537151378
+        - 0.955284937415598
+        - 0.17015850347814804
+        - 0.1407757141190447
+      - kind: pose
+        position:
+        - 0.0611375314125249
+        - -0.1132136485823588
+        - 0.9829631157779837
+        quaternion_xyzw:
+        - -0.030903684034045347
+        - 0.8889926798114961
+        - 0.4053667626281691
+        - 0.2107481086772939
+      - kind: pose
+        position:
+        - 0.056197982444895905
+        - -0.13883628155919625
+        - 0.9976552788805526
+        quaternion_xyzw:
+        - 0.137656941405737
+        - 0.7408462084885141
+        - 0.6032507801098197
+        - 0.26131582069959836
+      pose:
+        kind: pose
+        position:
+        - 0.04605753920670881
+        - -0.16216922658103633
+        - 0.9993860631161618
+        quaternion_xyzw:
+        - 0.2849903568319572
+        - 0.5387697830906467
+        - 0.7390178695761875
+        - 0.28698467866477506
+    - object_id: green_pen
+      target_id: right_slides_the_green_pen_into_the_open_side
+      pose:
+        kind: scene_entity
+        entity_id: faceted_holder
+        relative_pose:
+        - -0.0602839313039919
+        - 0.2826854663585937
+        - -0.957316343677455
+        - 0.06095407734924288
+        - -0.9942308840002693
+        - 0.06823495358980465
+        - 0.08275758538233195
+        - -0.003325870752782879
+        - 0.08871687853254123
+        - 0.9567825506018826
+        - 0.2769411240598872
+        - 0.19714896642398402
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - object_id: faceted_holder
+      target_id: left_moves_the_held_pen_holder_clear_of_right_forearm
+      pose:
+        kind: pose
+        position:
+        - -0.143
+        - -0.117
+        - 0.828
+        quaternion_xyzw: &id002
+        - 0.030454904746379713
+        - -0.04777247302568268
+        - 0.9184924866795151
+        - -0.39135896758753375
+      waypoints:
+      - kind: pose
+        position:
+        - -0.152
+        - -0.118
+        - 0.9250853186964927
+        quaternion_xyzw: *id002
+    - object_id: faceted_holder
+      target_id: left_presents_the_loaded_holder_under_the_green_pen
+      pose:
+        kind: pose
+        position:
+        - -0.055549419862659107
+        - 0.011396833423652025
+        - 0.9346696725915693
+        quaternion_xyzw:
+        - 0.06004858187118787
+        - -0.08163243777129119
+        - 0.7499584191267906
+        - -0.6536762826503808
+    - object_id: green_pen
+      target_id: green_pen_turns_then_enters_the_open_channel
+      waypoints:
+      - kind: pose
+        position:
+        - 0.11365902423858643
+        - -0.23675015568733215
+        - 0.9119187593460083
+        quaternion_xyzw:
+        - -0.15149089169065935
+        - 0.7519443063294762
+        - 0.2998960943350114
+        - 0.567179515247208
+      - kind: pose
+        position:
+        - 0.11
+        - -0.158
+        - 1.004
+        quaternion_xyzw:
+        - 0.25619847131358875
+        - 0.720052197146089
+        - 0.5121846334716579
+        - 0.39185976817883916
+      - kind: pose
+        position:
+        - -0.10613807880801343
+        - -0.1187285094847696
+        - 1.029384246800823
+        quaternion_xyzw:
+        - 0.4107269263344536
+        - 0.6366992677307235
+        - 0.5934270089411925
+        - 0.2715912728975701
+      - kind: pose
+        position:
+        - -0.1103523561411941
+        - -0.11785271612057399
+        - 1.0088301023880222
+        quaternion_xyzw:
+        - 0.4107269263344536
+        - 0.6366992677307235
+        - 0.5934270089411925
+        - 0.2715912728975701
+      pose:
+        kind: pose
+        position:
+        - -0.11837955106153819
+        - -0.11618453828401096
+        - 0.9696793511255444
+        quaternion_xyzw:
+        - 0.4107269263344536
+        - 0.6366992677307235
+        - 0.5934270089411925
+        - 0.2715912728975701
+  - kind: park
+  - kind: axis_align
+    object_ids:
+    - cyan_marker
+    - purple_marker
+    - green_pen
+  - kind: move_end_effector
+    routes:
+    - target_id: right_retracts_up_and_out_from_the_green_pen
+      poses:
+      - - 0.8742615387614406
+        - -0.11966227012457524
+        - 0.470476037163196
+        - -0.08458562049734124
+        - -0.4450914252746695
+        - 0.189321622337802
+        - 0.8752432741065372
+        - -0.1827903945157602
+        - -0.19380482534861873
+        - -0.9745966099138081
+        - 0.11225582969958163
+        - 1.0959871361489908
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.8742615387614406
+        - -0.11966227012457524
+        - 0.470476037163196
+        - -0.05658562049734124
+        - -0.4450914252746695
+        - 0.189321622337802
+        - 0.8752432741065372
+        - -0.21279039451576023
+        - -0.19380482534861873
+        - -0.9745966099138081
+        - 0.11225582969958163
+        - 1.1399871361489908
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

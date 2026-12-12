@@ -1,0 +1,839 @@
+integration_id: gensim_pack_objects_into_box_dexuni
+program_id: gensim_pack_objects_into_box_dexuni
+requires:
+  scene_contract: gensim_pack_objects_into_box_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pack_objects_into_box_dexuni
+  registry_id: gensim_pack_objects_into_box_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: open_carton
+    simulation_uid: box_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: open_carton_grasp
+      pick_object_to_eef:
+      - 0.9945218953682732
+      - 0.10452846326765347
+      - 0.0
+      - -0.0808
+      - 0.10452846326765347
+      - -0.9945218953682732
+      - 0.0
+      - 0.003
+      - 0.0
+      - 0.0
+      - -0.9999999999999999
+      - 0.071
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: sneaker_carton_drop
+      native_name: sneaker_carton_drop
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.01
+      - 0
+      - 1
+      - 0
+      - -0.025
+      - 0
+      - 0
+      - 1
+      - 0.143
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: container
+      entity_id: hammer_carton_drop
+      native_name: hammer_carton_drop
+      object_target_pose:
+      - -0.015335999221909884
+      - 0.9827259793271378
+      - 0.18443012357851918
+      - 0.024213859866297018
+      - -0.9756780224343573
+      - 0.02563112429996862
+      - -0.21770487726666532
+      - 0.0383593387057766
+      - -0.21867138693626406
+      - -0.1832831397074443
+      - 0.9584310841147501
+      - 0.106
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: container
+      entity_id: blue_remote_carton_drop
+      native_name: blue_remote_carton_drop
+      object_target_pose:
+      - -0.07726483930363748
+      - 0.9970106040596475
+      - 0.0
+      - -0.042
+      - -0.9970106040596475
+      - -0.07726483930363748
+      - -0.0
+      - 0.005
+      - -0.0
+      - 0.0
+      - 1.0
+      - 0.112
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: container
+      entity_id: yellow_car_carton_drop
+      native_name: yellow_car_carton_drop
+      object_target_pose:
+      - 0.12933845387449505
+      - -0.991600506428549
+      - 0.0
+      - -0.05
+      - 0.991600506428549
+      - 0.12933845387449505
+      - 0.0
+      - 0.024
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.135
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: blue_remote
+    simulation_uid: remote_control_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: blue_remote_grasp
+      pick_object_to_eef:
+      - 0.8843650966704749
+      - -0.45060652339820767
+      - 0.12186934340514746
+      - -0.002
+      - -0.4539904997395467
+      - -0.8910065241883678
+      - 3.469446951953614e-18
+      - -0.003
+      - 0.10858638007253904
+      - -0.05532752411543333
+      - -0.9925461516413219
+      - 0.005
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: yellow_car
+    simulation_uid: toy_car_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: yellow_car_grasp
+      pick_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.006
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.014
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: sneaker
+    simulation_uid: shoe_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: sneaker_grasp
+      pick_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.018
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.038
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: hammer
+    simulation_uid: hammer_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: hammer_grasp
+      pick_object_to_eef:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.0028
+      - 0.0
+      - -1.0
+      - 0.0
+      - -0.047
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.011
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: antipodal_grasp
+      entity_id: hammer_grasp_into_carton
+      pick_object_to_eef:
+      - -0.08280932180497808
+      - 0.996565409906545
+      - 0.0
+      - 6.941573554947612e-05
+      - 0.996565409906545
+      - 0.08280932180497808
+      - 0.0
+      - 0.0578158625204121
+      - 0.0
+      - 0.0
+      - -1.0000000000000002
+      - 0.017766677300000006
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: center_tabletop
+      native_name: center_tabletop
+      object_target_pose:
+      - 2.220446049250313e-16
+      - -1.0
+      - 0.0
+      - 0.019
+      - 1.0
+      - 2.220446049250313e-16
+      - 0.0
+      - -0.1
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.031
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: hammer_stage
+      native_name: hammer_stage
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.333
+      - 0
+      - 1
+      - 0
+      - -0.065
+      - 0
+      - 0
+      - 1
+      - 0.033
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+    - kind: support_surface
+      entity_id: sneaker_stage
+      native_name: sneaker_stage
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0.268
+      - 0
+      - 1
+      - 0
+      - -0.196
+      - 0
+      - 0
+      - 1
+      - 0.032
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: world_axes
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.29
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_end_effector: safe
+    move_held_object: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.045
+      lift_height: 0.062
+      hand_interp_steps: 13
+      grasp_settle_steps: 9
+      prefer_least_joint_motion: true
+      least_motion_candidates: 20
+      initial_lift_height: 0.023
+      cartesian_lift: true
+    place:
+      kind: place
+      lift_height: 0.069
+      release_settle_duration: 0.22
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.086
+      max_approach_retract_z: 1.11
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.place_relative:
+      kind: place
+      lift_height: 0.0
+      release_settle_duration: 0.23
+      cartesian_approach: false
+      approach_lift_height: 0.0
+      preserve_current_object_orientation: true
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: left_wrist_above_open_carton_grasp
+      poses:
+      - - 0.6058082339278763
+        - -0.6789088843429091
+        - 0.41482419223745154
+        - -0.22938617869741415
+        - -0.3218418719157835
+        - 0.26771043317334625
+        - 0.9081568881266517
+        - -0.14730109535238672
+        - -0.7276085439210647
+        - -0.683676715071097
+        - -0.056320121472366313
+        - 0.9426337758599929
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.13286439881653384
+        - -0.7946738226735314
+        - 0.5923179611362114
+        - -0.16928896356033007
+        - -0.3159245663189124
+        - 0.6003997745624339
+        - 0.7346507871782255
+        - -0.11765853540324006
+        - -0.9394353197125008
+        - -0.08951885981633173
+        - -0.3308287378899479
+        - 0.936282028519004
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.8479175926039871
+        - -0.2896060120436231
+        - 0.4440316587146101
+        - -0.09917554590039865
+        - 0.014802927088016893
+        - 0.8243321743751307
+        - 0.5659128374931923
+        - -0.08307554879590234
+        - -0.5299213427503048
+        - 0.4864204190596426
+        - -0.6946787361216379
+        - 0.9288716566211837
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: left_clears_the_hammer_before_approaching_the_car
+      poses:
+      - - -0.6676392555236816
+        - 0.7390426397323608
+        - 0.08985400199890137
+        - -0.01018376648426056
+        - 0.7411224842071533
+        - 0.6712233424186707
+        - -0.014024557545781136
+        - -0.20648100909776987
+        - -0.07067684084177017
+        - 0.057229459285736084
+        - -0.9958562254905701
+        - 1.0476650686860085
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.6676392555236816
+        - 0.7390426397323608
+        - 0.08985400199890137
+        - -0.092
+        - 0.7411224842071533
+        - 0.6712233424186707
+        - -0.014024557545781136
+        - -0.225
+        - -0.07067684084177017
+        - 0.057229459285736084
+        - -0.9958562254905701
+        - 1.0779999999999998
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.6676392555236816
+        - 0.7390426397323608
+        - 0.08985400199890137
+        - -0.247
+        - 0.7411224842071533
+        - 0.6712233424186707
+        - -0.014024557545781136
+        - -0.184
+        - -0.07067684084177017
+        - 0.057229459285736084
+        - -0.9958562254905701
+        - 1.04
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_held_object
+    routes:
+    - object_id: open_carton
+      target_id: upright_carton_above_the_table_center
+      pose:
+        kind: pose
+        position:
+        - -0.019
+        - -0.119
+        - 0.824
+        quaternion_xyzw:
+        - -0.009053511220983452
+        - -0.009115395052306085
+        - 0.7073270382296615
+        - 0.7067696969288277
+      waypoints:
+      - kind: pose
+        position:
+        - -0.187
+        - -0.012
+        - 0.801
+        quaternion_xyzw:
+        - -0.045491559565411455
+        - -0.03709559934194651
+        - 0.6296335897317815
+        - 0.7746715285843666
+      - kind: pose
+        position:
+        - -0.162
+        - -0.039
+        - 0.824
+        quaternion_xyzw:
+        - -0.038863421866835335
+        - -0.031690756272187766
+        - 0.6297233353630571
+        - 0.7751992332987203
+      - kind: pose
+        position:
+        - -0.116
+        - -0.062
+        - 0.837
+        quaternion_xyzw:
+        - -0.02877828417018055
+        - -0.024696613978318478
+        - 0.6490697332359204
+        - 0.759783106560864
+      - kind: pose
+        position:
+        - -0.064
+        - -0.09
+        - 0.839
+        quaternion_xyzw:
+        - -0.017990207782414554
+        - -0.016586445312090414
+        - 0.6756839933544553
+        - 0.7367851677255937
+    - object_id: hammer
+      target_id: hammer_crosswise_above_the_clear_carton_section
+      pose:
+        kind: pose
+        position:
+        - 0.215
+        - -0.175
+        - 0.938
+        quaternion_xyzw:
+        - -0.03105940818784766
+        - -0.00754894942658812
+        - 0.05730183237590898
+        - 0.9978450914505411
+      waypoints:
+      - kind: pose
+        position:
+        - 0.32363400197029113
+        - -0.12724094438552858
+        - 0.895
+        quaternion_xyzw:
+        - -0.02959904575195559
+        - -0.007548701474776295
+        - 0.07450578885632914
+        - 0.9967526277986501
+      preserve_current_object_orientation: true
+    - object_id: hammer
+      target_id: hammer_above_cardboard_wall
+      pose:
+        kind: pose
+        position:
+        - 0.187
+        - -0.172
+        - 0.9513021125793457
+        quaternion_xyzw: &id003
+        - -0.03949301616750617
+        - -0.024320369358773228
+        - 0.1995034578669347
+        - 0.9787988514538531
+      waypoints:
+      - kind: pose
+        position:
+        - 0.21635083854198456
+        - -0.20264639449119567
+        - 0.9563021125793457
+        quaternion_xyzw:
+        - -0.04232959314521261
+        - -0.018957432207839273
+        - 0.07003779109884749
+        - 0.9964655182826148
+    - object_id: hammer
+      target_id: hammer_above_the_empty_half_of_the_carton
+      pose:
+        kind: pose
+        position:
+        - 0.08465
+        - -0.16469999999999999
+        - 0.9471999999999999
+        quaternion_xyzw:
+        - -0.035980702733640964
+        - -0.02926717824709832
+        - 0.32555556515811007
+        - 0.9443846649024059
+      waypoints:
+      - kind: pose
+        position:
+        - 0.133
+        - -0.18
+        - 0.958
+        quaternion_xyzw:
+        - -0.035980702733640964
+        - -0.02926717824709832
+        - 0.32555556515811007
+        - 0.9443846649024059
+    - object_id: hammer
+      target_id: hammer_over_the_unoccupied_carton_center
+      pose:
+        kind: pose
+        position:
+        - 0.046
+        - -0.18
+        - 0.965
+        quaternion_xyzw:
+        - 0.0007701200443559866
+        - 0.0056482878087454075
+        - -0.5159783955475274
+        - 0.856582628289966
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: hammer
+      target_id: hammer_inside_carton_before_opening
+      pose:
+        kind: pose
+        position:
+        - 0.022
+        - -0.163
+        - 0.911
+        quaternion_xyzw:
+        - 0.0013393
+        - 0.1441362
+        - -0.6423217
+        - 0.7527588
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: sneaker
+      target_id: shoe_level_above_the_carton_opening
+      waypoints:
+      - kind: pose
+        position:
+        - 0.247
+        - -0.239
+        - 0.927
+        quaternion_xyzw:
+        - 0.0
+        - -0.05233595624294384
+        - 0.0
+        - 0.9986295347545739
+      - kind: pose
+        position:
+        - 0.202
+        - -0.211
+        - 0.959
+        quaternion_xyzw:
+        - 0.0
+        - -0.10452846326765348
+        - 0.0
+        - 0.9945218953682734
+      - kind: pose
+        position:
+        - 0.116
+        - -0.185
+        - 0.975
+        quaternion_xyzw:
+        - 0.0
+        - -0.07845909572784494
+        - 0.0
+        - 0.996917333733128
+      pose:
+        kind: pose
+        position:
+        - 0.049
+        - -0.171
+        - 0.97
+        quaternion_xyzw:
+        - 0.0
+        - -0.05233595624294384
+        - 0.0
+        - 0.9986295347545739
+      preserve_current_object_orientation: true
+    - object_id: blue_remote
+      target_id: blue_remote_above_its_free_carton_section
+      pose:
+        kind: pose
+        position:
+        - -0.005217926397686826
+        - -0.20525464275776176
+        - 0.949
+        quaternion_xyzw: &id001
+        - 2.6509307212865956e-05
+        - -1.2784971228362336e-06
+        - -0.10452846333629472
+        - 0.99452189500693
+      waypoints:
+      - kind: pose
+        position:
+        - -0.2522345525205446
+        - -0.19910725263503937
+        - 0.949
+        quaternion_xyzw:
+        - 0.012309605941907978
+        - 0.00048751594613917053
+        - -0.054441727736620676
+        - 0.9984409517897435
+      - kind: pose
+        position:
+        - -0.14172623945911572
+        - -0.20218094769640055
+        - 0.96
+        quaternion_xyzw: *id001
+    - object_id: yellow_car
+      target_id: yellow_car_above_its_free_carton_section
+      pose:
+        kind: pose
+        position:
+        - -0.024
+        - -0.199
+        - 0.917
+        quaternion_xyzw: &id002
+        - -5.84126249214777e-07
+        - -2.653369028846738e-05
+        - 0.9914448610107941
+        - 0.1305261922792104
+      waypoints:
+      - kind: pose
+        position:
+        - -0.3629105193184613
+        - -0.12341216539953408
+        - 0.949
+        quaternion_xyzw:
+        - 0.004291045374842139
+        - -0.02096645947095828
+        - 0.9782492247357012
+        - -0.20632607399658262
+      - kind: pose
+        position:
+        - -0.20700840518799438
+        - -0.1670478780831139
+        - 0.96
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - -0.089
+        - -0.21100000000000002
+        - 0.954
+        quaternion_xyzw: *id002
+    - object_id: yellow_car
+      target_id: car_over_the_carton_released_from_low_clearance
+      pose:
+        kind: pose
+        position:
+        - 0.03224446780207199
+        - -0.1155138638636645
+        - 0.8843521558202974
+        quaternion_xyzw:
+        - 1.5750261636685636e-06
+        - -5.70716239831607e-06
+        - 0.7096592545786202
+        - 0.7045450605574244
+    - object_id: hammer
+      target_id: hammer_crosses_above_the_free_half_of_the_carton
+      pose:
+        kind: pose
+        position:
+        - -0.041
+        - -0.151
+        - 0.913
+        quaternion_xyzw: *id003
+      waypoints:
+      - kind: pose
+        position:
+        - 0.103
+        - -0.169
+        - 0.961
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.033
+        - -0.156
+        - 0.947
+        quaternion_xyzw: *id003
+      preserve_current_object_orientation: true
+  - kind: place_relative
+    routes:
+    - object_id: sneaker
+      reference_entity_id: open_carton
+      relation: above
+      world_displacement:
+      - 0.031
+      - -0.014
+      - 0.161
+    - object_id: hammer
+      reference_entity_id: open_carton
+      relation: above
+      world_displacement:
+      - 0.008675322199999998
+      - 0.037332810899999985
+      - 0.16100000000000003
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.028
+      angular_velocity_threshold: 0.18
+      min_steps: 4
+      max_steps: 60
+      check_interval_steps: 2
+      required_stable_checks: 2
+    rest_after_car_seats_in_carton:
+      kind: placement
+      entity: yellow_car
+      reference: open_carton
+      displacement:
+      - -0.0456189
+      - -0.0246762
+      - 0.05
+      position_tolerance: 0.044
+      translation_drift: 0.0014
+      rotation_drift: 0.023
+      duration: 0.28
+      timeout: 2.8
+    remote_pose_stable_in_carton:
+      kind: placement
+      entity: blue_remote
+      reference: open_carton
+      displacement:
+      - -0.043
+      - -0.031
+      - 0.015
+      position_tolerance: 0.021
+      translation_drift: 0.002
+      rotation_drift: 0.03
+      duration: 0.24
+      timeout: 2.4
+    shoe_stable_in_carton_after_release:
+      kind: placement
+      entity: sneaker
+      reference: open_carton
+      displacement:
+      - 0.0299236885925053
+      - 0.0076180190940576655
+      - 0.03370338378157409
+      position_tolerance: 0.031
+      translation_drift: 0.002
+      rotation_drift: 0.065
+      duration: 0.22
+      timeout: 2.4

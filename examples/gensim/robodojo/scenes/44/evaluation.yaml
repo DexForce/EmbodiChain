@@ -1,0 +1,64 @@
+graph:
+  roots:
+  - geometry_0
+  rules:
+    geometry_0_center:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/blue_t_block/frame
+        frame: rigid_objects/gray_t_pad/frame
+      params:
+        corners:
+        - - 0.0
+          - 0.0
+          - 0.0
+        lower:
+        - -0.0049497474683058325
+        - -0.0049497474683058325
+        - -2.0
+        upper:
+        - 0.0049497474683058325
+        - 0.0049497474683058325
+        - 2.0
+    geometry_0_forward:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/blue_t_block/frame
+        frame: rigid_objects/gray_t_pad/frame
+      params:
+        corners:
+        - - 0.1
+          - 0.0
+          - 0.0
+        lower:
+        - 0.055
+        - -0.008715574274765816
+        - -2.0
+        upper:
+        - 0.14500000000000002
+        - 0.008715574274765816
+        - 2.0
+    geometry_0_backward:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/blue_t_block/frame
+        frame: rigid_objects/gray_t_pad/frame
+      params:
+        corners:
+        - - -0.1
+          - 0.0
+          - 0.0
+        lower:
+        - -0.14500000000000002
+        - -0.008715574274765816
+        - -2.0
+        upper:
+        - -0.055
+        - 0.008715574274765816
+        - 2.0
+    geometry_0:
+      kind: all
+      refs:
+      - geometry_0_center
+      - geometry_0_forward
+      - geometry_0_backward

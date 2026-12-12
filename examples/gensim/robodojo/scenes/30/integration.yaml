@@ -1,0 +1,519 @@
+integration_id: gensim_put_bottles_into_dustbin_episode0
+program_id: gensim_put_bottles_into_dustbin_episode0
+requires:
+  scene_contract: gensim_put_bottles_into_dustbin_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_put_bottles_into_dustbin_episode0
+  registry_id: gensim_put_bottles_into_dustbin_episode0
+  rigid_objects:
+  - entity_id: bottle_green
+    simulation_uid: green_bottle
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: grasp_green_bottle
+      pick_object_to_eef:
+      - -0.4429717051766054
+      - -0.3257385973606399
+      - -0.8352666847195893
+      - 0.0
+      - -0.8965355878092129
+      - 0.16103919474901618
+      - 0.4126624741191981
+      - 0.0
+      - 9.057880496409778e-05
+      - 0.9316441079855072
+      - -0.36337205155510893
+      - 0.087
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: bottle_yellow
+    simulation_uid: yellow_bottle
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: grasp_yellow_bottle
+      pick_object_to_eef:
+      - -0.37329036731409015
+      - 0.5703311913637947
+      - 0.7316943582043435
+      - -0.00010256000000000154
+      - 0.9277145582939353
+      - 0.22948776432526247
+      - 0.2944164811189774
+      - 4.852500000000065e-05
+      - 0.0
+      - 0.7887063447079319
+      - -0.6147701211163834
+      - 0.069
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: bottle_white
+    simulation_uid: white_bottle
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: grasp_white_bottle
+      pick_object_to_eef:
+      - 0.4401591905116154
+      - 0.10974401190333212
+      - 0.8911880491004808
+      - -0.015599444674874174
+      - 0.8647159553504394
+      - 0.21559790217415817
+      - -0.45363406082488916
+      - 0.000998960222088452
+      - -0.24192189559966773
+      - 0.9702957262759966
+      - -1.4025382646306744e-17
+      - -0.013999999999999999
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: bottle_pink
+    simulation_uid: pink_bottle
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: grasp_pink_bottle
+      pick_object_to_eef:
+      - -0.08684904914869518
+      - 0.7631499309646056
+      - 0.6403588256053672
+      - 1.3877787807814457e-17
+      - 0.9962214827346214
+      - 0.06653023149052499
+      - 0.05582549270583859
+      - 0.0
+      - 0.0
+      - 0.6427876096865391
+      - -0.766044443118978
+      - 0.049000000000000044
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: dustbin
+    simulation_uid: dustbin
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: container
+      entity_id: bin_release_green
+      native_name: bin_release_green
+      object_target_frame: parent
+      object_target_pose:
+      - 0.6904952861011235
+      - 0.5981484456650848
+      - -0.40673664307580026
+      - -0.01100000000000001
+      - -0.6547549885570049
+      - 0.7558411903037019
+      - 0.0
+      - -0.009999999999999995
+      - 0.30742830844254476
+      - 0.26631284608281014
+      - 0.9135454576426011
+      - 0.46399999999999997
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: bin_release_yellow
+      native_name: bin_release_yellow
+      object_target_frame: parent
+      object_target_pose:
+      - -0.3834120469344509
+      - -0.9235773937605524
+      - 1.1574604430428796e-17
+      - 0.049000000000000044
+      - 0.9235773937605524
+      - -0.3834120469344509
+      - 4.2331530525913355e-17
+      - 0.029000000000000012
+      - -3.4658601859891044e-17
+      - 2.6920461762473403e-17
+      - 1.0
+      - 0.469
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: bin_release_white
+      native_name: bin_release_white
+      object_target_frame: parent
+      object_target_pose:
+      - -0.17465701498300018
+      - -0.9768905727802611
+      - -0.12320607099604133
+      - 0.061000000000000054
+      - 0.8559188634414773
+      - -0.2124865151584014
+      - 0.4714365069454086
+      - -0.032
+      - -0.4867215079717332
+      - -0.023114707198924195
+      - 0.8732513292224813
+      - 0.45799999999999996
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: container
+      entity_id: bin_release_pink
+      native_name: bin_release_pink
+      object_target_frame: parent
+      object_target_pose:
+      - 0.3417322615205124
+      - -0.9397973512604068
+      - 0.0
+      - 0.05500000000000005
+      - 0.9397973512604068
+      - 0.3417322615205124
+      - 0.0
+      - -0.007999999999999993
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.481
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: source_table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: source_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_held_object: safe
+    move_end_effector: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.036
+      lift_height: 0.032
+      hand_interp_steps: 14
+      grasp_settle_steps: 10
+      prefer_least_joint_motion: true
+      joint_motion_weights:
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 3.0
+      approach_direction:
+      - 0.11005526161547975
+      - 0.24012057079741034
+      - -0.9644842927029316
+      grasp_commit_fraction: 0.7
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.13
+      lift_height: 0.032
+      max_approach_retract_z: 1.013
+      approach_lift_height: 0.0
+      cartesian_approach: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: bottle_green
+      target_id: above_the_bin_edge
+      pose:
+        kind: pose
+        position:
+        - -0.641
+        - -0.11
+        - 0.82
+        quaternion_xyzw:
+        - 0.07264406058794616
+        - -0.19480788392668907
+        - -0.34176343471682863
+        - 0.9164990362852853
+      waypoints:
+      - kind: pose
+        position:
+        - -0.30987874441977675
+        - -0.14869516581652248
+        - 0.9314287845976554
+        quaternion_xyzw:
+        - 0.005718069757439918
+        - -0.0016027180036542804
+        - -0.6271679402222647
+        - 0.7788614188227657
+      - kind: pose
+        position:
+        - -0.3517029955358214
+        - -0.15875613265321797
+        - 0.9410582289751459
+        quaternion_xyzw:
+        - 0.00460299535747466
+        - -0.0012901737549743813
+        - -0.5759105503849754
+        - 0.8174987375162703
+      - kind: pose
+        position:
+        - -0.3959874967175157
+        - -0.16940892106854263
+        - 0.9432676935916056
+        quaternion_xyzw:
+        - 0.0034017498846085287
+        - -0.0009534766127847906
+        - -0.5190555368170904
+        - 0.8547332149153872
+      - kind: pose
+        position:
+        - -0.44519249803050936
+        - -0.1812453526411256
+        - 0.9344401429805868
+        quaternion_xyzw:
+        - 0.0020488421374379893
+        - -0.0005742700455944711
+        - -0.45308230336138106
+        - 0.8914661512590122
+      - kind: pose
+        position:
+        - -0.4845564990809043
+        - -0.19071449789919195
+        - 0.9202341122441667
+        quaternion_xyzw:
+        - 0.030135046704916468
+        - -0.06744183985728079
+        - -0.39728434790196787
+        - 0.9147177838595169
+      - kind: pose
+        position:
+        - -0.5189999999999999
+        - -0.199
+        - 0.905
+        quaternion_xyzw:
+        - 0.04741883550592182
+        - -0.12716198583080268
+        - -0.3461659412585408
+        - 0.9283051354546186
+    - object_id: bottle_yellow
+      target_id: yellow_bottle_clear_of_bin_wall
+      pose:
+        kind: pose
+        position:
+        - -0.581
+        - -0.071
+        - 0.819
+        quaternion_xyzw:
+        - -6.9388939039072276e-18
+        - 2.0816681711721688e-17
+        - 0.8316886577723814
+        - 0.555242268323274
+      waypoints:
+      - kind: pose
+        position:
+        - -0.20971192793595722
+        - -0.21437999486810816
+        - 0.9059353515677278
+        quaternion_xyzw:
+        - 0.038813782679606765
+        - -0.04705673876880873
+        - 0.46019134131169115
+        - 0.885721786450063
+      - kind: pose
+        position:
+        - -0.27696954234876575
+        - -0.21050399589448654
+        - 0.9174634825512038
+        quaternion_xyzw:
+        - 0.031539308509108736
+        - -0.03823737082553874
+        - 0.5473094696704438
+        - 0.8354612617591405
+      - kind: pose
+        position:
+        - -0.34818348702115126
+        - -0.2063999969812401
+        - 0.9216833212210599
+        quaternion_xyzw:
+        - 0.023486336067158605
+        - -0.028474173467493893
+        - 0.6334215623158462
+        - 0.7729260882237291
+      - kind: pose
+        position:
+        - -0.42731009221269073
+        - -0.20183999818874404
+        - 0.9150895195582593
+        quaternion_xyzw:
+        - 0.014226325088456643
+        - -0.017247596526565514
+        - 0.7205284067200532
+        - 0.6930648939298512
+      - kind: pose
+        position:
+        - -0.4906113763659223
+        - -0.19819199915474722
+        - 0.902670487980414
+        quaternion_xyzw:
+        - 0.006666687110631897
+        - -0.008082504001425706
+        - 0.7829135715690928
+        - 0.6220422556908516
+    - object_id: bottle_white
+      target_id: white_bottle_clear_of_previous_bottles
+      pose:
+        kind: pose
+        position:
+        - -0.569
+        - -0.132
+        - 0.814
+        quaternion_xyzw:
+        - -0.20284117614091576
+        - 0.14909658832625722
+        - 0.7517304801861973
+        - 0.6095301057128105
+      waypoints:
+      - kind: pose
+        position:
+        - -0.18
+        - 0.02
+        - 0.847
+        quaternion_xyzw:
+        - -0.4574536886144554
+        - 0.4741245293021035
+        - 0.6021083276334573
+        - 0.45100733395536796
+      - kind: pose
+        position:
+        - -0.243
+        - 0.019
+        - 0.869
+        quaternion_xyzw:
+        - -0.4078046059032601
+        - 0.4085897673139363
+        - 0.6483694236604958
+        - 0.49635359967727316
+      preserve_current_object_orientation: true
+    - object_id: bottle_pink
+      target_id: pink_bottle_above_the_near_bin_opening
+      pose:
+        kind: pose
+        position:
+        - -0.364
+        - -0.133
+        - 0.94
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+      waypoints:
+      - kind: pose
+        position:
+        - 0.07
+        - -0.155
+        - 0.918
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+      - kind: pose
+        position:
+        - -0.079
+        - -0.174
+        - 0.939
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+      - kind: pose
+        position:
+        - -0.226
+        - -0.165
+        - 0.949
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+    - object_id: bottle_pink
+      target_id: pink_bottle_clear_of_the_bin_rim
+      pose:
+        kind: pose
+        position:
+        - -0.575
+        - -0.108
+        - 0.831
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+      waypoints:
+      - kind: pose
+        position:
+        - -0.445
+        - -0.098
+        - 0.922
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.5737018992819737
+        - 0.819064179878632
+  settle_presets:
+    bin_drop_settle:
+      linear_velocity_threshold: 0.015
+      angular_velocity_threshold: 0.04
+      min_steps: 7
+      max_steps: 130
+      required_stable_checks: 3
+      check_interval_steps: 1
+    landing_in_bin:
+      linear_velocity_threshold: 0.011
+      angular_velocity_threshold: 0.085
+      min_steps: 12
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 5

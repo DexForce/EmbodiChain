@@ -1,0 +1,333 @@
+integration_id: gensim_plug_in_charger_episode0
+program_id: gensim_plug_in_charger_episode0
+requires:
+  scene_contract: gensim_plug_in_charger_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_plug_in_charger_episode0
+  registry_id: gensim_plug_in_charger_episode0
+  rigid_objects:
+  - entity_id: charger
+    simulation_uid: charger
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: charger_housing
+      receive_object_to_eef:
+      - 0.0
+      - 0.0
+      - 1.0
+      - -0.001
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.032
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: socket
+    simulation_uid: socket
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: aligned_socket
+      native_name: aligned_socket
+      object_target_pose:
+      - -1
+      - 0
+      - 0
+      - 0.00698
+      - 0
+      - 0
+      - 1
+      - 0.0064
+      - 0
+      - 1
+      - 0
+      - 0.0239
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: charger_socket_pin_seat
+      native_name: charger_socket_pin_seat
+      object_target_pose:
+      - -1.0
+      - 0.0
+      - 1.2246467991473532e-16
+      - 0.00698
+      - 1.2246467991473532e-16
+      - 0.0
+      - 1.0
+      - 0.0064
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0217
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.273
+        attached_translation_threshold: 0.012
+        consecutive_samples: 3
+        detached_translation_threshold: 0.046
+  skill_presets:
+    pick_up: safe
+    place: safe
+    hand_over: safe
+    move_joints: safe
+    move_end_effector: safe
+    move_held_object: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.046
+      lift_height: 0.084
+      hand_interp_steps: 9
+      grasp_settle_steps: 8
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - 0
+      - 1
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0.02
+      - 0
+      - 0
+      - -1
+      - 0.008
+      - 0
+      - 0
+      - 0
+      - 1
+    place:
+      kind: place
+      cartesian_approach: true
+      cartesian_waypoint_count: 6
+      approach_lift_height: 0.027
+      lift_height: 0.075
+      release_settle_duration: 0.27
+      hand_interp_steps: 12
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.035
+      hold_steps: 16
+      hand_interp_steps: 15
+      retreat_steps: 14
+      retreat_distance: 0.059
+      lift_height: 0.006
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: charger
+      target_id: charger_transfer
+      pose:
+        kind: pose
+        position:
+        - 0.009099999999999997
+        - -0.21550209933519363
+        - 0.9191670281887054
+        quaternion_xyzw:
+        - 0.30893122059518463
+        - 0.007280367717062792
+        - 0.02240666786738634
+        - 0.9507925317452564
+      waypoints:
+      - kind: pose
+        position:
+        - 0.128
+        - -0.223
+        - 0.891
+        quaternion_xyzw:
+        - 0.19931259590310332
+        - 0.004697061650231778
+        - 0.023086795595511637
+        - 0.9796527071341922
+    - object_id: charger
+      target_id: charger_prongs_above_the_socket_side
+      pose:
+        kind: pose
+        position:
+        - -0.197
+        - -0.138
+        - 0.953
+        quaternion_xyzw:
+        - 0.3301613670710496
+        - 0.5165407632576693
+        - 0.4039651158948142
+        - 0.678963398665237
+      waypoints:
+      - kind: pose
+        position:
+        - -0.0073755186349153505
+        - -0.19379615783691406
+        - 0.948
+        quaternion_xyzw:
+        - 0.3295828560435489
+        - 0.07901211984336892
+        - -0.03192196335013708
+        - 0.9402729466361919
+      - kind: pose
+        position:
+        - -0.071
+        - -0.181
+        - 0.953
+        quaternion_xyzw:
+        - 0.3420541571859373
+        - 0.17108210137586113
+        - 0.055655642267200815
+        - 0.9222973043571489
+      - kind: pose
+        position:
+        - -0.133
+        - -0.138
+        - 0.953
+        quaternion_xyzw:
+        - 0.3497457377134742
+        - 0.2862974046433563
+        - 0.16790701985950335
+        - 0.8760815873693708
+    - object_id: charger
+      target_id: charger_aligned_over_the_socket
+      pose:
+        kind: pose
+        position:
+        - -0.3552275366044044
+        - -0.0735188071858883
+        - 0.979
+        quaternion_xyzw:
+        - 0.19706315341048894
+        - 0.6790921245073559
+        - 0.6790921245073559
+        - 0.19706315341048886
+      waypoints:
+      - kind: pose
+        position:
+        - -0.2999805212735945
+        - -0.0917641509248686
+        - 0.963
+        quaternion_xyzw:
+        - 0.25905082047981043
+        - 0.6446565560939975
+        - 0.5986928336496359
+        - 0.3985943903648581
+    - object_id: charger
+      target_id: charger_pins_aligned_before_final_vertical_insertion
+      pose:
+        kind: pose
+        position:
+        - -0.3552275366044044
+        - -0.0875188071858883
+        - 0.807535443687439
+        quaternion_xyzw:
+        - 0.19706315341048888
+        - 0.6790921245073559
+        - 0.679092124507356
+        - 0.19706315341048883
+      waypoints: []
+    - object_id: charger
+      target_id: charger_held_square_to_the_measured_socket
+      pose:
+        kind: scene_entity
+        entity_id: socket
+        relative_pose:
+        - -1.0
+        - 0.0
+        - 1.2246467991473532e-16
+        - 0.00698
+        - 1.2246467991473532e-16
+        - 0.0
+        - 1.0
+        - 0.0044
+        - 0.0
+        - 1.0
+        - 0.0
+        - 0.101
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: scene_entity
+        entity_id: socket
+        relative_pose:
+        - -1.0
+        - 0.0
+        - 1.2246467991473532e-16
+        - 0.00698
+        - 1.2246467991473532e-16
+        - 0.0
+        - 1.0
+        - 0.0044
+        - 0.0
+        - 1.0
+        - 0.0
+        - 0.166
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: park
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.015
+    - -0.194
+    - 0.916
+    final_quaternion_xyzw:
+    - 0.5
+    - 0.5
+    - 0.5
+    - 0.5

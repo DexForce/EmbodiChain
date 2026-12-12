@@ -1,0 +1,518 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 720
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  body_type: static
+  init_pos:
+  - 0.0
+  - 0.065
+  - 0.765
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 3.93
+        - 0.89
+        - 0.025
+      position:
+      - -0.08
+      - 0.0
+      - -0.0625
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.20499999999999996
+        - 0.89
+        - 0.025
+      position:
+      - 0.2535
+      - 0.0
+      - -0.0125
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.3599999999999999
+        - 0.89
+        - 0.025
+      position:
+      - 1.705
+      - 0.0
+      - -0.0125
+  render_enabled: false
+  attrs:
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+    material_props:
+      static_friction: 0.45
+      dynamic_friction: 0.32
+      restitution: 0.002
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+rigid_object:
+- uid: target1
+  init_local_pose:
+  - - 0.9095093160839538
+    - 0.0
+    - 0.41568353823130744
+    - -1.608
+  - - -0.41568353823130744
+    - 0.0
+    - 0.9095093160839538
+    - 0.018
+  - - 0.0
+    - -1.0
+    - 0.0
+    - 0.779500000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.05
+    material_props:
+      static_friction: 0.48
+      dynamic_friction: 0.36
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: target1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
+      compute_uv: false
+- uid: target0
+  init_local_pose:
+  - - 0.9568889700620388
+    - 0.0
+    - 0.29045395327592094
+    - 0.41474389222393926
+  - - -0.29045395327592094
+    - 0.0
+    - 0.9568889700620388
+    - 0.034641899338967164
+  - - 0.0
+    - -1.0
+    - 5.551115123125783e-17
+    - 0.779500000745058
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.05
+    material_props:
+      static_friction: 0.48
+      dynamic_friction: 0.36
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: target0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
+      compute_uv: false
+- uid: other0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -1.405
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.027
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.776
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/0fcea4b934f6/perforated_disk_reviewed.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.48
+      dynamic_friction: 0.36
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: other0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/0fcea4b934f6/perforated_disk_reviewed.obj
+      compute_uv: false
+- uid: other1
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -1.9949999999999999
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.038
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.8205
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/c63fdcf47ca2/perforated_holder_reviewed.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.2
+      com_position:
+      - 0.0
+      - 0.0
+      - -0.023
+    material_props:
+      static_friction: 0.48
+      dynamic_friction: 0.36
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: other1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/c63fdcf47ca2/perforated_holder_reviewed.obj
+      compute_uv: false
+- uid: other2
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -1.7890000000000001
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.035
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7785
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/a601a8f86402/gray_remote_reviewed.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  attrs:
+    mass_props:
+      mass: 0.1
+    material_props:
+      static_friction: 0.48
+      dynamic_friction: 0.36
+      restitution: 0.01
+    collision_props:
+      contact_offset: 0.001
+      rest_offset: 0.0001
+  visuals:
+  - id: other2_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/a601a8f86402/gray_remote_reviewed.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: conveyor_render
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/dedc8b98a91e/conveyor_station.obj
+    compute_uv: false
+  init_pos:
+  - -0.08
+  - 0.065
+  - 0.7425
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/3f85a0396dc0/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_match_and_pick_from_conveyor_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1
+enable_ground_plane: true
+usd_scene:
+  name: conveyor_axles
+  source:
+    file_path: ./assets/conveyor/native_world_axles.usdc
+  asset_cfgs:
+    /MotorizedConveyor/Roller_00:
+      uid: roller_00
+    /MotorizedConveyor/Roller_01:
+      uid: roller_01
+    /MotorizedConveyor/Roller_02:
+      uid: roller_02
+    /MotorizedConveyor/Roller_03:
+      uid: roller_03
+    /MotorizedConveyor/Roller_04:
+      uid: roller_04
+    /MotorizedConveyor/Roller_05:
+      uid: roller_05
+    /MotorizedConveyor/Roller_06:
+      uid: roller_06
+    /MotorizedConveyor/Roller_07:
+      uid: roller_07
+    /MotorizedConveyor/Roller_08:
+      uid: roller_08
+    /MotorizedConveyor/Roller_09:
+      uid: roller_09
+    /MotorizedConveyor/Roller_10:
+      uid: roller_10
+    /MotorizedConveyor/Roller_11:
+      uid: roller_11
+    /MotorizedConveyor/Roller_12:
+      uid: roller_12
+    /MotorizedConveyor/Roller_13:
+      uid: roller_13
+    /MotorizedConveyor/Roller_14:
+      uid: roller_14
+    /MotorizedConveyor/Roller_15:
+      uid: roller_15
+    /MotorizedConveyor/Roller_16:
+      uid: roller_16
+    /MotorizedConveyor/Roller_17:
+      uid: roller_17
+    /MotorizedConveyor/Roller_18:
+      uid: roller_18
+    /MotorizedConveyor/Roller_19:
+      uid: roller_19
+    /MotorizedConveyor/Roller_20:
+      uid: roller_20
+    /MotorizedConveyor/Roller_21:
+      uid: roller_21
+    /MotorizedConveyor/Roller_22:
+      uid: roller_22
+    /MotorizedConveyor/Roller_23:
+      uid: roller_23
+    /MotorizedConveyor/Roller_24:
+      uid: roller_24
+    /MotorizedConveyor/Roller_25:
+      uid: roller_25
+    /MotorizedConveyor/Roller_26:
+      uid: roller_26
+    /MotorizedConveyor/Roller_27:
+      uid: roller_27
+    /MotorizedConveyor/Roller_28:
+      uid: roller_28
+    /MotorizedConveyor/Roller_29:
+      uid: roller_29
+    /MotorizedConveyor/Roller_30:
+      uid: roller_30
+    /MotorizedConveyor/Roller_31:
+      uid: roller_31
+    /MotorizedConveyor/Roller_32:
+      uid: roller_32
+    /MotorizedConveyor/Roller_33:
+      uid: roller_33
+    /MotorizedConveyor/Roller_34:
+      uid: roller_34
+    /MotorizedConveyor/Roller_35:
+      uid: roller_35
+    /MotorizedConveyor/Roller_36:
+      uid: roller_36
+    /MotorizedConveyor/Roller_37:
+      uid: roller_37
+    /MotorizedConveyor/Roller_38:
+      uid: roller_38
+    /MotorizedConveyor/Roller_39:
+      uid: roller_39
+    /MotorizedConveyor/Roller_40:
+      uid: roller_40
+    /MotorizedConveyor/Roller_41:
+      uid: roller_41
+    /MotorizedConveyor/Roller_42:
+      uid: roller_42
+    /MotorizedConveyor/Roller_43:
+      uid: roller_43
+    /MotorizedConveyor/Roller_44:
+      uid: roller_44
+    /MotorizedConveyor/Roller_45:
+      uid: roller_45
+    /MotorizedConveyor/Roller_46:
+      uid: roller_46
+    /MotorizedConveyor/Roller_47:
+      uid: roller_47
+    /MotorizedConveyor/Roller_48:
+      uid: roller_48
+    /MotorizedConveyor/Roller_49:
+      uid: roller_49
+    /MotorizedConveyor/Roller_50:
+      uid: roller_50
+    /MotorizedConveyor/Roller_51:
+      uid: roller_51
+    /MotorizedConveyor/Roller_52:
+      uid: roller_52
+    /MotorizedConveyor/Roller_53:
+      uid: roller_53
+    /MotorizedConveyor/Roller_54:
+      uid: roller_54
+    /MotorizedConveyor/Roller_55:
+      uid: roller_55
+    /MotorizedConveyor/Roller_56:
+      uid: roller_56
+    /MotorizedConveyor/Roller_57:
+      uid: roller_57
+    /MotorizedConveyor/Roller_58:
+      uid: roller_58
+    /MotorizedConveyor/Roller_59:
+      uid: roller_59
+    /MotorizedConveyor/Roller_60:
+      uid: roller_60
+    /MotorizedConveyor/Roller_61:
+      uid: roller_61
+    /MotorizedConveyor/Roller_62:
+      uid: roller_62
+    /MotorizedConveyor/Roller_63:
+      uid: roller_63
+    /MotorizedConveyor/Roller_64:
+      uid: roller_64
+    /MotorizedConveyor/Roller_65:
+      uid: roller_65
+    /MotorizedConveyor/Roller_66:
+      uid: roller_66
+    /MotorizedConveyor/Roller_67:
+      uid: roller_67
+    /MotorizedConveyor/Roller_68:
+      uid: roller_68
+    /MotorizedConveyor/Roller_69:
+      uid: roller_69
+    /MotorizedConveyor/Roller_70:
+      uid: roller_70

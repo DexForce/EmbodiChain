@@ -1,0 +1,831 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_carries_on_the_clear_side:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_above_the_socket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_rotates_the_charger_in_clearance:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_positions_the_two_prongs_above_the_socket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_approaches_the_socket_vertically:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_inserts_both_prongs:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_opens_after_seating_the_charger:
+    - left_joint7
+    - left_joint8
+    left_retracts_above_the_socket:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_0:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_4:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_5:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_6:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_both_prongs_above_the_socket_7:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id001
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id001
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      right_joint[78]: 40.0
+      left_joint[78]: 52.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_carries_on_the_clear_side
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_on_the_clear_side
+      capabilities:
+      - motion.joint_position
+      command_preset: left_carries_on_the_clear_side
+  - resource_id: left_aligns_above_the_socket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_above_the_socket
+      capabilities:
+      - motion.joint_position
+      command_preset: left_aligns_above_the_socket
+  - resource_id: left_rotates_the_charger_in_clearance
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_rotates_the_charger_in_clearance
+      capabilities:
+      - motion.joint_position
+      command_preset: left_rotates_the_charger_in_clearance
+  - resource_id: left_positions_the_two_prongs_above_the_socket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_positions_the_two_prongs_above_the_socket
+      capabilities:
+      - motion.joint_position
+      command_preset: left_positions_the_two_prongs_above_the_socket
+  - resource_id: left_approaches_the_socket_vertically
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_the_socket_vertically
+      capabilities:
+      - motion.joint_position
+      command_preset: left_approaches_the_socket_vertically
+  - resource_id: left_inserts_both_prongs
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_inserts_both_prongs
+      capabilities:
+      - motion.joint_position
+      command_preset: left_inserts_both_prongs
+  - resource_id: left_opens_after_seating_the_charger
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_opens_after_seating_the_charger
+      capabilities:
+      - motion.joint_position
+      command_preset: left_opens_after_seating_the_charger
+  - resource_id: left_retracts_above_the_socket
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_retracts_above_the_socket
+      capabilities:
+      - motion.joint_position
+      command_preset: left_retracts_above_the_socket
+  - resource_id: left_aligns_both_prongs_above_the_socket_0
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_0
+      command_preset: left_aligns_both_prongs_above_the_socket_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_1
+      command_preset: left_aligns_both_prongs_above_the_socket_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_2
+      command_preset: left_aligns_both_prongs_above_the_socket_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_3
+      command_preset: left_aligns_both_prongs_above_the_socket_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_4
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_4
+      command_preset: left_aligns_both_prongs_above_the_socket_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_5
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_5
+      command_preset: left_aligns_both_prongs_above_the_socket_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_6
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_6
+      command_preset: left_aligns_both_prongs_above_the_socket_6
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_both_prongs_above_the_socket_7
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_both_prongs_above_the_socket_7
+      command_preset: left_aligns_both_prongs_above_the_socket_7
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open: &id002
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_carries_on_the_clear_side
+    control_part: left_carries_on_the_clear_side
+    commands:
+      park:
+      - -0.41560548543930054
+      - 1.393424153327942
+      - 0.4957927465438843
+      - 0.9939680695533752
+      - -1.0169246196746826
+      - 0.04784540832042694
+  - preset_id: left_aligns_above_the_socket
+    control_part: left_aligns_above_the_socket
+    commands:
+      park:
+      - -0.2979567348957062
+      - 1.9073655605316162
+      - 0.7197468280792236
+      - 1.9697166681289673
+      - -1.2033685445785522
+      - 0.748043954372406
+  - preset_id: left_rotates_the_charger_in_clearance
+    control_part: left_rotates_the_charger_in_clearance
+    commands:
+      park:
+      - -0.38601410388946533
+      - 1.4254074096679688
+      - 0.5613710880279541
+      - 0.9604185819625854
+      - -0.9370570182800293
+      - 0.05776982009410858
+  - preset_id: left_positions_the_two_prongs_above_the_socket
+    control_part: left_positions_the_two_prongs_above_the_socket
+    commands:
+      park:
+      - -0.30729928612709045
+      - 1.757962942123413
+      - 0.6090156435966492
+      - 1.4658913612365723
+      - -1.2902368307113647
+      - 0.32843834161758423
+  - preset_id: left_approaches_the_socket_vertically
+    control_part: left_approaches_the_socket_vertically
+    commands:
+      park:
+      - -0.307299941778183
+      - 2.2907352447509766
+      - 0.6007249355316162
+      - 2.0069644451141357
+      - -1.2902348041534424
+      - 0.32844898104667664
+  - preset_id: left_inserts_both_prongs
+    control_part: left_inserts_both_prongs
+    commands:
+      park:
+      - -0.30730003118515015
+      - 2.4957046508789062
+      - 0.6592352986335754
+      - 2.153425931930542
+      - -1.2902336120605469
+      - 0.3284513056278229
+  - preset_id: left_opens_after_seating_the_charger
+    control_part: left_opens_after_seating_the_charger
+    commands:
+      park: *id002
+  - preset_id: left_retracts_above_the_socket
+    control_part: left_retracts_above_the_socket
+    commands:
+      park: &id003
+      - -0.30686378479003906
+      - 1.6432517766952515
+      - 0.7372495532035828
+      - 0.08771887421607971
+      - -1.1576261520385742
+      - -0.7625945806503296
+  - preset_id: left_aligns_both_prongs_above_the_socket_0
+    control_part: left_aligns_both_prongs_above_the_socket_0
+    commands:
+      park:
+      - -0.42701852321624756
+      - 1.095975637435913
+      - 0.7633445858955383
+      - -0.3441774547100067
+      - -0.5021328926086426
+      - -0.5232702493667603
+  - preset_id: left_aligns_both_prongs_above_the_socket_1
+    control_part: left_aligns_both_prongs_above_the_socket_1
+    commands:
+      park:
+      - -0.403207927942276
+      - 1.2160815000534058
+      - 0.8332897424697876
+      - -0.339589923620224
+      - -0.8111894130706787
+      - -0.6170450448989868
+  - preset_id: left_aligns_both_prongs_above_the_socket_2
+    control_part: left_aligns_both_prongs_above_the_socket_2
+    commands:
+      park:
+      - -0.3363288938999176
+      - 1.3719556331634521
+      - 0.8298106789588928
+      - -0.20945978164672852
+      - -1.0093075037002563
+      - -0.6719845533370972
+  - preset_id: left_aligns_both_prongs_above_the_socket_3
+    control_part: left_aligns_both_prongs_above_the_socket_3
+    commands:
+      park:
+      - -0.3068636655807495
+      - 1.5724866390228271
+      - 0.7949222922325134
+      - -0.040719617158174515
+      - -1.157625675201416
+      - -0.7625952363014221
+  - preset_id: left_aligns_both_prongs_above_the_socket_4
+    control_part: left_aligns_both_prongs_above_the_socket_4
+    commands:
+      park: *id003
+  - preset_id: left_aligns_both_prongs_above_the_socket_5
+    control_part: left_aligns_both_prongs_above_the_socket_5
+    commands:
+      park:
+      - -0.3068638741970062
+      - 1.7259786128997803
+      - 0.6925762295722961
+      - 0.215119868516922
+      - -1.1576266288757324
+      - -0.7625935673713684
+  - preset_id: left_aligns_both_prongs_above_the_socket_6
+    control_part: left_aligns_both_prongs_above_the_socket_6
+    commands:
+      park:
+      - -0.3068639039993286
+      - 1.7913103103637695
+      - 0.6684216260910034
+      - 0.304607093334198
+      - -1.1576268672943115
+      - -0.7625926733016968
+  - preset_id: left_aligns_both_prongs_above_the_socket_7
+    control_part: left_aligns_both_prongs_above_the_socket_7
+    commands:
+      park:
+      - -0.3068639039993286
+      - 1.8544769287109375
+      - 0.6518959999084473
+      - 0.3843001127243042
+      - -1.1576271057128906
+      - -0.7625917196273804
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id004
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id004
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id004
+      right_eef:
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 128
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_right
+          root_link: right_link6
+          collision_links:
+          - right_link6
+          - right_link7
+          - right_link8
+          pad_links:
+          - right_link7
+          - right_link8
+          root_from_contact_frame: *id004
+          default_root_from_tcp: *id004
+          control_parts:
+            eef:
+            - right_joint7
+            - right_joint8
+          joint_commands:
+            open:
+              right_joint7: 0.044
+              right_joint8: 0.044
+            grasp:
+              right_joint7: 0.0
+              right_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id004
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

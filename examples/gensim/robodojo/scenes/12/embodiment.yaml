@@ -1,0 +1,1820 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.022
+  - 0.022
+  - 0.014
+  - 0.0175
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef: &id001
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_partially_closes_on_the_cuff_1: *id001
+    left_pinches_the_cuff_1: *id001
+    left_releases_the_folded_cuff_1: *id001
+    right_partially_closes_on_the_cuff_1:
+    - right_joint7
+    - right_joint8
+    right_pinches_the_cuff_1:
+    - right_joint7
+    - right_joint8
+    right_releases_the_folded_cuff_1:
+    - right_joint7
+    - right_joint8
+    both_open_for_the_hem_1:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    both_approach_the_hem_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_approach_the_hem_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_partially_close_on_the_hem_1:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    both_seat_the_hem_corners_in_the_grippers_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_pinch_the_hem_corners_1:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    both_fold_the_hem_to_the_shoulders_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_fold_the_hem_to_the_shoulders_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_fold_the_hem_to_the_shoulders_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_release_the_folded_hem_1:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    both_clear_the_folded_cardigan_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_folds_cuff_while_pinching_1: &id002
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    left_folds_cuff_while_pinching_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    right_folds_cuff_while_pinching_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_folds_cuff_while_pinching_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_folds_cuff_while_pinching_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    left_lifts_the_pinched_cuff_clear_of_the_table: *id002
+    left_compress_soft_cuff_v587:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_peel_inward_and_up_v587:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carry_sleeve_low_v587:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_lay_sleeve_down_v587:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_compress_soft_cuff_v587:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_peel_inward_and_up_v587:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_carry_sleeve_low_v587:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lay_sleeve_down_v587:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_off_the_released_cuff:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_feed_the_hem_inward_before_lifting:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_clears_the_fold_overhead_before_parking:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_slides_the_open_jaw_clear_of_the_hem:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_approaches_the_cuff_joint_target_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_comes_down_to_the_cuff_joint_target_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_seats_the_cuff_in_the_gripper_joint_target_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_seats_the_cuff_in_the_gripper_joint_target_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_clears_the_folded_sleeve_joint_target_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_clears_the_folded_sleeve_joint_target_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_approaches_the_cuff_joint_target_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_comes_down_to_the_cuff_joint_target_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_cuff_in_the_gripper_joint_target_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_cuff_in_the_gripper_joint_target_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_lifts_the_closed_cuff_clear_before_folding:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_lifts_the_closed_cuff_clear_before_folding:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_brings_the_held_cuff_over_the_center:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_lift_open_fingers_straight_clear_of_the_fold:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_slides_the_open_lower_finger_out_of_the_cuff:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_inner_pad_clear_of_the_hem:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_slides_the_open_pad_clear_before_lifting:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_opens_the_lower_pad_after_cuff_clearance:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_raises_clear_of_the_folded_sleeve:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id003
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id003
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      left_joint[78]: 7200.0
+      right_joint[78]: 7200.0
+    damping:
+      (left|right)_joint[1-6]: 145.0
+      (left|right)_joint[78]: 250.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      left_joint[78]: 80.0
+      right_joint[78]: 80.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      left_joint[78]: 0.1
+      right_joint[78]: 0.22
+  source:
+    file_path: ./assets/robot/ARX5-D435-cardigan-fitted-pads-v815.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+  link_attrs:
+    fingertip_friction:
+      link_names_expr:
+      - (left|right)_link[78]
+      attrs:
+        material_props:
+          backend: newton
+          dynamic_friction: 2.18
+          ke: 45000.0
+          kd: 126.0
+          static_friction: 2.18
+        collision_props:
+          backend: newton
+          has_particle_collision: true
+          margin: 0.00045
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+      command_preset: both_arm_postures
+  - resource_id: left_gripper
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_eef
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_gripper
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_eef
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_grippers
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_grippers
+      capabilities:
+      - motion.joint_position
+    members:
+    - left_gripper
+    - right_gripper
+  - resource_id: left_partially_closes_on_the_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_partially_closes_on_the_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_partially_closes_on_the_cuff_1
+    members: &id004
+    - left_gripper
+  - resource_id: left_pinches_the_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_pinches_the_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_pinches_the_cuff_1
+    members: *id004
+  - resource_id: left_releases_the_folded_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_releases_the_folded_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_releases_the_folded_cuff_1
+    members: *id004
+  - resource_id: left_folds_cuff_while_pinching_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_folds_cuff_while_pinching_1
+      capabilities:
+      - motion.joint_position
+      command_preset: left_folds_cuff_while_pinching_1
+    members:
+    - left
+    - left_gripper
+  - resource_id: left_folds_cuff_while_pinching_2
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_folds_cuff_while_pinching_2
+      capabilities:
+      - motion.joint_position
+      command_preset: left_folds_cuff_while_pinching_2
+    members:
+    - left
+    - left_gripper
+  - resource_id: right_folds_cuff_while_pinching_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_folds_cuff_while_pinching_1
+      capabilities:
+      - motion.joint_position
+      command_preset: right_folds_cuff_while_pinching_1
+    members:
+    - right
+    - right_gripper
+  - resource_id: right_folds_cuff_while_pinching_2
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_folds_cuff_while_pinching_2
+      capabilities:
+      - motion.joint_position
+      command_preset: right_folds_cuff_while_pinching_2
+    members:
+    - right
+    - right_gripper
+  - resource_id: right_folds_cuff_while_pinching_3
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_folds_cuff_while_pinching_3
+      capabilities:
+      - motion.joint_position
+      command_preset: right_folds_cuff_while_pinching_3
+    members:
+    - right
+    - right_gripper
+  - resource_id: left_lifts_the_pinched_cuff_clear_of_the_table
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_the_pinched_cuff_clear_of_the_table
+      capabilities:
+      - motion.joint_position
+      command_preset: left_lifts_the_pinched_cuff_clear_of_the_table
+    members:
+    - left
+    - left_gripper
+  - resource_id: left_compress_soft_cuff_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_compress_soft_cuff_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: left_compress_soft_cuff_v587
+    members:
+    - left
+  - resource_id: left_peel_inward_and_up_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_peel_inward_and_up_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: left_peel_inward_and_up_v587
+    members:
+    - left
+  - resource_id: left_carry_sleeve_low_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carry_sleeve_low_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: left_carry_sleeve_low_v587
+    members:
+    - left
+  - resource_id: left_lay_sleeve_down_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lay_sleeve_down_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: left_lay_sleeve_down_v587
+    members:
+    - left
+  - resource_id: left_clears_the_fold_overhead_before_parking
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_fold_overhead_before_parking
+      command_preset: left_clears_the_fold_overhead_before_parking
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_slides_the_open_jaw_clear_of_the_hem
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_slides_the_open_jaw_clear_of_the_hem
+      capabilities:
+      - motion.joint_position
+      command_preset: right_slides_the_open_jaw_clear_of_the_hem
+  - resource_id: left_approaches_the_cuff_joint_target_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_approaches_the_cuff_joint_target_1
+      command_preset: left_approaches_the_cuff_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_comes_down_to_the_cuff_joint_target_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_comes_down_to_the_cuff_joint_target_1
+      command_preset: left_comes_down_to_the_cuff_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_seats_the_cuff_in_the_gripper_joint_target_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_the_cuff_in_the_gripper_joint_target_1
+      command_preset: left_seats_the_cuff_in_the_gripper_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_seats_the_cuff_in_the_gripper_joint_target_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_the_cuff_in_the_gripper_joint_target_2
+      command_preset: left_seats_the_cuff_in_the_gripper_joint_target_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_clears_the_folded_sleeve_joint_target_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_folded_sleeve_joint_target_1
+      command_preset: left_clears_the_folded_sleeve_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_clears_the_folded_sleeve_joint_target_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_folded_sleeve_joint_target_2
+      command_preset: left_clears_the_folded_sleeve_joint_target_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_the_closed_cuff_clear_before_folding
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_the_closed_cuff_clear_before_folding
+      command_preset: left_lifts_the_closed_cuff_clear_before_folding
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_the_closed_cuff_clear_before_folding
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_closed_cuff_clear_before_folding
+      command_preset: right_lifts_the_closed_cuff_clear_before_folding
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_held_cuff_over_the_center
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_brings_the_held_cuff_over_the_center
+      command_preset: right_brings_the_held_cuff_over_the_center
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_lift_open_fingers_straight_clear_of_the_fold
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_lift_open_fingers_straight_clear_of_the_fold
+      command_preset: both_lift_open_fingers_straight_clear_of_the_fold
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_partially_closes_on_the_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_partially_closes_on_the_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: right_partially_closes_on_the_cuff_1
+    members:
+    - right_gripper
+  - resource_id: right_pinches_the_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_pinches_the_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: right_pinches_the_cuff_1
+    members:
+    - right_gripper
+  - resource_id: right_releases_the_folded_cuff_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_folded_cuff_1
+      capabilities:
+      - motion.joint_position
+      command_preset: right_releases_the_folded_cuff_1
+    members:
+    - right_gripper
+  - resource_id: right_compress_soft_cuff_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_compress_soft_cuff_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: right_compress_soft_cuff_v587
+    members:
+    - right
+  - resource_id: right_peel_inward_and_up_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_peel_inward_and_up_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: right_peel_inward_and_up_v587
+    members:
+    - right
+  - resource_id: right_carry_sleeve_low_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_carry_sleeve_low_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: right_carry_sleeve_low_v587
+    members:
+    - right
+  - resource_id: right_lay_sleeve_down_v587
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lay_sleeve_down_v587
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lay_sleeve_down_v587
+    members:
+    - right
+  - resource_id: right_lifts_off_the_released_cuff
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_off_the_released_cuff
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lifts_off_the_released_cuff
+  - resource_id: right_approaches_the_cuff_joint_target_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_approaches_the_cuff_joint_target_1
+      command_preset: right_approaches_the_cuff_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_comes_down_to_the_cuff_joint_target_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_comes_down_to_the_cuff_joint_target_1
+      command_preset: right_comes_down_to_the_cuff_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_cuff_in_the_gripper_joint_target_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_cuff_in_the_gripper_joint_target_1
+      command_preset: right_seats_the_cuff_in_the_gripper_joint_target_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_cuff_in_the_gripper_joint_target_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_cuff_in_the_gripper_joint_target_2
+      command_preset: right_seats_the_cuff_in_the_gripper_joint_target_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_both_open_fingers_off_the_laid_cuff
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_slides_the_open_lower_finger_out_of_the_cuff
+      command_preset: right_slides_the_open_lower_finger_out_of_the_cuff
+      capabilities:
+      - motion.joint_position
+  - resource_id: both_open_for_the_hem_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_open_for_the_hem_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_open_for_the_hem_1
+    members:
+    - both_grippers
+  - resource_id: both_approach_the_hem_1
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_approach_the_hem_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_approach_the_hem_1
+  - resource_id: both_approach_the_hem_2
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_approach_the_hem_2
+      capabilities:
+      - motion.joint_position
+      command_preset: both_approach_the_hem_2
+  - resource_id: both_partially_close_on_the_hem_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_partially_close_on_the_hem_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_partially_close_on_the_hem_1
+    members:
+    - both_grippers
+  - resource_id: both_seat_the_hem_corners_in_the_grippers_1
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_seat_the_hem_corners_in_the_grippers_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_seat_the_hem_corners_in_the_grippers_1
+  - resource_id: both_pinch_the_hem_corners_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_pinch_the_hem_corners_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_pinch_the_hem_corners_1
+    members:
+    - both_grippers
+  - resource_id: both_fold_the_hem_to_the_shoulders_1
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_fold_the_hem_to_the_shoulders_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_fold_the_hem_to_the_shoulders_1
+  - resource_id: both_fold_the_hem_to_the_shoulders_2
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_fold_the_hem_to_the_shoulders_2
+      capabilities:
+      - motion.joint_position
+      command_preset: both_fold_the_hem_to_the_shoulders_2
+  - resource_id: both_fold_the_hem_to_the_shoulders_3
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_fold_the_hem_to_the_shoulders_3
+      capabilities:
+      - motion.joint_position
+      command_preset: both_fold_the_hem_to_the_shoulders_3
+  - resource_id: both_release_the_folded_hem_1
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_release_the_folded_hem_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_release_the_folded_hem_1
+    members:
+    - both_grippers
+  - resource_id: both_clear_the_folded_cardigan_1
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_clear_the_folded_cardigan_1
+      capabilities:
+      - motion.joint_position
+      command_preset: both_clear_the_folded_cardigan_1
+  - resource_id: both_feed_the_hem_inward_before_lifting
+    members:
+    - both
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_feed_the_hem_inward_before_lifting
+      command_preset: both_feed_the_hem_inward_before_lifting
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_inner_pad_clear_of_the_hem
+    members:
+    - right
+    - right_gripper
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_inner_pad_clear_of_the_hem
+      command_preset: right_opens_inner_pad_clear_of_the_hem
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_slides_the_open_pad_clear_before_lifting
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_slides_the_open_pad_clear_before_lifting
+      command_preset: right_slides_the_open_pad_clear_before_lifting
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_opens_the_lower_pad_after_cuff_clearance
+    members:
+    - right
+    - right_gripper
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_opens_the_lower_pad_after_cuff_clearance
+      command_preset: right_opens_the_lower_pad_after_cuff_clearance
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_raises_clear_of_the_folded_sleeve
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_raises_clear_of_the_folded_sleeve
+      command_preset: right_raises_clear_of_the_folded_sleeve
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: both_arm_postures
+    control_part: both_arms
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_partially_closes_on_the_cuff_1
+    control_part: left_partially_closes_on_the_cuff_1
+    commands:
+      park:
+      - 0.0
+      - 0.016
+  - preset_id: left_pinches_the_cuff_1
+    control_part: left_pinches_the_cuff_1
+    commands:
+      park:
+      - 0
+      - 0
+  - preset_id: left_releases_the_folded_cuff_1
+    control_part: left_releases_the_folded_cuff_1
+    commands:
+      park:
+      - 0.043
+      - 0.043
+  - preset_id: left_folds_cuff_while_pinching_1
+    control_part: left_folds_cuff_while_pinching_1
+    commands:
+      park:
+      - -0.6683734655380249
+      - 1.7874780893325806
+      - 1.2352114915847778
+      - -0.6616344451904297
+      - -0.07260933518409729
+      - -1.1982346773147583
+      - 0.0
+      - 0.0
+  - preset_id: left_folds_cuff_while_pinching_2
+    control_part: left_folds_cuff_while_pinching_2
+    commands:
+      park:
+      - -0.7649652361869812
+      - 2.3273725509643555
+      - 2.013643741607666
+      - -0.9333741664886475
+      - -0.11889946460723877
+      - -1.0375709533691406
+      - 0.0
+      - 0.0
+  - preset_id: right_folds_cuff_while_pinching_1
+    control_part: right_folds_cuff_while_pinching_1
+    commands:
+      park:
+      - 0.08630044758319855
+      - 1.5403707027435303
+      - 1.0500843524932861
+      - -0.7575193643569946
+      - -0.15404203534126282
+      - 0.9359765648841858
+      - 0.0
+      - 0.0
+  - preset_id: right_folds_cuff_while_pinching_2
+    control_part: right_folds_cuff_while_pinching_2
+    commands:
+      park:
+      - 0.4210386276245117
+      - 1.9361196756362915
+      - 1.581889033317566
+      - -1.0247461795806885
+      - -0.3747124671936035
+      - 0.4703943729400635
+      - 0.0
+      - 0.0
+  - preset_id: right_folds_cuff_while_pinching_3
+    control_part: right_folds_cuff_while_pinching_3
+    commands:
+      park:
+      - 0.7420560121536255
+      - 2.48578143119812
+      - 2.2652783393859863
+      - -1.0490472316741943
+      - -0.29561594128608704
+      - 0.8001300692558289
+      - 0.0
+      - 0.0
+  - preset_id: left_lifts_the_pinched_cuff_clear_of_the_table
+    control_part: left_lifts_the_pinched_cuff_clear_of_the_table
+    commands:
+      park:
+      - -0.17349988222122192
+      - 0.9643638134002686
+      - 0.6195998191833496
+      - -0.8287681341171265
+      - 0.13650590181350708
+      - -1.2746206521987915
+      - 0.0
+      - 0.0
+  - preset_id: left_compress_soft_cuff_v587
+    control_part: left_compress_soft_cuff_v587
+    commands:
+      park:
+      - -0.24169759452342987
+      - 0.9296440482139587
+      - 0.47020581364631653
+      - -0.706317663192749
+      - 0.1098673939704895
+      - -1.3378819227218628
+  - preset_id: left_peel_inward_and_up_v587
+    control_part: left_peel_inward_and_up_v587
+    commands:
+      park:
+      - -0.547249972820282
+      - 1.3303098678588867
+      - 0.8205891251564026
+      - -0.571519672870636
+      - 0.012051190249621868
+      - -1.6303917169570923
+  - preset_id: left_carry_sleeve_low_v587
+    control_part: left_carry_sleeve_low_v587
+    commands:
+      park:
+      - -0.7544722557067871
+      - 2.0804035663604736
+      - 1.6098740100860596
+      - -0.46487367153167725
+      - -0.0625780001282692
+      - -1.8277485370635986
+  - preset_id: left_lay_sleeve_down_v587
+    control_part: left_lay_sleeve_down_v587
+    commands:
+      park:
+      - -0.8425319194793701
+      - 2.8567583560943604
+      - 2.7152440547943115
+      - -0.5768030881881714
+      - -0.026469415053725243
+      - -1.9868897199630737
+  - preset_id: left_clears_the_fold_overhead_before_parking
+    control_part: left_clears_the_fold_overhead_before_parking
+    commands:
+      park:
+      - -0.8354938626289368
+      - 2.611745595932007
+      - 2.585555076599121
+      - -0.6273979544639587
+      - 0.01590607687830925
+      - -2.027548313140869
+  - preset_id: right_slides_the_open_jaw_clear_of_the_hem
+    control_part: right_slides_the_open_jaw_clear_of_the_hem
+    commands:
+      park:
+      - 0.460203617811203
+      - 2.320911407470703
+      - 1.9279474020004272
+      - -0.7924330234527588
+      - -0.29149922728538513
+      - -0.6796663403511047
+  - preset_id: left_approaches_the_cuff_joint_target_1
+    control_part: left_approaches_the_cuff_joint_target_1
+    commands:
+      park:
+      - 0.010468840599060059
+      - 0.7342317700386047
+      - 0.6600522994995117
+      - -1.1288963556289673
+      - 0.20534545183181763
+      - -1.1014493703842163
+  - preset_id: left_comes_down_to_the_cuff_joint_target_1
+    control_part: left_comes_down_to_the_cuff_joint_target_1
+    commands:
+      park:
+      - 0.010465402156114578
+      - 0.7236725687980652
+      - 0.4103836715221405
+      - -0.8897863626480103
+      - 0.2053442895412445
+      - -1.1014527082443237
+  - preset_id: left_seats_the_cuff_in_the_gripper_joint_target_1
+    control_part: left_seats_the_cuff_in_the_gripper_joint_target_1
+    commands:
+      park:
+      - 0.010464404709637165
+      - 0.7394219040870667
+      - 0.3414499759674072
+      - -0.8051031827926636
+      - 0.2053438276052475
+      - -1.1014536619186401
+  - preset_id: left_seats_the_cuff_in_the_gripper_joint_target_2
+    control_part: left_seats_the_cuff_in_the_gripper_joint_target_2
+    commands:
+      park:
+      - -0.07339510321617126
+      - 0.8478425741195679
+      - 0.36662086844444275
+      - -0.7068415880203247
+      - 0.1745934784412384
+      - -1.1809059381484985
+  - preset_id: left_clears_the_folded_sleeve_joint_target_1
+    control_part: left_clears_the_folded_sleeve_joint_target_1
+    commands:
+      park:
+      - -0.8323284983634949
+      - 2.7674293518066406
+      - 2.6323752403259277
+      - -0.5185672640800476
+      - 0.018419597297906876
+      - -2.0256223678588867
+  - preset_id: left_clears_the_folded_sleeve_joint_target_2
+    control_part: left_clears_the_folded_sleeve_joint_target_2
+    commands:
+      park:
+      - -0.8241992592811584
+      - 2.691863775253296
+      - 2.5392346382141113
+      - -0.43499496579170227
+      - 0.05934233218431473
+      - -2.068922519683838
+  - preset_id: left_lifts_the_closed_cuff_clear_before_folding
+    control_part: left_lifts_the_closed_cuff_clear_before_folding
+    commands:
+      park:
+      - -0.2381553202867508
+      - 0.9224849343299866
+      - 0.5326693058013916
+      - -0.7763018012046814
+      - 0.11126270890235901
+      - -1.3346060514450073
+  - preset_id: right_lifts_the_closed_cuff_clear_before_folding
+    control_part: right_lifts_the_closed_cuff_clear_before_folding
+    commands:
+      park:
+      - 0.1842648833990097
+      - 1.528984546661377
+      - 1.0302296876907349
+      - -0.6627684235572815
+      - -0.1453300565481186
+      - 1.2751543521881104
+  - preset_id: right_brings_the_held_cuff_over_the_center
+    control_part: right_brings_the_held_cuff_over_the_center
+    commands:
+      park:
+      - 0.6429848670959473
+      - 1.9184306859970093
+      - 1.705080270767212
+      - -0.811702311038971
+      - -0.02757544070482254
+      - 1.6079206466674805
+  - preset_id: both_lift_open_fingers_straight_clear_of_the_fold
+    control_part: both_lift_open_fingers_straight_clear_of_the_fold
+    commands:
+      park:
+      - -0.07298862934112549
+      - 2.4231224060058594
+      - 2.0721919536590576
+      - -1.198857069015503
+      - 1.0819752216339111
+      - 1.108853816986084
+      - 0.4770544171333313
+      - 2.615051746368408
+      - 2.715426445007324
+      - -1.2811447381973267
+      - -0.2851288616657257
+      - -0.6633925437927246
+  - preset_id: right_partially_closes_on_the_cuff_1
+    control_part: right_partially_closes_on_the_cuff_1
+    commands:
+      park:
+      - 0.0
+      - 0.016
+  - preset_id: right_pinches_the_cuff_1
+    control_part: right_pinches_the_cuff_1
+    commands:
+      park:
+      - 0
+      - 0
+  - preset_id: right_releases_the_folded_cuff_1
+    control_part: right_releases_the_folded_cuff_1
+    commands:
+      park:
+      - 0.044
+      - 0.013
+  - preset_id: right_compress_soft_cuff_v587
+    control_part: right_compress_soft_cuff_v587
+    commands:
+      park:
+      - 0.07998771965503693
+      - 1.5369058847427368
+      - 0.8584007620811462
+      - -0.508489727973938
+      - -0.17212821543216705
+      - 1.187113881111145
+  - preset_id: right_peel_inward_and_up_v587
+    control_part: right_peel_inward_and_up_v587
+    commands:
+      park:
+      - 0.3206600248813629
+      - 1.7652992010116577
+      - 1.2815827131271362
+      - -0.6106125712394714
+      - -0.11765351891517639
+      - 1.429394245147705
+  - preset_id: right_carry_sleeve_low_v587
+    control_part: right_carry_sleeve_low_v587
+    commands:
+      park:
+      - 0.70229572057724
+      - 2.1811935901641846
+      - 1.8445936441421509
+      - -0.5957434773445129
+      - 0.04592198133468628
+      - 1.770089030265808
+  - preset_id: right_lay_sleeve_down_v587
+    control_part: right_lay_sleeve_down_v587
+    commands:
+      park:
+      - 0.8668488264083862
+      - 2.957444906234741
+      - 3.2581729888916016
+      - -1.4945032596588135
+      - -0.026089653372764587
+      - 1.6209369897842407
+  - preset_id: right_lifts_off_the_released_cuff
+    control_part: right_lifts_off_the_released_cuff
+    commands:
+      park:
+      - 0.8369225263595581
+      - 2.3002583980560303
+      - 2.2116408348083496
+      - -1.2108118534088135
+      - -0.03922106325626373
+      - 1.5890885591506958
+  - preset_id: right_approaches_the_cuff_joint_target_1
+    control_part: right_approaches_the_cuff_joint_target_1
+    commands:
+      park:
+      - -0.025558875873684883
+      - 1.340437412261963
+      - 0.9523439407348633
+      - -0.8179596066474915
+      - -0.21074698865413666
+      - 1.087050199508667
+  - preset_id: right_comes_down_to_the_cuff_joint_target_1
+    control_part: right_comes_down_to_the_cuff_joint_target_1
+    commands:
+      park:
+      - -0.02555939555168152
+      - 1.419515609741211
+      - 0.7557252645492554
+      - -0.5422632694244385
+      - -0.21074767410755157
+      - 1.0870497226715088
+  - preset_id: right_seats_the_cuff_in_the_gripper_joint_target_1
+    control_part: right_seats_the_cuff_in_the_gripper_joint_target_1
+    commands:
+      park:
+      - -0.025559578090906143
+      - 1.458238959312439
+      - 0.7075270414352417
+      - -0.45534127950668335
+      - -0.2107480764389038
+      - 1.0870496034622192
+  - preset_id: right_seats_the_cuff_in_the_gripper_joint_target_2
+    control_part: right_seats_the_cuff_in_the_gripper_joint_target_2
+    commands:
+      park:
+      - 0.013800411485135555
+      - 1.5224477052688599
+      - 0.7646024823188782
+      - -0.44062408804893494
+      - -0.19656741619110107
+      - 1.1245416402816772
+  - preset_id: right_slides_the_open_lower_finger_out_of_the_cuff
+    control_part: right_slides_the_open_lower_finger_out_of_the_cuff
+    commands:
+      park:
+      - 0.8556018471717834
+      - 2.4910666942596436
+      - 2.3622591495513916
+      - -1.169960856437683
+      - -0.03420862555503845
+      - 1.6070959568023682
+  - preset_id: both_open_for_the_hem_1
+    control_part: both_open_for_the_hem_1
+    commands:
+      park:
+      - 0.022
+      - 0.022
+      - 0.044
+      - 0.044
+  - preset_id: both_approach_the_hem_1
+    control_part: both_approach_the_hem_1
+    commands:
+      park:
+      - -0.7055301666259766
+      - 0.604117214679718
+      - 0.23959015309810638
+      - -0.19095563888549805
+      - 0.4458219110965729
+      - 0.6609000563621521
+      - 0.7949903540674433
+      - 0.7893339878773431
+      - 0.5681525234912359
+      - -0.50900682875371
+      - -0.0036488313072384365
+      - -0.48019729504424863
+  - preset_id: both_approach_the_hem_2
+    control_part: both_approach_the_hem_2
+    commands:
+      park:
+      - -0.7587915658950806
+      - 1.1710578203201294
+      - -0.010676737874746323
+      - 0.6387742757797241
+      - 0.4003860056400299
+      - 0.6304115056991577
+      - 0.7244717240333558
+      - 1.0339407742023468
+      - 0.23710741475224495
+      - 0.06523567661643029
+      - -0.05616681911051273
+      - -0.5272861957550049
+  - preset_id: both_partially_close_on_the_hem_1
+    control_part: both_partially_close_on_the_hem_1
+    commands:
+      park:
+      - 0.007
+      - 0.007
+      - 0.007
+      - 0.007
+  - preset_id: both_seat_the_hem_corners_in_the_grippers_1
+    control_part: both_seat_the_hem_corners_in_the_grippers_1
+    commands:
+      park:
+      - -0.6865190267562866
+      - 1.5552538633346558
+      - 0.08116205781698227
+      - 0.9136970639228821
+      - 0.46194446086883545
+      - 0.672102689743042
+      - 0.6379482626914978
+      - 1.34815337061882
+      - 0.30640523284673693
+      - 0.30501521527767184
+      - -0.12042140923440456
+      - -0.5854700922966003
+  - preset_id: both_pinch_the_hem_corners_1
+    control_part: both_pinch_the_hem_corners_1
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: both_fold_the_hem_to_the_shoulders_1
+    control_part: both_fold_the_hem_to_the_shoulders_1
+    commands:
+      park:
+      - -0.602350115776062
+      - 1.5183026790618896
+      - 0.14152799546718597
+      - 0.791602373123169
+      - 0.5326974391937256
+      - 0.7239975929260254
+      - 0.5834532797336578
+      - 1.4632537245750425
+      - 0.397175195813179
+      - 0.32414881587028505
+      - -0.1606939397752285
+      - -0.6225511789321899
+  - preset_id: both_fold_the_hem_to_the_shoulders_2
+    control_part: both_fold_the_hem_to_the_shoulders_2
+    commands:
+      park:
+      - -0.178690105676651
+      - 1.7089879512786865
+      - 0.8963241577148438
+      - -0.278250128030777
+      - 0.9638291597366333
+      - 0.9602814316749573
+      - 0.49401865452528
+      - 1.7673124492168426
+      - 1.1653829932212831
+      - -0.3753233253955841
+      - -0.2521281749010086
+      - -0.6618751227855683
+  - preset_id: both_fold_the_hem_to_the_shoulders_3
+    control_part: both_fold_the_hem_to_the_shoulders_3
+    commands:
+      park:
+      - -0.056620318442583084
+      - 2.389589548110962
+      - 1.7892805337905884
+      - -0.9802577495574951
+      - 1.0820673704147339
+      - 1.1437143087387085
+      - 0.46111153364181523
+      - 2.42154997587204
+      - 2.093080735206604
+      - -0.8566761612892151
+      - -0.29115754961967466
+      - -0.678788074851036
+  - preset_id: both_release_the_folded_hem_1
+    control_part: both_release_the_folded_hem_1
+    commands:
+      park:
+      - 0.044
+      - 0.044
+      - 0.022
+      - 0.044
+  - preset_id: both_clear_the_folded_cardigan_1
+    control_part: both_clear_the_folded_cardigan_1
+    commands:
+      park:
+      - -0.0006332215270958841
+      - 2.4157285690307617
+      - 1.8522034883499146
+      - -1.121761441230774
+      - 1.0785852670669556
+      - 1.2623977661132812
+      - 0.3161747379772414
+      - 2.3669192882548926
+      - 1.992280367328294
+      - -0.8550244747636606
+      - -0.34276709425098545
+      - -0.8213579470673427
+  - preset_id: both_feed_the_hem_inward_before_lifting
+    control_part: both_feed_the_hem_inward_before_lifting
+    commands:
+      park:
+      - -0.6069961190223694
+      - 1.5135971307754517
+      - 0.2099793702363968
+      - 0.7199499607086182
+      - 0.5288226008415222
+      - 0.7210255861282349
+      - 0.5643151283264161
+      - 1.4529873967170714
+      - 0.45874989181756975
+      - 0.2501148089766503
+      - -0.17478798106312754
+      - -0.6356829971075058
+  - preset_id: right_opens_inner_pad_clear_of_the_hem
+    control_part: right_opens_inner_pad_clear_of_the_hem
+    commands:
+      park:
+      - 0.23334091329135181
+      - 2.6050302823479328
+      - 2.4644035357280494
+      - -1.1182324221360151
+      - -0.36935414367316366
+      - -0.9050638453376223
+      - 0.044
+      - 0.044
+  - preset_id: right_slides_the_open_pad_clear_before_lifting
+    control_part: right_slides_the_open_pad_clear_before_lifting
+    commands:
+      park:
+      - 0.24981731176376343
+      - 2.6815576553344727
+      - 2.6901087760925293
+      - -1.261391282081604
+      - -0.3642502427101135
+      - -0.8882809281349182
+  - preset_id: right_opens_the_lower_pad_after_cuff_clearance
+    control_part: right_opens_the_lower_pad_after_cuff_clearance
+    commands:
+      park:
+      - 0.8408784866333008
+      - 2.3555080890655518
+      - 2.107362747192383
+      - -1.0511366128921509
+      - -0.038160599768161774
+      - 1.5929028987884521
+      - 0.044
+      - 0.044
+  - preset_id: right_raises_clear_of_the_folded_sleeve
+    control_part: right_raises_clear_of_the_folded_sleeve
+    commands:
+      park:
+      - 0.841866816093035
+      - 2.269745447790669
+      - 2.3514880804767313
+      - -1.380988551937853
+      - -0.03789518992472166
+      - 1.593855149783918

@@ -1,0 +1,1249 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1100
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/80c7698d6f9b/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: slot
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.205
+        - 0.008
+        - 0.0036
+      position:
+      - 0.0
+      - -0.044
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.09647058823529411
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - -0.038000000000000006
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0964705882352941
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.054264705882352944
+      - -0.038000000000000006
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.09446078431372548
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012058823529411775
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05627450980392157
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.0944607843137255
+      - -0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.004
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.004
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.004
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.004
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - -0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - -0.09647058823529411
+      - -0.018000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - 0.09647058823529411
+      - -0.018000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - -0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012058823529411775
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.0020000000000000018
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.0020000000000000018
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - -0.09446078431372548
+      - 0.0
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - 0.0
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - 0.05627450980392157
+      - 0.0
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - 0.0944607843137255
+      - 0.0
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.018088235294117634
+      - 0.0020000000000000018
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117662
+      - 0.0020000000000000018
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - 0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - 0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - 0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - 0.006000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - -0.09647058823529411
+      - 0.018000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - 0.09647058823529411
+      - 0.018000000000000002
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274505
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - 0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.018088235294117634
+      - 0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117662
+      - 0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274526
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05426470588235295
+      - 0.03
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.020098039215686272
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.09245098039215685
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549017
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.01808823529411764
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117655
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05426470588235295
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.02009803921568626
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.09245098039215686
+      - 0.034
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.205
+        - 0.011999999999999997
+        - 0.0036
+      position:
+      - 0.0
+      - 0.042
+      - 0.024
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.205
+        - 0.008
+        - 0.0036
+      position:
+      - 0.0
+      - -0.044
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.09647058823529411
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - -0.038000000000000006
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0964705882352941
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.054264705882352944
+      - -0.038000000000000006
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.09446078431372548
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012058823529411775
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05627450980392157
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.0944607843137255
+      - -0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.004
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.004
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.004
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.004
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - -0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - -0.09647058823529411
+      - -0.018000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - 0.09647058823529411
+      - -0.018000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - -0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - -0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.012058823529411775
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - -0.0020000000000000018
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - -0.0020000000000000018
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - -0.09446078431372548
+      - 0.0
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - 0.0
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - 0.05627450980392157
+      - 0.0
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.008000000000000007
+        - 0.0036
+      position:
+      - 0.0944607843137255
+      - 0.0
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.018088235294117634
+      - 0.0020000000000000018
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117662
+      - 0.0020000000000000018
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.05627450980392156
+      - 0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137249
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - -0.020098039215686266
+      - 0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.020098039215686286
+      - 0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.004019607843137263
+        - 0.003999999999999997
+        - 0.0036
+      position:
+      - 0.05627450980392158
+      - 0.006000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - -0.09647058823529411
+      - 0.018000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.01205882352941176
+        - 0.027999999999999997
+        - 0.0036
+      position:
+      - 0.09647058823529411
+      - 0.018000000000000002
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274505
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - 0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.018088235294117634
+      - 0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274512
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117662
+      - 0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.008039215686274526
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05426470588235295
+      - 0.03
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.020098039215686272
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.09245098039215685
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549017
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.05426470588235294
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - -0.01808823529411764
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372549024
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.018088235294117655
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.016078431372548996
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.05426470588235295
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.02009803921568626
+        - 0.0040000000000000036
+        - 0.0036
+      position:
+      - 0.09245098039215686
+      - 0.034
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.205
+        - 0.011999999999999997
+        - 0.0036
+      position:
+      - 0.0
+      - 0.042
+      - -0.004
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.205
+        - 0.096
+        - 0.002999999999999999
+      position:
+      - 0.0
+      - 0.0
+      - -0.0278
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.202
+        - 0.003999999999999997
+        - 0.058
+      position:
+      - 0.0
+      - -0.044
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.202
+        - 0.003999999999999997
+        - 0.058
+      position:
+      - 0.0
+      - 0.044
+      - 0.0
+  init_local_pose:
+  - - 0.9930365680193425
+    - 0.11780651330196515
+    - 0.0
+    - 0.0
+  - - -0.11780651330196516
+    - 0.9930365680193425
+    - 0.0
+    - 0.014656760406467018
+  - - 0.0
+    - 0.0
+    - 1.0000000000000002
+    - 0.7954642166257438
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  visuals:
+  - id: slot_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/resolved/b174f2d078d2/test_tube_rack_001.obj
+      compute_uv: false
+rigid_object:
+- uid: tube0
+  init_local_pose:
+  - - 0.933196779531171
+    - -0.3593657895134858
+    - 0.0
+    - -0.35688518133926883
+  - - 0.3593657895134858
+    - 0.933196779531171
+    - 0.0
+    - -0.14469628728751555
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.783
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: tube0_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/matched_test_tube_surface/test_tube_002.obj
+      compute_uv: false
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        radius: 0.01365
+        half_height: 0.0515
+        axis: Y
+      position:
+      - 0.0
+      - -0.006
+      - 0.0
+    - shape:
+        shape_type: Cylinder
+        radius: 0.0173
+        half_height: 0.0075
+        axis: Y
+      position:
+      - 0.0
+      - 0.051
+      - 0.0
+  attrs:
+    mass_props:
+      mass: 0.028
+    material_props:
+      static_friction: 1.22
+      dynamic_friction: 0.93
+      restitution: 0.001
+    collision_props:
+      contact_offset: 0.0004
+      rest_offset: 0.0
+      torsional_patch_radius: 0.0035
+      min_torsional_patch_radius: 0.0013
+- uid: tube1
+  init_local_pose:
+  - - 0.9948626997040043
+    - 0.1012334368559126
+    - 0.0
+    - -0.27360919441436293
+  - - -0.1012334368559126
+    - 0.9948626997040043
+    - 0.0
+    - -0.039434406303554326
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.783
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: tube1_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/matched_test_tube_surface/test_tube_002.obj
+      compute_uv: false
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        radius: 0.01365
+        half_height: 0.0515
+        axis: Y
+      position:
+      - 0.0
+      - -0.006
+      - 0.0
+    - shape:
+        shape_type: Cylinder
+        radius: 0.0173
+        half_height: 0.0075
+        axis: Y
+      position:
+      - 0.0
+      - 0.051
+      - 0.0
+  attrs:
+    mass_props:
+      mass: 0.028
+    material_props:
+      static_friction: 1.22
+      dynamic_friction: 0.93
+      restitution: 0.001
+    collision_props:
+      contact_offset: 0.0004
+      rest_offset: 0.0
+      torsional_patch_radius: 0.0035
+      min_torsional_patch_radius: 0.0013
+- uid: tube2
+  init_local_pose:
+  - - 0.7457150184146697
+    - 0.6662650458419748
+    - 0.0
+    - 0.24676146603018578
+  - - -0.6662650458419748
+    - 0.7457150184146697
+    - 0.0
+    - -0.19111306942688355
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.783
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  visuals:
+  - id: tube2_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/matched_test_tube_surface/test_tube_002.obj
+      compute_uv: false
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        radius: 0.01365
+        half_height: 0.0515
+        axis: Y
+      position:
+      - 0.0
+      - -0.006
+      - 0.0
+    - shape:
+        shape_type: Cylinder
+        radius: 0.0173
+        half_height: 0.0075
+        axis: Y
+      position:
+      - 0.0
+      - 0.051
+      - 0.0
+  attrs:
+    mass_props:
+      mass: 0.028
+    material_props:
+      static_friction: 1.22
+      dynamic_friction: 0.93
+      restitution: 0.001
+    collision_props:
+      contact_offset: 0.0004
+      rest_offset: 0.0
+      torsional_patch_radius: 0.0035
+      min_torsional_patch_radius: 0.0013
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/21bb93195ab5/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_insert_tubes_stock_scene_qualified-v1-aligned-physx-native-source-20261126d-aligned-r27-flat-tubes-final-f
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

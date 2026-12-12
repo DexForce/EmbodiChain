@@ -1,0 +1,54 @@
+{
+  "program_id": "robodojo_01",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "node_01",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "plush_rabbit",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "node_02",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "target": "lift_pose_alias"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "validators": [
+          {
+            "kind": "object_near_relative_target",
+            "object": "plush_rabbit",
+            "reference": "scene_table",
+            "displacement": [
+              0.008707318929737716,
+              0.036322142879946784,
+              0.15600000000000003
+            ],
+            "position_tolerance": 0.025
+          }
+        ]
+      }
+    ]
+  },
+  "instruction": "Pick up the white seated plush rabbit with the right gripper. Lift it vertically by more than 10 centimetres and keep holding it at the end. Leave the other tabletop objects untouched."
+}

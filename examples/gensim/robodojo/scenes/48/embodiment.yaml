@@ -1,0 +1,1884 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm: &id001
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef: &id002
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    right_wrist_clear_of_the_hung_mug_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_ready_above_the_lavender_mug:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_seats_the_lavender_handle_on_the_shaft:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_peels_the_open_jaw_clear_of_the_handle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_to_the_red_mug_contact:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_moves_clear_of_the_red_handle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_mug_clear_of_rack:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_aligns_the_held_handle_with_peg:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_moves_handle_to_the_peg_tip:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_seats_the_handle_on_the_peg:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_opens_to_release_mug_red:
+    - left_joint7
+    - left_joint8
+    left_clears_the_mug_red_handle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_lifts_dark_mug_from_the_table:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_dark_mug_in_clear_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aligns_dark_mug_with_its_peg:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_inserts_dark_mug_handle_over_peg_tip:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_dark_mug_on_its_peg:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_supported_dark_mug:
+    - right_joint7
+    - right_joint8
+    right_withdraws_from_the_dark_mug_handle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_dark_handle_to_low_peg_tip: *id001
+    right_lowers_dark_handle_onto_low_peg: *id001
+    right_gripper_opens_at_supported_dark_mug: *id002
+    right_withdraws_from_supported_low_peg: *id001
+    right_wrist_in_front_of_dark_mug:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_wrist_approaches_dark_mug_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_guides_the_red_mug_toward_its_hook_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_guides_the_red_mug_toward_its_hook_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_guides_the_red_mug_toward_its_hook_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_guides_the_red_mug_toward_its_hook_4:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_lifts_dark_mug_from_the_table_with_loaded_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_dark_mug_in_clear_space_with_loaded_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_aligns_dark_mug_with_its_peg_with_loaded_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_dark_handle_to_low_peg_tip_with_loaded_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_dark_handle_onto_low_peg_with_loaded_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_guides_the_dark_handle_to_the_low_peg_1:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_guides_the_dark_handle_to_the_low_peg_2:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_guides_the_dark_handle_to_the_low_peg_3:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_guides_the_dark_handle_to_the_low_peg_4:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_guides_the_dark_handle_to_the_low_peg_5:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_lifts_clear_of_the_dark_handle_after_release:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_brings_open_fingers_to_the_dark_mug_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_closes_both_fingers_around_the_dark_mug_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_lifts_the_dark_mug_while_holding_both_fingers_closed:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_brings_the_dark_mug_to_the_peg_clearance:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    left_withdraws_clear_of_the_lavender_handle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    left_seats_the_lavender_handle_over_the_lower_peg:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    left_opens_above_the_supported_lavender_handle:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - left_joint7
+    - left_joint8
+    right_clears_the_seated_dark_mug:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+    right_lowers_the_dark_mug_in_clear_space:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_turns_the_handle_below_the_adjacent_mugs:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_centers_the_dark_handle_on_the_low_peg_axis:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_threads_the_tip_of_the_low_peg:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_dark_handle_on_the_low_peg:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_releases_the_dark_mug_on_the_peg:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    - right_joint7
+    - right_joint8
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id003
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id003
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_wrist_clear_of_the_hung_mug_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp:
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      left_joint[78]: 3500
+      right_joint[78]: 1620.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      left_joint[78]: 154
+      right_joint[78]: 126.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      left_joint[78]: 55.0
+      right_joint[78]: 56.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: right_wrist_clear_of_the_hung_mug
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_clear_of_the_hung_mug_arm
+      capabilities:
+      - motion.joint_position
+      command_preset: right_wrist_clear_of_the_hung_mug
+  - resource_id: left_ready_above_the_lavender_mug
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_ready_above_the_lavender_mug
+      capabilities:
+      - motion.joint_position
+      command_preset: left_ready_above_the_lavender_mug
+  - resource_id: left_opens_at_the_rack
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_eef
+      capabilities:
+      - motion.joint_position
+      command_preset: left_opens_at_the_rack
+  - resource_id: left_seats_the_lavender_handle_on_the_shaft
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_the_lavender_handle_on_the_shaft
+      command_preset: left_seats_the_lavender_handle_on_the_shaft
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_peels_the_open_jaw_clear_of_the_handle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_peels_the_open_jaw_clear_of_the_handle
+      command_preset: left_peels_the_open_jaw_clear_of_the_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_to_the_red_mug_contact
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_to_the_red_mug_contact
+      command_preset: left_aligns_to_the_red_mug_contact
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_moves_clear_of_the_red_handle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_moves_clear_of_the_red_handle
+      command_preset: left_moves_clear_of_the_red_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_mug_clear_of_rack
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_mug_clear_of_rack
+      command_preset: left_carries_mug_clear_of_rack
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_aligns_the_held_handle_with_peg
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_aligns_the_held_handle_with_peg
+      command_preset: left_aligns_the_held_handle_with_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_moves_handle_to_the_peg_tip
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_moves_handle_to_the_peg_tip
+      command_preset: left_moves_handle_to_the_peg_tip
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_seats_the_handle_on_the_peg
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_the_handle_on_the_peg
+      command_preset: left_seats_the_handle_on_the_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_opens_to_release_mug_red
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_opens_to_release_mug_red
+      command_preset: left_opens_to_release_mug_red
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_clears_the_mug_red_handle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_clears_the_mug_red_handle
+      command_preset: left_clears_the_mug_red_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_dark_mug_from_the_table
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_dark_mug_from_the_table
+      command_preset: right_lifts_dark_mug_from_the_table
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_the_dark_mug_in_clear_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_dark_mug_in_clear_space
+      command_preset: right_turns_the_dark_mug_in_clear_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_aligns_dark_mug_with_its_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_dark_mug_with_its_peg
+      command_preset: right_aligns_dark_mug_with_its_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_inserts_dark_mug_handle_over_peg_tip
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_inserts_dark_mug_handle_over_peg_tip
+      command_preset: right_inserts_dark_mug_handle_over_peg_tip
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_dark_mug_on_its_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_dark_mug_on_its_peg
+      command_preset: right_seats_dark_mug_on_its_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_supported_dark_mug
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_supported_dark_mug
+      command_preset: right_releases_the_supported_dark_mug
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_from_the_dark_mug_handle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_from_the_dark_mug_handle
+      command_preset: right_withdraws_from_the_dark_mug_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_dark_handle_to_low_peg_tip
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_dark_handle_to_low_peg_tip
+      command_preset: right_guides_dark_handle_to_low_peg_tip
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lowers_dark_handle_onto_low_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_dark_handle_onto_low_peg
+      command_preset: right_lowers_dark_handle_onto_low_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_gripper_opens_at_supported_dark_mug
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_gripper_opens_at_supported_dark_mug
+      command_preset: right_gripper_opens_at_supported_dark_mug
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_withdraws_from_supported_low_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_withdraws_from_supported_low_peg
+      command_preset: right_withdraws_from_supported_low_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_in_front_of_dark_mug
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_in_front_of_dark_mug
+      command_preset: right_wrist_in_front_of_dark_mug
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_approaches_dark_mug_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_approaches_dark_mug_rim
+      command_preset: right_wrist_approaches_dark_mug_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_guides_the_red_mug_toward_its_hook_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_guides_the_red_mug_toward_its_hook_1
+      command_preset: left_guides_the_red_mug_toward_its_hook_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_guides_the_red_mug_toward_its_hook_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_guides_the_red_mug_toward_its_hook_2
+      command_preset: left_guides_the_red_mug_toward_its_hook_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_guides_the_red_mug_toward_its_hook_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_guides_the_red_mug_toward_its_hook_3
+      command_preset: left_guides_the_red_mug_toward_its_hook_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_guides_the_red_mug_toward_its_hook_4
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_guides_the_red_mug_toward_its_hook_4
+      command_preset: left_guides_the_red_mug_toward_its_hook_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_dark_mug_from_the_table_with_loaded_pads
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_dark_mug_from_the_table_with_loaded_pads
+      command_preset: right_lifts_dark_mug_from_the_table_with_loaded_pads
+      capabilities:
+      - motion.joint_position
+    members:
+    - right
+  - resource_id: right_turns_the_dark_mug_in_clear_space_with_loaded_pads
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_dark_mug_in_clear_space_with_loaded_pads
+      command_preset: right_turns_the_dark_mug_in_clear_space_with_loaded_pads
+      capabilities:
+      - motion.joint_position
+    members:
+    - right
+  - resource_id: right_aligns_dark_mug_with_its_peg_with_loaded_pads
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_aligns_dark_mug_with_its_peg_with_loaded_pads
+      command_preset: right_aligns_dark_mug_with_its_peg_with_loaded_pads
+      capabilities:
+      - motion.joint_position
+    members:
+    - right
+  - resource_id: right_guides_dark_handle_to_low_peg_tip_with_loaded_pads
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_dark_handle_to_low_peg_tip_with_loaded_pads
+      command_preset: right_guides_dark_handle_to_low_peg_tip_with_loaded_pads
+      capabilities:
+      - motion.joint_position
+    members:
+    - right
+  - resource_id: right_lowers_dark_handle_onto_low_peg_with_loaded_pads
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_dark_handle_onto_low_peg_with_loaded_pads
+      command_preset: right_lowers_dark_handle_onto_low_peg_with_loaded_pads
+      capabilities:
+      - motion.joint_position
+    members:
+    - right
+  - resource_id: right_guides_the_dark_handle_to_the_low_peg_1
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_dark_handle_to_the_low_peg_1
+      command_preset: right_guides_the_dark_handle_to_the_low_peg_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_dark_handle_to_the_low_peg_2
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_dark_handle_to_the_low_peg_2
+      command_preset: right_guides_the_dark_handle_to_the_low_peg_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_dark_handle_to_the_low_peg_3
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_dark_handle_to_the_low_peg_3
+      command_preset: right_guides_the_dark_handle_to_the_low_peg_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_dark_handle_to_the_low_peg_4
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_dark_handle_to_the_low_peg_4
+      command_preset: right_guides_the_dark_handle_to_the_low_peg_4
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_guides_the_dark_handle_to_the_low_peg_5
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_guides_the_dark_handle_to_the_low_peg_5
+      command_preset: right_guides_the_dark_handle_to_the_low_peg_5
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_clear_of_the_dark_handle_after_release
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_clear_of_the_dark_handle_after_release
+      command_preset: right_lifts_clear_of_the_dark_handle_after_release
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_open_fingers_to_the_dark_mug_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_brings_open_fingers_to_the_dark_mug_rim
+      control_part: right_brings_open_fingers_to_the_dark_mug_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_closes_both_fingers_around_the_dark_mug_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_closes_both_fingers_around_the_dark_mug_rim
+      control_part: right_closes_both_fingers_around_the_dark_mug_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lifts_the_dark_mug_while_holding_both_fingers_closed
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_lifts_the_dark_mug_while_holding_both_fingers_closed
+      control_part: right_lifts_the_dark_mug_while_holding_both_fingers_closed
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip
+      control_part: right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_brings_the_dark_mug_to_the_peg_clearance
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      command_preset: right_brings_the_dark_mug_to_the_peg_clearance
+      control_part: right_brings_the_dark_mug_to_the_peg_clearance
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_withdraws_clear_of_the_lavender_handle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_withdraws_clear_of_the_lavender_handle
+      command_preset: left_withdraws_clear_of_the_lavender_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_seats_the_lavender_handle_over_the_lower_peg
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_seats_the_lavender_handle_over_the_lower_peg
+      command_preset: left_seats_the_lavender_handle_over_the_lower_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_opens_above_the_supported_lavender_handle
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_opens_above_the_supported_lavender_handle
+      command_preset: left_opens_above_the_supported_lavender_handle
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_seated_dark_mug
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_seated_dark_mug
+      command_preset: right_clears_the_seated_dark_mug
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_lowers_the_dark_mug_in_clear_space
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_the_dark_mug_in_clear_space
+      command_preset: right_lowers_the_dark_mug_in_clear_space
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_turns_the_handle_below_the_adjacent_mugs
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_turns_the_handle_below_the_adjacent_mugs
+      command_preset: right_turns_the_handle_below_the_adjacent_mugs
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_centers_the_dark_handle_on_the_low_peg_axis
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_centers_the_dark_handle_on_the_low_peg_axis
+      command_preset: right_centers_the_dark_handle_on_the_low_peg_axis
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_threads_the_tip_of_the_low_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_threads_the_tip_of_the_low_peg
+      command_preset: right_threads_the_tip_of_the_low_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_seats_the_dark_handle_on_the_low_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_dark_handle_on_the_low_peg
+      command_preset: right_seats_the_dark_handle_on_the_low_peg
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_releases_the_dark_mug_on_the_peg
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_dark_mug_on_the_peg
+      command_preset: right_releases_the_dark_mug_on_the_peg
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open: &id004
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_wrist_clear_of_the_hung_mug
+    control_part: right_wrist_clear_of_the_hung_mug_arm
+    commands:
+      park:
+      - -0.1521403044462204
+      - 2.2147343158721924
+      - 1.7014256715774536
+      - -1.380544900894165
+      - -1.1706308126449585
+      - -1.9725191593170166
+  - preset_id: left_ready_above_the_lavender_mug
+    control_part: left_ready_above_the_lavender_mug
+    commands:
+      park:
+      - -0.29788416624069214
+      - 0.9047453999519348
+      - 0.8777554035186768
+      - -1.162782073020935
+      - 0.041521377861499786
+      - 0.10324493795633316
+  - preset_id: left_opens_at_the_rack
+    control_part: left_eef
+    commands:
+      park: *id004
+  - preset_id: left_seats_the_lavender_handle_on_the_shaft
+    control_part: left_seats_the_lavender_handle_on_the_shaft
+    commands:
+      park:
+      - -0.8375866413116455
+      - 2.2272326946258545
+      - 1.3921337127685547
+      - 0.7404655814170837
+      - -1.2849985361099243
+      - -0.39813661575317383
+  - preset_id: left_peels_the_open_jaw_clear_of_the_handle
+    control_part: left_peels_the_open_jaw_clear_of_the_handle
+    commands:
+      park:
+      - -0.8540094494819641
+      - 2.122077465057373
+      - 1.337680697441101
+      - 0.684154748916626
+      - -1.3013439178466797
+      - -0.4039683938026428
+  - preset_id: left_aligns_to_the_red_mug_contact
+    control_part: left_aligns_to_the_red_mug_contact
+    commands:
+      park:
+      - 0.17069092392921448
+      - 1.5241329669952393
+      - 1.0891120433807373
+      - -0.522946834564209
+      - -0.04803651198744774
+      - -0.4837867021560669
+  - preset_id: left_moves_clear_of_the_red_handle
+    control_part: left_moves_clear_of_the_red_handle
+    commands:
+      park:
+      - -0.8973784446716309
+      - 1.7173998355865479
+      - 1.6331279277801514
+      - -0.5911307334899902
+      - -1.3215570449829102
+      - -1.2281675338745117
+  - preset_id: left_carries_mug_clear_of_rack
+    control_part: left_carries_mug_clear_of_rack
+    commands:
+      park:
+      - -0.8523853421211243
+      - 2.0534238815307617
+      - 2.5231261253356934
+      - -1.5599610805511475
+      - -1.1623088121414185
+      - -1.5349290370941162
+  - preset_id: left_aligns_the_held_handle_with_peg
+    control_part: left_aligns_the_held_handle_with_peg
+    commands:
+      park:
+      - -0.9453107118606567
+      - 2.041520833969116
+      - 2.1149821281433105
+      - -1.3247859477996826
+      - -1.3718842267990112
+      - -1.7798206806182861
+  - preset_id: left_moves_handle_to_the_peg_tip
+    control_part: left_moves_handle_to_the_peg_tip
+    commands:
+      park:
+      - -0.9366771578788757
+      - 2.0011396408081055
+      - 2.03611159324646
+      - -1.2462074756622314
+      - -1.369008183479309
+      - -1.7389134168624878
+  - preset_id: left_seats_the_handle_on_the_peg
+    control_part: left_seats_the_handle_on_the_peg
+    commands:
+      park:
+      - -0.9754059910774231
+      - 2.1543021202087402
+      - 2.2242684364318848
+      - -1.4690463542938232
+      - -1.3792225122451782
+      - -1.930425763130188
+  - preset_id: left_opens_to_release_mug_red
+    control_part: left_opens_to_release_mug_red
+    commands:
+      park: *id004
+  - preset_id: left_clears_the_mug_red_handle
+    control_part: left_clears_the_mug_red_handle
+    commands:
+      park:
+      - -0.9600382447242737
+      - 2.029224157333374
+      - 2.159464120864868
+      - -1.4524705410003662
+      - -1.3760137557983398
+      - -1.8521214723587036
+  - preset_id: right_lifts_dark_mug_from_the_table
+    control_part: right_lifts_dark_mug_from_the_table
+    commands:
+      park:
+      - 0.11370237916707993
+      - 1.7262909412384033
+      - 1.4494359493255615
+      - -0.9876676201820374
+      - 0.9858092069625854
+      - -1.6559884548187256
+  - preset_id: right_turns_the_dark_mug_in_clear_space
+    control_part: right_turns_the_dark_mug_in_clear_space
+    commands:
+      park:
+      - 0.03955310210585594
+      - 1.4127486944198608
+      - 1.4497532844543457
+      - -0.8372204303741455
+      - 0.3493906557559967
+      - -2.4486255645751953
+  - preset_id: right_aligns_dark_mug_with_its_peg
+    control_part: right_aligns_dark_mug_with_its_peg
+    commands:
+      park:
+      - 0.04800594598054886
+      - 2.2050113677978516
+      - 2.4215917587280273
+      - -1.1399099826812744
+      - -0.4506085515022278
+      - -2.992382287979126
+  - preset_id: right_inserts_dark_mug_handle_over_peg_tip
+    control_part: right_inserts_dark_mug_handle_over_peg_tip
+    commands:
+      park:
+      - 0.10309754312038422
+      - 2.124213695526123
+      - 2.09340500831604
+      - -0.8723191022872925
+      - -0.416929692029953
+      - -2.9443299770355225
+  - preset_id: right_seats_dark_mug_on_its_peg
+    control_part: right_seats_dark_mug_on_its_peg
+    commands:
+      park:
+      - 0.18595345318317413
+      - 2.129251003265381
+      - 1.9595141410827637
+      - -0.7068493366241455
+      - -0.36474737524986267
+      - -2.8747076988220215
+  - preset_id: right_releases_the_supported_dark_mug
+    control_part: right_releases_the_supported_dark_mug
+    commands:
+      park:
+      - 0.02
+      - 0.022
+  - preset_id: right_withdraws_from_the_dark_mug_handle
+    control_part: right_withdraws_from_the_dark_mug_handle
+    commands:
+      park:
+      - 0.11285483837127686
+      - 2.1415436267852783
+      - 2.1717593669891357
+      - -0.9299820065498352
+      - -0.410875529050827
+      - -2.935972213745117
+  - preset_id: right_guides_dark_handle_to_low_peg_tip
+    control_part: right_guides_dark_handle_to_low_peg_tip
+    commands:
+      park:
+      - 0.1024584174156189
+      - 2.175201416015625
+      - 2.1287500858306885
+      - -0.9093067646026611
+      - -0.4896761476993561
+      - -3.052941083908081
+  - preset_id: right_lowers_dark_handle_onto_low_peg
+    control_part: right_lowers_dark_handle_onto_low_peg
+    commands:
+      park:
+      - 0.19271694123744965
+      - 2.2674272060394287
+      - 2.2971017360687256
+      - -1.0475560426712036
+      - -0.3170779049396515
+      - -3.1355886459350586
+  - preset_id: right_gripper_opens_at_supported_dark_mug
+    control_part: right_gripper_opens_at_supported_dark_mug
+    commands:
+      park:
+      - 0.028
+      - 0.036
+  - preset_id: right_withdraws_from_supported_low_peg
+    control_part: right_withdraws_from_supported_low_peg
+    commands:
+      park:
+      - 0.13317178189754486
+      - 2.271942138671875
+      - 2.5650341510772705
+      - -1.3285709619522095
+      - -0.3479100465774536
+      - -3.1894853115081787
+  - preset_id: right_wrist_in_front_of_dark_mug
+    control_part: right_wrist_in_front_of_dark_mug
+    commands:
+      park:
+      - -0.15154092013835907
+      - 1.8910701274871826
+      - 1.7360613346099854
+      - -1.2678282260894775
+      - -0.0005829260917380452
+      - -0.7920323610305786
+  - preset_id: right_wrist_approaches_dark_mug_rim
+    control_part: right_wrist_approaches_dark_mug_rim
+    commands:
+      park:
+      - 0.1137024387717247
+      - 1.77265465259552
+      - 1.2326884269714355
+      - -0.7245566844940186
+      - 0.9858089089393616
+      - -1.655988097190857
+  - preset_id: left_guides_the_red_mug_toward_its_hook_1
+    control_part: left_guides_the_red_mug_toward_its_hook_1
+    commands:
+      park:
+      - -0.3677986570974686
+      - 1.8244832513147016
+      - 1.9546547727871721
+      - -1.2602425967370063
+      - -0.19186355803421107
+      - -2.839516703911585
+  - preset_id: left_guides_the_red_mug_toward_its_hook_2
+    control_part: left_guides_the_red_mug_toward_its_hook_2
+    commands:
+      park:
+      - -0.7594417399469796
+      - 1.9925814884406952
+      - 2.2902838668296273
+      - -1.1161153099744048
+      - -0.6736472228818673
+      - -3.0857502364141958
+  - preset_id: left_guides_the_red_mug_toward_its_hook_3
+    control_part: left_guides_the_red_mug_toward_its_hook_3
+    commands:
+      park:
+      - -0.9070421809168304
+      - 1.8016729443810506
+      - 1.7102320791714272
+      - -0.6060546432132473
+      - -0.9078042049113233
+      - -3.10249620925109
+  - preset_id: left_guides_the_red_mug_toward_its_hook_4
+    control_part: left_guides_the_red_mug_toward_its_hook_4
+    commands:
+      park:
+      - -0.9358343289960617
+      - 1.855966946583252
+      - 1.7356819730687665
+      - -0.6017880401239021
+      - -0.9296455997289702
+      - -3.133415109432455
+  - preset_id: right_lifts_dark_mug_from_the_table_with_loaded_pads
+    control_part: right_lifts_dark_mug_from_the_table_with_loaded_pads
+    commands:
+      park:
+      - 0.11370237916707993
+      - 1.7262909412384033
+      - 1.4494359493255615
+      - -0.9876676201820374
+      - 0.9858092069625854
+      - -1.6559884548187256
+  - preset_id: right_turns_the_dark_mug_in_clear_space_with_loaded_pads
+    control_part: right_turns_the_dark_mug_in_clear_space_with_loaded_pads
+    commands:
+      park:
+      - 0.03955310210585594
+      - 1.4127486944198608
+      - 1.4497532844543457
+      - -0.8372204303741455
+      - 0.3493906557559967
+      - -2.4486255645751953
+  - preset_id: right_aligns_dark_mug_with_its_peg_with_loaded_pads
+    control_part: right_aligns_dark_mug_with_its_peg_with_loaded_pads
+    commands:
+      park:
+      - 0.04800594598054886
+      - 2.2050113677978516
+      - 2.4215917587280273
+      - -1.1399099826812744
+      - -0.4506085515022278
+      - -2.992382287979126
+  - preset_id: right_guides_dark_handle_to_low_peg_tip_with_loaded_pads
+    control_part: right_guides_dark_handle_to_low_peg_tip_with_loaded_pads
+    commands:
+      park:
+      - 0.1024584174156189
+      - 2.175201416015625
+      - 2.1287500858306885
+      - -0.9093067646026611
+      - -0.4896761476993561
+      - -3.052941083908081
+  - preset_id: right_lowers_dark_handle_onto_low_peg_with_loaded_pads
+    control_part: right_lowers_dark_handle_onto_low_peg_with_loaded_pads
+    commands:
+      park:
+      - 0.19271694123744965
+      - 2.2674272060394287
+      - 2.2971017360687256
+      - -1.0475560426712036
+      - -0.3170779049396515
+      - -3.1355886459350586
+  - preset_id: right_guides_the_dark_handle_to_the_low_peg_1
+    control_part: right_guides_the_dark_handle_to_the_low_peg_1
+    commands:
+      park:
+      - 0.03750440595808982
+      - 2.3999687666948124
+      - 2.8796131708987316
+      - -1.4017200932310128
+      - -0.44357215074654055
+      - -3.0676977501982647
+      - 0.0
+      - 0.0
+  - preset_id: right_guides_the_dark_handle_to_the_low_peg_2
+    control_part: right_guides_the_dark_handle_to_the_low_peg_2
+    commands:
+      park:
+      - 0.295719784566159
+      - 2.4936516830178332
+      - 3.219419318125015
+      - -1.4328071707142505
+      - -0.1780954404271111
+      - -3.726223989393208
+      - 0.0
+      - 0.0
+  - preset_id: right_guides_the_dark_handle_to_the_low_peg_3
+    control_part: right_guides_the_dark_handle_to_the_low_peg_3
+    commands:
+      park:
+      - 0.477748629589316
+      - 2.862441948928029
+      - 3.862278058054039
+      - -1.5475642466917279
+      - -0.04801726710355779
+      - -4.378379091176624
+      - 0.0
+      - 0.0
+  - preset_id: right_guides_the_dark_handle_to_the_low_peg_4
+    control_part: right_guides_the_dark_handle_to_the_low_peg_4
+    commands:
+      park:
+      - 0.5143654682913942
+      - 2.9419999991556085
+      - 3.9407523346989937
+      - -1.5364415020744158
+      - -0.021368416848982396
+      - -4.413205495322606
+      - 0.0
+      - 0.0
+  - preset_id: right_guides_the_dark_handle_to_the_low_peg_5
+    control_part: right_guides_the_dark_handle_to_the_low_peg_5
+    commands:
+      park:
+      - 0.5336991997928268
+      - 2.976150165649158
+      - 3.9599411827760007
+      - -1.5213507513281346
+      - -0.004761806151285179
+      - -4.4033038294473466
+      - 0.0
+      - 0.0
+  - preset_id: right_lifts_clear_of_the_dark_handle_after_release
+    control_part: right_lifts_clear_of_the_dark_handle_after_release
+    commands:
+      park:
+      - 0.4465908106265592
+      - 2.922693064303919
+      - 4.031261107100786
+      - -1.648012808545863
+      - -0.07955518881894838
+      - -4.448007295399529
+      - 0.044
+      - 0.044
+  - preset_id: right_brings_open_fingers_to_the_dark_mug_rim
+    control_part: right_brings_open_fingers_to_the_dark_mug_rim
+    commands:
+      park:
+      - 0.11344733089208603
+      - 1.8384721279144287
+      - 1.126560091972351
+      - -0.5496923327445984
+      - 0.9860524535179138
+      - -1.6561552286148071
+      - 0.044
+      - 0.044
+  - preset_id: right_closes_both_fingers_around_the_dark_mug_rim
+    control_part: right_closes_both_fingers_around_the_dark_mug_rim
+    commands:
+      park:
+      - 0.11344733089208603
+      - 1.8384721279144287
+      - 1.126560091972351
+      - -0.5496923327445984
+      - 0.9860524535179138
+      - -1.6561552286148071
+      - 0.0
+      - 0.0
+  - preset_id: right_lifts_the_dark_mug_while_holding_both_fingers_closed
+    control_part: right_lifts_the_dark_mug_while_holding_both_fingers_closed
+    commands:
+      park:
+      - 0.11370188742876053
+      - 1.7265281677246094
+      - 1.448456883430481
+      - -0.9864585995674133
+      - 0.9858086705207825
+      - -1.655987024307251
+      - 0.0
+      - 0.0
+  - preset_id: right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip
+    control_part: right_rotates_the_dark_mug_in_open_space_with_a_loaded_grip
+    commands:
+      park:
+      - 0.03985290229320526
+      - 1.4140214920043945
+      - 1.449747085571289
+      - -0.8378282189369202
+      - 0.35196325182914734
+      - -2.445418119430542
+      - 0.0
+      - 0.0
+  - preset_id: right_brings_the_dark_mug_to_the_peg_clearance
+    control_part: right_brings_the_dark_mug_to_the_peg_clearance
+    commands:
+      park:
+      - 0.04797177016735077
+      - 2.201812744140625
+      - 2.417656898498535
+      - -1.1386871337890625
+      - -0.4473740756511688
+      - -2.9901819229125977
+      - 0.0
+      - 0.0
+  - preset_id: left_withdraws_clear_of_the_lavender_handle
+    control_part: left_withdraws_clear_of_the_lavender_handle
+    commands:
+      park:
+      - -0.7794326206985054
+      - 1.9518737156605819
+      - 0.8044287803066906
+      - 1.1667865047819468
+      - -0.6996444386227416
+      - -1.683157946404859
+      - 0.044
+      - 0.044
+  - preset_id: left_seats_the_lavender_handle_over_the_lower_peg
+    control_part: left_seats_the_lavender_handle_over_the_lower_peg
+    commands:
+      park:
+      - -0.7199129462242126
+      - 2.1330366134643555
+      - 1.013583779335022
+      - 1.1379051208496094
+      - -0.6401341557502747
+      - -1.6845910549163818
+      - 0.0
+      - 0.0
+  - preset_id: left_opens_above_the_supported_lavender_handle
+    control_part: left_opens_above_the_supported_lavender_handle
+    commands:
+      park:
+      - -0.7199129462242126
+      - 2.1330366134643555
+      - 1.013583779335022
+      - 1.1379051208496094
+      - -0.6401341557502747
+      - -1.6845910549163818
+      - 0.044
+      - 0.044
+  - preset_id: right_clears_the_seated_dark_mug
+    control_part: right_clears_the_seated_dark_mug
+    commands:
+      park:
+      - 0.3377280462770901
+      - 2.0922124846204686
+      - 2.280420669175731
+      - -0.9366309799346288
+      - -0.015997037178341195
+      - -3.8416183044041152
+      - 0.044
+      - 0.044
+  - preset_id: right_lowers_the_dark_mug_in_clear_space
+    control_part: right_lowers_the_dark_mug_in_clear_space
+    commands:
+      park:
+      - 0.029479910081647895
+      - 2.228078374753765
+      - 2.3577755777011866
+      - -1.0544701318749847
+      - -0.40717105251740854
+      - -3.198540132251977
+  - preset_id: right_turns_the_handle_below_the_adjacent_mugs
+    control_part: right_turns_the_handle_below_the_adjacent_mugs
+    commands:
+      park:
+      - 0.1585676914185082
+      - 2.298314909552403
+      - 2.604963822095785
+      - -1.13858440320681
+      - -0.2099928347681771
+      - -3.5926642327384815
+  - preset_id: right_centers_the_dark_handle_on_the_low_peg_axis
+    control_part: right_centers_the_dark_handle_on_the_low_peg_axis
+    commands:
+      park:
+      - 0.31529776008009264
+      - 2.1835455805982615
+      - 2.3759546522690367
+      - -0.9412013538386211
+      - -0.0324307146841603
+      - -3.8568884454044587
+  - preset_id: right_threads_the_tip_of_the_low_peg
+    control_part: right_threads_the_tip_of_the_low_peg
+    commands:
+      park:
+      - 0.37382981114980285
+      - 2.1954441914934564
+      - 2.3826375042721626
+      - -0.9355481605039131
+      - 0.010459038948251974
+      - -3.817052473685997
+  - preset_id: right_seats_the_dark_handle_on_the_low_peg
+    control_part: right_seats_the_dark_handle_on_the_low_peg
+    commands:
+      park:
+      - 0.4081802012066133
+      - 2.2288121211459084
+      - 2.421642104401908
+      - -0.9417236657388824
+      - 0.03562615777463693
+      - -3.793666718793915
+  - preset_id: right_releases_the_dark_mug_on_the_peg
+    control_part: right_releases_the_dark_mug_on_the_peg
+    commands:
+      park:
+      - 0.4081802012066133
+      - 2.2288121211459084
+      - 2.421642104401908
+      - -0.9417236657388824
+      - 0.03562615777463693
+      - -3.793666718793915
+      - 0.044
+      - 0.044
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id006
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 10
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id005
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id005
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id005
+        sample_count: 5000
+      right_eef: *id006
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

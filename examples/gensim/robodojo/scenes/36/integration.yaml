@@ -1,0 +1,134 @@
+integration_id: gensim_align_blocks_episode0
+program_id: gensim_align_blocks_episode0
+requires:
+  scene_contract: gensim_align_blocks_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_align_blocks_episode0
+  registry_id: gensim_align_blocks_episode0
+  rigid_objects:
+  - entity_id: cube0
+    simulation_uid: cube0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances: []
+  - entity_id: cube1
+    simulation_uid: cube1
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances: []
+  - entity_id: cube2
+    simulation_uid: cube2
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances: []
+  - entity_id: set_square
+    simulation_uid: target
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: set_square_grasp
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances: []
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances: []
+  articulations: []
+profile:
+  defaults: {}
+  skill_presets:
+    coordinated_pickment: safe
+    move_joints: safe
+  effect_monitors:
+    simulation.coordinated_transport:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_options:
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      release: true
+      pre_grasp_distance: 0.051
+      lift_height: 0.001
+      retreat_distance: 0.016
+      object_motion_keyframes: 17
+      hand_interp_steps: 4
+      hold_steps: 2
+      release_steps: 4
+      retreat_steps: 3
+      approach_direction:
+      - 0.0
+      - 0.0
+      - -1.0
+      middle_empty_ratio: 0.49
+      paired_object_to_eef:
+      - - 0.0
+        - 0.8571673007021123
+        - 0.5150380749100542
+        - -0.243
+        - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.5150380749100542
+        - -0.8571673007021123
+        - 0.012
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.0
+        - -0.8571673007021123
+        - -0.5150380749100542
+        - 0.192
+        - -1.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.5150380749100542
+        - -0.8571673007021123
+        - 0.012
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: coordinated_transport
+    routes:
+    - object_id: set_square
+      target_id: alignment_line
+      reference_entity_id: table
+      relative_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.03283708211357331
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.032
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.035800000000000054
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0

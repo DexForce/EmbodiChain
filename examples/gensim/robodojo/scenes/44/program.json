@@ -1,0 +1,110 @@
+{
+  "program_id": "gensim_e768da0c74c77068",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.push_object",
+            "arguments": {
+              "object": "blue_t_block",
+              "target": "gray_t_pad"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "blue_t_block",
+            "preset": "planar_push"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.push_object",
+            "arguments": {
+              "object": "blue_t_block",
+              "target": "gray_t_pad"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "blue_t_block",
+            "preset": "planar_push"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.push_object",
+            "arguments": {
+              "object": "blue_t_block",
+              "target": "gray_t_pad"
+            },
+            "resources": {
+              "primary": "right_arm_finishing_contact"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "blue_t_block",
+            "preset": "planar_push"
+          }
+        ],
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_0"
+          }
+        ]
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      }
+    ]
+  },
+  "instruction": "Push the T-shaped block to align it precisely with the gray T-shaped pad."
+}

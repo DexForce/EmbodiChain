@@ -1,0 +1,1692 @@
+physics: default
+physics_config:
+  physics_dt: 0.004
+  device: cuda:0
+env:
+  sim_steps_per_control: 10
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 800
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: native_dexgen_reference_worktop
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/leaf_worktop.glb
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: cupcake
+  body_type: static
+  init_local_pose:
+  - - 0.9986295347545738
+    - -0.052335956242943835
+    - 0.0
+    - -0.0898154338348116
+  - - 0.052335956242943835
+    - 0.9986295347545738
+    - 0.0
+    - 0.30142404798905675
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.807
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/cupcake/cupcake_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: native_dexgen_cupcake
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/cupcake.glb
+      compute_uv: false
+- uid: handbag
+  body_type: static
+  init_local_pose:
+  - - 0.8660254037844386
+    - -0.5
+    - 0.0
+    - 0.3721346776427728
+  - - 0.5
+    - 0.8660254037844387
+    - 0.0
+    - 0.30587027090942265
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.829
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/handbag/handbag_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: native_dexgen_handbag
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/handbag.glb
+      compute_uv: false
+- uid: hardcover_book
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.43688909317348906
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.08860878291414115
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7785
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/hardcover_book/hardcover_book_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: native_dexgen_hardcover_book
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/hardcover_book-finish.glb
+      compute_uv: false
+- uid: handheld_game
+  body_type: static
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.05505140549916633
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.08920988867737861
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.772
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/handheld_game/handheld_game_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  visuals:
+  - id: native_dexgen_handheld_game
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/handheld_game-panel.glb
+      compute_uv: false
+- uid: stapler_001
+  body_type: static
+  init_pos:
+  - -0.2761639264646568
+  - 0.3360519155437649
+  - 0.7849767271294689
+  init_rot:
+  - 0.1694507249823798
+  - 0.22325244944954611
+  - 179.6786287845575
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/stapler_001/stapler_001_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_stapler_001
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/stapler_001.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999766784908827
+    - -0.005620455428353417
+    - -0.0038798137996529014
+    - -0.26527305976833193
+  - - 0.005608913840876511
+    - -0.999979831792677
+    - 0.0029792773310128844
+    - 0.2908829254044409
+  - - -0.0038964804462114765
+    - 0.0029574463084485487
+    - 0.9999880354041567
+    - 0.783
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: box_001
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/box_001/box_001_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_box_001
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/box_001-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999999999178334
+    - 1.5154909581888676e-07
+    - -1.2818358174808318e-05
+    - -0.14991613154415373
+  - - -2.23433604167071e-07
+    - -0.9999842743710595
+    - 0.005608120053623606
+    - -0.041907635126577684
+  - - -1.2817306692540661e-05
+    - 0.005608120056026857
+    - 0.999984274288928
+    - 0.798
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: ball_001
+  body_type: static
+  init_pos:
+  - -0.5572806662217177
+  - 0.3474941244354796
+  - 0.7945683344720195
+  init_rot:
+  - -7.878622645935965
+  - 5.197878994284421
+  - -179.7873494749005
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/ball_001/ball_001_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: ball_001_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/ball_001/ball_001_registered.obj
+      compute_uv: false
+  init_local_pose:
+  - - -0.995880893912196
+    - 0.016094729225052746
+    - -0.08923118755131297
+    - -0.5578395450933689
+  - - -0.0036961809267902386
+    - -0.9905077629480429
+    - -0.13740709510873253
+    - 0.33615067488520506
+  - - -0.09059571395602438
+    - -0.13651128609326066
+    - 0.9864872454228499
+    - 0.7945
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: chocolate_001
+  body_type: static
+  init_pos:
+  - 0.092143182500683
+  - 0.23571668598762446
+  - 0.7915610533379793
+  init_rot:
+  - 0.1085761876525467
+  - -0.19589641265277885
+  - 179.53080609046694
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/chocolate_001/chocolate_001_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_chocolate_001
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/chocolate_001-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - 0.8789982433186067
+    - -0.47682500798804933
+    - 0.0
+    - 0.09943245046844137
+  - - 0.47682500798804933
+    - 0.8789982433186067
+    - 0.0
+    - 0.2534217345673388
+  - - 0.0
+    - 0.0
+    - 0.9999999999999999
+    - 0.7695
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: remote
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/remote/remote_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_remote
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/remote-panel.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.4143351884408273
+  - - 0.0
+    - 1.0
+    - 0.0
+    - 0.14637704973029148
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.773
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: tower_toy
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/tower_toy/tower_toy_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_tower_toy
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/tower_toy-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9781475541989761
+    - 0.2079085695130416
+    - -0.0011785319689519022
+    - -0.2986645111137919
+  - - -0.20791190935171977
+    - -0.9781321872387587
+    - 0.005482904088557439
+    - 0.09556437967158658
+  - - -1.281730669254066e-05
+    - 0.005608120056026856
+    - 0.9999842742889279
+    - 0.8210000000000001
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: white_figurine
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/white_figurine/white_figurine_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_white_figurine
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/white_figurine-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999999999178334
+    - 1.5154909581888676e-07
+    - -1.2818358174808318e-05
+    - 0.15732171593647373
+  - - -2.23433604167071e-07
+    - -0.9999842743710595
+    - 0.005608120053623606
+    - 0.03504704249230736
+  - - -1.2817306692540661e-05
+    - 0.005608120056026857
+    - 0.999984274288928
+    - 0.812
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: keycap
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/keycap/keycap_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: keycap_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/keycap/keycap_registered.obj
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999999999178334
+    - 1.5154909581888676e-07
+    - -1.2818358174808318e-05
+    - 0.25000522152621063
+  - - -2.23433604167071e-07
+    - -0.9999842743710595
+    - 0.005608120053623606
+    - 0.026421414214323608
+  - - -1.2817306692540661e-05
+    - 0.005608120056026857
+    - 0.999984274288928
+    - 0.7775
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: metal_disk
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/metal_disk/metal_disk_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_metal_disk
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/metal_disk-finish.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999999999178334
+    - 1.5154909581888676e-07
+    - -1.2818358174808318e-05
+    - 0.18960982719384048
+  - - -2.23433604167071e-07
+    - -0.9999842743710595
+    - 0.005608120053623606
+    - -0.07258715964690311
+  - - -1.2817306692540661e-05
+    - 0.005608120056026857
+    - 0.999984274288928
+    - 0.77
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: dessert
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/dessert/dessert_matched_surface_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_dessert
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/dessert.glb
+      compute_uv: false
+  init_local_pose:
+  - - -0.9999999999178334
+    - 1.5154909581888676e-07
+    - -1.2818358174808318e-05
+    - 0.3130787322410303
+  - - -2.23433604167071e-07
+    - -0.9999842743710595
+    - 0.005608120053623606
+    - -0.05193891696525376
+  - - -1.2817306692540661e-05
+    - 0.005608120056026857
+    - 0.999984274288928
+    - 0.7905
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: card
+  body_type: static
+  init_pos:
+  - -0.15575373400196224
+  - -0.016028717558589103
+  - 0.8002027343237732
+  init_rot:
+  - 0.3213232945781353
+  - 0.0007343775782274718
+  - -179.9999871981975
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/card/card_contour_collision.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: native_dexgen_card
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/native_dexgen/card.glb
+      compute_uv: false
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.5783516463905095
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1152081470088892
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7675
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: front_brush
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.272876031636359
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.14102848362532616
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7695
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/front_brush/front_brush_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: front_brush_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/front_brush/front_brush_registered.obj
+      compute_uv: false
+- uid: mint_box
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - -0.6072514460975652
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.1358340846928096
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.771
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/mint_box/mint_box_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: mint_box_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/mint_box/mint_box_registered.obj
+      compute_uv: false
+- uid: patterned_plate
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.4576337743384517
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.26260894050158906
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7745
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/reference_review/patterned_plate/patterned_plate_registered.obj
+    compute_uv: false
+    collision:
+      approximation: convex_hull
+  visuals:
+  - id: patterned_plate_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/patterned_plate/patterned_plate_registered.obj
+      compute_uv: false
+rigid_object:
+- uid: bowl_001
+  init_pos:
+  - -0.2597421334093381
+  - -0.18609556764492793
+  - 0.766
+  init_rot:
+  - -0.0
+  - 1.2722218725854067e-14
+  - -136.28229306786272
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.7227535981404873
+    - 0.6911058069318902
+    - 2.220446049250313e-16
+    - -0.2597421334093381
+  - - -0.6911058069318902
+    - -0.7227535981404873
+    - 0.0
+    - -0.18609556764492793
+  - - 1.6048353715724935e-16
+    - -1.5345631586158652e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.003
+      rest_offset: 0.001
+    material_props:
+      restitution: 0.01
+      static_friction: 0.85
+      dynamic_friction: 0.72
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.035751200000000004
+        half_height: 0.0025
+      position:
+      - 0.0
+      - 0.0
+      - 0.0025
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-00-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-00-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-00-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-01-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-01-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-01-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-02-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-02-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-02-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-03-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-03-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-03-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-04-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-04-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-04-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-05-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-05-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-05-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-06-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-06-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-06-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-07-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-07-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-07-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-08-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-08-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-08-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-09-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-09-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-09-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-10-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-10-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-10-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-11-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-11-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_001/contact-sector-11-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bowl_001_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/bowl_001/bowl_001_deep_violet_bowl.obj
+      compute_uv: false
+- uid: bowl_002
+  init_pos:
+  - 0.02104849581131514
+  - -0.1525577154762121
+  - 0.766
+  init_rot:
+  - 1.2722218725854067e-14
+  - -3.81666561775622e-14
+  - 152.98626371871882
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.8908976573866603
+    - -0.4542040995664404
+    - -6.661338147750939e-16
+    - 0.02104849581131514
+  - - 0.4542040995664404
+    - -0.8908976573866603
+    - -2.220446049250313e-16
+    - -0.1525577154762121
+  - - -4.926034852456108e-16
+    - -5.003797278937365e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.003
+      rest_offset: 0.001
+    material_props:
+      restitution: 0.01
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.035604
+        half_height: 0.0025
+      position:
+      - 0.0
+      - 0.0
+      - 0.0025
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-00-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-00-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-00-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-01-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-01-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-01-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-02-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-02-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-02-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-03-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-03-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-03-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-04-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-04-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-04-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-05-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-05-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-05-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-06-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-06-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-06-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-07-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-07-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-07-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-08-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-08-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-08-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-09-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-09-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-09-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-10-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-10-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-10-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-11-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-11-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_002/contact-sector-11-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bowl_002_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/bowl_002/bowl_002_deep_violet_bowl.obj
+      compute_uv: false
+- uid: bowl_003
+  init_pos:
+  - -0.45
+  - -0.07131767733727834
+  - 0.766
+  init_rot:
+  - 0.0
+  - 0.0
+  - -72.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 0.7203475205280995
+    - -0.6936133286414117
+    - -2.2204460492503126e-16
+    - -0.45
+  - - 0.6936133286414117
+    - 0.7203475205280995
+    - 3.330669073875469e-16
+    - -0.07131767733727834
+  - - -7.10703656889895e-17
+    - -3.9393701843549974e-16
+    - 0.9999999999999999
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.003
+      rest_offset: 0.001
+    material_props:
+      restitution: 0.01
+      static_friction: 0.85
+      dynamic_friction: 0.72
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cylinder
+        axis: Z
+        radius: 0.036192800000000004
+        half_height: 0.0025
+      position:
+      - 0.0
+      - 0.0
+      - 0.0025
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-00-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-00-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-00-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-01-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-01-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-01-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-02-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-02-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-02-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-03-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-03-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-03-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-04-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-04-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-04-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-05-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-05-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-05-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-06-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-06-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-06-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-07-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-07-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-07-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-08-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-08-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-08-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-09-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-09-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-09-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-10-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-10-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-10-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-11-0.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-11-1.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+    - shape:
+        shape_type: Mesh
+        fpath: ./assets/generated/bowl_003/contact-sector-11-2.obj
+        compute_uv: false
+        collision:
+          approximation: convex_hull
+  visuals:
+  - id: bowl_003_reviewed
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/reference_review/bowl_003/bowl_003_deep_violet_bowl.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/resolved/0cc2103398e4/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_stack_bowls_random_reference_qualified-v1-generated-r29-bowls-source-b-r30-45-standard-table
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

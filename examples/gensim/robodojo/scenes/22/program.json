@@ -1,0 +1,1666 @@
+{
+  "program_id": "gensim_imitate_sorting_sequence_episode0",
+  "targets": {},
+  "program": {
+    "kind": "sequence",
+    "items": [
+      {
+        "kind": "segment",
+        "name": "call_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_moves_above_the_table_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_2",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_moves_above_the_table_4"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_3",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_moves_above_the_table_6"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_4",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "panda_approaches_the_figure_from_above"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_5",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "panda_aligns_over_the_exposed_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_6",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "object": "aim3",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "carry_first_figure_over_the_basket",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim3",
+              "target": "above_first_basket_slot"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_7",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "aim3",
+            "inside": "aim3_demonstration_slot",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "aim3",
+            "preset": "first_figurine_in_basket"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_8",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_demonstration_basket_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_9",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_demonstration_basket_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_10",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_demonstration_basket_3"
+            }
+          }
+        },
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_11",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_next_demonstration_piece_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_12",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_next_demonstration_piece_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_13",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_next_demonstration_piece_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_14",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_next_demonstration_piece_4"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_15",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_next_demonstration_piece_5"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_16",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "support"
+            },
+            "object": "aim0"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_17",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim0",
+              "target": "second_figurine_above_unmoved_neighbors"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_18",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim0",
+              "target": "second_figurine_high_transit_over_the_clear_row"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_19",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim0",
+              "target": "second_figurine_near_the_right_basket"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_20",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim0",
+              "target": "second_figurine_over_its_basket_slot"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_21",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "aim0",
+            "inside": "aim0_demonstration_slot",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "aim0"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_22",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_23",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_24",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_25",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_4"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_26",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_5"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_27",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_6"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_28",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_moves_directly_to_third_piece_7"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_29",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "support"
+            },
+            "object": "aim1"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_30",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim1",
+              "target": "third_figurine_near_the_basket"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_31",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim1",
+              "target": "third_figurine_over_its_basket_compartment"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_32",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "aim1",
+            "inside": "aim1_demonstration_slot",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "aim1",
+            "preset": "third_figure_in_basket"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_33",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_third_slot_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_34",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_third_slot_2"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_35",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "support_wrist_above_the_third_slot_3"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_36",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "support"
+            },
+            "object": "aim4"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_37",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim4",
+              "target": "support_carries_the_fourth_item_above_its_open_slot"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_38",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "aim4",
+            "inside": "aim4_demonstration_slot",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "aim4"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_39",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "support"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_40",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "support"
+            },
+            "object": "aim2"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_41",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "aim2",
+              "target": "fifth_figurine_above_demonstration_basket"
+            },
+            "resources": {
+              "primary": "support"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_42",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "aim2",
+            "inside": "aim2_demonstration_slot",
+            "resources": {
+              "primary": "support"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "aim2"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_43",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "support"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_44",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_wrist_approaches_the_player_doll_from_above"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_45",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "right"
+            },
+            "object": "t3"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_46",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t3",
+              "target": "right_lifts_first_player_doll_clear_of_its_neighbors"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_47",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t3",
+              "target": "right_brings_first_player_doll_above_relay"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_48",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t3",
+              "target": "right_seats_first_player_doll_on_table"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_49",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "t3",
+            "on": "t3_table_relay",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "t3"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_50",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "right"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_51",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "left"
+            },
+            "object": "t3"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_52",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_player_doll_clear_of_relay"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_53",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_passes_over_the_player_side_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_54",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_aligns_doll_above_original_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_55",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "t3",
+            "inside": "t3_player_slot",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "t3"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_56",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "left"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_57",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_approaches_the_second_player_doll_from_above"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_58",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "left"
+            },
+            "object": "t0"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_59",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "t0",
+            "inside": "t0_player_slot",
+            "resources": {
+              "primary": "left"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "t0"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_60",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "left"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_61",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "right"
+            },
+            "object": "t1"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_62",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t1",
+              "target": "right_lifts_third_player_item_clear_of_the_table"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_63",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t1",
+              "target": "right_brings_third_player_item_into_the_clear_relay_lane"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_64",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t1",
+              "target": "right_aligns_third_player_item_above_its_relay"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_65",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.move_held_object",
+            "arguments": {
+              "object": "t1",
+              "target": "right_lowers_third_player_item_to_the_relay"
+            },
+            "resources": {
+              "primary": "right"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_66",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_opens_pads_to_leave_green_figure_on_table"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "t1"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_67",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "right"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_68",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_wrist_approaches_the_green_figure_from_above"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_69",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lines_open_jaws_up_with_green_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_70",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_places_pads_around_green_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_71",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_grasps_green_figure_on_the_relay"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_72",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_green_figure_clear_of_relay"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_73",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_green_figure_above_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_74",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_green_figure_with_wrist_clear"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_75",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_aligns_green_figure_over_the_basket_rim"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_76",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_green_figure_to_the_open_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_77",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_green_figure_into_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_78",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_rises_with_open_fingers_past_the_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_79",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "left"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_80",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_yellow_figure_with_open_pads"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_81",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_moves_pads_to_yellow_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_82",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_grasps_the_yellow_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_83",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_the_yellow_figure_clear"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_84",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_yellow_figure_above_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_85",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_centers_yellow_figure_above_original_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_86",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_yellow_figure_to_the_basket_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_87",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_yellow_figure_into_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_88",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_retracts_open_from_yellow_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_89",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "left"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_90",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "pick",
+            "resources": {
+              "primary": "right"
+            },
+            "object": "t2"
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_91",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "place",
+            "object": "t2",
+            "on": "t2_table_relay",
+            "resources": {
+              "primary": "right"
+            }
+          }
+        },
+        "post": [
+          {
+            "kind": "wait_stable",
+            "entity": "t2"
+          }
+        ],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "call_92",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "right"
+            },
+            "arguments": {}
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_93",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_approaches_remote_with_open_pads"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_94",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_moves_pads_to_remote"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_95",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_grasps_the_remote"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_96",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_the_remote_clear"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_97",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_carries_remote_figure_above_table"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_98",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_centers_remote_figure_above_original_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_99",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lowers_remote_figure_to_the_basket_opening"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_100",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_releases_remote_figure_into_basket"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_101",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_retracts_open_from_remote_figure"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "call_102",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "resources": {
+              "primary": "left"
+            },
+            "arguments": {}
+          }
+        }
+      }
+    ]
+  },
+  "instruction": "The opposing Franka puts the small doll in its basket. The opposing Franka puts the black object in its basket. The opposing Franka puts the green toy in its basket. The opposing Franka puts the yellow toy in its basket. The opposing Franka puts the blue phone in its basket. The right gripper sets the matching doll down in the center for the left gripper. The left gripper puts the matching doll in the player basket. The left gripper puts the matching black object in the player basket. The right gripper sets the matching green toy down in the center for the left gripper. The left gripper puts the matching green toy in the player basket. The left gripper puts the matching yellow toy in the player basket. The right gripper sets the matching blue phone down in the center for the left gripper. The left gripper puts the matching blue phone in the player basket. Return the active arm to its starting pose after each placement. Approach the pickup from directly above to keep the open fingers clear of nearby objects. Withdraw the empty support gripper straight up over the demonstration basket before the next item. Bring the empty support wrist directly above the next demonstration object. Lift the second demonstration piece clear of the other pieces before carrying it toward the basket. Carry the lifted figurine above the neighboring pieces before lowering it into its basket slot. Continue the upright carry to the clear side of the right basket before placement. Carry the second figurine over its open slot and clear of the previous figurine. Carry the third figurine over the clear rear edge and above its open slot. Carry the third figurine in two stages and replan the final approach from the live basket state. Lift the open demonstrator wrist above the basket rim before withdrawing for the fourth item. After clearing the basket with the open fingers, the support arm travels directly to the fourth object. Carry the fifth figure above its compartment before opening the support gripper. After the right arm clears the table relay, place the open left gripper just above the third figure, ready to pick it up. After the left arm picks up the third figure, lift it clear of the tabletop before setting it into the imitation basket. Move the third player figure toward the basket while keeping the observed pinch orientation constant. Carry the fifth remote to the left basket in the same grip before lowering it into its slot."
+}

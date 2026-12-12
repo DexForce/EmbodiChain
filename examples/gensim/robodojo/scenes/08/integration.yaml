@@ -1,0 +1,499 @@
+integration_id: gensim_fasten_screws_dexuni
+program_id: gensim_fasten_screws_dexuni
+requires:
+  scene_contract: gensim_fasten_screws_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_fasten_screws_dexuni
+  registry_id: gensim_fasten_screws_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: red_nut
+    simulation_uid: nut_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: red_nut_grasp
+  - entity_id: white_nut
+    simulation_uid: nut_002
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: white_nut_grasp
+  - entity_id: blue_nut
+    simulation_uid: nut_003
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: blue_nut_grasp
+  - entity_id: blue_bolt
+    simulation_uid: bolt_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: blue_fastener
+      native_name: blue_fastener
+      object_target_pose:
+      - -0.9989175218521452
+      - -0.046516497468847604
+      - -8.979880410178496e-17
+      - -0.0013918389928784403
+      - 0.04651649746884759
+      - -0.9989175218521452
+      - -4.3491539532090863e-16
+      - -0.0005374399700449451
+      - -6.947085797303337e-17
+      - -4.3862173475301426e-16
+      - 1.0
+      - 0.03230784999999994
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: white_bolt
+    simulation_uid: bolt_002
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: white_fastener
+      native_name: white_fastener
+      object_target_pose:
+      - 0.8290375725550413
+      - -0.5591929034707476
+      - -3.4994707292256156e-16
+      - -0.0007445160837196548
+      - 0.5591929034707476
+      - 0.8290375725550414
+      - -2.7340861811249546e-16
+      - -9.894446478403669e-05
+      - 4.4300743085471353e-16
+      - 3.097809730695492e-17
+      - 1.0
+      - 0.02895539000000004
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: red_bolt
+    simulation_uid: bolt_003
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: red_fastener
+      native_name: red_fastener
+      object_target_pose:
+      - -0.9345900490404487
+      - 0.35572663694833345
+      - 0.0
+      - -0.00012525951501814625
+      - -0.35572663694833345
+      - -0.9345900490404487
+      - 0.0
+      - -0.0007833491788299636
+      - 0.0
+      - 0.0
+      - 0.9999999999999999
+      - 0.019800000000000022
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: blue_relay
+      native_name: blue_relay
+      object_target_pose:
+      - 0.12186934340514749
+      - -0.992546151641322
+      - 0.0
+      - 0.0
+      - 0.992546151641322
+      - 0.12186934340514749
+      - 0.0
+      - -0.11
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.036000000000000004
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: white_relay
+      native_name: white_relay
+      object_target_pose:
+      - 0.10452846326765286
+      - -0.9945218953682734
+      - 0.0
+      - 0.0
+      - 0.9945218953682734
+      - 0.10452846326765286
+      - 0.0
+      - -0.11
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.036000000000000004
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+    - kind: support_surface
+      entity_id: red_relay
+      native_name: red_relay
+      object_target_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.11
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.036000000000000004
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    place: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+      - 0
+      - 1
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0.019
+      - 0
+      - 0
+      - 0
+      - 1
+      lift_height: 0.085
+      pre_grasp_distance: 0.053
+      approach_along_grasp_axis: true
+      hand_interp_steps: 9
+    place:
+      kind: place
+      release_settle_duration: 0.15
+      lift_height: 0.069
+      cartesian_approach: true
+      approach_lift_height: 0.0
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: blue_nut
+      target_id: blue_turn
+      pose:
+        kind: pose
+        position:
+        - -0.1609719211390656
+        - -0.1538736902361613
+        - 0.8016078499999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.07845909572784494
+        - 0.996917333733128
+      waypoints:
+      - kind: pose
+        position:
+        - -0.16164457371145902
+        - -0.15461328254992776
+        - 0.84910785
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.6626200482157375
+        - 0.7489557207890022
+      - kind: pose
+        position:
+        - -0.16164457371145902
+        - -0.15461328254992776
+        - 0.8136078499999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.6626200482157375
+        - 0.7489557207890022
+      - kind: pose
+        position:
+        - -0.16164457371145902
+        - -0.15461328254992776
+        - 0.8116078499999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.3987490689252462
+        - 0.917060074385124
+      - kind: pose
+        position:
+        - -0.16137551268250164
+        - -0.15431744562442118
+        - 0.8096078499999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.14780941112961063
+        - 0.9890158633619168
+      - kind: pose
+        position:
+        - -0.16116026385933577
+        - -0.1540807760840159
+        - 0.8056078499999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.11320321376790674
+        - 0.9935718556765875
+    - object_id: white_nut
+      target_id: white_turn
+      pose:
+        kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.79635539
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.0348994967025006
+        - 0.9993908270190958
+      waypoints:
+      - kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.8438553900000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.6691306063588585
+        - 0.743144825477394
+      - kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.8068553900000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.6691306063588585
+        - 0.743144825477394
+      - kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.8048553900000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.3665012267242976
+        - 0.9304175679820244
+      - kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.80435539
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.03489949670250135
+        - 0.9993908270190958
+      - kind: pose
+        position:
+        - 0.20096492145084302
+        - -0.1707097341692942
+        - 0.80035539
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 3.8163916471489756e-16
+        - 1.0
+    - object_id: red_nut
+      target_id: red_turn
+      pose:
+        kind: pose
+        position:
+        - 0.3077563869357109
+        - -0.17978776544332503
+        - 0.7872999999999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.24192189559966773
+        - 0.9702957262759965
+      waypoints:
+      - kind: pose
+        position:
+        - 0.102
+        - -0.151
+        - 0.869
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.2334453638559054
+        - 0.9723699203976766
+      - kind: pose
+        position:
+        - 0.205
+        - -0.171
+        - 0.861
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.49999999999999994
+        - 0.8660254037844387
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.8380000000000001
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.49999999999999994
+        - 0.8660254037844387
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.8025
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.49999999999999994
+        - 0.8660254037844387
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.8005
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.2079116908177593
+        - 0.9781476007338057
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.7985
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.052335956242943904
+        - 0.9986295347545738
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.7955
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.08715574274765825
+        - 0.9961946980917457
+      - kind: pose
+        position:
+        - 0.30722565352417414
+        - -0.18006947652739047
+        - 0.7925
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.12186934340514757
+        - 0.9925461516413221
+      - kind: pose
+        position:
+        - 0.30713343620300293
+        - -0.18008072674274445
+        - 0.7909999999999999
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.1901814017683545
+        - 0.9817489671099348
+    - object_id: red_nut
+      target_id: above_red_nut_handover
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.16
+        - 0.886
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      waypoints:
+      - kind: pose
+        position:
+        - -0.3299607865943866
+        - -0.10817692488241734
+        - 0.886
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

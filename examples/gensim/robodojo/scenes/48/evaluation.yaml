@@ -1,0 +1,60 @@
+graph:
+  roots:
+  - geometry_0
+  - geometry_1
+  - geometry_2
+  rules:
+    geometry_0:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/mug_lavender/frame
+        frame: rigid_objects/rack/frame
+      params:
+        corners:
+        - - 0.03461561675310143
+          - 0.0
+          - 0.002463868644535575
+        lower:
+        - -0.05139273327841206
+        - -0.015588457268119896
+        - -0.015881544630846723
+        upper:
+        - -0.02021581874217227
+        - 0.015588457268119896
+        - 0.036295369905393074
+    geometry_1:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/mug_red/frame
+        frame: rigid_objects/rack/frame
+      params:
+        corners:
+        - - 0.04170556235313426
+          - 0.0
+          - 0.002968516439199488
+        lower:
+        - -0.055588457268119895
+        - -0.015588457268119896
+        - 0.12241154273188012
+        upper:
+        - -0.024411542731880106
+        - 0.015588457268119896
+        - 0.1535884572681199
+    geometry_2:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/mug_dark/frame
+        frame: rigid_objects/rack/frame
+      params:
+        corners:
+        - - 0.04170556235313426
+          - 0.0
+          - 0.002968516439199488
+        lower:
+        - 0.01526943932882274
+        - -0.015588457268119896
+        - -0.021318511648546857
+        upper:
+        - 0.04644635386506253
+        - 0.015588457268119896
+        - 0.009858402887692935

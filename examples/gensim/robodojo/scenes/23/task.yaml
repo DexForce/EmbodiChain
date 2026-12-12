@@ -1,0 +1,349 @@
+physics: default
+physics_config:
+  physics_dt: 0.002
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 20
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 2150
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/table/table.obj
+      compute_uv: false
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+- uid: socket
+  init_local_pose:
+  - - 0.8446644834206002
+    - 0.5352960960513451
+    - 0.0
+    - -0.3645491869680506
+  - - -0.5352960960513451
+    - 0.8446644834206002
+    - -0.0
+    - -0.08918829268773552
+  - - -0.0
+    - 0.0
+    - 1.0
+    - 0.7646354700225405
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.15718984
+        - 0.03632882
+        - 0.00265
+      position:
+      - 0.0
+      - 0.0
+      - 0.0013499999999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.07798492
+        - 0.03632882
+        - 0.0184688
+      position:
+      - -0.03960246
+      - 0.0
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0033
+        - 0.020664409999999998
+        - 0.0184688
+      position:
+      - 0.0010400000000000001
+      - -0.007832205
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0033
+        - 0.007864409999999999
+        - 0.0184688
+      position:
+      - 0.0010400000000000001
+      - 0.014232205
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0026999999999999997
+        - 0.03632882
+        - 0.0184688
+      position:
+      - 0.00404
+      - 0.0
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0033
+        - 0.01976441
+        - 0.0184688
+      position:
+      - 0.007039999999999999
+      - -0.008282204999999999
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0033
+        - 0.008764409999999999
+        - 0.0184688
+      position:
+      - 0.007039999999999999
+      - 0.013782204999999999
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0025800000000000007
+        - 0.03632882
+        - 0.0184688
+      position:
+      - 0.00998
+      - 0.0
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.003299999999999999
+        - 0.020664409999999998
+        - 0.0184688
+      position:
+      - 0.012920000000000001
+      - -0.007832205
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.003299999999999999
+        - 0.007864409999999999
+        - 0.0184688
+      position:
+      - 0.012920000000000001
+      - 0.014232205
+      - 0.012334399999999999
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.06402492
+        - 0.03632882
+        - 0.0184688
+      position:
+      - 0.04658246
+      - 0.0
+      - 0.012334399999999999
+  attrs:
+    collision_props:
+      contact_offset: 0.00014
+      rest_offset: 0.0
+  visuals:
+  - id: socket_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/socket/power_strip_001.obj
+      compute_uv: false
+rigid_object:
+- uid: charger
+  init_local_pose:
+  - - 0.9989217163346725
+    - -0.046426335575749385
+    - 0.0
+    - 0.1780055307325744
+  - - 0.046426335575749385
+    - 0.9989217163346725
+    - 0.0
+    - -0.22508505171751894
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.7789040702298283
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.000803699716925621
+        - 0.016000419855117798
+        - 0.006070000093132258
+      position:
+      - 0.005870759952813387
+      - -0.0071876998990774155
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.0008037099614739418
+        - 0.016000419855117798
+        - 0.006070000093132258
+      position:
+      - -0.005870575085282326
+      - -0.0071876998990774155
+      - 0.0
+    - shape:
+        shape_type: Cube
+        size:
+        - 0.041999999433755875
+        - 0.04788667160031252
+        - 0.027004070580005646
+      position:
+      - 1.670047640800476e-05
+      - 0.02394326380015883
+      - -2.0349398255348206e-06
+  attrs:
+    mass_props:
+      mass: 0.026
+    material_props:
+      static_friction: 1.44
+      dynamic_friction: 1.2
+      restitution: 0.0
+    collision_props:
+      contact_offset: 0.00014
+      rest_offset: 0.0
+      torsional_patch_radius: 0.004
+      min_torsional_patch_radius: 0.0018
+  visuals:
+  - id: charger_dexgen
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/charger/charger_001.obj
+      compute_uv: false
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/room/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_charger_precise_prongs_qualified-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

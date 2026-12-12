@@ -1,0 +1,213 @@
+integration_id: gensim_stack_bowls_random_episode0
+program_id: gensim_stack_bowls_random_episode0
+requires:
+  scene_contract: gensim_stack_bowls_random_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_stack_bowls_random_episode0
+  registry_id: gensim_stack_bowls_random_episode0
+  rigid_objects:
+  - entity_id: bowl_middle
+    simulation_uid: bowl_001
+    dynamics: dynamic
+    semantic_type: bowl
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: bowl_middle_grasp
+    - kind: container
+      entity_id: in_bowl_middle
+      native_name: in_bowl_middle
+      object_target_pose:
+      - -0.996917333733128
+      - -0.07845909572784482
+      - 0
+      - 0
+      - 0.07845909572784482
+      - -0.996917333733128
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.058
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: bowl_right
+    simulation_uid: bowl_002
+    dynamics: dynamic
+    semantic_type: bowl
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: bowl_right_grasp
+    - kind: container
+      entity_id: in_bowl_right
+      native_name: in_bowl_right
+      object_target_pose:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - 1
+      - 0.044
+      - 0
+      - 0
+      - 0
+      - 1
+      object_target_frame: parent
+  - entity_id: bowl_left
+    simulation_uid: bowl_003
+    dynamics: dynamic
+    semantic_type: bowl
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: bowl_left_grasp
+  - entity_id: source_table
+    simulation_uid: table
+    dynamics: kinematic
+    semantic_type: object
+    collision_role: none
+  - entity_id: source_room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 0.483
+        detached_rotation_threshold: 0.579
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.3
+        attached_translation_threshold: 0.026
+        detached_rotation_threshold: 0.52
+        detached_translation_threshold: 0.035
+  skill_presets:
+    pick_up: safe
+    move_held_object: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.056
+      lift_height: 0.052
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - 0.8287286848970585
+      - -0.5596505756530515
+      - 0.0
+      - 0.06539729261151508
+      - -0.5596505756530515
+      - -0.8287286848970585
+      - 0.0
+      - -0.044163588304816245
+      - 0.0
+      - 0.0
+      - -1.0
+      - 0.05858
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      grasp_settle_steps: 11
+      hand_interp_steps: 14
+      prefer_least_joint_motion: true
+      cartesian_lift: true
+      initial_lift_height: 0.027
+    place:
+      kind: place
+      lift_height: 0.062
+      release_settle_duration: 0.35
+      preserve_current_object_orientation: true
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.place_relative:
+      kind: place
+      lift_height: 0.021
+      release_settle_duration: 0.33
+      preserve_current_object_orientation: true
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.032
+      hand_interp_steps: 9
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: bowl_left
+      target_id: carry_left_bowl_clear
+      waypoints:
+      - kind: pose
+        position:
+        - -0.341
+        - -0.09
+        - 0.915
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0.34289780745545134
+        - 0.9393727128473789
+      pose:
+        kind: pose
+        position:
+        - -0.192
+        - -0.139
+        - 0.93
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0.20791169081775934
+        - 0.9781476007338057
+  - kind: place_relative
+    routes:
+    - object_id: bowl_middle
+      reference_entity_id: bowl_right
+      relation: 'on'
+      world_displacement:
+      - 0.0
+      - 0.0
+      - 0.078
+    - object_id: bowl_left
+      reference_entity_id: bowl_middle
+      relation: 'on'
+      world_displacement:
+      - 0.0
+      - 0.0
+      - 0.092
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 6
+      max_steps: 100
+      check_interval_steps: 2
+      required_stable_checks: 3

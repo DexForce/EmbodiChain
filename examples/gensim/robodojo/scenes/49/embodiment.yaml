@@ -1,0 +1,854 @@
+embodiment_id: robodojo_arx5
+simulation:
+  uid: RoboDojoARX5
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.044
+  - 0.044
+  - 0.044
+  - 0.044
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: left_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.0001
+    far: 10.0
+    intrinsics:
+    - 397.04127893104277
+    - 397.04127893104277
+    - 320.0
+    - 240.0
+    extrinsics:
+      parent: right_camera
+      pos:
+      - 0.0
+      - 0.0
+      - 0.001
+      quat:
+      - 0.4545194776720436
+      - -0.45451947767204365
+      - -0.5416752204197018
+      - 0.5416752204197018
+  control_parts:
+    left_arm:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_arm:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    left_eef:
+    - left_joint7
+    - left_joint8
+    right_eef:
+    - right_joint7
+    - right_joint8
+    both_arms:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    both_grippers:
+    - left_joint7
+    - left_joint8
+    - right_joint7
+    - right_joint8
+    left_carries_the_hammer_above_the_carton_lip_1:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_the_hammer_above_the_carton_lip_2:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    left_carries_the_hammer_above_the_carton_lip_3:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_clears_the_table_above_the_sneaker:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_orients_above_the_toothbrush:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_approaches_the_handle:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_seats_the_toothbrush_between_the_pads:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lifts_the_toothbrush:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_transfers_the_toothbrush_above_the_carton:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_clears_the_carton_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_lowers_the_toothbrush_inside_the_carton:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_retracts_from_the_carton:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_preopens_for_the_toothbrush:
+    - right_joint7
+    - right_joint8
+    right_grasps_the_toothbrush_handle:
+    - right_joint7
+    - right_joint8
+    right_releases_the_toothbrush_in_the_carton:
+    - right_joint7
+    - right_joint8
+    right_wrist_outside_the_carton_rim:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_wrist_halfway_to_the_toothbrush:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+    right_wrist_aligned_with_the_toothbrush:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
+  solver_cfg:
+    left_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: &id001
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.145
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+    right_arm:
+      class_type: SSIKSolver
+      geometry_mode: near_parallel
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: *id001
+      urdf_path: ./assets/robot/planning/robodojo_arx5_d435.urdf
+  root_props:
+    fixed_base: true
+    self_collision_enabled: true
+    min_position_iters: 16
+    min_velocity_iters: 4
+  joint_drive_props:
+    stiffness:
+      (left|right)_joint[1-6]: 10000.0
+      (left|right)_joint[78]: 1000.0
+    damping:
+      (left|right)_joint[1-6]: 1000.0
+      (left|right)_joint[78]: 100.0
+    max_effort:
+      (left|right)_joint[1-6]: 100.0
+      (left|right)_joint[78]: 40.0
+    max_velocity:
+      (left|right)_joint[1-6]: 2.0
+      (left|right)_joint[78]: 0.1
+  source:
+    file_path: ./assets/robot/RoboDojo_ARX5-D435-USD.usdc
+    root_prim_path: /RoboDojoARX5_D435
+  asset_physics_mode: overlay
+  init_qpos_joint_names:
+  - left_joint1
+  - left_joint2
+  - left_joint3
+  - left_joint4
+  - left_joint5
+  - left_joint6
+  - right_joint1
+  - right_joint2
+  - right_joint3
+  - right_joint4
+  - right_joint5
+  - right_joint6
+  - left_joint7
+  - left_joint8
+  - right_joint7
+  - right_joint8
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.005
+  far: 10.0
+  intrinsics:
+  - 288.13254096884566
+  - 288.13254096884566
+  - 320.0
+  - 240.0
+  extrinsics:
+    pos:
+    - 0.0
+    - -0.41
+    - 1.308
+    quat:
+    - 0.9659258262890682
+    - 0.0
+    - 0.0
+    - -0.2588190451025207
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: robodojo_arx5
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: left_arm_postures
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+      command_preset: right_arm_postures
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+  - resource_id: both
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities:
+      - motion.joint_position
+    - endpoint_id: grasp
+      control_part: both_grippers
+      capabilities:
+      - interaction.grasp
+      command_preset: dual_grip
+  - resource_id: left_opens_over_the_carton
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_eef
+      capabilities:
+      - motion.joint_position
+      command_preset: left_opens_over_the_carton
+  - resource_id: left_carries_the_hammer_above_the_carton_lip_1
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_the_hammer_above_the_carton_lip_1
+      command_preset: left_carries_the_hammer_above_the_carton_lip_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_the_hammer_above_the_carton_lip_2
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_the_hammer_above_the_carton_lip_2
+      command_preset: left_carries_the_hammer_above_the_carton_lip_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_carries_the_hammer_above_the_carton_lip_3
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_carries_the_hammer_above_the_carton_lip_3
+      command_preset: left_carries_the_hammer_above_the_carton_lip_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_clears_the_table_above_the_sneaker
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_table_above_the_sneaker
+      command_preset: right_clears_the_table_above_the_sneaker
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_orients_above_the_toothbrush
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_orients_above_the_toothbrush
+      capabilities:
+      - motion.joint_position
+      command_preset: right_orients_above_the_toothbrush
+  - resource_id: right_approaches_the_handle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_approaches_the_handle
+      capabilities:
+      - motion.joint_position
+      command_preset: right_approaches_the_handle
+  - resource_id: right_seats_the_toothbrush_between_the_pads
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_seats_the_toothbrush_between_the_pads
+      capabilities:
+      - motion.joint_position
+      command_preset: right_seats_the_toothbrush_between_the_pads
+  - resource_id: right_lifts_the_toothbrush
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lifts_the_toothbrush
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lifts_the_toothbrush
+  - resource_id: right_transfers_the_toothbrush_above_the_carton
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_transfers_the_toothbrush_above_the_carton
+      capabilities:
+      - motion.joint_position
+      command_preset: right_transfers_the_toothbrush_above_the_carton
+  - resource_id: right_clears_the_carton_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_clears_the_carton_rim
+      capabilities:
+      - motion.joint_position
+      command_preset: right_clears_the_carton_rim
+  - resource_id: right_lowers_the_toothbrush_inside_the_carton
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_lowers_the_toothbrush_inside_the_carton
+      capabilities:
+      - motion.joint_position
+      command_preset: right_lowers_the_toothbrush_inside_the_carton
+  - resource_id: right_retracts_from_the_carton
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_retracts_from_the_carton
+      capabilities:
+      - motion.joint_position
+      command_preset: right_retracts_from_the_carton
+  - resource_id: right_preopens_for_the_toothbrush
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_preopens_for_the_toothbrush
+      capabilities:
+      - motion.joint_position
+      command_preset: right_preopens_for_the_toothbrush
+  - resource_id: right_grasps_the_toothbrush_handle
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_grasps_the_toothbrush_handle
+      capabilities:
+      - motion.joint_position
+      command_preset: right_grasps_the_toothbrush_handle
+  - resource_id: right_releases_the_toothbrush_in_the_carton
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_releases_the_toothbrush_in_the_carton
+      capabilities:
+      - motion.joint_position
+      command_preset: right_releases_the_toothbrush_in_the_carton
+  - resource_id: right_wrist_outside_the_carton_rim
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_outside_the_carton_rim
+      command_preset: right_wrist_outside_the_carton_rim
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_halfway_to_the_toothbrush
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_halfway_to_the_toothbrush
+      command_preset: right_wrist_halfway_to_the_toothbrush
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_wrist_aligned_with_the_toothbrush
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_wrist_aligned_with_the_toothbrush
+      command_preset: right_wrist_aligned_with_the_toothbrush
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open: &id002
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open:
+      - 0.044
+      - 0.044
+      - 0.044
+      - 0.044
+      grasp:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.0
+  - preset_id: left_opens_over_the_carton
+    control_part: left_eef
+    commands:
+      park: *id002
+  - preset_id: left_carries_the_hammer_above_the_carton_lip_1
+    control_part: left_carries_the_hammer_above_the_carton_lip_1
+    commands:
+      park:
+      - -0.3105997145175934
+      - 1.7985552549362183
+      - 1.9405320882797241
+      - -1.6847258806228638
+      - 0.14569377899169922
+      - -2.07138729095459
+  - preset_id: left_carries_the_hammer_above_the_carton_lip_2
+    control_part: left_carries_the_hammer_above_the_carton_lip_2
+    commands:
+      park:
+      - -0.5191585421562195
+      - 2.0481252670288086
+      - 2.213378667831421
+      - -1.5375422239303589
+      - 0.36650943756103516
+      - -2.31235671043396
+  - preset_id: left_carries_the_hammer_above_the_carton_lip_3
+    control_part: left_carries_the_hammer_above_the_carton_lip_3
+    commands:
+      park:
+      - -0.6396532654762268
+      - 2.184135913848877
+      - 2.366520881652832
+      - -1.51125168800354
+      - 0.34015092253685
+      - -2.4376888275146484
+  - preset_id: right_clears_the_table_above_the_sneaker
+    control_part: right_clears_the_table_above_the_sneaker
+    commands:
+      park:
+      - -0.09563912451267242
+      - 2.1777420043945312
+      - 2.081061840057373
+      - -1.4503586292266846
+      - 0.23226818442344666
+      - 1.1351127624511719
+  - preset_id: right_orients_above_the_toothbrush
+    control_part: right_orients_above_the_toothbrush
+    commands:
+      park:
+      - 0.45794564485549927
+      - 1.160385251045227
+      - 0.8824933171272278
+      - -1.0953633785247803
+      - -0.1729341447353363
+      - 0.5988877415657043
+  - preset_id: right_approaches_the_handle
+    control_part: right_approaches_the_handle
+    commands:
+      park:
+      - 0.45794472098350525
+      - 1.2000880241394043
+      - 0.6916658878326416
+      - -0.8648332953453064
+      - -0.1729346066713333
+      - 0.5988867878913879
+  - preset_id: right_seats_the_toothbrush_between_the_pads
+    control_part: right_seats_the_toothbrush_between_the_pads
+    commands:
+      park:
+      - 0.45794427394866943
+      - 1.247889518737793
+      - 0.6024796366691589
+      - -0.7278455495834351
+      - -0.17293503880500793
+      - 0.598886251449585
+  - preset_id: right_lifts_the_toothbrush
+    control_part: right_lifts_the_toothbrush
+    commands:
+      park:
+      - 0.4579463303089142
+      - 1.1663419008255005
+      - 1.061358094215393
+      - -1.2682713270187378
+      - -0.17293405532836914
+      - 0.5988883972167969
+  - preset_id: right_transfers_the_toothbrush_above_the_carton
+    control_part: right_transfers_the_toothbrush_above_the_carton
+    commands:
+      park:
+      - 1.1427197456359863
+      - 1.5503556728363037
+      - 0.9403018355369568
+      - 0.18243978917598724
+      - 1.1439696550369263
+      - 1.6963118314743042
+  - preset_id: right_clears_the_carton_rim
+    control_part: right_clears_the_carton_rim
+    commands:
+      park:
+      - 1.0753511190414429
+      - 1.896735429763794
+      - 1.1516833305358887
+      - 0.37081441283226013
+      - 1.0819171667099
+      - 1.636838674545288
+  - preset_id: right_lowers_the_toothbrush_inside_the_carton
+    control_part: right_lowers_the_toothbrush_inside_the_carton
+    commands:
+      park:
+      - 1.0753509998321533
+      - 2.0489511489868164
+      - 1.0581762790679932
+      - 0.6165351271629333
+      - 1.0819170475006104
+      - 1.6368409395217896
+  - preset_id: right_retracts_from_the_carton
+    control_part: right_retracts_from_the_carton
+    commands:
+      park:
+      - 1.0753511190414429
+      - 1.869484305381775
+      - 1.1821620464324951
+      - 0.3130849599838257
+      - 1.0819171667099
+      - 1.6368383169174194
+  - preset_id: right_preopens_for_the_toothbrush
+    control_part: right_preopens_for_the_toothbrush
+    commands:
+      park:
+      - 0.019
+      - 0.019
+  - preset_id: right_grasps_the_toothbrush_handle
+    control_part: right_grasps_the_toothbrush_handle
+    commands:
+      park:
+      - 0.0
+      - 0.0
+  - preset_id: right_releases_the_toothbrush_in_the_carton
+    control_part: right_releases_the_toothbrush_in_the_carton
+    commands:
+      park:
+      - 0.032
+      - 0.032
+  - preset_id: right_wrist_outside_the_carton_rim
+    control_part: right_wrist_outside_the_carton_rim
+    commands:
+      park:
+      - 0.14807827770709991
+      - 0.23460642993450165
+      - 0.1622241735458374
+      - -0.2072787880897522
+      - 0.034573569893836975
+      - 0.171174556016922
+  - preset_id: right_wrist_halfway_to_the_toothbrush
+    control_part: right_wrist_halfway_to_the_toothbrush
+    commands:
+      park:
+      - 0.4433146119117737
+      - 0.7001895904541016
+      - 0.48512494564056396
+      - -0.6166480183601379
+      - 0.10379302501678467
+      - 0.5099347233772278
+  - preset_id: right_wrist_aligned_with_the_toothbrush
+    control_part: right_wrist_aligned_with_the_toothbrush
+    commands:
+      park:
+      - 0.7385485768318176
+      - 1.1657732725143433
+      - 0.8080250024795532
+      - -1.0260159969329834
+      - 0.1730092465877533
+      - 0.8486942648887634
+  runtime_services:
+    grasp_pose_generators:
+      left_eef: &id004
+        kind: antipodal_parallel_jaw
+        approach_direction_samples: 12
+        approach_deviation_angle: 0.9
+        max_candidates: 10
+        gripper:
+          fpath: ./assets/robot/planning/robodojo_arx5_d435.urdf
+          model_id: robodojo_arx5_left
+          root_link: left_link6
+          collision_links:
+          - left_link6
+          - left_link7
+          - left_link8
+          pad_links:
+          - left_link7
+          - left_link8
+          root_from_contact_frame: &id003
+          - - 0.0
+            - 0.0
+            - 1.0
+            - 0.145
+          - - 1.0
+            - 0.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 0.0
+            - 1.0
+          default_root_from_tcp: *id003
+          control_parts:
+            eef:
+            - left_joint7
+            - left_joint8
+          joint_commands:
+            open:
+              left_joint7: 0.044
+              left_joint8: 0.044
+            grasp:
+              left_joint7: 0.0
+              left_joint8: 0.0
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators:
+          - antipodal_parallel_jaw
+          extract_subtree: true
+        root_from_tcp: *id003
+        sample_count: 5000
+      right_eef: *id004
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - left_eef
+      - right_eef
+      open_qpos:
+      - 0.044
+      - 0.044
+      minimum_displacement: 0.004
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_link6
+        pad_link_names:
+        - left_link7
+        - left_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_link6
+        pad_link_names:
+        - right_link7
+        - right_link8
+        sample_count: 17
+        body_max_edge: 0.01
+        pad_max_edge: 0.003
+        max_subdivisions: 8

@@ -1,0 +1,510 @@
+integration_id: gensim_sweep_blocks_random_episode0
+program_id: gensim_sweep_blocks_random_episode0
+requires:
+  scene_contract: gensim_sweep_blocks_random_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_sweep_blocks_random_episode0
+  registry_id: gensim_sweep_blocks_random_episode0
+  rigid_objects:
+  - entity_id: brush
+    simulation_uid: broom
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: brush_handle
+      pick_object_to_eef:
+      - -0.004005737137049437
+      - 0.6286558508872986
+      - -0.7776731848716736
+      - -0.0009382087737321854
+      - -0.9997988343238831
+      - -0.017797891050577164
+      - -0.009237537160515785
+      - -0.006851703394204378
+      - -0.019648095592856407
+      - 0.7774800062179565
+      - 0.6286006569862366
+      - -0.0015814751386642456
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      receive_object_to_eef:
+      - -0.00441749207675457
+      - -0.724721372127533
+      - 0.6890278458595276
+      - -0.00678591150790453
+      - 0.9819766879081726
+      - -0.1333383321762085
+      - -0.13395000994205475
+      - -0.007178126834332943
+      - 0.18895027041435242
+      - 0.676017701625824
+      - 0.7122485637664795
+      - 0.06215010583400726
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: dustpan
+    simulation_uid: broom_shovel
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: dustpan_handle
+      pick_object_to_eef:
+      - 0.9789841771125793
+      - 0.05296563357114792
+      - -0.19693885743618011
+      - -1.4901161193847656e-08
+      - -0.058069922029972076
+      - -0.853310763835907
+      - -0.5181589126586914
+      - 0.06178245693445206
+      - -0.1954946368932724
+      - 0.5187054872512817
+      - -0.8323019742965698
+      - 0.011020461097359657
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: debris_three
+    simulation_uid: target_1_0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: debris_one
+    simulation_uid: target_2_0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: debris_two
+    simulation_uid: target_3_0
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: pan_rest
+      native_name: pan_rest
+      object_target_frame: parent
+      object_target_pose:
+      - -0.25053513050079346
+      - -0.9607590209455156
+      - 0.11905672067613939
+      - 0.047869641840457916
+      - 0.9681075811386108
+      - -0.24863543302499785
+      - 0.030794170164326777
+      - -0.041772263288497924
+      - 1.5940519006107934e-05
+      - 0.12297471464030628
+      - 0.9924097987220928
+      - 0.05154878187179561
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    - kind: support_surface
+      entity_id: brush_rest
+      native_name: brush_rest
+      object_target_frame: parent
+      object_target_pose:
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.239
+      - 0.0
+      - 0.0
+      - 1.0
+      - -0.095
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.05
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: pan_inner_ramp_contact_point
+    simulation_uid: pan_inner_ramp_contact_point
+    dynamics: static
+    semantic_type: target
+    collision_role: none
+  articulations: []
+profile:
+  defaults: {}
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.313
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.533
+        attached_translation_threshold: 0.026
+        consecutive_samples: 6
+        detached_rotation_threshold: 0.569
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    hand_over: safe
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.034
+      pre_grasp_distance: 0.047
+      hand_interp_steps: 8
+      grasp_settle_steps: 7
+      prefer_least_joint_motion: true
+      least_motion_candidates: 24
+      approach_alignment_max_angle: 0.9424777961
+      joint_motion_weights:
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 3.5
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      pre_grasp_distance: 0.028
+      hand_interp_steps: 9
+      hold_steps: 12
+      retreat_steps: 10
+      retreat_distance: 0.041
+      lift_height: 0.032
+      receive_pick_object_part: top
+      receive_prefer_least_joint_motion: true
+    simulation.move_held_object:
+      kind: move_held_object
+    place:
+      kind: place
+      release_settle_duration: 0.18
+      lift_height: 0.063
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.006
+    simulation.park:
+      kind: move_joints
+    simulation.place_relative:
+      kind: place
+      approach_lift_height: 0.013
+      lift_height: 0.032
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.14
+    simulation.push_object:
+      kind: push_object
+      retract_height: 0.039
+      approach_height: 0.035
+      contact_distance: 0.018
+      hand_interp_steps: 4
+      push_overshoot: 0.009
+      object_contact_offset:
+      - 0.0
+      - 0.0
+      - 0.0
+      tool_calibrations:
+      - control_part: right_arm
+        contact_frame_to_eef:
+        - -0.7429464928123818
+        - 0.52539709694079
+        - -0.4147148409979705
+        - -0.023365948057446694
+        - -0.1471664370630906
+        - -0.7326341412685139
+        - -0.6645218242088838
+        - 0.025469558447376025
+        - -0.6529720886990019
+        - -0.4326720531464189
+        - 0.6216287845701207
+        - -0.01487429613049967
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.0
+    - -0.177
+    - 0.9999999999999999
+    final_quaternion_xyzw: &id002
+    - -0.008641307265777165
+    - 0.707053978002202
+    - 0.7070630092230109
+    - -0.007867718125378453
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: dustpan
+      target_id: pan_braced
+      pose:
+        kind: pose
+        position:
+        - 0.066
+        - -0.086
+        - 0.791
+        quaternion_xyzw: &id001
+        - 0.02826163534924035
+        - 0.03620348958952468
+        - 0.7901967120728999
+        - 0.6111298908890861
+      waypoints:
+      - kind: scene_entity
+        entity_id: dustpan
+        relative_pose:
+        - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+        - 0.049
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - kind: pose
+        position:
+        - -0.12
+        - -0.119
+        - 0.817
+        quaternion_xyzw:
+        - 0.0032121718214679924
+        - 0.005807946039042566
+        - 0.7403905953747606
+        - 0.6721441184713325
+      - kind: pose
+        position:
+        - 0.066
+        - -0.086
+        - 0.835
+        quaternion_xyzw: *id001
+    - object_id: brush
+      target_id: upright_transfer_entry
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.177
+        - 1.003
+        quaternion_xyzw: *id002
+      waypoints:
+      - kind: pose
+        position:
+        - -0.24035890053289227
+        - -0.05075662916617765
+        - 0.8604363263801906
+        quaternion_xyzw:
+        - 0.2463530044293094
+        - 0.6865712348908064
+        - 0.45612380014552245
+        - -0.5097854603359862
+      - kind: pose
+        position:
+        - -0.16023926702192817
+        - -0.09283775277745177
+        - 0.9079575509201271
+        quaternion_xyzw:
+        - 0.16738735031976423
+        - 0.7250478333288286
+        - 0.5656123980161195
+        - -0.35548520299522224
+      - kind: pose
+        position:
+        - -0.08011963351096409
+        - -0.13491887638872585
+        - 0.9554787754600634
+        quaternion_xyzw:
+        - 0.08113827996811095
+        - 0.7319758998408458
+        - 0.6504898737285693
+        - -0.18571695063345856
+    - object_id: brush
+      target_id: brush_clear_of_the_dustpan_reach
+      pose:
+        kind: pose
+        position:
+        - 0.08987140128661511
+        - -0.17778048262030385
+        - 1.003533646438862
+        quaternion_xyzw:
+        - -0.0027040461585526375
+        - 0.7059187338335001
+        - 0.7082148120538811
+        - -0.010159200006217606
+      waypoints: []
+      preserve_current_object_orientation: true
+    - object_id: brush
+      target_id: gather_debris
+      pose:
+        kind: pose
+        position:
+        - 0.2312305010006288
+        - -0.24589420000413076
+        - 0.8017635133342124
+        quaternion_xyzw:
+        - -0.26232435158921824
+        - 0.6394375109736119
+        - 0.6577188073406691
+        - 0.2995189052356061
+      waypoints:
+      - kind: pose
+        position:
+        - 0.2312305010006288
+        - -0.24589420000413076
+        - 0.8307635133342124
+        quaternion_xyzw:
+        - -0.26232435158921824
+        - 0.6394375109736119
+        - 0.6577188073406691
+        - 0.2995189052356061
+    - object_id: brush
+      target_id: sweep_debris_pair
+      pose:
+        kind: pose
+        position:
+        - 0.1362056825510099
+        - -0.17395937025761146
+        - 0.8237635133342124
+        quaternion_xyzw:
+        - -0.26232435158921824
+        - 0.6394375109736119
+        - 0.6577188073406691
+        - 0.2995189052356061
+      waypoints:
+      - kind: pose
+        position:
+        - 0.19017414909910757
+        - -0.18638368842439046
+        - 0.8017635133342124
+        quaternion_xyzw:
+        - -0.26232435158921824
+        - 0.6394375109736119
+        - 0.6577188073406691
+        - 0.2995189052356061
+    - object_id: brush
+      target_id: sweep_remaining_debris
+      pose:
+        kind: pose
+        position:
+        - 0.091
+        - -0.084
+        - 0.828
+        quaternion_xyzw: &id003
+        - -0.2054399017899297
+        - 0.5787003091102678
+        - 0.6433781201682538
+        - 0.4571268899080301
+      waypoints:
+      - kind: pose
+        position:
+        - 0.317
+        - 0.004
+        - 0.828
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.316
+        - 0.004
+        - 0.786
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.259
+        - -0.0132
+        - 0.785
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.196
+        - -0.0424
+        - 0.785
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.151
+        - -0.07
+        - 0.789
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.117
+        - -0.08
+        - 0.795
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - 0.091
+        - -0.084
+        - 0.8
+        quaternion_xyzw: *id003
+    - object_id: brush
+      target_id: brush_clear_above_its_reset_location
+      pose:
+        kind: pose
+        position:
+        - 0.221
+        - -0.195
+        - 0.865
+        quaternion_xyzw: *id003
+      waypoints:
+      - kind: pose
+        position:
+        - 0.196
+        - -0.17700000000000002
+        - 0.893
+        quaternion_xyzw: *id003
+  - kind: place_relative
+    routes:
+    - object_id: brush
+      reference_entity_id: table
+      relation: 'on'
+      world_displacement:
+      - 0.221
+      - -0.14500000000000002
+      - 0.13900000000000004
+  - kind: push_object
+    routes:
+    - object_id: debris_three
+      target_entity_id: pan_inner_ramp_contact_point

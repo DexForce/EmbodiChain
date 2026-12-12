@@ -1,0 +1,486 @@
+physics: default
+physics_config:
+  physics_dt: 0.002
+  enable_ccd: true
+  device: cuda:0
+env:
+  sim_steps_per_control: 20
+  expert_trajectory:
+    joint_command_mode: position_velocity
+  events:
+    apply_robodojo_hdr_after_reset:
+      func: randomize_emission_light
+      mode: reset
+      params:
+        intensity_range:
+        - 480.0
+        - 480.0
+enable_sensor: true
+render_cfg:
+  renderer: rt
+  spp: 2
+  tone_mapping_enabled: true
+  tone_mapping_type: aces
+  tone_mapping_exposure: 0.87
+num_envs: 1
+seed: 0
+arena_space: 5.0
+max_episode_steps: 1670
+light:
+  direct: []
+  indirect:
+    env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+    emission_light:
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 480.0
+background:
+- uid: table
+  init_pos:
+  - 0.0
+  - -0.05
+  - 0.74
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 1.0
+    - 0.0
+    - -0.05
+  - - 0.0
+    - 0.0
+    - 1.0
+    - 0.74
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: kinematic
+  attrs:
+    mass_props:
+      mass: 10.0
+    material_props:
+      static_friction: 0.95
+      dynamic_friction: 0.9
+      restitution: 0.01
+  shape:
+    shape_type: Compound
+    parts:
+    - shape:
+        shape_type: Cube
+        size:
+        - 1.4
+        - 1.1
+        - 0.05
+      position:
+      - 0.0
+      - 0.0
+      - 0.0
+  visuals:
+  - id: table_surface
+    representation:
+      shape_type: Mesh
+      fpath: ./assets/meshes/ea47823eee51/table.obj
+      compute_uv: false
+- uid: vase_001
+  init_pos:
+  - -0.06509012766355014
+  - -0.06299660025823126
+  - 0.766
+  init_rot:
+  - 2.5444437451708134e-14
+  - 0.0
+  - -119.99999999999997
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.49999999999999933
+    - 0.866025403784439
+    - 0.0
+    - -0.06509012766355014
+  - - -0.866025403784439
+    - -0.49999999999999933
+    - -4.440892098500626e-16
+    - -0.06299660025823126
+  - - -3.8459253727671296e-16
+    - -2.22044604925031e-16
+    - 1.0
+    - 0.766
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: static
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.003
+      rest_offset: 0.001
+    material_props:
+      restitution: 0.01
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/b2e103c8c6c3/vase_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_decomposition
+      max_hulls: 32
+      acd_method: null
+- uid: room_floor
+  shape:
+    shape_type: Cube
+    size:
+    - 4.615295386
+    - 4.225078796
+    - 0.04594568829
+  init_pos:
+  - -3.929900605e-08
+  - 0.3640560551
+  - -0.02297284414
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+  body_type: static
+rigid_object:
+- uid: cup_001
+  init_pos:
+  - 0.019469451359654256
+  - 0.040016018368382325
+  - 0.766
+  init_rot:
+  - -0.0
+  - 0.0
+  - -167.83788456739512
+  body_scale:
+  - 1.0
+  - 1.0
+  - 1.0
+  init_local_pose:
+  - - -0.9774624109268188
+    - 0.21097692847251892
+    - -0.007487047463655472
+    - 0.019500190392136574
+  - - -0.2101651430130005
+    - -0.9758279323577881
+    - -0.05992187559604645
+    - 0.04001229256391525
+  - - -0.0199482012540102
+    - -0.056997865438461304
+    - 0.9981749653816223
+    - 0.7654445171356201
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.003
+      rest_offset: 0.001
+    material_props:
+      restitution: 0.01
+    rigid_props:
+      backend: default
+      max_depenetration_velocity: 10.0
+      min_position_iters: 32
+      min_velocity_iters: 8
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/87e3b09d16ab/cup_001.obj
+    compute_uv: false
+    collision:
+      approximation: convex_decomposition
+      max_hulls: 32
+      acd_method: null
+- uid: gensim_payload_001
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.019545298603955232
+  - 0.040347936121586284
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.9518481492996216
+    - -0.2104213386774063
+    - 0.22295281291007996
+    - 0.020170943811535835
+  - - 0.2711465656757355
+    - 0.9171895980834961
+    - -0.2919636070728302
+    - 0.038708120584487915
+  - - -0.14305463433265686
+    - 0.3383578956127167
+    - 0.9300802946090698
+    - 0.777927815914154
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_002
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.03127667765167276
+  - 0.042876231697870505
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.9523751735687256
+    - 0.17931288480758667
+    - -0.24663417041301727
+    - 0.030332941561937332
+  - - -0.26126986742019653
+    - 0.8968968391418457
+    - -0.3568110466003418
+    - 0.040559761226177216
+  - - 0.1572246104478836
+    - 0.40425604581832886
+    - 0.9010313749313354
+    - 0.7782794237136841
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_003
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.017017003027671007
+  - 0.052079315169303815
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.9728759527206421
+    - 0.0973978340625763
+    - 0.20982392132282257
+    - 0.018029529601335526
+  - - 0.04418930783867836
+    - 0.8120923638343811
+    - -0.5818533301353455
+    - 0.04878746718168259
+  - - -0.22706766426563263
+    - 0.5753430724143982
+    - 0.7857611775398254
+    - 0.7784483432769775
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_004
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.022073594180239454
+  - 0.028616557073868756
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.910137951374054
+    - 0.13161474466323853
+    - -0.3928440809249878
+    - 0.020164480432868004
+  - - -0.21622636914253235
+    - 0.9597164392471313
+    - -0.1794172078371048
+    - 0.027692360803484917
+  - - 0.3534049987792969
+    - 0.24823765456676483
+    - 0.9019328951835632
+    - 0.7779391407966614
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_005
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.007813919556237702
+  - 0.03781964054530206
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.7428604960441589
+    - 0.019225403666496277
+    - 0.669170081615448
+    - 0.011391551233828068
+  - - 0.423150897026062
+    - 0.7610897421836853
+    - -0.4916154444217682
+    - 0.033200621604919434
+  - - -0.518750011920929
+    - 0.6483616828918457
+    - 0.5572482347488403
+    - 0.7780930995941162
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_006
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.02874838207538854
+  - 0.05460761074558804
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.9833964109420776
+    - -0.1807585507631302
+    - -0.01605895534157753
+    - 0.02817164920270443
+  - - 0.12095020711421967
+    - 0.7188351154327393
+    - -0.6845780611038208
+    - 0.05063029006123543
+  - - 0.1352870762348175
+    - 0.6712692975997925
+    - 0.7287626266479492
+    - 0.7788721919059753
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- uid: gensim_payload_007
+  shape:
+    shape_type: Sphere
+    radius: 0.005
+  init_pos:
+  - 0.03380497322795698
+  - 0.031144852650152977
+  - 0.7752853126631825
+  body_type: dynamic
+  attrs:
+    mass_props:
+      mass: 0.01
+    collision_props:
+      contact_offset: 0.010718878191595628
+      rest_offset: 0.0001584210290527344
+    rigid_props:
+      backend: default
+      enable_ccd: true
+  init_local_pose:
+  - - 0.7345211505889893
+    - 0.1793791949748993
+    - -0.6544477343559265
+    - 0.030157804489135742
+  - - -0.32917317748069763
+    - 0.9375471472740173
+    - -0.1124737560749054
+    - 0.030244257301092148
+  - - 0.5934001803398132
+    - 0.2980409860610962
+    - 0.7476949691772461
+    - 0.7782529592514038
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+articulation: []
+visual_object:
+- uid: room
+  shape:
+    shape_type: Mesh
+    fpath: ./assets/meshes/30aee5ebd7d8/room.obj
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.0
+  init_rot:
+  - 0.0
+  - 0.0
+  - 0.0
+ground_plane_visible: false
+id: robodojo_pour_balls_into_vase_dexgen_default-v1
+embodiment:
+  component: embodiment.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy: execution_policy.yaml
+collection:
+  max_attempts: 1

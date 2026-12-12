@@ -1,0 +1,484 @@
+integration_id: gensim_play_xylophone_dexuni
+program_id: gensim_play_xylophone_dexuni
+requires:
+  scene_contract: gensim_play_xylophone_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_play_xylophone_dexuni
+  registry_id: gensim_play_xylophone_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: mallet
+    simulation_uid: mallet
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: mallet_shaft
+      internal_axis:
+      - 0.0
+      - 1.0
+      - 0.0
+      receive_object_to_eef:
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.0
+      - -0.0
+      - 0.6427876096865396
+      - -0.7660444431189779
+      - 0.195
+      - -0.0
+      - -0.7660444431189779
+      - -0.6427876096865396
+      - 0.001
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: xylophone
+    simulation_uid: xylophone
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: mallet_stand
+    simulation_uid: mallet_stand
+    dynamics: static
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        detached_translation_threshold: 0.037
+        attached_translation_threshold: 0.034
+        attached_rotation_threshold: 0.469
+        consecutive_samples: 3
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    hand_over: safe
+    move_joints: safe
+    move_end_effector: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.047
+      lift_height: 0.085
+      approach_along_grasp_axis: true
+      hand_interp_steps: 10
+      grasp_settle_steps: 8
+      fixed_object_to_eef:
+      - 1
+      - 0
+      - 0
+      - 0
+      - 0
+      - -1
+      - 0
+      - 0.119
+      - 0
+      - 0
+      - -1
+      - 0.014
+      - 0
+      - 0
+      - 0
+      - 1
+      prefer_least_joint_motion: true
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.039
+      retreat_distance: 0.062
+      hand_interp_steps: 9
+      hold_steps: 15
+      retreat_steps: 18
+      lift_height: 0.0
+      grasp_retract_distance: 0.001
+      receive_approach_tolerance_deg: 141.0
+      receive_prefer_least_joint_motion: true
+      receive_prefer_least_joint_motion_within_pair: true
+      maintain_source_grasp_command: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: mallet
+      target_id: red_key
+      pose:
+        kind: pose
+        position:
+        - -0.25424046622021895
+        - -0.021505146447143367
+        - 0.7979000127232234
+        quaternion_xyzw: &id001
+        - 0
+        - 0
+        - 0.9996573249755573
+        - 0.02617694830787314
+      waypoints:
+      - kind: pose
+        position:
+        - -0.25424046622021895
+        - -0.021505146447143367
+        - 0.8348000127232235
+        quaternion_xyzw: *id001
+    - object_id: mallet
+      target_id: orange_key
+      pose:
+        kind: pose
+        position:
+        - -0.21229079749003674
+        - -0.0146878674131024
+        - 0.7979000127232234
+        quaternion_xyzw: &id002
+        - 0
+        - 0
+        - 0.9996573249755573
+        - 0.02617694830787314
+      waypoints:
+      - kind: pose
+        position:
+        - -0.25424046622021895
+        - -0.021505146447143367
+        - 0.8348000127232235
+        quaternion_xyzw: *id002
+      - kind: pose
+        position:
+        - -0.21229079749003674
+        - -0.0146878674131024
+        - 0.8348000127232235
+        quaternion_xyzw: *id002
+    - object_id: mallet
+      target_id: yellow_key
+      pose:
+        kind: pose
+        position:
+        - -0.16845953580266923
+        - -0.01009760610316482
+        - 0.7979000127232234
+        quaternion_xyzw: &id003
+        - 0
+        - 0
+        - 0.9996573249755573
+        - 0.02617694830787314
+      waypoints:
+      - kind: pose
+        position:
+        - -0.21229079749003674
+        - -0.0146878674131024
+        - 0.8348000127232235
+        quaternion_xyzw: *id003
+      - kind: pose
+        position:
+        - -0.16845953580266923
+        - -0.01009760610316482
+        - 0.8348000127232235
+        quaternion_xyzw: *id003
+    - object_id: mallet
+      target_id: green_key
+      pose:
+        kind: pose
+        position:
+        - -0.12758942720213812
+        - -0.037988564489747786
+        - 0.859
+        quaternion_xyzw: &id004
+        - 0
+        - 0
+        - 0.9996573249755573
+        - 0.02617694830787314
+      waypoints:
+      - kind: pose
+        position:
+        - -0.16845953580266923
+        - -0.01009760610316482
+        - 0.8348000127232235
+        quaternion_xyzw: *id004
+      - kind: pose
+        position:
+        - -0.12758942720213812
+        - -0.005988564489747786
+        - 0.8348000127232235
+        quaternion_xyzw: *id004
+      - kind: pose
+        position:
+        - -0.12758942720213812
+        - -0.005988564489747786
+        - 0.7979000127232234
+        quaternion_xyzw:
+        - 0
+        - 0
+        - 0.9996573249755573
+        - 0.02617694830787314
+    - object_id: mallet
+      target_id: cyan_key
+      pose:
+        kind: pose
+        position:
+        - -0.08375816551477062
+        - -0.016398303179810208
+        - 0.8309000127232234
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      waypoints:
+      - kind: pose
+        position:
+        - 0.063
+        - -0.065
+        - 0.976
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      - kind: pose
+        position:
+        - -0.08375816551477062
+        - -0.016398303179810208
+        - 0.8379000127232235
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      - kind: pose
+        position:
+        - -0.08375816551477062
+        - -0.016398303179810208
+        - 0.7982
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+    - object_id: mallet
+      target_id: blue_key
+      pose:
+        kind: pose
+        position:
+        - -0.041407480370821315
+        - -0.012048651718132903
+        - 0.8309000127232234
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      waypoints:
+      - kind: pose
+        position:
+        - -0.041407480370821315
+        - -0.012048651718132903
+        - 0.8379000127232235
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      - kind: pose
+        position:
+        - -0.041407480370821315
+        - -0.012048651718132903
+        - 0.7982
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+    - object_id: mallet
+      target_id: violet_key
+      pose:
+        kind: pose
+        position:
+        - 0.0009432047731279813
+        - -0.007699000256455594
+        - 0.8279000127232234
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      waypoints:
+      - kind: pose
+        position:
+        - 0.0009432047731279813
+        - -0.007699000256455594
+        - 0.8349000127232235
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      - kind: pose
+        position:
+        - 0.0009432047731279813
+        - -0.007699000256455594
+        - 0.7982
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+    - object_id: mallet
+      target_id: purple_key
+      pose:
+        kind: pose
+        position:
+        - 0.04329388991707732
+        - -0.013349348794778284
+        - 0.8279000127232234
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      waypoints:
+      - kind: pose
+        position:
+        - 0.04329388991707732
+        - -0.013349348794778284
+        - 0.8349000127232235
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      - kind: pose
+        position:
+        - 0.04329388991707732
+        - -0.013349348794778284
+        - 0.7982
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+    - object_id: mallet
+      target_id: raise_after_last
+      pose:
+        kind: pose
+        position:
+        - 0.04329388991707732
+        - -0.013349348794778284
+        - 0.8559000127232235
+        quaternion_xyzw:
+        - 0.7176986945374796
+        - 0.3120642738782031
+        - 0.5708833189807239
+        - 0.2482271317515888
+      waypoints: []
+    - target_id: left_lifts_mallet_clear_of_green_key
+      object_id: mallet
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.071
+        - 0.958
+        quaternion_xyzw:
+        - 0.3971272395121371
+        - 0.3966477456882796
+        - -0.5798093330328328
+        - 0.5905773944250634
+      waypoints:
+      - kind: pose
+        position:
+        - 0.0
+        - -0.034
+        - 0.909
+        quaternion_xyzw:
+        - 0.0017255177280569814
+        - -0.00027146846981036224
+        - 0.9996271738725541
+        - 0.027248158635228656
+      - kind: pose
+        position:
+        - 0.0
+        - -0.021966222877115412
+        - 0.9806228620446586
+        quaternion_xyzw:
+        - -0.5553125392014984
+        - 0.09942490457114839
+        - 0.813022583385092
+        - 0.14400330226225122
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: free_left_wrist_after_mallet_transfer
+      poses:
+      - - -0.9981421828269958
+        - 0.05570612847805023
+        - -0.024675942957401276
+        - 0.03571977317333221
+        - 0.05530764162540436
+        - 0.998332142829895
+        - 0.016546878963708878
+        - -0.3896574079990387
+        - 0.025556519627571106
+        - 0.015151377767324448
+        - -0.9995585083961487
+        - 0.9852009222030639
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.9981421828269958
+        - 0.05570612847805023
+        - -0.024675942957401276
+        - -0.024280227720737457
+        - 0.05530764162540436
+        - 0.998332142829895
+        - 0.016546878963708878
+        - -0.4106574058532715
+        - 0.025556519627571106
+        - 0.015151377767324448
+        - -0.9995585083961487
+        - 1.006200909614563
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.0
+    - -0.071
+    - 0.958
+    final_quaternion_xyzw:
+    - 0.3971272395121371
+    - 0.3966477456882796
+    - -0.5798093330328328
+    - 0.5905773944250634

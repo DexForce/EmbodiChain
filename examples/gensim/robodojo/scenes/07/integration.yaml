@@ -1,0 +1,522 @@
+integration_id: gensim_pour_balls_into_vase_dexuni
+program_id: gensim_pour_balls_into_vase_dexuni
+requires:
+  scene_contract: gensim_pour_balls_into_vase_dexuni
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pour_balls_into_vase_dexuni
+  registry_id: gensim_pour_balls_into_vase_dexuni
+  articulations: []
+  rigid_objects:
+  - entity_id: cup
+    simulation_uid: cup_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: antipodal_grasp
+      entity_id: rim_grasp
+      receive_object_to_eef:
+      - -0.6044729275960098
+      - -0.142387114658994
+      - -0.7837974160346508
+      - 0.004804147740869163
+      - -0.7964465085621558
+      - 0.1288844566218796
+      - 0.5908144851308528
+      - -0.0067416057701881514
+      - 0.016894934230738012
+      - 0.981384076914013
+      - -0.19131088515024366
+      - 0.008525304514589077
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  - entity_id: vase
+    simulation_uid: vase_001
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_001
+    simulation_uid: gensim_payload_001
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_002
+    simulation_uid: gensim_payload_002
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_003
+    simulation_uid: gensim_payload_003
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_004
+    simulation_uid: gensim_payload_004
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_005
+    simulation_uid: gensim_payload_005
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_006
+    simulation_uid: gensim_payload_006
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: gensim_payload_007
+    simulation_uid: gensim_payload_007
+    dynamics: dynamic
+    semantic_type: object
+    collision_role: none
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+    affordances:
+    - kind: support_surface
+      entity_id: cup_return_spot
+      native_name: cup_return_spot
+      object_target_pose:
+      - -0.8386705679454239
+      - 0.5446390350150273
+      - 0.0
+      - -0.16509012766355013
+      - -0.5446390350150273
+      - -0.8386705679454239
+      - -0.0
+      - -0.046996600258231255
+      - -0.0
+      - 0.0
+      - 1.0
+      - 0.029
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      object_target_frame: parent
+  - entity_id: room_floor
+    simulation_uid: room_floor
+    dynamics: static
+    semantic_type: object
+    collision_role: none
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.023
+        attached_rotation_threshold: 0.34
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+  skill_presets:
+    pick_up: safe
+    move_end_effector: safe
+    hand_over: safe
+    move_held_object: safe
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.039
+      lift_height: 0.057
+      hand_interp_steps: 17
+      grasp_settle_steps: 14
+      approach_along_grasp_axis: true
+      fixed_object_to_eef:
+      - 0.8612812260087741
+      - 0.3609413873532812
+      - 0.3576534141040896
+      - 0.0
+      - 0.49726094768413653
+      - -0.4539194127061115
+      - -0.7393840116453784
+      - 0.0
+      - -0.10452846326765347
+      - 0.8146646436810838
+      - -0.570434324618422
+      - 0.047
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: bottom
+      retreat_distance: 0.023
+      pre_grasp_distance: 0.032
+      hold_steps: 12
+      hand_interp_steps: 12
+      retreat_steps: 11
+      grasp_retract_distance: 0.001
+      receive_approach_tolerance_deg: 98.0
+      receive_prefer_least_joint_motion: true
+      receive_prefer_least_joint_motion_within_pair: true
+      maintain_source_grasp_command: true
+    simulation.pour:
+      kind: pour
+      rotation_duration: 1.85
+      dwell_duration: 0.82
+      rotate_angle: 1.5707963267948966
+      approach_distance: 0.023
+      mouth_height: 0.031
+      max_mouth_height: 0.205
+      clearance: 0.015
+      max_rotation_step: 0.058
+    place:
+      kind: place
+      release_settle_duration: 0.43
+      cartesian_approach: true
+      lift_height: 0.078
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.0
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: pour
+    object_id: cup
+    target:
+      receiver_id: vase
+      source_mouth_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - -0.00014407280937127012
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.0003084886139874304
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.07282749942581833
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      receiver_mouth_pose:
+      - 1.0
+      - 0.0
+      - 0.0
+      - 0.0017050352378215825
+      - 0.0
+      - 1.0
+      - 0.0
+      - 0.0012298434893871105
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.11730636176029913
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      receiver_radius: 0.027481330461885698
+      mouth_radius: 0.005
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: right_wrist_outside_yellow_cup
+      poses:
+      - - 0.8629417400934334
+        - -0.4987051016401777
+        - 0.08139271959197494
+        - 0.217
+        - -0.174236601168379
+        - -0.1424722782859344
+        - 0.9743424740476558
+        - -0.147
+        - -0.4743133563561215
+        - -0.8549823808231816
+        - -0.20983795763425545
+        - 0.99
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 0.28026688526753474
+        - -0.9599062972178593
+        - -0.005511223451614977
+        - 0.136
+        - -0.4766038307166408
+        - -0.1441346158252202
+        - 0.8672220021811832
+        - -0.077
+        - -0.8332462190545231
+        - -0.24042693917782026
+        - -0.4978911782196252
+        - 0.987
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.45163685809433024
+        - -0.841394264530662
+        - -0.29678247931033314
+        - 0.077
+        - -0.6720136158157171
+        - 0.10199966300181018
+        - 0.7334805852275867
+        - -0.015
+        - -0.5868746446805893
+        - 0.5307087340174681
+        - -0.6114952093586741
+        - 0.938
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - -0.7380506703305609
+        - -0.4530813337436551
+        - -0.49999851303546955
+        - 0.05114809954850977
+        - -0.6581287634099272
+        - 0.3199471208721263
+        - 0.6815426403521333
+        - -0.006346028009195481
+        - -0.14882116380787397
+        - 0.8320764056615882
+        - -0.534323044930838
+        - 0.8465761559361006
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: move_held_object
+    routes:
+    - object_id: cup
+      target_id: yellow_cup_upright_for_the_left_hand
+      pose:
+        kind: pose
+        position:
+        - 0.0
+        - -0.088
+        - 0.959
+        quaternion_xyzw:
+        - -0.00029411742568530123
+        - -0.04024834474159839
+        - 0.881419322577105
+        - -0.4706165764486191
+      waypoints:
+      - kind: pose
+        position:
+        - 0.026
+        - 0.03
+        - 0.848
+        quaternion_xyzw:
+        - -0.019013063103354887
+        - -0.03572285429141878
+        - 0.9931485330919861
+        - -0.1096283372579287
+      - kind: pose
+        position:
+        - 0.035
+        - -0.005
+        - 0.877
+        quaternion_xyzw:
+        - -0.018355251658281915
+        - -0.03606526894200613
+        - 0.9909728361480376
+        - -0.127809307679123
+      - kind: pose
+        position:
+        - 0.041
+        - -0.049
+        - 0.912
+        quaternion_xyzw:
+        - -0.015937696148982078
+        - -0.037196891385716815
+        - 0.980391110793698
+        - -0.1928617406055461
+      - kind: pose
+        position:
+        - 0.041
+        - -0.088
+        - 0.942
+        quaternion_xyzw:
+        - -0.01232607032614282
+        - -0.0385446089306024
+        - 0.9575919965045901
+        - -0.28527171143149627
+      - kind: pose
+        position:
+        - 0.0205
+        - -0.088
+        - 0.9504999999999999
+        quaternion_xyzw:
+        - -0.010319278029236763
+        - -0.038963241360770694
+        - 0.9575732260654701
+        - -0.28535748640290765
+    - object_id: cup
+      target_id: empty_yellow_cup_in_front_of_the_vase
+      pose:
+        kind: pose
+        position:
+        - -0.175
+        - -0.105
+        - 0.871
+        quaternion_xyzw: &id001
+        - 3.469446951953614e-18
+        - 3.469446951953614e-18
+        - 0.958819734868193
+        - -0.28401534470392276
+      waypoints:
+      - &id004
+        kind: pose
+        position:
+        - -0.0405736362799682
+        - -0.1149828305352156
+        - 0.9272837597038166
+        quaternion_xyzw:
+        - 0.12553154046344572
+        - 0.4536562841014994
+        - 0.760463018892695
+        - -0.4473631691821565
+      - &id003
+        kind: pose
+        position:
+        - -0.044531348589373916
+        - -0.07867793681850636
+        - 0.9033275430304685
+        quaternion_xyzw:
+        - 0.0552656229119718
+        - 0.1997234881069634
+        - 0.8432082908888267
+        - -0.4960403384795268
+      - &id002
+        kind: pose
+        position:
+        - -0.06004274026930498
+        - -0.009252290171331256
+        - 0.8944788623344808
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - 0.8619183735573052
+        - -0.5070470563215309
+      - kind: pose
+        position:
+        - -0.01
+        - -0.163
+        - 0.957
+        quaternion_xyzw:
+        - -0.01485485593834559
+        - -0.023512430252039362
+        - 0.960680778178763
+        - -0.2762588302960478
+      - kind: pose
+        position:
+        - -0.057
+        - -0.199
+        - 0.947
+        quaternion_xyzw:
+        - -0.010870111465587468
+        - -0.017205332635153333
+        - 0.9602603595206664
+        - -0.278362819246537
+      - kind: pose
+        position:
+        - -0.112
+        - -0.206
+        - 0.931
+        quaternion_xyzw:
+        - -0.006341210874395601
+        - -0.010036938696445225
+        - 0.9597123718320725
+        - -0.28073334725092464
+      - kind: pose
+        position:
+        - -0.155
+        - -0.174
+        - 0.906
+        quaternion_xyzw:
+        - -0.0028988975474256613
+        - -0.00458840709560223
+        - 0.9592459517299619
+        - -0.2825203479450893
+      - kind: pose
+        position:
+        - -0.167
+        - -0.128
+        - 0.88
+        quaternion_xyzw: *id001
+    - object_id: cup
+      target_id: left_pours_the_seven_balls_into_the_vase
+      pose:
+        kind: pose
+        position:
+        - -0.049141973230360556
+        - -0.12684347194595255
+        - 0.9632830138761739
+        quaternion_xyzw:
+        - 0.21015376554633786
+        - 0.7594710940032734
+        - 0.5306499374745823
+        - -0.3121693387544459
+      waypoints:
+      - kind: pose
+        position:
+        - -0.010808856906892234
+        - -0.08316023027699071
+        - 1.0084783840159406
+        quaternion_xyzw:
+        - 0.0
+        - 0.0
+        - -0.8641630113683811
+        - 0.5032119730121007
+      - *id002
+      - *id003
+      - *id004
+      - kind: pose
+        position:
+        - -0.04467436886489478
+        - -0.12813500535722555
+        - 0.9473081540342569
+        quaternion_xyzw:
+        - 0.17524455688497384
+        - 0.6333133027121687
+        - 0.6497078759287357
+        - -0.3822084272306993
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.025
+      angular_velocity_threshold: 0.2
+      min_steps: 6
+      max_steps: 70
+      check_interval_steps: 2
+      required_stable_checks: 3
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.026
+    - -0.135
+    - 0.957
+    final_quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
