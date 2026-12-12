@@ -26,10 +26,22 @@ collection logic, policy/model builders, and training entry points.
 
    .. autosummary::
 
+      AdaptiveTruncatedBPTTStrategy
+      BPTTStrategy
+      CheckpointedBPTTStrategy
+      CheckpointedDifferentiableEnvProtocol
+      DifferentiableRolloutChunk
       DifferentiableTrainer
       DifferentiableTrainerCfg
       DifferentiableRolloutSpec
       DifferentiableEnvProtocol
+      EpisodeBoundaryMode
+      FullBPTTStrategy
+      TruncatedBPTTStrategy
+      build_bptt_strategy
+      get_registered_bptt_strategy_names
+      normalize_rollout_mode
+      register_bptt_strategy
       LearningEnvProtocol
       ScheduledDifferentiableEnvProtocol
       RunningObservationNormalizer
@@ -99,6 +111,14 @@ Routing
 -------
 
 .. automodule:: embodichain.learning.rl.routing
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+BPTT Strategies
+---------------
+
+.. automodule:: embodichain.learning.rl.bptt
    :members:
    :undoc-members:
    :show-inheritance:

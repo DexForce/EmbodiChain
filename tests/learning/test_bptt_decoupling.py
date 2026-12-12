@@ -101,9 +101,7 @@ class _DifferentiableLinearControlEnv:
         self._step += 1
         reward = -self._state[:, 0].square()
         terminated = torch.zeros(self.num_envs, dtype=torch.bool)
-        is_truncated = (
-            self.truncate_at_horizon and self._step >= self.max_episode_steps
-        )
+        is_truncated = self.truncate_at_horizon and self._step >= self.max_episode_steps
         truncated = torch.full((self.num_envs,), is_truncated, dtype=torch.bool)
         info: dict[str, Any] = {"terminal_observation": self._state}
         if is_truncated:
@@ -300,11 +298,7 @@ def test_2x2_matrix_gradients_match_finite_difference(
         s3_seg2 = s2_det * (1.0 + weight)
         s4_seg2 = s3_seg2 * (1.0 + weight)
         seg1 = -(s1**2) - gamma * (s2**2) + (gamma**2) * critic_w * s2
-        seg2 = (
-            -(s3_seg2**2)
-            - gamma * (s4_seg2**2)
-            + (gamma**2) * critic_w * s4_seg2
-        )
+        seg2 = -(s3_seg2**2) - gamma * (s4_seg2**2) + (gamma**2) * critic_w * s4_seg2
         return seg1 + seg2
 
     env = _DifferentiableLinearControlEnv(
@@ -341,9 +335,7 @@ def test_2x2_matrix_gradients_match_finite_difference(
     ) / (2.0 * eps)
     assert metrics["objective"] == pytest.approx(closed_form_objective(w0), rel=1e-7)
     assert policy.actor.weight.grad is not None
-    assert policy.actor.weight.grad.item() == pytest.approx(
-        expected_dloss_dw, rel=1e-6
-    )
+    assert policy.actor.weight.grad.item() == pytest.approx(expected_dloss_dw, rel=1e-6)
 
 
 @pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
@@ -364,9 +356,7 @@ def test_unified_accumulate_matches_legacy_facades_bit_for_bit(
         env = _DifferentiableLinearControlEnv(
             num_envs=2, max_episode_steps=2, dtype=torch.float64
         )
-        policy, algo = _build_policy_and_algo(
-            algo_name, dtype=torch.float64, lr=0.01
-        )
+        policy, algo = _build_policy_and_algo(algo_name, dtype=torch.float64, lr=0.01)
         collector = DifferentiableCollector(env, policy, env.device)
         collector.reset()
         with algo.rollout_context():
@@ -401,7 +391,9 @@ def test_apg_actor_critic_rejects_external_terminal_value() -> None:
         2, deterministic=True
     )
     algo.begin_update()
-    with pytest.raises(ValueError, match="computes terminal values from its own critic"):
+    with pytest.raises(
+        ValueError, match="computes terminal values from its own critic"
+    ):
         algo.accumulate(
             DifferentiableRolloutChunk(
                 rollout=rollout,

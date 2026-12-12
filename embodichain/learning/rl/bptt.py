@@ -360,11 +360,7 @@ class FullBPTTStrategy(BPTTStrategy):
         try:
             for _ in range(accumulation_steps):
                 spec = self._prepare_rollout(trainer)
-                seed = (
-                    trainer.cfg.rollout_seed
-                    if trainer._rollout_index == 0
-                    else None
-                )
+                seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
                 trainer.collector.reset(seed=seed)
                 with trainer.algorithm.rollout_context():
                     rollout = trainer.collector.collect(
@@ -536,11 +532,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
         try:
             for mb_idx in range(accumulation_steps):
                 spec = FullBPTTStrategy._prepare_rollout(trainer)
-                seed = (
-                    trainer.cfg.rollout_seed
-                    if trainer._rollout_index == 0
-                    else None
-                )
+                seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
                 trainer.collector.reset(seed=seed)
 
                 # Pass 1: no-grad sweep recording only sparse block boundaries.
@@ -701,7 +693,14 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             if m == 0 or weight_in.grad is None
                             else weight_in.grad.detach().clone()
                         )
-                        del chunk, rollout, state_out, boundary_loss, state_in, weight_in
+                        del (
+                            chunk,
+                            rollout,
+                            state_out,
+                            boundary_loss,
+                            state_in,
+                            weight_in,
+                        )
                 finally:
                     _restore_torch_rng(post_pass1_rng, device)
                     restored_obs = env.restore_checkpoint_state(
@@ -959,8 +958,7 @@ def register_bptt_strategy(
         if not canonical:
             raise ValueError("BPTT strategy name must be non-empty.")
         if not override and (
-            canonical in _BPTT_STRATEGY_REGISTRY
-            or canonical in _BPTT_STRATEGY_ALIASES
+            canonical in _BPTT_STRATEGY_REGISTRY or canonical in _BPTT_STRATEGY_ALIASES
         ):
             raise ValueError(f"BPTT strategy {name!r} is already registered.")
         normalized_aliases = []
@@ -999,9 +997,7 @@ def normalize_rollout_mode(mode: str) -> str:
         available = ", ".join(
             sorted(set(_BPTT_STRATEGY_REGISTRY) | set(_BPTT_STRATEGY_ALIASES))
         )
-        raise ValueError(
-            f"Unsupported rollout_mode {mode!r}. Available: {available}."
-        )
+        raise ValueError(f"Unsupported rollout_mode {mode!r}. Available: {available}.")
     return canonical
 
 
