@@ -846,6 +846,13 @@ _REGION_MARGIN_M = 0.03
 # about a millimetre apart; the floor is every upward face this close in height
 # to its largest facet.
 _FLOOR_HEIGHT_TOLERANCE_M = 0.002
+# How much higher than its release over a floor landing an object put in a
+# container may be let go, up to where it clears the container top, in steps of
+# this height.
+_RELEASE_HEIGHT_STEP_M = 0.02
+# Beside a deployment, the heights its containers' objects may be let go at.
+_RELEASE_HEIGHTS_FILE = "release_heights.json"
+_RELEASE_HEIGHTS_SCHEMA = "embodichain.gensim-release-heights/v1"
 # Near the centre of a support: within this fraction of its smaller extent.
 _NEAR_CENTER_FRACTION = 0.25
 # Near a located point on a support.
@@ -1140,6 +1147,17 @@ def _raised(pose: list[float], height: float) -> list[float]:
     return raised
 
 
+def _release_heights(top: float) -> list[float]:
+    """Return how much higher than over its floor landing to let go, lowest first.
+
+    They are ``_RELEASE_HEIGHT_STEP_M`` apart from none up to ``top``, the raise
+    from which the object is let go over the container top.
+    """
+    count = math.ceil(top / _RELEASE_HEIGHT_STEP_M - 1.0e-9)
+    heights = [round(k * _RELEASE_HEIGHT_STEP_M, 6) for k in range(count)]
+    return heights + [round(top, 6)] if count else [0.0]
+
+
 def _fitting_turns(vertices: Any) -> list[float]:
     """Return turns about the vertical, in degrees, to try for a landing.
 
@@ -1262,6 +1280,7 @@ def _placement(
     clear_above: float | None = None,
     turn_to_fit: bool = False,
     inside_check: dict[str, list[float]] | None = None,
+    release_heights: dict[str, Any] | None = None,
 ) -> tuple[list[float], list[float]]:
     """Return a placement pose on or in a reference and its world offset.
 
@@ -1304,6 +1323,11 @@ def _placement(
             ``position_tolerance`` of a check, in the reference frame, that it
             ends inside the reference, and in ``region`` when given (see
             ``_inside_check``): let go over a container, it falls in.
+        release_heights: An object that lands on the measured landing region
+            fills this with ``top``, how far its landing can be raised before
+            the object clears the reference top, and with ``inside_check``, the
+            check of ``_inside_check`` that it ends inside the reference when
+            it is let go above the landing instead.
 
     Returns:
         The flattened 4x4 object pose in the reference frame and the world
@@ -1410,23 +1434,23 @@ def _placement(
             turned_preferred = preferred.copy()
             if preferred_xy is not None:
                 turned_preferred[:2] += shift
+            within = (
+                None if landing_region is None else translate(landing_region, *shift)
+            )
             try:
                 landing = select_container_landing(
                     ref,
                     turned_vertices,
                     turned_preferred,
                     occupied=occupied,
-                    within=(
-                        None
-                        if landing_region is None
-                        else translate(landing_region, *shift)
-                    ),
+                    within=within,
                     floor_tolerance=floor_tolerance,
                     companions=later,
                     clear_above=clear_above,
                 )
             except ValueError:
                 continue
+            landing_region = within
             relative_rotation = turning @ relative_rotation
             vertices = turned_vertices
             footprint_center = vertices[:, :2].mean(axis=0)
@@ -1437,6 +1461,13 @@ def _placement(
                 f"{reference_entry['uid']!r} ({failure})"
             )
             break
+    if landing is not None and release_heights is not None:
+        # Let go higher above the landing, the object falls onto it; from the
+        # top of the reference on, it is let go over the reference.
+        release_heights.update(
+            top=max(0.0, float(ref.bounds[1][2] - vertices[:, 2].min() - landing[2])),
+            inside_check=_inside_check(ref, vertices, landing[:2], landing_region),
+        )
     if landing is None:
         if closest_landing is None:
             raise ValueError(
@@ -1967,10 +1998,6 @@ def _bind_deployment(
 ) -> Path:
     import yaml
     import numpy as np
-    from embodichain.lab.gym.utils.composition import resolve_gym_components
-    from embodichain.lab.task_program.integrations.composition import (
-        load_configured_task_program_deployment,
-    )
     from embodichain.lab.task_program.language.semantic_contracts import (
         semantic_planning_catalog,
     )
@@ -2195,6 +2222,9 @@ def _bind_deployment(
     segment_bindings = []
     occupied: dict[str, list[tuple[float, float, float]]] = {}
     retained_placements = {}
+    # Objects put in a container, with how much higher than over their floor
+    # landing they may be let go; the run chooses one before execution.
+    release_ladders: list[dict[str, Any]] = []
     runtime_services = deepcopy(cfg.binding.get("runtime_services", {}))
     relative_routes: list[dict[str, Any]] = []
     aligned_objects: list[str] = []
@@ -2838,6 +2868,7 @@ def _bind_deployment(
                     )
                 affordance["internal_axis"] = axis
         post, validators = [], []
+        release_ladder = None
         part = (
             None
             if lowered is None or call["kind"] != "place" or "inside" not in call
@@ -2924,9 +2955,14 @@ def _bind_deployment(
                     point_xy=point_xy,
                     current_xy=current_xy(subject),
                 )
+            ladder = None
             if placement is None:
                 # A lowered object let go over a container is checked inside it.
                 inside = {} if lowered is not None and relation == "inside" else None
+                if inside is not None and cfg.binding.get(
+                    "lowest_reachable_release", False
+                ):
+                    ladder = {}
                 pose, displacement = _placement(
                     entries[bindings["objects"][subject]],
                     entries[bindings["objects"][reference]],
@@ -2958,6 +2994,7 @@ def _bind_deployment(
                     and subject not in aligned_objects
                     and subject not in pointed,
                     inside_check=inside,
+                    release_heights=ladder,
                 )
                 placed = (
                     scene_rotation(reference)
@@ -3009,6 +3046,30 @@ def _bind_deployment(
                 ),
                 *([axis_check(subject)] if subject in pointed else []),
             ]
+            heights = _release_heights(ladder["top"]) if ladder else []
+            if len(heights) > 1:
+                # Let go above its floor landing, the object may roll or tip
+                # over, so it is then checked inside the container instead.
+                release_ladder = {
+                    "node_id": node["id"],
+                    "object": subject,
+                    "container": reference,
+                    "affordance": affordance,
+                    "heights": heights,
+                    "validators": [
+                        [
+                            validators[0],
+                            {
+                                "kind": "object_relative_position",
+                                "object": subject,
+                                "reference": reference,
+                                "reference_frame": "parent",
+                                **ladder["inside_check"],
+                            },
+                        ]
+                    ],
+                }
+                release_ladders.append(release_ladder)
         elif cid == "simulation.place_relative" and cid in automatic:
             arguments = call["arguments"]
             subject, reference = arguments["object"], arguments["reference"]
@@ -3274,6 +3335,11 @@ def _bind_deployment(
                     )
                 ),
             )
+            if release_ladder is not None:
+                # A later carry of the container checks it as well.
+                release_ladder["validators"].append(
+                    [retained_placements[subject], release_ladder["validators"][0][1]]
+                )
         if carry is not None:
             post = [dict(kind="wait_stable", entity=obj)]
             validators = [
@@ -3401,6 +3467,16 @@ def _bind_deployment(
     write_run_json(root / "program.json", program)
     (root / "integration.yaml").write_text(yaml.safe_dump(integration, sort_keys=False))
     (root / "execution_policy.yaml").write_text(yaml.safe_dump(policy, sort_keys=False))
+    if release_ladders:
+        # The heights raise a release that is already this far above the landing.
+        write_run_json(
+            root / _RELEASE_HEIGHTS_FILE,
+            {
+                "schema_version": _RELEASE_HEIGHTS_SCHEMA,
+                "release_clearance": release_clearance,
+                "placements": release_ladders,
+            },
+        )
     deployment.update(
         id=scene_id + "-v1",
         embodiment={"component": "embodiment.yaml"},
@@ -3410,14 +3486,10 @@ def _bind_deployment(
             "execution_policy": "execution_policy.yaml",
         },
     )
-    physical = resolve_gym_components(deployment, base_dir=root)
-    physical.validate_scene_bindings(semantic_scene)
-    resolved = load_configured_task_program_deployment(
-        task_program=deployment["task_program"], skill_profile=profile, base_dir=root
+    fingerprint, segment_count = _checked_deployment(
+        root, deployment, semantic_scene, profile
     )
-    decoded = resolved.load_program()
-    compiled = resolved.integration.registration.catalog.preflight(decoded)
-    graph["integration_fingerprint"] = resolved.integration.integration_fingerprint
+    graph["integration_fingerprint"] = fingerprint
     graph["planner_route"] = "image_semantic_bound"
     write_run_json(root / "semantic_task_graph.json", graph)
     path = root / "task.yaml"
@@ -3426,9 +3498,42 @@ def _bind_deployment(
         cfg.output / "preflight_report.json",
         {
             "program_id": program["program_id"],
-            "segment_count": compiled.segment_count,
-            "integration_fingerprint": resolved.integration.integration_fingerprint,
+            "segment_count": segment_count,
+            "integration_fingerprint": fingerprint,
             "effect_assurance": policy["effect_assurance"],
         },
     )
     return path
+
+
+def _checked_deployment(
+    root: Path,
+    deployment: dict[str, Any],
+    semantic_scene: dict[str, Any],
+    profile: dict[str, Any],
+) -> tuple[str, int]:
+    """Validate a written deployment against its scene and skill profile.
+
+    Args:
+        root: Directory holding the deployment's program and integration.
+        deployment: The deployment's Gym configuration.
+        semantic_scene: Scene binding of its integration.
+        profile: Skill profile of its embodiment.
+
+    Returns:
+        The integration fingerprint and the program's segment count.
+    """
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.task_program.integrations.composition import (
+        load_configured_task_program_deployment,
+    )
+
+    physical = resolve_gym_components(deployment, base_dir=root)
+    physical.validate_scene_bindings(semantic_scene)
+    resolved = load_configured_task_program_deployment(
+        task_program=deployment["task_program"], skill_profile=profile, base_dir=root
+    )
+    compiled = resolved.integration.registration.catalog.preflight(
+        resolved.load_program()
+    )
+    return resolved.integration.integration_fingerprint, compiled.segment_count

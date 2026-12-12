@@ -320,6 +320,35 @@ objects it holds or refers to. It requires the execution policy's
 objects it handles. Because the scene then has dynamic collision entities, a
 `safe` execution policy also needs `motion_gen` for every `skill_motion` entry;
 a policy that plans contact skills with `ik_interp` uses another preset ID.
+`binding.lowest_reachable_release: true` (off by default, needs
+`used_object_obstacles`, so that the container is an obstacle of the pick) lets an
+object that an authoring-only plan puts in a container be let go higher above the
+container floor when the hand cannot follow it down. The binder lands the object on
+the floor and lets it go `release_clearance` above that landing, as before, and
+lists how much higher it may be let go, in 2 cm steps up to where it clears the
+container top, in `release_heights.json` beside the deployment. After grasp
+preparation, a `release_selection` stage (its output in `release_selection.log`)
+builds the environment as execution does, in a process of its own, and plans the
+program's first pick in ascending order from the floor landing until a height
+succeeds. Higher targets may be unreachable even after the hand clears the rim.
+The effective pick must use `motion_gen`, `exclude_touched_obstacles` and live
+collision checks that include the container. Each probe screens
+the pick's own `max_screened_labels`, or else at most the first 100 ranked grasp
+labels along each approach direction, and plans without the policy's
+`dynamic_obstacle_fallback`, so a height counts only when the hand keeps clear of
+the container.
+The object is let go at the lowest height a pick can be planned to. Raised, it is
+checked to end inside the container, as an object let go over the container top
+is, the deployment's picks screen the same grasp labels as the probe, and
+`intent_lowering.json` notes both. Without that limit the executed pick goes on
+screening every label for more candidates: the can of `place_can_basket` has
+18,732, about two hours of screening when only a few reach the raised target. If
+no listed height can be planned, the run stops before execution and says why.
+An object the hand can set on the floor keeps an unchanged deployment. Only the
+first call of a program is probed, because only its start state is known before
+execution, and only a pick that screens the place approach
+(`screen_downstream_approach`) is probed, because any other would plan at every
+height.
 `binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one

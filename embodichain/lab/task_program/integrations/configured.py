@@ -1137,6 +1137,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "least_motion_candidates",
                 "least_motion_tolerance",
                 "least_motion_through_transport",
+                "max_screened_labels",
                 "grasp_variant",
                 "joint_motion_weights",
                 "grasp_commit_fraction",
@@ -1226,6 +1227,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "least_motion_through_transport",
                             "joint_motion_weights",
                             "screen_downstream_approach",
+                            "max_screened_labels",
                         )
                         if kind == "pick_up"
                         else ()
@@ -1256,12 +1258,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 path=f"{path}.least_motion_tolerance",
                 minimum=0.0,
             )
-        if "least_motion_candidates" in config:
-            kwargs["least_motion_candidates"] = _integer(
-                config["least_motion_candidates"],
-                path=f"{path}.least_motion_candidates",
-                minimum=1,
-            )
+        for name in ("least_motion_candidates", "max_screened_labels"):
+            if name in config:
+                kwargs[name] = _integer(config[name], path=f"{path}.{name}", minimum=1)
         if "joint_motion_weights" in config:
             kwargs["joint_motion_weights"] = tuple(
                 _real(

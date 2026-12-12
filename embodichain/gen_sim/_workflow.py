@@ -374,6 +374,29 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                         check=True,
                     )
                 update("succeeded")
+            if cfg.binding.get("lowest_reachable_release", False):
+                from ._run_release import _check_release_selection
+
+                stage = "release_selection"
+                update("running")
+                log_path = output / "release_selection.log"
+                with log_path.open("w", encoding="utf-8") as log:
+                    selection = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "embodichain.gen_sim._run_release",
+                            str(deployment),
+                            str(output),
+                            *([] if cfg.device is None else ["--device", cfg.device]),
+                            *(["--headless"] if cfg.headless else []),
+                        ],
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        check=False,
+                    )
+                _check_release_selection(deployment, selection.returncode, log_path)
+                update("succeeded")
             stage = "execution"
             manifest["execution_ready"] = True
             manifest["runtime_evidence_status"] = "running"

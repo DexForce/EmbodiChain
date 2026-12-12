@@ -90,6 +90,7 @@ class _RunCfg:
             "accept_settled_hold",
             "collision_world",
             "handover_pose",
+            "lowest_reachable_release",
             "park_idle_arms",
             "profile",
             "reference_obstacles",
@@ -102,9 +103,10 @@ class _RunCfg:
         }:
             raise ValueError(
                 "binding supports accept_settled_hold, collision_world, "
-                "handover_pose, park_idle_arms, profile, reference_obstacles, "
-                "release_clearance, resource_anchors, runtime_services, "
-                "scene_binding, segments and used_object_obstacles"
+                "handover_pose, lowest_reachable_release, park_idle_arms, "
+                "profile, reference_obstacles, release_clearance, "
+                "resource_anchors, runtime_services, scene_binding, segments "
+                "and used_object_obstacles"
             )
         if type(self.binding.get("accept_settled_hold", False)) is not bool:
             raise ValueError("accept_settled_hold must be a boolean")
@@ -114,6 +116,7 @@ class _RunCfg:
             raise ValueError("handover_pose must be exactly 'arm_root_midpoint'")
         for name in (
             "collision_world",
+            "lowest_reachable_release",
             "park_idle_arms",
             "reference_obstacles",
             "used_object_obstacles",
@@ -125,6 +128,12 @@ class _RunCfg:
                 "collision_world", False
             ):
                 raise ValueError(f"{name} requires collision_world")
+        if self.binding.get("lowest_reachable_release", False) and not (
+            self.binding.get("used_object_obstacles", False)
+        ):
+            # A release height is judged by planning the pick around the
+            # container, which only a used-object obstacle puts in its world.
+            raise ValueError("lowest_reachable_release requires used_object_obstacles")
         clearance = self.binding.get("release_clearance", 0.02)
         if (
             isinstance(clearance, bool)
