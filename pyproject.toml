@@ -96,6 +96,7 @@ gensim = [
 embodichain = "embodichain.__main__:main"
 
 [project.entry-points."dexsim.newton_solvers"]
+alloy = "embodichain.extensions.solvers.physics.alloy.provider:AlloyProvider"
 nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
 

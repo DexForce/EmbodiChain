@@ -355,6 +355,7 @@ from importlib import metadata
 from pathlib import Path
 import sys
 
+import embodichain.extensions.solvers.physics.alloy
 import embodichain.extensions.solvers.physics.nerd
 import embodichain.extensions.solvers.physics.worldparticle
 assert Path(embodichain.extensions.solvers.__file__).is_relative_to(Path(sys.prefix))
@@ -373,6 +374,11 @@ from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
 from embodichain.lab.sim.diff._newton_fk import _newton_fk
 sys.meta_path.remove(blocker)
 assert 'embodichain.extensions.models' not in sys.modules
+entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'alloy']
+assert len(entries) == 1
+assert entries[0].value == 'embodichain.extensions.solvers.physics.alloy.provider:AlloyProvider'
+assert entries[0].load().capabilities.supported_particle_kinds == ()
+assert 'alloy' not in sys.modules
 entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'nerd']
 assert len(entries) == 1
 assert entries[0].value == 'embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider'
