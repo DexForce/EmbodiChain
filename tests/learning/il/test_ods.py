@@ -383,3 +383,36 @@ def test_completion_drain_archives_last_requested_group_without_extra_updates(
     if drain:
         assert state["completion_drain"] == {"generations": [1], "samples_added": 5}
     assert backend.engine is None
+
+
+def test_ods_dagger_collector_prunes_superseded_snapshots(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class _DummyEngine:
+        resolved_gym_config = {"num_envs": 1}
+
+        def start(self) -> None:
+            pass
+
+    ds = DaggerDataset(tmp_path / "ds", schema={"task": "unit"}, encoder_id="enc-1")
+    cfg = OnlineDataEngineCfg(
+        buffer_size=2, max_episode_steps=4, state_dim=2, action_dim=1
+    )
+    adapter = ODSDaggerCollector(
+        cfg,
+        ds,
+        tmp_path / "transport",
+        worker_factory="unused:factory",
+        record_spec=dagger_record_spec(
+            {"state": {"shape": (2,), "dtype": "float32"}}, (1,)
+        ),
+        retain_snapshots=2,
+    )
+    adapter.engine = _DummyEngine()
+    policy = SimpleNamespace(model=torch.nn.Linear(2, 1))
+    expert = SimpleNamespace(expert_id="exp-1")
+    for r in range(4):
+        adapter._remaining = 0
+        adapter.begin(policy, expert, CollectionRequest(r, r, 1, 1.0, r))
+    remaining = sorted(p.name for p in (tmp_path / "transport").glob("policy_*.pt"))
+    assert remaining == ["policy_2.pt", "policy_3.pt"]

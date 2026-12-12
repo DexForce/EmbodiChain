@@ -156,6 +156,7 @@ class ODSDaggerCollector:
         timeout: float = 600.0,
         copy_frames: int = 32,
         telemetry: bool = True,
+        retain_snapshots: int | None = None,
     ) -> None:
         if worker_factory.count(":") != 1 or not all(worker_factory.split(":")):
             raise ValueError("Worker factory must be module:function")
@@ -172,8 +173,14 @@ class ODSDaggerCollector:
             dict(record_spec)
         )
         self.options = json.loads(_json(dict(factory_options or {})))
+        if retain_snapshots is not None and (
+            type(retain_snapshots) is not int or retain_snapshots < 1
+        ):
+            raise ValueError("retain_snapshots must be None or a positive integer")
         self.timeout, self.copy_frames = timeout, copy_frames
         self.telemetry = telemetry
+        self.retain_snapshots = retain_snapshots
+        self._snapshot_files: list[Path] = []
         self._session_id = uuid.uuid4().hex
         self._first_updates: set[tuple[int, int]] = set()
         self.engine: Any = None
@@ -268,6 +275,13 @@ class ODSDaggerCollector:
             for k, v in policy.model.state_dict().items()
         }
         _atomic_write(weights, lambda f: torch.save(state, f))
+        if weights not in self._snapshot_files:
+            self._snapshot_files.append(weights)
+        if self.retain_snapshots is not None:
+            while len(self._snapshot_files) > self.retain_snapshots:
+                stale = self._snapshot_files.pop(0)
+                if stale != weights and stale.exists():
+                    stale.unlink()
         description = dict(
             request=asdict(request),
             weights=str(weights),
