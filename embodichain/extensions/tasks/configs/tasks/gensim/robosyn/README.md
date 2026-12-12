@@ -1,8 +1,9 @@
 # RoboSyn generated-asset demonstrations
 
 The ten RoboSyn tasks have Franka and Tianji deployments under this directory.
-Use the standard Task Program loader via `run-task --gym-config`. These draft
-deployments are not advertised in the task catalog.
+The task catalog lists them as non-featured showcases with the `robosyn_`
+prefix. For example, `embodichain show-task robosyn_click_bell` lists both
+deployments. Prepare the source assets before using `run-task --gym-config`.
 
 | Task | Franka | Tianji | Notes |
 | --- | --- | --- | --- |

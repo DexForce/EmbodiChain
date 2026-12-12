@@ -1,0 +1,10 @@
+task_key: robosyn_click_bell
+title: RoboSyn Click Bell
+summary: Press and release the service bell, then return both arms.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

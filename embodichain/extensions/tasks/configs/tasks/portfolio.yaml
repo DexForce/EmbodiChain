@@ -47,6 +47,16 @@ workspace_pose_pick_place: {purpose: reference}
 cart_pole: {purpose: reference}
 point_mass: {purpose: reference}
 franka_reach_apg: {purpose: reference}
+robosyn_click_bell: {purpose: showcase}
+robosyn_drawer_open_place: {purpose: showcase}
+robosyn_handle_basket: {purpose: showcase}
+robosyn_item_assembly: {purpose: showcase}
+robosyn_items_handover: {purpose: showcase}
+robosyn_manipulate_pipette: {purpose: showcase}
+robosyn_mixer_operating: {purpose: showcase}
+robosyn_sample_loading: {purpose: showcase}
+robosyn_table_rearrangement: {purpose: showcase}
+robosyn_water_pouring: {purpose: showcase}
 robotwin_adjust_bottle: {purpose: showcase}
 robotwin_beat_block_hammer: {purpose: showcase}
 robotwin_blocks_ranking_rgb: {purpose: showcase}
