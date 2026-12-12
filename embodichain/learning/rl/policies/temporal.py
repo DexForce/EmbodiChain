@@ -63,13 +63,22 @@ class ObservationHistory:
         self.frame_dim = frame_dim
         self.history_length = history_length
         self.action_slice = action_slice
-        self._frames = torch.zeros(
+        self._cap = max(1, history_length)
+        # 2x mirrored ring buffer avoids O(H) frame shifting on append while
+        # keeping chronological window [cursor : cursor + H] contiguous per row.
+        self._ring = torch.zeros(
             num_envs,
-            max(1, history_length),
+            2 * self._cap,
             frame_dim,
             device=device,
             dtype=torch.float32,
         )
+        self._cursor = 0
+
+    @property
+    def _frames(self) -> torch.Tensor:
+        """Chronological view `[num_envs, max(1, H), frame_dim]`."""
+        return self._ring[:, self._cursor : self._cursor + self._cap]
 
     @torch.no_grad()
     def reset(self, frame: torch.Tensor, env_ids: torch.Tensor | None = None) -> None:
@@ -81,19 +90,22 @@ class ObservationHistory:
         if env_ids is None:
             if frame.shape != (self.num_envs, self.frame_dim):
                 raise ValueError("Reset frame must match [num_envs, frame_dim].")
-            first = frame.to(self._frames).clone()
+            first = frame.to(self._ring).clone()
             if self.action_slice is not None:
                 first[:, slice(*self.action_slice)] = 0
-            self._frames.copy_(first[:, None].expand_as(self._frames))
+            self._ring.copy_(first[:, None].expand_as(self._ring))
+            self._cursor = 0
             return
-        selected = self._frames[env_ids]
+        selected = self._ring[env_ids]
         first = frame[env_ids] if frame.shape[0] == self.num_envs else frame
         if first.shape != (selected.shape[0], self.frame_dim):
             raise ValueError("Reset frame must match the selected environment rows.")
-        first = first.to(self._frames).clone()
+        if selected.shape[0] == 0:
+            return
+        first = first.to(self._ring).clone()
         if self.action_slice is not None:
             first[:, slice(*self.action_slice)] = 0
-        self._frames[env_ids] = first[:, None].expand_as(selected)
+        self._ring[env_ids] = first[:, None].expand_as(selected)
 
     @torch.no_grad()
     def append(
@@ -103,8 +115,13 @@ class ObservationHistory:
         if frame.shape != (self.num_envs, self.frame_dim):
             raise ValueError("History frame must match [num_envs, frame_dim].")
         if self.history_length:
-            self._frames[:, :-1].copy_(self._frames[:, 1:].clone())
-        self._frames[:, -1].copy_(frame)
+            pos = self._cursor
+            self._ring[:, pos].copy_(frame)
+            self._ring[:, pos + self._cap].copy_(frame)
+            self._cursor = (pos + 1) % self._cap
+        else:
+            self._ring[:, 0].copy_(frame)
+            self._ring[:, 1].copy_(frame)
         if reset_mask is not None:
             self.reset(frame, reset_mask)
         return self.observation
@@ -113,11 +130,20 @@ class ObservationHistory:
     def observation(self) -> torch.Tensor:
         """Return an owned flattened snapshot in the selected layout."""
         if self.history_length:
-            return torch.cat(
-                (self._frames[:, -1:], self._frames[:, -self.history_length :]),
-                dim=1,
-            ).flatten(start_dim=1)
-        return self._frames.flatten(start_dim=1).clone()
+            pos = self._cursor
+            window = self._ring[:, pos : pos + self.history_length]
+            latest = self._ring[:, pos + self.history_length - 1]
+            out = torch.empty(
+                (self.num_envs, (1 + self.history_length) * self.frame_dim),
+                dtype=self._ring.dtype,
+                device=self._ring.device,
+            )
+            out[:, : self.frame_dim].copy_(latest)
+            out[:, self.frame_dim :].view(
+                self.num_envs, self.history_length, self.frame_dim
+            ).copy_(window)
+            return out
+        return self._ring[:, :1].flatten(start_dim=1).clone()
 
 
 @configclass

@@ -290,7 +290,14 @@ def _metadata(trainer: Any) -> dict[str, Any]:
             {
                 k: v
                 for k, v in vars(algorithm.cfg).items()
-                if k not in {"device", "optimizer", "lr_scheduler"}
+                if k
+                not in {
+                    "device",
+                    "optimizer",
+                    "lr_scheduler",
+                    "compile_update",
+                    "amp_dtype",
+                }
             }
         ),
         "policy": _type_name(policy),
@@ -427,6 +434,11 @@ def _validate(
         raise ValueError(
             "Checkpoint metadata.context must contain the current configuration mapping."
         )
+    for meta_dict in (saved_metadata, current_metadata):
+        alg_cfg = meta_dict.get("algorithm_config")
+        if isinstance(alg_cfg, dict):
+            alg_cfg.pop("compile_update", None)
+            alg_cfg.pop("amp_dtype", None)
     saved_context = saved_metadata["context"]
     if isinstance(saved_context, Mapping) and isinstance(
         saved_context.get("gym"), Mapping

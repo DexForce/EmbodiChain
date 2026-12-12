@@ -201,30 +201,30 @@ class SyncCollector(BaseCollector):
         terminal = env_info.get("terminal_observation")
         if terminal is None:
             return
+        raw_terminal_ids = env_info.get("terminal_env_ids")
+        if raw_terminal_ids is not None and raw_terminal_ids.numel() == 0:
+            # Shape-only fast exit: zero completed rows requires zero GPU sync.
+            return
         timeout = truncated.to(self.device).bool() & ~terminated.to(self.device).bool()
         mask = env_info.get("terminal_observation_mask")
         if mask is not None:
             timeout &= mask.to(self.device).bool()
-        env_ids = env_info.get("terminal_env_ids")
-        if env_ids is None:
-            rows = timeout.nonzero(as_tuple=False).squeeze(-1)
-            env_ids = rows
+        if raw_terminal_ids is None:
+            if not bool(timeout.any()):
+                return
+            terminal_ids = None
         else:
-            env_ids = env_ids.to(self.device)
-            rows = timeout[env_ids].nonzero(as_tuple=False).squeeze(-1)
-            env_ids = env_ids[rows]
-        if rows.numel() == 0:
-            return
+            terminal_ids = raw_terminal_ids.to(self.device)
+            if not timeout.is_cuda and not bool(timeout[terminal_ids].any()):
+                return
         observation = dict_to_tensordict(terminal, self.device)
         actor_obs, critic_obs = self._model_observations(observation)
         # Reconstruct the complete pre-reset batch. Batch-dependent critics
         # still need peer rows in eval mode when only one row times out.
         fields = {"obs": rollout["obs"][:, step_idx + 1].clone()}
-        terminal_ids = env_info.get("terminal_env_ids")
         if terminal_ids is None:
             fields["obs"].copy_(actor_obs)
         else:
-            terminal_ids = terminal_ids.to(self.device)
             fields["obs"][terminal_ids] = actor_obs.to(fields["obs"].dtype)
         if critic_obs is not None:
             fields["critic_obs"] = rollout["critic_obs"][:, step_idx + 1].clone()
@@ -246,9 +246,15 @@ class SyncCollector(BaseCollector):
             self.policy.get_value(terminal_td)
         finally:
             _restore_module_modes(modes)
-        rollout["timeout_value"][env_ids, step_idx] = terminal_td["value"][env_ids].to(
-            rollout["timeout_value"].dtype
-        )
+        target_slot = rollout["timeout_value"][:, step_idx]
+        inferred = terminal_td["value"].to(target_slot.dtype)
+        if terminal_ids is None:
+            target_slot.copy_(torch.where(timeout, inferred, target_slot))
+        else:
+            selected_timeout = timeout[terminal_ids]
+            target_slot[terminal_ids] = torch.where(
+                selected_timeout, inferred[terminal_ids], target_slot[terminal_ids]
+            )
 
     def _reset_env(self) -> TensorDict:
         obs, _ = self.env.reset()

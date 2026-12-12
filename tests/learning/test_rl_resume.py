@@ -1409,3 +1409,16 @@ def test_checkpoint_resume_ignores_non_semantic_episode_context_in_info(tmp_path
     )
     with pytest.raises(ValueError, match="Incompatible checkpoint configuration"):
         bad_restored.load_checkpoint(comp_ckpt)
+
+
+def test_checkpoint_resume_ignores_ppo_execution_toggles(tmp_path):
+    """Toggling non-semantic PPOCfg compile_update or amp_dtype keeps checkpoints resumable."""
+    trainer = _trainer(tmp_path / "run1")
+    trainer.train(16)
+    ckpt = trainer.save_checkpoint()
+
+    restored = _trainer(tmp_path / "run2")
+    restored.algorithm.cfg.compile_update = True
+    restored.algorithm.cfg.amp_dtype = "bf16"
+    restored.load_checkpoint(ckpt)
+    assert restored.global_step == 16

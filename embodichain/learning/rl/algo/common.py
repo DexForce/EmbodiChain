@@ -36,7 +36,11 @@ def _resolve_training_input_spec(policy: torch.nn.Module) -> _TrainingInputSpec:
 
 
 def _training_transition_view(
-    rollout: TensorDict, input_spec: _TrainingInputSpec, fields: tuple[str, ...]
+    rollout: TensorDict,
+    input_spec: _TrainingInputSpec,
+    fields: tuple[str, ...],
+    *,
+    allow_zero_copy: bool = False,
 ) -> TensorDict:
     """Flatten declared policy/algorithm fields, preserving undeclared payloads.
 
@@ -57,7 +61,31 @@ def _training_transition_view(
         ).reshape(-1)
     # Keep source order for deterministic field traversal and retain missing-key
     # checks at their existing consumers.
-    selected = rollout.select(*(name for name in rollout.keys() if name in names))
+    present = tuple(name for name in rollout.keys() if name in names)
+    if (
+        allow_zero_copy
+        and not input_spec.mutates_inputs
+        and input_spec.normalization_fields is not None
+        and present
+    ):
+        first_tm = rollout[present[0]][:, :-1].transpose(0, 1)
+        if first_tm.is_contiguous():
+            total = first_tm.shape[0] * first_tm.shape[1]
+            zero_copy_fields = {}
+            all_tm = True
+            for name in present:
+                tm = rollout[name][:, :-1].transpose(0, 1)
+                if not tm.is_contiguous():
+                    all_tm = False
+                    break
+                zero_copy_fields[name] = tm.view(total, *tm.shape[2:])
+            if all_tm:
+                return TensorDict(
+                    zero_copy_fields,
+                    batch_size=[total],
+                    device=rollout.device,
+                )
+    selected = rollout.select(*present)
     return selected[:, :-1].reshape(-1)
 
 
@@ -97,7 +125,11 @@ def _update_observation_normalization(
 
 
 def compute_gae(
-    rollout: TensorDict, gamma: float, gae_lambda: float
+    rollout: TensorDict,
+    gamma: float,
+    gae_lambda: float,
+    *,
+    compile_scan: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute GAE over a rollout stored as `[num_envs, time + 1]`.
 
@@ -139,18 +171,80 @@ def compute_gae(
             "Expected value tensor with shape [num_envs, time + 1], got "
             f"{values.shape} for rewards shape {rewards.shape}."
         )
-    advantages = torch.zeros_like(rollout["reward"].float())
-    last_advantage = torch.zeros(num_envs, device=rewards.device, dtype=rewards.dtype)
-    not_done = (~dones).float()
-    deltas = rewards + gamma * values[:, 1:] * not_done - values[:, :-1]
-    continuation = gamma * gae_lambda * not_done
+    time_major_backing = rollout["reward"][:, :-1].transpose(0, 1).is_contiguous()
+    if time_major_backing:
+        advantages = torch.zeros(
+            (time_dim + 1, num_envs), device=rewards.device, dtype=rewards.dtype
+        ).transpose(0, 1)
+        returns = torch.zeros(
+            (time_dim + 1, num_envs), device=rewards.device, dtype=rewards.dtype
+        ).transpose(0, 1)
+    else:
+        advantages = torch.zeros_like(rollout["reward"].float())
+        returns = torch.zeros_like(advantages)
 
-    for t in reversed(range(time_dim)):
-        last_advantage = deltas[:, t] + continuation[:, t] * last_advantage
-        advantages[:, t] = last_advantage
+    if compile_scan and rewards.is_cuda:
+        adv_valid, ret_valid = _compiled_gae_cuda(
+            values, rewards, dones, gamma, gae_lambda
+        )
+        advantages[:, :-1].copy_(adv_valid)
+        returns[:, :-1].copy_(ret_valid)
+    else:
+        last_advantage = torch.zeros(
+            num_envs, device=rewards.device, dtype=rewards.dtype
+        )
+        not_done = (~dones).float()
+        deltas = rewards + gamma * values[:, 1:] * not_done - values[:, :-1]
+        continuation = gamma * gae_lambda * not_done
+        for t in reversed(range(time_dim)):
+            last_advantage = deltas[:, t] + continuation[:, t] * last_advantage
+            advantages[:, t] = last_advantage
+        returns[:, :-1] = advantages[:, :-1] + values[:, :-1]
 
-    returns = torch.zeros_like(advantages)
-    returns[:, :-1] = advantages[:, :-1] + values[:, :-1]
     rollout["advantage"] = advantages
     rollout["return"] = returns
     return advantages[:, :-1], returns[:, :-1]
+
+
+def _gae_scan_impl(
+    values_tm: torch.Tensor,
+    rewards_tm: torch.Tensor,
+    dones_tm: torch.Tensor,
+    gamma: float,
+    gae_lambda: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    time_dim, num_envs = rewards_tm.shape
+    not_done = (~dones_tm).float()
+    vals_curr = values_tm[:-1]
+    deltas = rewards_tm + gamma * values_tm[1:] * not_done - vals_curr
+    continuation = gamma * gae_lambda * not_done
+    adv_tm = torch.empty_like(rewards_tm)
+    last_adv = torch.zeros(num_envs, device=rewards_tm.device, dtype=rewards_tm.dtype)
+    for t in range(time_dim - 1, -1, -1):
+        last_adv = deltas[t] + continuation[t] * last_adv
+        adv_tm[t] = last_adv
+    ret_tm = adv_tm + vals_curr
+    return adv_tm, ret_tm
+
+
+_COMPILED_GAE_FN = None
+
+
+def _compiled_gae_cuda(
+    values: torch.Tensor,
+    rewards: torch.Tensor,
+    dones: torch.Tensor,
+    gamma: float,
+    gae_lambda: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    global _COMPILED_GAE_FN
+    if _COMPILED_GAE_FN is None:
+        _COMPILED_GAE_FN = torch.compile(_gae_scan_impl, dynamic=True)
+    adv_tm, ret_tm = _COMPILED_GAE_FN(
+        values.transpose(0, 1),
+        rewards.transpose(0, 1),
+        dones.transpose(0, 1),
+        gamma,
+        gae_lambda,
+    )
+    return adv_tm.transpose(0, 1), ret_tm.transpose(0, 1)

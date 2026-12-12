@@ -1468,3 +1468,110 @@ def test_custom_policy_keeps_its_default_config_when_omitted(monkeypatch) -> Non
     monkeypatch.setitem(registry._POLICY_REGISTRY, "custom_default", CustomPolicy)
     policy = build_policy({"name": "custom_default"}, 3, 1, torch.device("cpu"))
     assert policy.gain == 3
+
+
+def test_time_major_rollout_buffer_zero_copy_and_ring_observation_history() -> None:
+    """RolloutBuffer step slices stay contiguous, flatten is zero-copy, and ring history is exact."""
+    from embodichain.learning.rl.algo.common import _training_transition_view
+    from embodichain.learning.rl.policies.policy import _TrainingInputSpec
+    from embodichain.learning.rl.policies.temporal import ObservationHistory
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    buf = RolloutBuffer(
+        num_envs=8,
+        rollout_len=4,
+        obs_dim=6,
+        action_dim=2,
+        device=device,
+        critic_obs_dim=6,
+        distribution_param_dim=2,
+    )
+    rollout = buf.start_rollout()
+    for step in range(4):
+        assert rollout["obs"][:, step].is_contiguous()
+        rollout["obs"][:, step].normal_()
+        rollout["critic_obs"][:, step].normal_()
+        rollout["action"][:, step].normal_()
+        rollout["sample_log_prob"][:, step].normal_()
+        rollout["value"][:, step].normal_()
+        rollout["reward"][:, step].normal_()
+        rollout["done"][:, step].zero_()
+        rollout["terminated"][:, step].zero_()
+        rollout["truncated"][:, step].zero_()
+        rollout["action_mean"][:, step].normal_()
+        rollout["action_std"][:, step].uniform_(0.5, 1.5)
+    rollout["value"][:, -1].normal_()
+    buf.add(rollout)
+    stored = buf.get(flatten=False)
+    compute_gae(stored, gamma=0.99, gae_lambda=0.95)
+    spec = _TrainingInputSpec(
+        fields=("obs", "action", "critic_obs"),
+        mutates_inputs=False,
+        normalization_fields=("obs", "critic_obs"),
+    )
+    flat = _training_transition_view(
+        stored,
+        spec,
+        ("sample_log_prob", "return", "advantage", "value"),
+        allow_zero_copy=True,
+    )
+    assert flat["obs"].data_ptr() == stored["obs"].data_ptr()
+    assert flat["advantage"].data_ptr() == stored["advantage"].data_ptr()
+
+    for hist_len in (0, 1, 6):
+        ring = ObservationHistory(5, 7, hist_len, device=device, action_slice=(4, 7))
+        ref = torch.zeros(5, max(1, hist_len), 7, device=device)
+
+        def ref_reset(frame, ids=None):
+            if ids is None:
+                first = frame.clone()
+                first[:, 4:7] = 0
+                ref.copy_(first[:, None].expand_as(ref))
+            else:
+                sel = ref[ids]
+                first = (frame[ids] if frame.shape[0] == 5 else frame).clone()
+                first[:, 4:7] = 0
+                ref[ids] = first[:, None].expand_as(sel)
+
+        f0 = torch.randn(5, 7, device=device)
+        ring.reset(f0)
+        ref_reset(f0)
+        for _ in range(12):
+            f = torch.randn(5, 7, device=device)
+            mask = torch.rand(5, device=device) < 0.3
+            actual = ring.append(f, reset_mask=mask)
+            if hist_len:
+                ref[:, :-1].copy_(ref[:, 1:].clone())
+            ref[:, -1].copy_(f)
+            ref_reset(f, mask)
+            expected = (
+                torch.cat((ref[:, -1:], ref[:, -hist_len:]), dim=1).flatten(1)
+                if hist_len
+                else ref.flatten(1).clone()
+            )
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def test_ppo_cfg_validates_execution_toggles_and_runs_amp_fast_path() -> None:
+    """PPOCfg validates compile_update/amp_dtype and runs fast ActorCritic updates."""
+    import math
+
+    policy = _policy()
+    with pytest.raises(TypeError, match="compile_update"):
+        PPO(PPOCfg(compile_update="yes"), policy)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="amp_dtype"):
+        PPO(PPOCfg(amp_dtype="fp8"), policy)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    policy = policy.to(device)
+    amp = "bf16" if device.type == "cuda" and torch.cuda.is_bf16_supported() else None
+    algo = PPO(
+        PPOCfg(device=str(device), n_epochs=2, batch_size=3, amp_dtype=amp),
+        policy,
+    )
+    buf = RolloutBuffer(2, 3, 2, 1, device, critic_obs_dim=3, distribution_param_dim=1)
+    env = _NormalizationEnv()
+    collector = SyncCollector(env, policy, device)
+    rollout = collector.collect(3, rollout=buf.start_rollout())
+    metrics = algo.update(rollout)
+    assert math.isfinite(metrics["actor_loss"]) and math.isfinite(metrics["value_loss"])

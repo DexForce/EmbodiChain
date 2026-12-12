@@ -86,12 +86,20 @@ class PPOCfg(AlgorithmCfg):
     num_mini_batches: int | None = None
     normalize_advantage_per_mini_batch: bool = False
     auxiliary_coef: float = 0.0
+    compile_update: bool = False
+    """Compile the standard ActorCritic minibatch loss and CUDA GAE scan with ``torch.compile``."""
+    amp_dtype: str | None = None
+    """Optional CUDA execution precision for learner forwards (``None``, ``'tf32'``, or ``'bf16'``)."""
 
 
 class PPO(BaseAlgorithm[TensorDict]):
     """PPO algorithm consuming TensorDict rollouts."""
 
     def __init__(self, cfg: PPOCfg, policy):
+        if not isinstance(cfg.compile_update, bool):
+            raise TypeError("PPO compile_update must be a boolean.")
+        if cfg.amp_dtype not in {None, "bf16", "tf32"}:
+            raise ValueError("PPO amp_dtype must be None, 'bf16', or 'tf32'.")
         if cfg.schedule not in {"fixed", "adaptive"}:
             raise ValueError("PPO schedule must be 'fixed' or 'adaptive'.")
         if cfg.schedule == "adaptive" and (
@@ -172,12 +180,27 @@ class PPO(BaseAlgorithm[TensorDict]):
         # GAE adds fields but does not mutate the collected tensors. A shallow
         # clone isolates those fields without copying the entire GPU rollout.
         rollout = rollout.clone(recurse=False)
-        compute_gae(rollout, gamma=self.cfg.gamma, gae_lambda=self.cfg.gae_lambda)
+        compute_gae(
+            rollout,
+            gamma=self.cfg.gamma,
+            gae_lambda=self.cfg.gae_lambda,
+            compile_scan=self.cfg.compile_update,
+        )
         fields = ("sample_log_prob", "return", "advantage", "value")
         if self.cfg.schedule == "adaptive":
             fields += ("action_mean", "action_std")
         input_spec = _resolve_training_input_spec(self.policy)
-        flat_rollout = _training_transition_view(rollout, input_spec, fields)
+        policy_module = getattr(self.policy, "module", self.policy)
+        allow_zero_copy = not getattr(
+            policy_module, "_custom_normalization", False
+        ) and (
+            self.cfg.compile_update
+            or self.cfg.amp_dtype is not None
+            or rollout.device.type == "cuda"
+        )
+        flat_rollout = _training_transition_view(
+            rollout, input_spec, fields, allow_zero_copy=allow_zero_copy
+        )
 
         if not self.cfg.normalize_advantage_per_mini_batch:
             advantages = flat_rollout["advantage"]
@@ -193,39 +216,44 @@ class PPO(BaseAlgorithm[TensorDict]):
         total_kl = 0.0
         total_steps = 0
 
-        for _ in range(self.cfg.n_epochs):
-            for indices in self._minibatch_indices(flat_rollout.batch_size[0]):
-                batch = flat_rollout[indices]
-                targets = self._prepare_loss_targets(
-                    batch, mutates_inputs=input_spec.mutates_inputs
-                )
+        if self._can_use_fast_actor_critic_step(input_spec):
+            total_kl, total_steps = self._run_fast_actor_critic_epochs(
+                flat_rollout, total_metrics
+            )
+        else:
+            for _ in range(self.cfg.n_epochs):
+                for indices in self._minibatch_indices(flat_rollout.batch_size[0]):
+                    batch = flat_rollout[indices]
+                    targets = self._prepare_loss_targets(
+                        batch, mutates_inputs=input_spec.mutates_inputs
+                    )
 
-                policy_module = getattr(self.policy, "module", self.policy)
-                eval_batch = policy_module.evaluate_actions(batch)
-                kl = self._update_adaptive_learning_rate(batch, eval_batch)
-                losses = self._compute_losses(batch, eval_batch, *targets)
+                    policy_module = getattr(self.policy, "module", self.policy)
+                    eval_batch = policy_module.evaluate_actions(batch)
+                    kl = self._update_adaptive_learning_rate(batch, eval_batch)
+                    losses = self._compute_losses(batch, eval_batch, *targets)
 
-                self.optimizer.zero_grad(set_to_none=True)
-                losses["total"].backward()
-                self._sync_gradients()
-                self._clip_gradients()
-                self.optimizer.step()
+                    self.optimizer.zero_grad(set_to_none=True)
+                    losses["total"].backward()
+                    self._sync_gradients()
+                    self._clip_gradients()
+                    self.optimizer.step()
 
-                bs = batch.batch_size[0]
-                total_metrics.add_(
-                    torch.stack(
-                        (
-                            losses["actor"].detach(),
-                            losses["value"].detach(),
-                            losses["action_bound"].detach(),
-                            -losses["entropy"].detach(),
-                            losses["auxiliary"].detach(),
-                        )
-                    ).to(torch.float64),
-                    alpha=bs,
-                )
-                total_kl += kl * bs
-                total_steps += bs
+                    bs = batch.batch_size[0]
+                    total_metrics.add_(
+                        torch.stack(
+                            (
+                                losses["actor"].detach(),
+                                losses["value"].detach(),
+                                losses["action_bound"].detach(),
+                                -losses["entropy"].detach(),
+                                losses["auxiliary"].detach(),
+                            )
+                        ).to(torch.float64),
+                        alpha=bs,
+                    )
+                    total_kl += kl * bs
+                    total_steps += bs
 
         self._step_scheduler()
         _update_observation_normalization(
@@ -424,3 +452,259 @@ class PPO(BaseAlgorithm[TensorDict]):
             raise FloatingPointError(
                 "PPO update produced non-finite gradients; optimizer step skipped."
             ) from exc
+
+    def _can_use_fast_actor_critic_step(self, input_spec) -> bool:
+        from embodichain.learning.rl.policies.actor_critic import ActorCritic
+
+        if not (
+            self.cfg.compile_update
+            or self.cfg.amp_dtype is not None
+            or self.device.type == "cuda"
+        ):
+            return False
+        if self.cfg.auxiliary_coef or input_spec.mutates_inputs:
+            return False
+        policy_module = getattr(self.policy, "module", self.policy)
+        if type(policy_module) is not ActorCritic or policy_module._auxiliary_tasks:
+            return False
+        return (
+            getattr(policy_module.evaluate_actions, "__func__", None)
+            is ActorCritic.evaluate_actions
+            and getattr(policy_module._critic_observation, "__func__", None)
+            is ActorCritic._critic_observation
+            and getattr(policy_module._distribution, "__func__", None)
+            is ActorCritic._distribution
+            and getattr(policy_module._actor_outputs, "__func__", None)
+            is ActorCritic._actor_outputs
+            and getattr(policy_module._value, "__func__", None) is ActorCritic._value
+        )
+
+    def _get_fast_forward_loss_fn(self):
+        fn = getattr(self, "_cached_fast_loss_fn", None)
+        if fn is not None:
+            return fn
+        policy_module = getattr(self.policy, "module", self.policy)
+        use_bf16 = (
+            self.cfg.amp_dtype == "bf16"
+            and self.device.type == "cuda"
+            and torch.cuda.is_bf16_supported()
+        )
+        clip_coef = self.cfg.clip_coef
+        vf_coef = self.cfg.vf_coef
+        ent_coef = self.cfg.ent_coef
+        ab_coef = self.cfg.action_bound_coef
+        clipped_vf = self.cfg.use_clipped_value_loss
+        norm_mb = self.cfg.normalize_advantage_per_mini_batch
+        is_adaptive = self.cfg.schedule == "adaptive"
+        lower_std, upper_std = policy_module.action_std_range
+        log_lower = math.log(lower_std)
+        log_upper = math.log(upper_std)
+        log_sqrt_2pi = math.log(math.sqrt(2.0 * math.pi))
+        half_log_2pi_e = 0.5 + log_sqrt_2pi
+
+        def forward_loss_kl(
+            actor_obs: torch.Tensor,
+            critic_obs: torch.Tensor,
+            action: torch.Tensor,
+            old_logprobs: torch.Tensor,
+            returns: torch.Tensor,
+            advantages: torch.Tensor,
+            old_values: torch.Tensor,
+            old_mean: torch.Tensor,
+            old_std: torch.Tensor,
+        ):
+            norm_a = policy_module.actor_obs_normalizer(actor_obs)
+            norm_c = (
+                policy_module.critic_obs_normalizer(critic_obs)
+                if policy_module.uses_separate_critic_obs
+                or policy_module.critic_obs_normalizer
+                is not policy_module.actor_obs_normalizer
+                else norm_a
+            )
+            with torch.autocast(
+                device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
+            ):
+                new_mean = policy_module.actor(norm_a).float()
+                values = policy_module.critic(norm_c).squeeze(-1).float()
+
+            log_std = policy_module.log_std.clamp(log_lower, log_upper)
+            new_std = log_std.exp()
+            var = new_std.square()
+            new_logprob = (
+                -((action - new_mean) ** 2) / (2.0 * var) - log_std - log_sqrt_2pi
+            ).sum(dim=-1)
+            entropy_vec = (log_std + half_log_2pi_e).sum(dim=-1)
+
+            if norm_mb:
+                advantages = (advantages - advantages.mean()) / (
+                    advantages.std(unbiased=advantages.numel() > 1) + 1e-8
+                )
+
+            actor_loss = clipped_policy_loss(
+                new_logprob - old_logprobs, advantages, clip_coef
+            )
+            if clipped_vf:
+                v_delta = (values - old_values).clamp(-clip_coef, clip_coef)
+                v_clipped = old_values + v_delta
+                value_loss = torch.maximum(
+                    (values - returns).square(), (v_clipped - returns).square()
+                ).mean()
+            else:
+                value_loss = torch.nn.functional.mse_loss(values, returns)
+
+            if ab_coef > 0.0:
+                action_bound = (
+                    torch.clamp(new_mean - 1.0, min=0.0).square().mean()
+                    + torch.clamp(new_mean + 1.0, max=0.0).square().mean()
+                )
+            else:
+                action_bound = actor_loss.new_zeros(())
+
+            neg_entropy = -entropy_vec.mean()
+            aux_zero = actor_loss.new_zeros(())
+            total = (
+                actor_loss
+                + vf_coef * value_loss
+                + ab_coef * action_bound
+                + ent_coef * neg_entropy
+            )
+
+            if is_adaptive:
+                o_std = old_std.clamp_min(1e-8)
+                n_std = new_std.clamp_min(1e-8).unsqueeze(0)
+                kl = (
+                    (
+                        torch.log(n_std / o_std)
+                        + (o_std.square() + (old_mean - new_mean).square())
+                        / (2.0 * n_std.square())
+                        - 0.5
+                    )
+                    .sum(dim=-1)
+                    .mean()
+                )
+            else:
+                kl = actor_loss.new_zeros(())
+
+            metrics = torch.stack(
+                (
+                    actor_loss.detach(),
+                    value_loss.detach(),
+                    action_bound.detach(),
+                    -neg_entropy.detach(),
+                    aux_zero,
+                )
+            ).to(torch.float64)
+            return total, metrics, kl.detach()
+
+        if self.cfg.compile_update:
+            fn = torch.compile(forward_loss_kl)
+        else:
+            fn = forward_loss_kl
+        self._cached_fast_loss_fn = fn
+        return fn
+
+    def _run_fast_actor_critic_epochs(
+        self, flat_rollout: TensorDict, total_metrics: torch.Tensor
+    ) -> tuple[float, int]:
+        policy_module = getattr(self.policy, "module", self.policy)
+        fn = self._get_fast_forward_loss_fn()
+        obs_all = flat_rollout["obs"]
+        critic_obs_all = (
+            flat_rollout["critic_obs"]
+            if policy_module.uses_separate_critic_obs
+            else obs_all
+        )
+        act_all = flat_rollout["action"]
+        old_lp_all = flat_rollout["sample_log_prob"].detach()
+        ret_all = flat_rollout["return"].detach()
+        adv_all = flat_rollout["advantage"].detach()
+        old_val_all = flat_rollout["value"].detach()
+        is_adaptive = self.cfg.schedule == "adaptive"
+        if is_adaptive:
+            for name in ("action_mean", "action_std"):
+                if name not in flat_rollout.keys():
+                    raise KeyError(f"adaptive PPO requires rollout field '{name}'")
+            old_mean_all = flat_rollout["action_mean"].detach()
+            old_std_all = flat_rollout["action_std"].detach()
+        else:
+            dummy = obs_all.new_empty((1, 1))
+            old_mean_all = dummy
+            old_std_all = dummy
+
+        raw_groups = policy_module.optimization_parameter_groups()
+        seen: set[int] = set()
+        cached_param_groups: list[tuple[torch.nn.Parameter, ...]] = []
+        for grp in raw_groups:
+            dedup = tuple(p for p in dict.fromkeys(grp) if id(p) not in seen)
+            seen.update(id(p) for p in dedup)
+            if dedup:
+                cached_param_groups.append(dedup)
+
+        total_n = obs_all.shape[0]
+        kl_accum = torch.zeros((), dtype=torch.float64, device=self.device)
+        total_steps = 0
+        is_ddp = isinstance(self.policy, torch.nn.parallel.DistributedDataParallel)
+        use_tf32 = self.cfg.amp_dtype == "tf32" and self.device.type == "cuda"
+        prev_matmul_tf32 = torch.backends.cuda.matmul.allow_tf32
+        prev_cudnn_tf32 = torch.backends.cudnn.allow_tf32
+        if use_tf32:
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
+        try:
+            for _ in range(self.cfg.n_epochs):
+                for idx in self._minibatch_indices(total_n):
+                    b_obs = obs_all[idx]
+                    b_cobs = (
+                        critic_obs_all[idx] if critic_obs_all is not obs_all else b_obs
+                    )
+                    b_act = act_all[idx]
+                    b_lp = old_lp_all[idx]
+                    b_ret = ret_all[idx]
+                    b_adv = adv_all[idx]
+                    b_val = old_val_all[idx]
+                    b_om = old_mean_all[idx] if is_adaptive else old_mean_all
+                    b_os = old_std_all[idx] if is_adaptive else old_std_all
+
+                    total_loss, mb_metrics, kl_tensor = fn(
+                        b_obs, b_cobs, b_act, b_lp, b_ret, b_adv, b_val, b_om, b_os
+                    )
+                    if is_adaptive:
+                        if is_ddp:
+                            torch.distributed.all_reduce(kl_tensor)
+                            kl_tensor.div_(torch.distributed.get_world_size())
+                        mean_kl = float(kl_tensor)
+                        lr = self.current_learning_rate()
+                        desired_kl = self.cfg.desired_kl
+                        if mean_kl > desired_kl * 2.0:
+                            lr = max(self.cfg.minimum_learning_rate, lr / 1.5)
+                        elif 0.0 < mean_kl < desired_kl * 0.5:
+                            lr = min(self.cfg.maximum_learning_rate, lr * 1.5)
+                        for pg in self.optimizer.param_groups:
+                            pg["lr"] = lr
+
+                    self.optimizer.zero_grad(set_to_none=True)
+                    total_loss.backward()
+                    self._sync_gradients()
+
+                    norms = [
+                        torch.nn.utils.clip_grad_norm_(
+                            grp, self.cfg.max_grad_norm, error_if_nonfinite=False
+                        )
+                        for grp in cached_param_groups
+                    ]
+                    if norms and not bool(torch.isfinite(torch.stack(norms)).all()):
+                        raise FloatingPointError(
+                            "PPO update produced non-finite gradients; optimizer step skipped."
+                        )
+                    self.optimizer.step()
+
+                    bs = b_obs.shape[0]
+                    total_metrics.add_(mb_metrics, alpha=bs)
+                    kl_accum.add_(kl_tensor.to(torch.float64), alpha=bs)
+                    total_steps += bs
+        finally:
+            if use_tf32:
+                torch.backends.cuda.matmul.allow_tf32 = prev_matmul_tf32
+                torch.backends.cudnn.allow_tf32 = prev_cudnn_tf32
+
+        return float(kl_accum), total_steps
