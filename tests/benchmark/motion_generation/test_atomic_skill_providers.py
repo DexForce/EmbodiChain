@@ -659,7 +659,11 @@ def test_axis_align_geometry_matches_the_axis_align_primitive(twist, offset) -> 
         lambda *args: AxisAlign._axis_alignment_parameters(action, *args)
     )
 
-    for target in (torch.tensor([0.0, 0.0, 1.0]), torch.tensor([0.0, 1.0, 0.0])):
+    for target in (
+        -object_pose[1, :3, 0],
+        torch.tensor([0.0, 0.0, 1.0]),
+        torch.tensor([0.0, 1.0, 0.0]),
+    ):
         expected = AxisAlign._axis_alignment_parameters(
             action, object_pose, internal, target
         )
