@@ -42,6 +42,10 @@ class TaskProgramExpertCfg:
         mode: Feedback mode requires verified effects and in-flight tracking.
             Nominal mode permits only expert execution and is not mixed DAgger.
         max_internal_transitions: Maximum zero-control segment transitions per query.
+        truncate_on_unavailable: In feedback mode, cleanly truncate an episode
+            when a post-step state leaves the expert's recovery domain instead
+            of raising out of ``step()``. Preserves the already-qualified
+            pre-action label and never synthesizes labels for invalid states.
 
     The first native adapter owns one environment per process. It uses the
     declared full joint-position or position-velocity controller contract,
@@ -50,6 +54,7 @@ class TaskProgramExpertCfg:
 
     mode: Literal["feedback", "nominal"] = "feedback"
     max_internal_transitions: int = 128
+    truncate_on_unavailable: bool = False
 
 
 class _TaskProgramControlEnv:
@@ -104,15 +109,32 @@ class _TaskProgramControlEnv:
         )
         with scope:
             obs, reward, terminated, truncated, info = self.target.step(command)
-            self.expert._after_control(
-                action,
-                terminal=bool(
-                    torch.as_tensor(terminated).any()
-                    or torch.as_tensor(truncated).any()
-                ),
-            )
+            unavailable_truncation = False
+            try:
+                self.expert._after_control(
+                    action,
+                    terminal=bool(
+                        torch.as_tensor(terminated).any()
+                        or torch.as_tensor(truncated).any()
+                    ),
+                )
+            except TaskProgramExpertUnavailable:
+                if not self.expert.cfg.truncate_on_unavailable:
+                    raise
+                self.expert._ended = True
+                unavailable_truncation = True
             result = dict(info)
-            result["task_program_expert"] = self.expert.status()
+            status = self.expert.status()
+            if unavailable_truncation:
+                status["truncated_on_unavailable"] = True
+                result["task_program_expert"] = status
+                term_t = torch.as_tensor(terminated, dtype=torch.bool)
+                trunc_t = torch.as_tensor(
+                    truncated, device=term_t.device, dtype=torch.bool
+                )
+                truncated = torch.ones_like(trunc_t)
+                return obs, reward, terminated, truncated, result
+            result["task_program_expert"] = status
             if self.expert.completed:
                 success = self.target.is_task_success().clone()
                 result["success"] = success
@@ -164,8 +186,13 @@ class TaskProgramExpert:
             self.cfg.mode not in ("feedback", "nominal")
             or type(self.cfg.max_internal_transitions) is not int
             or self.cfg.max_internal_transitions < 1
+            or type(self.cfg.truncate_on_unavailable) is not bool
         ):
             raise ValueError("Invalid Task Program expert configuration")
+        if self.cfg.mode == "nominal" and self.cfg.truncate_on_unavailable:
+            raise ValueError(
+                "Nominal Task Programs cannot truncate on expert unavailability"
+            )
         if self.env.num_envs != 1:
             raise ValueError(
                 "Native Task Program experts currently require one environment per process"
