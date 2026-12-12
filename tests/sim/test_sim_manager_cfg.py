@@ -654,6 +654,59 @@ def test_newton_physics_cfg_directly_accepts_dexsim_solver_cfg_object() -> None:
     assert dexsim_cfg.solver_cfg.enable_restitution is True
 
 
+def test_dexuni_cha_config_resolves_for_native_world_and_robot_preset() -> None:
+    from dexsim.engine import newton_physics
+
+    from embodichain.lab.sim.cfg import RobotCfg, RobotPresetCfg
+    from embodichain.utils import configclass
+
+    selection = {"solver_type": "dexuni", "kernel": "cha"}
+    if not hasattr(newton_physics, "DexUniCHASolverCfg"):
+        with pytest.raises(NotImplementedError, match="DexUniCHA"):
+            NewtonPhysicsCfg(solver_cfg=selection).to_dexsim_cfg(gpu_id=0)
+        return
+
+    @configclass
+    class _Preset(RobotPresetCfg):
+        default: RobotCfg = RobotCfg(uid="portable")
+        newton_dexuni: RobotCfg = RobotCfg(uid="composed")
+        newton_dexunicha: RobotCfg = RobotCfg(uid="cha")
+
+    for solver in (
+        {**selection, "cha_options": {"nonlinear_iterations": 3}},
+        newton_physics.DexUniSolverCfg(kernel="cha"),
+        newton_physics.DexUniCHASolverCfg(),
+    ):
+        cfg = NewtonPhysicsCfg(
+            solver_cfg=solver,
+            collision_cfg={"enable_rigid_soft_full_surface_contact": True},
+        )
+        backend = NewtonPhysicsBackend(SimpleNamespace())
+        world = SimpleNamespace()
+        backend.configure_world(world, SimulationManagerCfg(physics_cfg=cfg))
+        assert backend.solver_type == "dexunicha"
+        assert (
+            world.newton_cfg.collision_pipeline_cfg.enable_rigid_soft_full_surface_contact
+        )
+        if isinstance(solver, dict):
+            assert world.newton_cfg.solver_cfg.cha_options == {
+                "nonlinear_iterations": 3
+            }
+        assert _Preset().resolve(cfg).uid == "cha"
+    assert _Preset().resolve(NewtonPhysicsCfg()).uid == "composed"
+
+    with pytest.raises(ValueError, match="requires a CUDA device"):
+        NewtonPhysicsCfg(device="cpu", solver_cfg=selection).to_dexsim_cfg(gpu_id=0)
+    with pytest.raises(ValueError, match="requires_grad=False"):
+        NewtonPhysicsCfg(requires_grad=True, solver_cfg=selection).to_dexsim_cfg(
+            gpu_id=0
+        )
+    with pytest.raises(ValueError, match="nonlinear_iterations"):
+        NewtonPhysicsCfg(
+            solver_cfg={**selection, "cha_options": {"nonlinear_iterations": 0}}
+        ).to_dexsim_cfg(gpu_id=0)
+
+
 @pytest.mark.no_sim
 def test_newton_physics_cfg_direct_provider_skips_name_discovery(
     monkeypatch: pytest.MonkeyPatch,

@@ -1618,6 +1618,7 @@ class EmbodiedEnv(BaseEnv):
                 recipe,
                 reserved_uids=tuple(reserved),
                 physics_backend=physics_backend_from_cfg(self.sim_cfg.physics_cfg),
+                physics_cfg=self.sim_cfg.physics_cfg,
                 device=str(self.sim_cfg.device),
                 gravity=self.sim_cfg.physics_cfg.gravity,
             )

@@ -26,6 +26,8 @@ import weakref
 import warp as wp
 import numpy as np
 
+from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
+
 from .base import PhysicsBackend
 
 if TYPE_CHECKING:
@@ -106,7 +108,9 @@ class NewtonPhysicsBackend(PhysicsBackend):
             gpu_id=sim_config.gpu_id,
             num_envs=sim_config.num_envs,
         )
-        self._configured_solver_type = str(newton_cfg.solver_cfg.solver_type)
+        self._configured_solver_type = _effective_newton_solver_type(
+            newton_cfg.solver_cfg
+        )
         self._runtime_device = str(newton_cfg.device)
         self._rne_available = (
             self._configured_solver_type == "mujoco_warp"
@@ -207,7 +211,11 @@ class NewtonPhysicsBackend(PhysicsBackend):
             manager.add_runtime_control(source)
             self._joint_wrenches = source
         cables = getattr(manager, "_cable_objects", {})
-        if not cables and not self._has_deformable_connections():
+        if (
+            not cables
+            and not self._has_deformable_connections()
+            and self.solver_type != "dexunicha"
+        ):
             return
         from embodichain.lab.sim._runtime_controls import (
             _InitialJointState,
@@ -278,10 +286,17 @@ class NewtonPhysicsBackend(PhysicsBackend):
         manager = self._manager
         backend = get_newton_backend(getattr(manager, "_world", None))
         mjmpm = getattr(backend, "uses_mjmpm", False)
-        if mjmpm or self._has_deformable_connections():
+        cha = (
+            getattr(backend, "solver_type", self._configured_solver_type) == "dexunicha"
+        )
+        if mjmpm or cha or self._has_deformable_connections():
             import torch
 
-            owner = "Material-point" if mjmpm else "Deformable connection"
+            owner = "Deformable connection"
+            if cha:
+                owner = "DexUniCHA"
+            elif mjmpm:
+                owner = "Material-point"
 
             result = manager.spawn_result
             if result is None:
@@ -325,6 +340,14 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     else [manager._spawn_scene.arena_names[i] for i in ids]
                 )
                 result.reset(arenas=names, reset_clock=False)
+                if cha:
+                    for rigid in manager._rigid_objects.values():
+                        rigid._reset_appearance(ids)
+                        rigid._restore_default_physical_properties(ids)
+                    for group in manager._rigid_object_groups.values():
+                        group._restore_default_physical_properties(ids)
+                    for deformable in manager._deformable_objects.values():
+                        deformable.restore_visual_material(env_ids=ids)
                 for controls in getattr(manager, "_material_point_cuts", {}).values():
                     for env_id in ids:
                         controls[env_id].prepare_episode_reset(tuple(ids))()
@@ -334,6 +357,9 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     *manager._robots.values(),
                     *manager._articulations.values(),
                 ):
+                    if cha:
+                        articulation._reset_appearance(ids)
+                        articulation._restore_default_physical_properties(ids)
                     if mjmpm:
                         articulation.reset(ids, clear_dynamics=False)
                     interpolated_targets = getattr(
@@ -341,7 +367,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     )
                     if interpolated_targets is not None:
                         interpolated_targets.reset(ids)
-                    if articulation.dof:
+                    if not cha and articulation.dof:
                         zeros = torch.zeros(
                             (len(ids), articulation.dof),
                             dtype=torch.float32,

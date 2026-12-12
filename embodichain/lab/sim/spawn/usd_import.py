@@ -29,10 +29,13 @@ import numpy as np
 from dexsim.spawn import (
     ArticulationDesc,
     CableDesc,
-    MeshObjectDesc,
-    SoftBodyDesc,
     ClothDesc,
+    LinkDesc,
+    MeshObjectDesc,
+    SceneDesc,
+    SoftBodyDesc,
 )
+from dexsim.types import ActorType
 
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
@@ -47,6 +50,12 @@ from embodichain.lab.sim.cfg import (
     UsdImportCfg,
     VolumeDeformableObjectCfg,
     SurfaceDeformableObjectCfg,
+)
+from embodichain.lab.sim.cfg.attachments import _require_attachment_solver
+from embodichain.lab.sim.cfg.physics import (
+    NewtonPhysicsCfg,
+    _effective_newton_solver_type,
+    _require_cha_runtime,
 )
 from embodichain.lab.sim.objects import (
     Articulation,
@@ -78,6 +87,7 @@ from .usd import (
 )
 
 if TYPE_CHECKING:
+    from embodichain.lab.sim.cfg import PhysicsBackendCfg
     from embodichain.lab.sim.sim_manager import SimulationManager
 
 __all__: list[str] = []
@@ -85,7 +95,7 @@ __all__: list[str] = []
 
 @dataclass
 class _UsdImportPlan:
-    source: Any
+    source: SceneDesc
     declarations: list[tuple[str, str, Any, Any]]
     mounted_sensors: list[Any]
     resource_uids: dict[str, str]
@@ -164,6 +174,107 @@ def _usd_cable_cfg(
     )
 
 
+def _require_collision_filter_solver(
+    solver_type: str | None, solver_cfg: Mapping[str, Any] | object | None
+) -> None:
+    """Check native solver restrictions that can be resolved before declaration."""
+    if solver_type != "dexuni":
+        raise NotImplementedError(
+            "USD deformable collision filters require DexUni composed (MJVBD)."
+        )
+    options = (
+        solver_cfg
+        if isinstance(solver_cfg, Mapping)
+        else getattr(solver_cfg, "options", {})
+    )
+    collision = options.get(
+        "collision_options", getattr(solver_cfg, "collision_options", {})
+    )
+    if (
+        collision.get("enable_rigid_soft_full_surface_contact")
+        or collision.get("rigid_soft_full_surface_shape_indices") is not None
+        or options.get(
+            "full_surface_contact_targets",
+            getattr(solver_cfg, "full_surface_contact_targets", None),
+        )
+        is not None
+        or options.get(
+            "full_surface_immovable_particle_shapes_only",
+            getattr(solver_cfg, "full_surface_immovable_particle_shapes_only", False),
+        )
+    ):
+        raise NotImplementedError(
+            "USD deformable collision filters require DexUni point contacts."
+        )
+
+
+def _rebind_deformable_relationships(
+    source: SceneDesc, renamed: Mapping[str, str]
+) -> None:
+    """Resolve relationship endpoints against the final USD asset UIDs."""
+    particles = {item.name for item in source.particle_sets}
+    bodies = {item.name: item for item in (*source.mesh_objects, *source.articulations)}
+
+    def particle_uid(name: str, relationship_name: str) -> str:
+        uid = renamed.get(name)
+        if uid is None or uid not in particles:
+            raise ValueError(
+                f"USD relationship {relationship_name!r} has missing particle endpoint {name!r}."
+            )
+        return uid
+
+    def rigid_endpoint(
+        name: str, link_name: str | None, relationship_name: str
+    ) -> tuple[str, MeshObjectDesc | LinkDesc]:
+        target = bodies.get(renamed.get(name))
+        if isinstance(target, ArticulationDesc):
+            for link in target.links:
+                if link.name == link_name:
+                    return target.name, link
+            raise ValueError(
+                f"USD relationship {relationship_name!r} has missing link {link_name!r} on {name!r}."
+            )
+        if target is None or target.physics is None or link_name is not None:
+            raise ValueError(
+                f"USD relationship {relationship_name!r} has invalid rigid endpoint {name!r}."
+            )
+        return target.name, target
+
+    for cable in source.cables:
+        for anchor in (cable.start_attachment, cable.end_attachment):
+            if anchor is not None:
+                anchor.target, _ = rigid_endpoint(
+                    anchor.target, anchor.link_name, cable.name
+                )
+    for attachment in getattr(source, "attachments", ()):
+        attachment.source = particle_uid(attachment.source, attachment.name)
+        if attachment.target_particles is None:
+            attachment.target, target = rigid_endpoint(
+                attachment.target, attachment.link_name, attachment.name
+            )
+            if (
+                isinstance(target, MeshObjectDesc)
+                and target.physics.actor_type == ActorType.STATIC
+            ):
+                raise NotImplementedError(
+                    f"USD attachment {attachment.name!r} requires a moving rigid body or articulation link."
+                )
+        else:
+            attachment.target = particle_uid(attachment.target, attachment.name)
+    for collision_filter in getattr(source, "deformable_collision_filters", ()):
+        collision_filter.deformable = particle_uid(
+            collision_filter.deformable, collision_filter.name
+        )
+        collision_filter.target, target = rigid_endpoint(
+            collision_filter.target, collision_filter.link_name, collision_filter.name
+        )
+        collider_index = collision_filter.collider_index
+        if collider_index is not None and collider_index >= len(target.collisions):
+            raise ValueError(
+                f"USD collision filter {collision_filter.name!r} has an out-of-range collider_index."
+            )
+
+
 def _compile_usd_import(
     manager: SimulationManager | None,
     recipe: UsdImportCfg,
@@ -171,6 +282,7 @@ def _compile_usd_import(
     reserved_uids: tuple[str, ...] = (),
     physics_backend: str = "default",
     device_type: str = "cpu",
+    physics_cfg: PhysicsBackendCfg | None = None,
 ) -> _UsdImportPlan:
     """Compile source identities and descriptors, optionally declaring facades.
 
@@ -179,10 +291,27 @@ def _compile_usd_import(
     same compiler; native admission belongs to the manager path.
     """
     recipe.validate_import()
-    solver_type = None if manager is None else manager._active_newton_solver_type
     if manager is not None:
         physics_backend = manager.physics.name
         device_type = manager.device.type
+        physics_cfg = getattr(manager.sim_config, "physics_cfg", None)
+    solver_cfg = getattr(physics_cfg, "solver_cfg", None)
+    requires_grad = getattr(physics_cfg, "requires_grad", False)
+    solver_type = None
+    if physics_backend == "newton":
+        if manager is None and isinstance(physics_cfg, NewtonPhysicsCfg):
+            # Validate the same native options during configured-scene preflight.
+            native_cfg = replace(physics_cfg, device=device_type).to_dexsim_cfg(
+                gpu_id=0
+            )
+            solver_cfg = native_cfg.solver_cfg
+        solver_type = (
+            _effective_newton_solver_type(solver_cfg)
+            if manager is None
+            else manager._active_newton_solver_type
+        )
+    if solver_type == "dexunicha":
+        _require_cha_runtime(device_type, requires_grad)
     file_path = recipe.source.file_path
     source = _parse_usd_source(
         recipe.source, name=recipe.name, namespace=recipe.namespace
@@ -212,6 +341,38 @@ def _compile_usd_import(
         raise NotImplementedError(
             f"Unsupported USD particle-set types: {unsupported_particles}."
         )
+    attachments = getattr(source, "attachments", ())
+    rest_lengths = recipe.attachment_rest_lengths
+    if rest_lengths:
+        unresolved = rest_lengths.keys() - {item.name for item in attachments}
+        if unresolved:
+            raise ValueError(
+                f"Unknown USD attachments for rest lengths: {sorted(unresolved)}."
+            )
+        source.attachments = attachments = [
+            (
+                replace(item, rest_length=rest_lengths[item.name])
+                if item.name in rest_lengths
+                else item
+            )
+            for item in attachments
+        ]
+    collision_filters = getattr(source, "deformable_collision_filters", ())
+    if source.cables or attachments or collision_filters:
+        if physics_backend != "newton" or device_type != "cuda" or requires_grad:
+            raise NotImplementedError(
+                "USD cables and deformable relationships require non-gradient Newton on CUDA."
+            )
+    if source.cables and solver_type != "dexuni":
+        raise NotImplementedError("USD cables require DexUni composed.")
+    if source.cables and source.particle_sets:
+        raise NotImplementedError(
+            "Cable episode reset does not support deformable particles in the same arena."
+        )
+    for attachment in attachments:
+        _require_attachment_solver(solver_type, attachment)
+    if collision_filters:
+        _require_collision_filter_solver(solver_type, solver_cfg)
     if manager is not None:
         manager._spawn_scene._require_compatible_particles(
             cables=bool(source.cables), particles=bool(source.particle_sets)
@@ -229,19 +390,15 @@ def _compile_usd_import(
             path if counts[path] == 1 else f"{path}#{occurrences[path]}"
         )
         occurrences[path] += 1
-    attachments = getattr(source, "attachments", ())
-    if attachments and manager is not None:
-        manager._require_deformable_connection_scene()
-    relationships = {id(item) for item in (*source.constraints, *attachments)}
+    deformable_relationships = (*attachments, *collision_filters)
+    relationships = {
+        id(item) for item in (*source.constraints, *deformable_relationships)
+    }
     descriptors = [item for item in resources if id(item) not in relationships]
     robot_cfgs = recipe.robot_cfgs
     asset_cfgs = recipe.asset_cfgs
     source_paths = {
-        (
-            item.usd.prim_path
-            if item.usd is not None and item.usd.prim_path
-            else item.name
-        )
+        _source_path(item)
         for item in (
             *source.mesh_objects,
             *source.articulations,
@@ -267,7 +424,8 @@ def _compile_usd_import(
     if manager is not None:
         occupied.update(getattr(manager._spawn_scene, "_reserved_visual_names", ()))
         native_scene = getattr(manager._spawn_scene.builder, "scene_desc", None)
-        occupied.update(item.name for item in getattr(native_scene, "attachments", ()))
+        for collection in ("attachments", "deformable_collision_filters"):
+            occupied.update(item.name for item in getattr(native_scene, collection, ()))
     for collection in (
         "mesh_objects",
         "articulations",
@@ -292,11 +450,7 @@ def _compile_usd_import(
     rigid_renames = {}
     for descriptor in descriptors:
         original_name = descriptor.name
-        source_path = (
-            descriptor.usd.prim_path
-            if descriptor.usd is not None and descriptor.usd.prim_path
-            else descriptor.name
-        )
+        source_path = source_paths_by_id[id(descriptor)]
         configured = asset_cfgs.get(source_path)
         legacy_robot = robot_cfgs.get(source_path)
         is_articulation = isinstance(descriptor, ArticulationDesc)
@@ -310,6 +464,7 @@ def _compile_usd_import(
         if is_deformable and solver_type not in (
             None,
             "dexuni",
+            "dexunicha",
             "xpbd",
             "semi_implicit",
             "vbd",
@@ -317,11 +472,7 @@ def _compile_usd_import(
             raise NotImplementedError(
                 "The active Newton solver does not support USD soft bodies or cloth."
             )
-        if (
-            is_deformable
-            and manager is not None
-            and manager.sim_config.physics_cfg.requires_grad
-        ):
+        if is_deformable and requires_grad:
             raise NotImplementedError(
                 "USD deformable facades do not support Newton gradient mode."
             )
@@ -329,11 +480,7 @@ def _compile_usd_import(
             raise ValueError(
                 f"USD robot target must be an articulation: {source_path}."
             )
-        selected_path = (
-            descriptor.usd.prim_path
-            if descriptor.usd is not None and descriptor.usd.prim_path
-            else None
-        )
+        selected_path = getattr(getattr(descriptor, "usd", None), "prim_path", None)
         is_visual = (
             type(descriptor) is MeshObjectDesc
             and descriptor.physics is None
@@ -387,18 +534,28 @@ def _compile_usd_import(
                     )
                 )
             )
-            if is_deformable and set(data) - {
-                "uid",
-                "init_pos",
-                "init_rot",
-                "init_local_pose",
-                "source_pose_mode",
-                "particle_flags",
-                "particle_radius",
-            }:
-                raise ValueError(
-                    "USD deformable overrides currently support identity, placement and particle flags/radius; physical properties stay authored by the source."
-                )
+            if is_deformable:
+                deformable_fields = {
+                    "uid",
+                    "init_pos",
+                    "init_rot",
+                    "init_local_pose",
+                    "source_pose_mode",
+                    "particle_flags",
+                    "particle_radius",
+                }
+                if is_cloth and "attrs" in data:
+                    attrs = data["attrs"]
+                    if not isinstance(attrs, Mapping) or attrs.keys() - {"newton_cha"}:
+                        raise ValueError(
+                            f"USD cloth {source_path!r} supports only attrs.newton_cha."
+                        )
+                    deformable_fields.add("attrs")
+                if data.keys() - deformable_fields:
+                    raise ValueError(
+                        "USD deformable overrides support identity, placement and particle "
+                        "flags/radius, plus attrs.newton_cha for cloth."
+                    )
             unknown = data.keys() - {item.name for item in fields(config_type)}
             if unknown:
                 raise ValueError(
@@ -515,7 +672,7 @@ def _compile_usd_import(
         if is_deformable:
             from .usd import _configure_deformable_usd
 
-            _configure_deformable_usd(cfg, descriptor)
+            _configure_deformable_usd(cfg, descriptor, newton_solver_type=solver_type)
             kind = "soft_object" if is_soft else "cloth_object"
             facade_type = VolumeDeformableObject if is_soft else SurfaceDeformableObject
             materials = {}
@@ -640,39 +797,40 @@ def _compile_usd_import(
         if isinstance(descriptor, MeshObjectDesc) and descriptor.physics is not None:
             rigid_renames[original_name] = descriptor.name
 
+    def renamed_endpoint(endpoint: str) -> str:
+        owner, separator, suffix = endpoint.partition("/")
+        return renamed.get(owner, owner) + separator + suffix
+
+    for relationship in (*source.constraints, *deformable_relationships):
+        if relationship.name in occupied:
+            raise ValueError(
+                f"USD relationship UID {relationship.name!r} is already in use."
+            )
+        occupied.add(relationship.name)
+
     for sensor_cfg in mounted_sensors:
         if sensor_cfg.uid in occupied:
             raise ValueError(
                 f"Mounted sensor UID {sensor_cfg.uid!r} already exists in the scene."
             )
 
-    def renamed_endpoint(endpoint: str) -> str:
-        owner, separator, suffix = endpoint.partition("/")
-        return renamed.get(owner, owner) + separator + suffix
-
+    if deformable_relationships or source.cables:
+        _rebind_deformable_relationships(source, renamed)
     for _, kind, descriptor, facade in declarations:
-        if kind == "cable_object":
+        if kind == "cable_object" and facade is not None:
             for name in ("start_attachment", "end_attachment"):
                 anchor = getattr(descriptor, name)
                 if anchor is not None:
-                    anchor.target = renamed.get(anchor.target, anchor.target)
-                    if facade is not None:
-                        setattr(
-                            facade.cfg,
-                            name,
-                            CableAttachmentCfg(
-                                target=anchor.target,
-                                position=anchor.position.copy(),
-                                link_name=anchor.link_name,
-                            ),
-                        )
+                    setattr(
+                        facade.cfg,
+                        name,
+                        CableAttachmentCfg(
+                            target=anchor.target,
+                            position=anchor.position.copy(),
+                            link_name=anchor.link_name,
+                        ),
+                    )
 
-    for attachment in attachments:
-        if attachment.name in occupied:
-            raise ValueError(f"Attachment UID {attachment.name!r} is already in use.")
-        occupied.add(attachment.name)
-        attachment.source = renamed.get(attachment.source, attachment.source)
-        attachment.target = renamed.get(attachment.target, attachment.target)
     for constraint in source.constraints:
         if constraint.body0 is not None:
             constraint.body0 = renamed_endpoint(constraint.body0)
@@ -715,6 +873,7 @@ def _compile_usd_import(
         ("records", "record"),
         ("constraints", "constraint"),
         ("attachments", "deformable_attachment"),
+        ("deformable_collision_filters", "deformable_collision_filter"),
     ):
         resource_types.update(
             {resource_keys[id(item)]: kind for item in getattr(source, collection, ())}

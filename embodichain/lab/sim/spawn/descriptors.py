@@ -1211,10 +1211,80 @@ def _pneumatic_cloth_options(
     return {"pneumatic": native_type(**dict(values))}
 
 
+def _configure_cha_cloth(
+    desc: ClothDesc,
+    material: Mapping[str, Any] | None,
+    solver_type: str | None,
+    *,
+    from_usd: bool = False,
+) -> None:
+    """Install an explicit panel material on a CHA cloth description."""
+    physics = desc.physics
+    if material is None and getattr(physics, "newton_cha", None) is None:
+        if solver_type == "dexunicha":
+            raise ValueError(
+                f"CHA cloth {desc.name!r} requires an explicit attrs.newton_cha panel material."
+            )
+        return
+    if solver_type != "dexunicha":
+        raise ValueError(f"Cloth {desc.name!r} attrs.newton_cha requires DexUniCHA.")
+
+    from dexsim import spawn
+
+    native_material_type = getattr(spawn, "NewtonCHAClothMaterialDesc", None)
+    if native_material_type is None or "newton_cha" not in {
+        item.name for item in fields(physics)
+    }:
+        raise NotImplementedError("CHA cloth requires DexSim panel material support.")
+    if material is not None and not isinstance(material, Mapping):
+        raise TypeError("Cloth attrs.newton_cha must be a mapping.")
+    panel = (
+        physics.newton_cha
+        if material is None
+        else native_material_type(**dict(material))
+    )
+    faces = desc.mesh.triangles
+    if faces is not None and panel.panel_triangles.shape != faces.shape:
+        raise ValueError(
+            f"CHA cloth {desc.name!r} requires one developed panel triangle per simulation face."
+        )
+    for name in ("tri_ka", "tri_kd", "tri_lift"):
+        value = getattr(physics, name)
+        if value is not None and (np.ndim(value) != 0 or value != 0):
+            raise ValueError(f"CHA cloth {desc.name!r} requires {name} unset or zero.")
+    if from_usd and getattr(physics, "edge_rest_angle", None) is not None:
+        raise ValueError(
+            f"CHA cloth {desc.name!r} requires USD restBendAnglesDefault='restShape' "
+            "for panel-based bending."
+        )
+    conflicts = [
+        name
+        for name in ("edge_rest_angle", "pneumatic")
+        if getattr(physics, name, None) is not None
+    ]
+    if (
+        physics.add_springs
+        or physics.spring_ke is not None
+        or physics.spring_kd is not None
+    ):
+        conflicts.append("mesh-edge springs")
+    if not from_usd:
+        conflicts.extend(
+            name for name in ("tri_ke", "edge_ke") if getattr(physics, name) is not None
+        )
+    if conflicts:
+        raise ValueError(
+            f"CHA cloth {desc.name!r} panel material is incompatible with {', '.join(conflicts)}."
+        )
+    # The explicit panel stiffness replaces the USD scalar stretch and bend.
+    desc.physics = replace(physics, newton_cha=panel, tri_ke=None, edge_ke=None)
+
+
 def surface_deformable_desc_from_cfg(
     cfg: SurfaceDeformableObjectCfg,
     *,
     per_env: bool = True,
+    newton_solver_type: str | None = None,
 ) -> tuple[ClothDesc, dict[str, MaterialDesc]]:
     """Translate a surface deformable into a Newton particle-set descriptor."""
     if cfg.model is not None:
@@ -1292,6 +1362,7 @@ def surface_deformable_desc_from_cfg(
         validate_mesh=cfg.validate_mesh,
         per_env=per_env,
     )
+    _configure_cha_cloth(descriptor, attrs.newton_cha, newton_solver_type)
     materials = {} if material_entry is None else {material_entry[0]: material_entry[1]}
     return descriptor, materials
 

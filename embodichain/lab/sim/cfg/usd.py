@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import MISSING, field
+from numbers import Real
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -82,6 +83,16 @@ class UsdImportCfg:
 
     robot_cfgs: dict[str, RobotCfg] = field(default_factory=dict)
     """Robot metadata bindings; source physics and placement are preserved."""
+
+    attachment_rest_lengths: dict[str, float] = field(
+        default_factory=dict, kw_only=True
+    )
+    """Explicit particle-pair spring rest lengths in metres.
+
+    Keys are the SDK's attachment names, including the import namespace.
+    DexUniCHA requires positive lengths for USD seams, which otherwise parse
+    as zero-rest-length attachments.
+    """
 
     def __post_init__(self) -> None:
         if isinstance(self.source, Mapping):
@@ -163,6 +174,7 @@ class UsdImportCfg:
             "pose",
             "asset_cfgs",
             "robot_cfgs",
+            "attachment_rest_lengths",
         }
         if unknown:
             raise ValueError(f"Unknown UsdImportCfg fields: {sorted(unknown)}.")
@@ -227,6 +239,23 @@ class UsdImportCfg:
         overlap = self.robot_cfgs.keys() & self.asset_cfgs.keys()
         if overlap:
             raise ValueError(f"Duplicate USD configuration targets: {sorted(overlap)}.")
+        if not isinstance(self.attachment_rest_lengths, Mapping):
+            raise TypeError(
+                "attachment_rest_lengths must map attachment names to metres."
+            )
+        for name, length in self.attachment_rest_lengths.items():
+            if not isinstance(name, str) or not name.strip() or "/" in name:
+                raise ValueError(
+                    "attachment_rest_lengths keys must be SDK attachment names."
+                )
+            if (
+                isinstance(length, bool)
+                or not isinstance(length, Real)
+                or not 0 <= length <= np.finfo(np.float32).max
+            ):
+                raise ValueError(
+                    f"Attachment {name!r} requires a finite nonnegative rest length."
+                )
 
 
 def _asset_config_types() -> dict[str, type]:

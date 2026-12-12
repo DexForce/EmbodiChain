@@ -3024,6 +3024,13 @@ class Articulation(BatchEntity):
         )
         self.reset()
 
+    def _reset_appearance(self, env_ids: Sequence[int]) -> None:
+        """Restore the authored visibility and materials for selected instances."""
+        binding = getattr(self, "_visual_binding", None)
+        if binding is not None:
+            binding.reset(env_ids)
+        self.restore_visual_material(env_ids=env_ids)
+
     def reset(
         self,
         env_ids: Sequence[int] | None = None,
@@ -3046,16 +3053,12 @@ class Articulation(BatchEntity):
         num_instances = len(local_env_ids)
         self.cfg: ArticulationCfg
 
-        binding = getattr(self, "_visual_binding", None)
-        if binding is not None:
-            binding.reset(local_env_ids)
-
+        self._reset_appearance(local_env_ids)
         write_hold_targets = (
             not self.body_data.is_newton_backend
             or _supports_newton_position_targets(self._spawn_result)
         )
 
-        self.restore_visual_material(env_ids=local_env_ids)
         self._restore_default_physical_properties(local_env_ids)
 
         if self.cfg.init_local_pose is not None:
