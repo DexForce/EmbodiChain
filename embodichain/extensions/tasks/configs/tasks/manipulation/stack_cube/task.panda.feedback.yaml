@@ -1,0 +1,15 @@
+id: PandaStackTwoCubes-TaskProgramFeedback-v1
+environment:
+  component: env.yaml
+embodiment:
+  component: ../../../components/embodiments/isaaclab_panda_stack_rgb256.yaml
+task_program:
+  program: program.yaml
+  integration: integration.yaml
+  execution_policy: ../../../components/execution_policies/single_arm_cartesian_feedback.yaml
+headless: true
+enable_sensor: true
+renderer: fast-rt
+render_cfg:
+  dlss:
+    frame_time_delta_ms: 50.0

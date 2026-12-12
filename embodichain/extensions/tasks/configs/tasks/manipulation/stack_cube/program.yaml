@@ -1,0 +1,22 @@
+program_id: panda_stack_cube_feedback_v1
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: full_horizon_feedback
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.stack_cube_feedback
+          arguments:
+            controls: 150
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.stack_cube_feedback
+          arguments:
+            controls: 150
+targets: {}

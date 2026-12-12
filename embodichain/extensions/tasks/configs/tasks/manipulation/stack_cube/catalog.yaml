@@ -1,0 +1,8 @@
+task_key: stack_cube
+title: Panda dual-camera StackCube
+summary: Original two-cube scene with a measured Task Program feedback expert.
+tags: [stacking, single_arm, task_program, imitation_learning]
+default_deployment: panda_feedback
+deployments:
+  panda_feedback:
+    config: task.panda.feedback.yaml

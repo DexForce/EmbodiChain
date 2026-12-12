@@ -1,0 +1,28 @@
+integration_id: panda_stack_cube_feedback_v1
+program_id: panda_stack_cube_feedback_v1
+requires:
+  scene_contract: panda_stack_cube_scene_v1
+  embodiment_contract: single_arm_parallel_gripper
+scene_binding:
+  contract_id: panda_stack_cube_scene_v1
+  registry_id: panda_stack_cube
+  rigid_objects:
+  - entity_id: blue
+    simulation_uid: blue
+    dynamics: dynamic
+    semantic_type: cube
+  - entity_id: red
+    simulation_uid: red
+    dynamics: dynamic
+    semantic_type: cube
+profile:
+  defaults:
+    observed_cartesian_control:
+      primary: primary_manipulator
+  skill_options:
+    simulation.stack_cube_feedback:
+      kind: observed_cartesian_control
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: stack_cube_feedback
