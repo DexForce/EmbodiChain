@@ -64,6 +64,7 @@ DEFAULT_MANAGER_MODULES = [
 # Extra manager modules registered by third-party packages via init hooks
 _EXTRA_MANAGER_MODULES: list[str] = []
 _PHYSICS_BACKENDS = frozenset({"default", "newton"})
+_DEFAULT_MAX_EPISODE_STEPS = 300
 _RL_REGISTRATION_LOCK = Lock()
 
 # Pretrained policy bundles keep the training and Gym configuration snapshots
@@ -986,7 +987,9 @@ def config_to_cfg(
             registration.catalog.preflight(task_program)
         env_cfg.task_program = task_program
 
-    env_cfg.max_episode_steps = config.get("max_episode_steps", 300)
+    env_cfg.max_episode_steps = config.get(
+        "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+    )
     env_cfg.num_envs = config.get("num_envs", 1)
     env_cfg.seed = config.get("seed", None)
     env_cfg.enable_sensor = config.get("enable_sensor", True)
@@ -1190,6 +1193,15 @@ def config_to_cfg(
     if type(episode_context_in_info) is not bool:
         raise TypeError("env.episode_context_in_info must be a bool.")
     env_cfg.episode_context_in_info = episode_context_in_info
+    record_episode_outcomes = config["env"].get(
+        "record_episode_outcomes", env_cfg.record_episode_outcomes
+    )
+    if (
+        record_episode_outcomes is not None
+        and type(record_episode_outcomes) is not bool
+    ):
+        raise TypeError("env.record_episode_outcomes must be a bool or None.")
+    env_cfg.record_episode_outcomes = record_episode_outcomes
     task_instruction = config["env"].get("task_instruction")
     if task_instruction is not None and (
         type(task_instruction) is not str
@@ -1920,8 +1932,8 @@ def merge_args_with_gym_config(args: argparse.Namespace, gym_config: dict) -> di
 
 def _apply_expansion_runtime_overlay(
     config: dict[str, Any], *, base_dir: Path | None = None
-) -> dict[str, Any]:
-    """Apply task-owned expansion host values after environment expansion.
+) -> tuple[dict[str, Any], bool]:
+    """Apply task-owned runtime values and indicate an episode limit override.
 
     Physical scene and backend values remain owned by the selected environment
     component. Expansion deployments may add recorder/reset managers and
@@ -1930,7 +1942,7 @@ def _apply_expansion_runtime_overlay(
     """
     expansion = config.get("expansion")
     if not isinstance(expansion, Mapping):
-        return config
+        return config, False
     from embodichain.lab.expansion._job_config import _load_expansion_declaration
 
     expansion, _ = _load_expansion_declaration(
@@ -1939,7 +1951,7 @@ def _apply_expansion_runtime_overlay(
     )
     runtime = expansion.get("runtime")
     if runtime is None:
-        return config
+        return config, False
     if not isinstance(runtime, Mapping):
         raise ValueError("expansion.runtime must be a mapping")
     allowed = {
@@ -1986,7 +1998,7 @@ def _apply_expansion_runtime_overlay(
             ):
                 raise ValueError(f"expansion.runtime.{key} must be a mapping")
             resolved[key] = merge(current, runtime[key])
-    return resolved
+    return resolved, "max_episode_steps" in runtime
 
 
 def build_env_cfg_from_args(
@@ -2005,7 +2017,8 @@ def build_env_cfg_from_args(
 
     Returns:
         tuple[EmbodiedEnvCfg, dict, dict]: A tuple containing the environment configuration object,
-            the merged gym configuration dictionary, and the action configuration dictionary.
+            the merged gym configuration, and keyword arguments for Gymnasium
+            construction, including action configuration and any episode limit override.
     """
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
@@ -2037,7 +2050,10 @@ def build_env_cfg_from_args(
             base_dir=gym_config_source_path.parent,
             selected_backend=getattr(args, "physics", None),
         )
-    gym_config = _apply_expansion_runtime_overlay(
+    declared_step_limit = gym_config.get(
+        "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+    )
+    gym_config, overrides_step_limit = _apply_expansion_runtime_overlay(
         gym_config, base_dir=gym_config_source_path.parent
     )
     gym_config = merge_args_with_gym_config(args, gym_config)
@@ -2046,9 +2062,25 @@ def build_env_cfg_from_args(
 
     collection_config = gym_config.pop("collection", None)
     real2sim_config = gym_config.pop("real2sim", None)
+    config_for_registration = gym_config
+    runtime_step_limit = None
+    if overrides_step_limit and (
+        "task_program" in gym_config or "rl_task" in gym_config
+    ):
+        runtime_step_limit = gym_config.get(
+            "max_episode_steps", _DEFAULT_MAX_EPISODE_STEPS
+        )
+        if type(runtime_step_limit) is not int or runtime_step_limit < 1:
+            raise ValueError("Expansion max_episode_steps must be a positive integer.")
+        # Gym's registered spec belongs to the deployment. An expansion can
+        # give an individual environment instance a different time limit.
+        config_for_registration = {
+            **gym_config,
+            "max_episode_steps": declared_step_limit,
+        }
     try:
         cfg: EmbodiedEnvCfg = config_to_cfg(
-            gym_config,
+            config_for_registration,
             manager_modules=get_manager_modules(),
             source_path=gym_config_source_path,
             task_program_path_override=getattr(args, "task_program", None),
@@ -2090,6 +2122,10 @@ def build_env_cfg_from_args(
     if args.action_config is not None:
         action_config = load_config(args.action_config)
         action_config["action_config"] = action_config
+
+    if runtime_step_limit is not None and runtime_step_limit != cfg.max_episode_steps:
+        cfg.max_episode_steps = runtime_step_limit
+        action_config = {"max_episode_steps": runtime_step_limit, **action_config}
 
     return cfg, gym_config, action_config
 

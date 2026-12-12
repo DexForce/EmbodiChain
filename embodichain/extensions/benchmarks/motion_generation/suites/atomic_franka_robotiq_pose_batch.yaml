@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_pose_batch
-suite_version: atomic_franka_robotiq_pose_batch_v7
+suite_version: atomic_franka_robotiq_pose_batch_v8
 profile: coverage
 
 robot:

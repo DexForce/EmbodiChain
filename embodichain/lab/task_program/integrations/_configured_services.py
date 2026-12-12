@@ -367,7 +367,7 @@ class _AntipodalGraspPoseGeneratorFactory:
     center_weight: float | None = None
     filter_ground_collision: bool | None = None
     force_refresh: bool | None = None
-    tcp_symmetry: str = "none"
+    tcp_symmetry: str = "z_roll_180"
     validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
     validation_physics_config: dict[str, object] | None = None
 

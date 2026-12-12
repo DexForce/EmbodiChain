@@ -3,7 +3,7 @@
 # map the same model to the two scene arms; the provider owns task progression.
 schema_version: 1
 name: atomic_dual_franka_robotiq_coordinated_placement
-suite_version: atomic_dual_franka_robotiq_coordinated_placement_v2
+suite_version: atomic_dual_franka_robotiq_coordinated_placement_v3
 profile: smoke
 robot:
   id: dual_franka_robotiq_coordinated_placement

@@ -106,6 +106,11 @@ def _create_parser() -> argparse.ArgumentParser:
         default=None,
         help="Record each replay as MP4.",
     )
+    parser.add_argument(
+        "--tcp-symmetry",
+        choices=("z_roll_180", "none"),
+        help="Plan with both validated jaw rolls (default) or only the original side.",
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument(
         "--real-time", action=argparse.BooleanOptionalAction, default=None
@@ -143,6 +148,7 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         "arena_space",
         "gpu_id",
         "real_time",
+        "tcp_symmetry",
         "seed",
         "save_video",
     ):

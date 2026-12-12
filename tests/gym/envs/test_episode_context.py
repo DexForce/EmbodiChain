@@ -43,6 +43,19 @@ def test_initialization_and_partial_row_reset():
     assert [row["episode"] for row in context.snapshot()] == [-1, 0, -1, 0]
 
 
+def test_snapshot_preserves_partial_row_order_and_pending_eligibility():
+    context = EpisodeContext(5)
+    context._finish_initialization([0, 3])
+    with context.check("layout", [3]) as finish:
+        selected = context.snapshot([3, 1, 0])
+        assert [
+            (row["env_id"], row["initialized"], row["recordable"]) for row in selected
+        ] == [(3, True, False), (1, False, False), (0, True, True)]
+        assert context.snapshot(torch.tensor([3, 1, 0])) == selected
+        assert context.snapshot([]) == []
+        finish(accepted=True)
+
+
 def test_checks_combine_without_overwriting_other_sources():
     context = ready_context()
     with context.check("one", [1, 3]) as one:
@@ -228,3 +241,115 @@ def test_episode_context_info_rejects_non_boolean(value: object) -> None:
     }
     with pytest.raises(TypeError, match="episode_context_in_info must be a bool"):
         config_to_cfg(config)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("width", [0, 1, 2, 32, 33])
+def test_tensor_selection_owns_unique_ordered_rows(device, width):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    ctx = EpisodeContext(40, device=device)
+    rows = torch.arange(width, device=device, dtype=torch.int32).flip(0)
+    selected = ctx._ids(rows)
+    rows.fill_(0)
+    assert selected.dtype == torch.int64
+    assert selected.tolist() == list(reversed(range(width)))
+    if width:
+        for invalid in (-1, 40):
+            rows[-1] = invalid
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids(rows)
+    if width > 1:
+        rows.zero_()
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids(rows)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("inference", [False, True])
+def test_validated_ids_scope_reuses_rows_and_detects_mutation(
+    device: str, inference: bool
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    ctx = EpisodeContext(4100, device=device)
+    cm = torch.inference_mode() if inference else pytest.MonkeyPatch().context()
+    with cm:
+        raw = torch.tensor([95, 12, 4099, 0], device=device, dtype=torch.int32)
+        with ctx._validated_ids_scope(raw) as scoped:
+            raw.fill_(0)  # Mutating caller input must not affect scoped tensor.
+            assert ctx._ids(scoped) is scoped
+            ids_out, rows_out = ctx._ids_and_rows(scoped)
+            assert ids_out is scoped
+            assert rows_out == (95, 12, 4099, 0)
+            assert ctx._rows(scoped) == (95, 12, 4099, 0)
+            ctx._begin_episode(scoped)
+            ctx._finish_initialization(scoped)
+            assert ctx.filter_recordable(scoped).tolist() == [95, 12, 4099, 0]
+
+            # Nested scope preserves outer scope after exiting.
+            with ctx._validated_ids_scope([12]) as inner:
+                assert ctx._rows(inner) == (12,)
+                assert ctx._rows(scoped) == (95, 12, 4099, 0)
+            assert ctx._rows(scoped) == (95, 12, 4099, 0)
+
+            # A reset hook may reorder its selection before publishing row-local checks.
+            scoped.copy_(scoped.sort().values)
+            with ctx.check("events/validate", scoped) as finish:
+                scoped[0] = 18
+                finish(accepted=[True, False, False, False])
+            assert ctx.filter_recordable([0, 12, 95, 4099]).tolist() == [0]
+            ctx._begin_episode([18])
+            ctx._finish_initialization([18])
+            assert ctx.filter_recordable([18]).tolist() == [18]
+
+            scoped[0] = -1
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids(scoped)
+            scoped[0] = 12  # duplicate
+            with pytest.raises(ValueError, match="unique valid rows"):
+                ctx._ids_and_rows(scoped)
+        assert ctx._scoped_ids == []
+
+        # Empty selection and None selection work without errors.
+        with ctx._validated_ids_scope(
+            torch.empty(0, device=device, dtype=torch.int64)
+        ) as empty_scoped:
+            assert ctx._ids_and_rows(empty_scoped) == (empty_scoped, ())
+        with ctx._validated_ids_scope(None) as all_scoped:
+            assert all_scoped.numel() == 4100
+            assert len(ctx._rows(all_scoped)) == 4100
+
+        # Large selection > 4096 exercises device-side validation path too.
+        large = torch.arange(4097, device=device, dtype=torch.int64)
+        assert ctx._ids(large).numel() == 4097
+        large[-1] = 0
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids(large)
+        with pytest.raises(ValueError, match="unique valid rows"):
+            ctx._ids_and_rows(large)
+
+
+def test_validated_ids_scope_reuses_pretransferred_host_rows(monkeypatch):
+    ctx = EpisodeContext(16, torch.device("cpu"))
+    raw = torch.tensor([5, 2, 11], dtype=torch.int64)
+    tolist_calls = 0
+    orig_tolist = torch.Tensor.tolist
+
+    def counted_tolist(self, *args, **kwargs):
+        nonlocal tolist_calls
+        tolist_calls += 1
+        return orig_tolist(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "tolist", counted_tolist)
+    with ctx._validated_ids_scope(raw, rows=(5, 2, 11)) as scoped:
+        assert ctx._rows(scoped) == (5, 2, 11)
+        assert ctx._ids(scoped) is scoped
+    assert tolist_calls == 0
+
+    with pytest.raises(ValueError, match="unique valid rows"):
+        with ctx._validated_ids_scope(raw, rows=(5, 5, 11)):
+            pass
+    with pytest.raises(ValueError, match="unique valid rows"):
+        with ctx._validated_ids_scope(raw, rows=(5, 2, 99)):
+            pass

@@ -128,6 +128,7 @@ def test_list_robot_dispatch_reads_installed_catalogs(
         "DexforceW1",
         "CobotMagic",
         "AgilexPiperX",
+        "AgilexNero",
         "Franka",
         "FrankaPanda",
         "FlexivRizon4S",

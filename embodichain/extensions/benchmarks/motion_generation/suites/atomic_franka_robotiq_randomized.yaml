@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_randomized
-suite_version: atomic_franka_robotiq_randomized_v4
+suite_version: atomic_franka_robotiq_randomized_v5
 profile: coverage
 
 robot:

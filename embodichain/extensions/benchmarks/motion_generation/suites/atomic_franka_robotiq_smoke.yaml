@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_franka_robotiq_smoke
-suite_version: atomic_franka_robotiq_smoke_v6
+suite_version: atomic_franka_robotiq_smoke_v7
 profile: smoke
 
 robot:

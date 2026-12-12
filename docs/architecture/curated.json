@@ -1815,8 +1815,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/train_script",
-          "label": "Training assembly documentation"
+          "docname": "tutorial/rl",
+          "label": "RL training tutorial"
         }
       ]
     },
@@ -1843,8 +1843,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/algorithm",
-          "label": "RL algorithms documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.algo",
+          "label": "RL algorithms reference"
         }
       ]
     },
@@ -1871,8 +1871,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/models",
-          "label": "Policy models documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.policies",
+          "label": "RL policies reference"
         }
       ]
     },
@@ -1927,8 +1927,8 @@
       ],
       "documentation": [
         {
-          "docname": "overview/rl/buffer",
-          "label": "Rollout buffer documentation"
+          "docname": "api_reference/embodichain/embodichain.learning.rl.buffer",
+          "label": "Rollout buffer reference"
         }
       ]
     },
@@ -4537,9 +4537,9 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 1497,
-          "end_line": 1502,
-          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            gym_config,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
+          "start_line": 2073,
+          "end_line": 2078,
+          "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            config_for_registration,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
         },
         {
           "path": "embodichain/lab/scripts/run_task.py",

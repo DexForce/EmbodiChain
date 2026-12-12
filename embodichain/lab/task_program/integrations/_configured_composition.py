@@ -680,11 +680,16 @@ def _resolve_task_program_components(
         value,
         path="task_program",
         required=frozenset({"program", "integration", "execution_policy"}),
-        optional=frozenset({"execution", "action_owners"}),
+        optional=frozenset({"execution", "action_owners", "tcp_symmetry"}),
     )
     execution = declaration.get("execution", "expert")
     if execution not in ("expert", "policy"):
         raise ValueError("task_program.execution must be expert or policy.")
+    if "tcp_symmetry" in declaration and declaration["tcp_symmetry"] not in (
+        "z_roll_180",
+        "none",
+    ):
+        raise ValueError("task_program.tcp_symmetry must be 'z_roll_180' or 'none'.")
     if "action_owners" in declaration and execution != "policy":
         raise ValueError("task_program.action_owners requires policy execution.")
     program_source = _select_program(declaration["program"], base_dir=base_dir)
@@ -843,6 +848,12 @@ def _load_configured_task_program_deployment(
         skill_profile=selected_skill_profile,
         scene=scene_binding,
     )
+    if "tcp_symmetry" in task_program:
+        generators = payload.get("runtime_services", {}).get(
+            "grasp_pose_generators", {}
+        )
+        for generator in generators.values():
+            generator["tcp_symmetry"] = task_program["tcp_symmetry"]
     planner_config = deepcopy(policy.get("planner"))
     integration = _decode_configured_task_program_integration(
         payload,

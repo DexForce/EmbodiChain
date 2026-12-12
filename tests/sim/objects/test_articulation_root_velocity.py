@@ -63,3 +63,22 @@ def test_invalid_root_velocity_shape_does_not_write(shape: tuple[int, int]) -> N
     with pytest.raises(ValueError, match="Root velocity must have shape"):
         articulation.set_root_velocity(torch.zeros(shape))
     articulation._data.articulation_view.apply_root_velocity.assert_not_called()
+
+
+@pytest.mark.parametrize("dedicated", [False, True])
+def test_link_linear_velocity_preserves_world_components(dedicated):
+    from embodichain.lab.sim.objects.articulation import ArticulationData
+
+    data = object.__new__(ArticulationData)
+    data._body_link_vel = torch.arange(36).reshape(2, 3, 6)
+    data._body_link_lin_vel = torch.empty_like(data._body_link_vel[..., :3])
+    data._body_link_ang_vel = torch.empty_like(data._body_link_lin_vel)
+    full = Mock(return_value=data._body_link_vel)
+    view = SimpleNamespace(fetch_link_velocity=full)
+    if dedicated:
+        view.fetch_link_linear_velocity = lambda out: out.copy_(
+            data._body_link_vel[..., :3]
+        )
+    data.articulation_view = view
+    torch.testing.assert_close(data.body_link_lin_vel, data._body_link_vel[..., :3])
+    assert full.call_count == int(not dedicated)

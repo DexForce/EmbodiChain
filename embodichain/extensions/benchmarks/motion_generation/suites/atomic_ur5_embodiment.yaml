@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_ur5_embodiment
-suite_version: atomic_ur5_embodiment_v5
+suite_version: atomic_ur5_embodiment_v6
 profile: smoke
 
 embodiment:

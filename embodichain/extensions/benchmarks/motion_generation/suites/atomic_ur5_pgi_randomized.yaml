@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_ur5_pgi_randomized
-suite_version: atomic_ur5_pgi_randomized_v4
+suite_version: atomic_ur5_pgi_randomized_v5
 profile: coverage
 
 robot:
