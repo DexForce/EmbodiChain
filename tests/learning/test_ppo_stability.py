@@ -1575,3 +1575,90 @@ def test_ppo_cfg_validates_execution_toggles_and_runs_amp_fast_path() -> None:
     rollout = collector.collect(3, rollout=buf.start_rollout())
     metrics = algo.update(rollout)
     assert math.isfinite(metrics["actor_loss"]) and math.isfinite(metrics["value_loss"])
+
+
+def test_ppo_cuda_fast_path_preserves_post_init_normalizer_isolation_shared_calls_and_action_bound_metric() -> (
+    None
+):
+    """Verify post-init normalizer replacement isolation, shared normalizer call order, and unweighted action_bound_loss."""
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    # 1. Post-construction mutating normalizer replacement does not overwrite collected rollout observations.
+    class MutatingNormalizer(torch.nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return x
+
+        def update(self, x: torch.Tensor) -> None:
+            x.fill_(999.0)
+
+    policy_mut = _policy().to(device)
+    policy_mut.actor_obs_normalization = True
+    policy_mut.actor_obs_normalizer = MutatingNormalizer().to(device)
+    assert policy_mut._custom_normalization is False
+    buf = RolloutBuffer(2, 3, 2, 1, device, critic_obs_dim=3, distribution_param_dim=1)
+    rollout = SyncCollector(_NormalizationEnv(), policy_mut, device).collect(
+        3, rollout=buf.start_rollout()
+    )
+    original_obs = rollout["obs"].clone()
+    PPO(PPOCfg(device=str(device), n_epochs=1, batch_size=6), policy_mut).update(
+        rollout
+    )
+    torch.testing.assert_close(rollout["obs"], original_obs, rtol=0, atol=0)
+
+    # 2. Shared stateful normalizer is called separately for actor and critic in order.
+    class CountingSharedNormalizer(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls = 0
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            self.calls += 1
+            return x
+
+        def update(self, x: torch.Tensor) -> None:
+            pass
+
+    shared_policy = ActorCritic(
+        2,
+        1,
+        device,
+        torch.nn.Linear(2, 1),
+        torch.nn.Linear(2, 1),
+    ).to(device)
+    counter = CountingSharedNormalizer().to(device)
+    shared_policy.actor_obs_normalizer = counter
+    shared_policy.critic_obs_normalizer = counter
+    shared_buf = RolloutBuffer(2, 3, 2, 1, device, distribution_param_dim=1)
+    shared_rollout = shared_buf.start_rollout()
+    for k in shared_rollout.keys():
+        if shared_rollout[k].is_floating_point():
+            shared_rollout[k].normal_(0.0, 0.1)
+            if k == "action_std":
+                shared_rollout[k].fill_(1.0)
+        else:
+            shared_rollout[k].zero_()
+    shared_buf.add(shared_rollout)
+    counter.calls = 0
+    PPO(PPOCfg(device=str(device), n_epochs=1, batch_size=6), shared_policy).update(
+        shared_buf.get(flatten=False)
+    )
+    assert counter.calls == 2
+
+    # 3. Unweighted action_bound_loss is still reported on CUDA fast path when action_bound_coef == 0.0.
+    bound_policy = _policy().to(device)
+    with torch.no_grad():
+        for param in bound_policy.actor.parameters():
+            param.zero_()
+        list(bound_policy.actor.parameters())[-1].fill_(2.5)
+    bound_buf = RolloutBuffer(
+        2, 3, 2, 1, device, critic_obs_dim=3, distribution_param_dim=1
+    )
+    bound_rollout = SyncCollector(_NormalizationEnv(), bound_policy, device).collect(
+        3, rollout=bound_buf.start_rollout()
+    )
+    bound_algo = PPO(
+        PPOCfg(device=str(device), n_epochs=1, batch_size=6, action_bound_coef=0.0),
+        bound_policy,
+    )
+    metrics = bound_algo.update(bound_rollout)
+    assert metrics["action_bound_loss"] == pytest.approx((2.5 - 1.0) ** 2, rel=1e-5)

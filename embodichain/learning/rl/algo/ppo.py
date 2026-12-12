@@ -35,6 +35,42 @@ from .base import BaseAlgorithm
 __all__ = ["PPO", "PPOCfg", "clipped_policy_loss"]
 
 
+def _uses_builtin_normalizers(policy_module: torch.nn.Module) -> bool:
+    """Check that live actor/critic normalizers are built-in non-mutating transforms."""
+    from embodichain.learning.models import EmpiricalNormalizer
+    from embodichain.learning.rl.policies.temporal import TemporalObservationNormalizer
+
+    if getattr(policy_module, "_custom_normalization", False):
+        return False
+    for attr in ("actor_obs_normalizer", "critic_obs_normalizer"):
+        norm = getattr(policy_module, attr, None)
+        if norm is None or norm._forward_hooks or norm._forward_pre_hooks:
+            return False
+        norm_type = type(norm)
+        if norm_type is torch.nn.Identity:
+            if getattr(norm.forward, "__func__", None) is not torch.nn.Identity.forward:
+                return False
+        elif norm_type is EmpiricalNormalizer:
+            if (
+                getattr(norm.forward, "__func__", None)
+                is not EmpiricalNormalizer.forward
+                or getattr(norm.update, "__func__", None)
+                is not EmpiricalNormalizer.update
+            ):
+                return False
+        elif norm_type is TemporalObservationNormalizer:
+            if (
+                getattr(norm.forward, "__func__", None)
+                is not TemporalObservationNormalizer.forward
+                or getattr(norm.update, "__func__", None)
+                is not EmpiricalNormalizer.update
+            ):
+                return False
+        else:
+            return False
+    return True
+
+
 def clipped_policy_loss(
     logratio: torch.Tensor, advantages: torch.Tensor, clip_coefficient: float
 ) -> torch.Tensor:
@@ -191,9 +227,7 @@ class PPO(BaseAlgorithm[TensorDict]):
             fields += ("action_mean", "action_std")
         input_spec = _resolve_training_input_spec(self.policy)
         policy_module = getattr(self.policy, "module", self.policy)
-        allow_zero_copy = not getattr(
-            policy_module, "_custom_normalization", False
-        ) and (
+        allow_zero_copy = _uses_builtin_normalizers(policy_module) and (
             self.cfg.compile_update
             or self.cfg.amp_dtype is not None
             or rollout.device.type == "cuda"
@@ -465,7 +499,11 @@ class PPO(BaseAlgorithm[TensorDict]):
         if self.cfg.auxiliary_coef or input_spec.mutates_inputs:
             return False
         policy_module = getattr(self.policy, "module", self.policy)
-        if type(policy_module) is not ActorCritic or policy_module._auxiliary_tasks:
+        if (
+            type(policy_module) is not ActorCritic
+            or policy_module._auxiliary_tasks
+            or not _uses_builtin_normalizers(policy_module)
+        ):
             return False
         return (
             getattr(policy_module.evaluate_actions, "__func__", None)
@@ -480,10 +518,27 @@ class PPO(BaseAlgorithm[TensorDict]):
         )
 
     def _get_fast_forward_loss_fn(self):
-        fn = getattr(self, "_cached_fast_loss_fn", None)
-        if fn is not None:
-            return fn
         policy_module = getattr(self.policy, "module", self.policy)
+        cache_key = (
+            id(policy_module),
+            id(policy_module.actor),
+            id(policy_module.critic),
+            id(policy_module.actor_obs_normalizer),
+            id(policy_module.critic_obs_normalizer),
+            self.cfg.compile_update,
+            self.cfg.amp_dtype,
+            self.cfg.clip_coef,
+            self.cfg.vf_coef,
+            self.cfg.ent_coef,
+            self.cfg.action_bound_coef,
+            self.cfg.use_clipped_value_loss,
+            self.cfg.normalize_advantage_per_mini_batch,
+            self.cfg.schedule,
+            policy_module.action_std_range,
+        )
+        cached = getattr(self, "_cached_fast_loss_entry", None)
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
         use_bf16 = (
             self.cfg.amp_dtype == "bf16"
             and self.device.type == "cuda"
@@ -514,17 +569,14 @@ class PPO(BaseAlgorithm[TensorDict]):
             old_std: torch.Tensor,
         ):
             norm_a = policy_module.actor_obs_normalizer(actor_obs)
-            norm_c = (
-                policy_module.critic_obs_normalizer(critic_obs)
-                if policy_module.uses_separate_critic_obs
-                or policy_module.critic_obs_normalizer
-                is not policy_module.actor_obs_normalizer
-                else norm_a
-            )
             with torch.autocast(
                 device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
             ):
                 new_mean = policy_module.actor(norm_a).float()
+            norm_c = policy_module.critic_obs_normalizer(critic_obs)
+            with torch.autocast(
+                device_type="cuda", dtype=torch.bfloat16, enabled=use_bf16
+            ):
                 values = policy_module.critic(norm_c).squeeze(-1).float()
 
             log_std = policy_module.log_std.clamp(log_lower, log_upper)
@@ -557,15 +609,21 @@ class PPO(BaseAlgorithm[TensorDict]):
                     torch.clamp(new_mean - 1.0, min=0.0).square().mean()
                     + torch.clamp(new_mean + 1.0, max=0.0).square().mean()
                 )
+                weighted_action_bound = ab_coef * action_bound
             else:
-                action_bound = actor_loss.new_zeros(())
+                detached_mean = new_mean.detach()
+                action_bound = (
+                    torch.clamp(detached_mean - 1.0, min=0.0).square().mean()
+                    + torch.clamp(detached_mean + 1.0, max=0.0).square().mean()
+                )
+                weighted_action_bound = 0.0
 
             neg_entropy = -entropy_vec.mean()
             aux_zero = actor_loss.new_zeros(())
             total = (
                 actor_loss
                 + vf_coef * value_loss
-                + ab_coef * action_bound
+                + weighted_action_bound
                 + ent_coef * neg_entropy
             )
 
@@ -600,7 +658,7 @@ class PPO(BaseAlgorithm[TensorDict]):
             fn = torch.compile(forward_loss_kl)
         else:
             fn = forward_loss_kl
-        self._cached_fast_loss_fn = fn
+        self._cached_fast_loss_entry = (cache_key, fn)
         return fn
 
     def _run_fast_actor_critic_epochs(
