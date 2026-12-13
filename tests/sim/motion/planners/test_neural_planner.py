@@ -626,8 +626,9 @@ def test_neural_request_limits_are_capped_and_isolated(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("request_bounds", [False, True], ids=["planner", "request"])
+@pytest.mark.parametrize("planner_type", ["neural", "custom_neural"])
 def test_neural_retiming_accepts_zero_acceleration_for_a_stationary_joint(
-    tmp_path, monkeypatch, request_bounds
+    tmp_path, monkeypatch, request_bounds, planner_type
 ):
     class OneMovingJointPolicy(FakeOnnxPolicy):
         def __call__(self, obs: torch.Tensor) -> torch.Tensor:
@@ -636,6 +637,11 @@ def test_neural_retiming_accepts_zero_acceleration_for_a_stationary_joint(
             return action
 
     monkeypatch.setattr(nmg_module, "NeuralMotionGenerator", OneMovingJointPolicy)
+    monkeypatch.setitem(
+        MotionGenerator._support_planner_dict,
+        "custom_neural",
+        (NeuralPlanner, NeuralPlannerCfg),
+    )
     manager = FakeSimulationManager()
     monkeypatch.setattr(SimulationManager, "get_instance", lambda *args: manager)
     bounds = (
@@ -646,6 +652,7 @@ def test_neural_retiming_accepts_zero_acceleration_for_a_stationary_joint(
     generator = MotionGenerator(
         MotionGenCfg(
             planner_cfg=NeuralPlannerCfg(
+                planner_type=planner_type,
                 robot_uid=manager.robot.uid,
                 onnx_model_path=_create_fake_onnx_model(tmp_path),
                 control_part="main_arm",
