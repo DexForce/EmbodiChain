@@ -1,0 +1,319 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""End-to-end GPU integration tests: EmbodiChain DiffMuJoCo + Grad-AdvDR -> DexSim adjoint."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+import pytest
+import torch
+from torch import nn
+
+from embodichain.learning.rl import (
+    AdversarialDRCfg,
+    DifferentiablePhysicsParamsProtocol,
+    DifferentiableTrainer,
+    DifferentiableTrainerCfg,
+    DiffMuJoCoCfg,
+    DiffMuJoCoEnvMixin,
+    DiffPhysicsParamSpec,
+)
+from embodichain.learning.rl.algo import APG, APGCfg
+from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.utils import OptimizerCfg
+
+
+def _has_dexsim_mujoco_adjoint() -> bool:
+    if not torch.cuda.is_available():
+        return False
+    try:
+        from dexsim.engine.newton_physics import (  # noqa: F401
+            DifferentiableContactView,
+            MuJoCoAdjointCfg,
+            PureMuJoCoFunctionalDynamics,
+        )
+    except (ImportError, AttributeError):
+        return False
+    return True
+
+
+pytestmark = pytest.mark.skipif(
+    not _has_dexsim_mujoco_adjoint(),
+    reason="CUDA and DexSim MuJoCoAdjointCfg are required for end-to-end GPU tests.",
+)
+
+
+class _DiffCartpoleMuJoCoEnv(DiffMuJoCoEnvMixin):
+    """Minimal differentiable MuJoCo cartpole env using DiffMuJoCoCfg + DiffMuJoCoEnvMixin."""
+
+    def __init__(
+        self,
+        num_envs: int,
+        diff_cfg: DiffMuJoCoCfg,
+        *,
+        dt: float = 0.01,
+        max_steps: int = 32,
+        device: str = "cuda:0",
+    ) -> None:
+        import newton
+        import warp as wp
+        from dexsim.engine.newton_physics.newton_backend import NewtonBackend
+
+        self.num_envs = int(num_envs)
+        self.device = torch.device(device)
+        self.max_steps = int(max_steps)
+
+        newton_cfg = diff_cfg.to_dexsim_newton_cfg(
+            dt=dt,
+            num_substeps=1,
+            device=device,
+            sync_to_dexsim=False,
+            collision_pipeline_cfg=None,
+            dexuni_kwargs={"request_body_acceleration": False},
+        )
+        newton_cfg.use_cuda_graph = False
+        self._backend = NewtonBackend(newton_cfg)
+
+        for _ in range(self.num_envs):
+            if self.num_envs > 1:
+                self._backend.builder.begin_world()
+            self._backend.builder.add_ground_plane(
+                cfg=newton.ModelBuilder.ShapeConfig(mu=0.7)
+            )
+            cart = self._backend.builder.add_link(
+                xform=wp.transform((0.0, 0.0, 1.2), wp.quat_identity()),
+                mass=1.2,
+                inertia=wp.mat33(0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 0.05),
+                label="cart",
+            )
+            self._backend.builder.add_shape_box(
+                cart, hx=0.12, hy=0.08, hz=0.06, label="cart_geom"
+            )
+            pole = self._backend.builder.add_link(
+                xform=wp.transform((0.0, 0.0, 1.2), wp.quat_identity()),
+                mass=0.35,
+                inertia=wp.mat33(0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.005),
+                com=wp.vec3(0.0, 0.0, 0.3),
+                label="pole",
+            )
+            self._backend.builder.add_shape_capsule(
+                pole,
+                xform=wp.transform((0.0, 0.0, 0.3), wp.quat_identity()),
+                radius=0.03,
+                half_height=0.3,
+                label="pole_geom",
+            )
+            j_slider = self._backend.builder.add_joint_prismatic(
+                parent=-1,
+                child=cart,
+                parent_xform=wp.transform((0.0, 0.0, 1.2), wp.quat_identity()),
+                child_xform=wp.transform_identity(),
+                axis=(1.0, 0.0, 0.0),
+                target_ke=15.0,
+                target_kd=1.5,
+                armature=0.0,
+                label="slider",
+            )
+            j_hinge = self._backend.builder.add_joint_revolute(
+                parent=cart,
+                child=pole,
+                parent_xform=wp.transform_identity(),
+                child_xform=wp.transform_identity(),
+                axis=(0.0, 1.0, 0.0),
+                target_ke=0.0,
+                target_kd=0.0,
+                armature=0.0,
+                label="hinge",
+            )
+            self._backend.builder.add_articulation(
+                [j_slider, j_hinge], label="cartpole"
+            )
+            if self.num_envs > 1:
+                self._backend.builder.end_world()
+
+        self._backend.finalize()
+        self._init_diff_mujoco(self._backend.functional_dynamics, diff_cfg)
+
+        self.single_observation_space = gym.spaces.Box(
+            low=-10.0, high=10.0, shape=(4,), dtype=np.float32
+        )
+        self.single_action_space = gym.spaces.Box(
+            low=-1.5, high=1.5, shape=(1,), dtype=np.float32
+        )
+        self._mj_state = self.mujoco_dynamics.default_mujoco_state()
+        self._step_count = torch.zeros(
+            self.num_envs, dtype=torch.long, device=self.device
+        )
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
+        del options
+        gen = None
+        if seed is not None:
+            gen = torch.Generator(device=self.device).manual_seed(int(seed))
+        state = self.mujoco_dynamics.default_mujoco_state()
+        state[:, 1] = 0.15 * torch.randn(
+            (self.num_envs,), device=self.device, generator=gen
+        )
+        self._mj_state = state
+        self._step_count.zero_()
+        return self._mj_state, {}
+
+    def detach_state(self) -> torch.Tensor:
+        self._mj_state = self._mj_state.detach()
+        return self._mj_state
+
+    def step(
+        self, action: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        target = action.reshape(self.num_envs, 1).clamp(-1.5, 1.5)
+        next_state, _contacts = self.step_differentiable_mujoco(
+            self._mj_state, target=target
+        )
+        # Keep pole upright (theta = next_state[:, 1]) and cart near 0.
+        reward = (
+            1.0
+            - 2.0 * next_state[:, 1].square()
+            - 0.2 * next_state[:, 0].square()
+            - 0.05 * next_state[:, 3].square()
+        )
+        self._step_count += 1
+        truncated = self._step_count >= self.max_steps
+        terminated = torch.zeros_like(truncated)
+        info: dict[str, Any] = {}
+        if bool(truncated.any()):
+            info["terminal_observation"] = next_state
+            fresh = self.mujoco_dynamics.default_mujoco_state()
+            fresh[:, 1] = 0.1
+            next_state = torch.where(truncated.unsqueeze(-1), fresh, next_state)
+            self._step_count = torch.where(
+                truncated, torch.zeros_like(self._step_count), self._step_count
+            )
+        self._mj_state = next_state
+        return next_state, reward, terminated, truncated, info
+
+    def close(self) -> None:
+        self._backend.close()
+
+
+@pytest.mark.parametrize("precision", ["fp64", "fp32_refined", "fp32", "mixed"])
+def test_diff_mujoco_env_precision_and_named_param_gradients(precision: str) -> None:
+    diff_cfg = DiffMuJoCoCfg.for_rl(
+        backward_precision=precision,  # type: ignore[arg-type]
+        use_forward_cuda_graph=False,
+        params=(
+            DiffPhysicsParamSpec(
+                "body_mass", "pole", bounds=(0.2, 0.8), name="pole_mass"
+            ),
+            DiffPhysicsParamSpec(
+                "dof_damping", "hinge", bounds=(0.05, 0.5), name="hinge_damp"
+            ),
+        ),
+    )
+    env = _DiffCartpoleMuJoCoEnv(num_envs=4, diff_cfg=diff_cfg)
+    try:
+        assert isinstance(env, DifferentiablePhysicsParamsProtocol)
+        # Analytic adjoint does not allocate Warp tape .grad buffers on model.
+        assert env._backend.model.requires_grad is False
+
+        defaults = env.default_physics_params(batched=True)
+        assert set(defaults) == {"pole_mass", "hinge_damp"}
+        assert defaults["pole_mass"].shape == (4,)
+
+        leaves = {
+            k: v.detach().clone().requires_grad_(True) for k, v in defaults.items()
+        }
+        env.set_physics_params(leaves)
+        _obs, _ = env.reset(seed=0)
+        act = torch.full((4, 1), 0.3, device="cuda:0", requires_grad=True)
+        nxt, rew, _, _, _ = env.step(act)
+        loss = -rew.sum() + 0.1 * nxt.square().sum()
+        loss.backward()
+
+        assert act.grad is not None and torch.isfinite(act.grad).all()
+        assert leaves["pole_mass"].grad is not None
+        assert torch.isfinite(leaves["pole_mass"].grad).all()
+        assert leaves["pole_mass"].grad.abs().max().item() > 1e-6
+        assert leaves["hinge_damp"].grad is not None
+        assert torch.isfinite(leaves["hinge_damp"].grad).all()
+    finally:
+        env.close()
+
+
+def test_e2e_gpu_differentiable_trainer_with_grad_advdr_on_dexsim() -> None:
+    diff_cfg = DiffMuJoCoCfg.for_rl(
+        backward_precision="fp32_refined",
+        params=(
+            DiffPhysicsParamSpec(
+                "body_mass", "pole", bounds=(0.20, 0.80), name="pole_mass"
+            ),
+            DiffPhysicsParamSpec(
+                "dof_damping", "hinge", bounds=(0.05, 0.45), name="hinge_damp"
+            ),
+        ),
+    )
+    env = _DiffCartpoleMuJoCoEnv(num_envs=8, diff_cfg=diff_cfg, max_steps=16)
+    try:
+        actor = nn.Sequential(nn.Linear(4, 32), nn.Tanh(), nn.Linear(32, 1))
+        policy = ActorOnly(4, 1, env.device, actor=actor)
+        algo = APG(
+            cfg=APGCfg(
+                device=str(env.device),
+                gamma=0.98,
+                optimizer=OptimizerCfg(learning_rate=3e-3),
+            ),
+            policy=policy,
+        )
+        trainer = DifferentiableTrainer(
+            cfg=DifferentiableTrainerCfg(
+                segment_length=8,
+                rollout_mode="segmented",
+                adversarial_dr=AdversarialDRCfg(
+                    adv_frac=0.5,
+                    adv_alpha=0.15,
+                    adv_warmup_updates=2,
+                    adv_interval=1,
+                    adv_reseed_every_adv=3,
+                    adv_reseed_frac=0.25,
+                    seed=0,
+                ),
+            ),
+            env=env,
+            policy=policy,
+            algorithm=algo,
+        )
+        summary = trainer.train(total_updates=8)
+        assert summary["num_updates"] == 8
+        last_m = summary["last_train_metrics"]
+        assert last_m["train/adv_dr/steps_taken"] >= 4.0
+        assert 0.20 <= last_m["train/adv_dr/pole_mass/mean"] <= 0.80
+        assert 0.05 <= last_m["train/adv_dr/hinge_damp/mean"] <= 0.45
+
+        assert trainer.adversarial_dr is not None
+        cur_phi = trainer.adversarial_dr.current_params()
+        assert torch.isfinite(cur_phi["pole_mass"]).all()
+        assert torch.isfinite(cur_phi["hinge_damp"]).all()
+    finally:
+        env.close()

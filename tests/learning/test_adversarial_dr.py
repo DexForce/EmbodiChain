@@ -1,0 +1,422 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unit tests for Grad-AdvDR, DifferentiablePhysicsParamsProtocol, and DiffMuJoCoCfg."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+import pytest
+import torch
+from torch import nn
+
+from embodichain.learning.rl import (
+    AdversarialDRCfg,
+    DifferentiablePhysicsParamsProtocol,
+    DifferentiableTrainer,
+    DifferentiableTrainerCfg,
+    DiffMuJoCoCfg,
+    DiffPhysicsParamSpec,
+    GradAdvDRController,
+)
+from embodichain.learning.rl.algo import APG, APGCfg
+from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.utils import OptimizerCfg
+
+
+class _SyntheticParamDiffEnv:
+    """Minimal differentiable env with bounded physics parameters for Grad-AdvDR tests.
+
+    Dynamics:
+        s_{t+1} = 0.8 * s_t + 0.5 * a_t
+        r_t = -((s_{t+1} - target)^2) - slope * phi_drag + 0.5 * phi_bonus
+
+    Since APG minimizes loss = -sum(gamma^t r_t):
+    - d(loss)/d(phi_drag)  = +slope > 0  -> adversary pushes phi_drag UP toward hi
+    - d(loss)/d(phi_bonus) = -0.5   < 0  -> adversary pushes phi_bonus DOWN toward lo
+    """
+
+    def __init__(
+        self,
+        num_envs: int = 8,
+        device: str = "cpu",
+        *,
+        slope: float = 2.0,
+        max_steps: int = 16,
+    ) -> None:
+        self.num_envs = int(num_envs)
+        self.device = torch.device(device)
+        self.slope = float(slope)
+        self.max_steps = int(max_steps)
+        self.single_observation_space = gym.spaces.Box(
+            low=-10.0, high=10.0, shape=(2,), dtype=np.float32
+        )
+        self.single_action_space = gym.spaces.Box(
+            low=-2.0, high=2.0, shape=(1,), dtype=np.float32
+        )
+        self._state = torch.zeros((self.num_envs, 2), device=self.device)
+        self._step_count = torch.zeros(
+            self.num_envs, dtype=torch.long, device=self.device
+        )
+        self._phi: dict[str, torch.Tensor] | None = None
+
+    def physics_param_bounds(
+        self,
+    ) -> dict[str, tuple[torch.Tensor | float, torch.Tensor | float]]:
+        return {
+            "drag": (0.2, 2.2),
+            "bonus": (0.1, 1.1),
+        }
+
+    def default_physics_params(
+        self, *, batched: bool = True
+    ) -> dict[str, torch.Tensor]:
+        if batched:
+            return {
+                "drag": torch.full((self.num_envs,), 1.0, device=self.device),
+                "bonus": torch.full((self.num_envs,), 0.6, device=self.device),
+            }
+        return {
+            "drag": torch.tensor(1.0, device=self.device),
+            "bonus": torch.tensor(0.6, device=self.device),
+        }
+
+    def set_physics_params(self, params: Mapping[str, torch.Tensor] | None) -> None:
+        self._phi = None if params is None else dict(params)
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
+        del options
+        gen = None
+        if seed is not None:
+            gen = torch.Generator(device=self.device).manual_seed(int(seed))
+        self._state = 0.2 * torch.randn(
+            (self.num_envs, 2), device=self.device, generator=gen
+        )
+        self._step_count.zero_()
+        return self._state, {}
+
+    def detach_state(self) -> torch.Tensor:
+        self._state = self._state.detach()
+        return self._state
+
+    def step(
+        self, action: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        a = action.reshape(self.num_envs, 1)
+        next_x = 0.8 * self._state[:, 0:1] + 0.5 * a
+        next_v = 0.5 * self._state[:, 1:2] + 0.2 * a
+        next_state = torch.cat((next_x, next_v), dim=1)
+
+        if self._phi is not None:
+            drag = self._phi["drag"]
+            bonus = self._phi["bonus"]
+        else:
+            defaults = self.default_physics_params(batched=True)
+            drag = defaults["drag"]
+            bonus = defaults["bonus"]
+
+        reward = -(next_x.squeeze(-1) - 0.5).square() - self.slope * drag + 0.5 * bonus
+        self._step_count += 1
+        truncated = self._step_count >= self.max_steps
+        terminated = torch.zeros_like(truncated)
+        info: dict[str, Any] = {}
+        if bool(truncated.any()):
+            info["terminal_observation"] = next_state
+            reset_state = torch.zeros_like(next_state)
+            mask = truncated.unsqueeze(-1)
+            next_state = torch.where(mask, reset_state, next_state)
+            self._step_count = torch.where(
+                truncated, torch.zeros_like(self._step_count), self._step_count
+            )
+        self._state = next_state
+        return next_state, reward, terminated, truncated, info
+
+    def close(self) -> None:
+        return None
+
+
+def _make_policy_and_apg(
+    env: _SyntheticParamDiffEnv,
+    *,
+    lr: float = 1e-2,
+) -> tuple[ActorOnly, APG]:
+    actor = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 1))
+    policy = ActorOnly(2, 1, env.device, actor=actor)
+    algo = APG(
+        cfg=APGCfg(
+            device=str(env.device),
+            gamma=0.95,
+            optimizer=OptimizerCfg(learning_rate=lr),
+        ),
+        policy=policy,
+    )
+    return policy, algo
+
+
+def test_adversarial_dr_cfg_validation() -> None:
+    cfg = AdversarialDRCfg()
+    assert cfg.enabled is True
+    assert cfg.update_mode == "sign"
+
+    with pytest.raises(ValueError, match="adv_frac"):
+        AdversarialDRCfg(adv_frac=0.0)
+    with pytest.raises(ValueError, match="adv_frac"):
+        AdversarialDRCfg(adv_frac=1.5)
+    with pytest.raises(ValueError, match="adv_alpha"):
+        AdversarialDRCfg(adv_alpha=0.0)
+    with pytest.raises(ValueError, match="adv_warmup_updates"):
+        AdversarialDRCfg(adv_warmup_updates=-1)
+    with pytest.raises(ValueError, match="adv_interval"):
+        AdversarialDRCfg(adv_interval=0)
+    with pytest.raises(ValueError, match="adv_reseed_every_adv"):
+        AdversarialDRCfg(adv_reseed_every_adv=-1)
+    with pytest.raises(ValueError, match="adv_reseed_frac"):
+        AdversarialDRCfg(adv_reseed_frac=0.0)
+    with pytest.raises(ValueError, match="update_mode"):
+        AdversarialDRCfg(update_mode="lbfgs")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="grad_eps"):
+        AdversarialDRCfg(grad_eps=-1e-4)
+    with pytest.raises(TypeError, match="seed"):
+        AdversarialDRCfg(seed=True)  # type: ignore[arg-type]
+
+
+def test_diff_mujoco_cfg_validation_and_lazy_import() -> None:
+    specs = (
+        DiffPhysicsParamSpec("body_mass", "pole", bounds=(0.2, 0.8), name="pole_mass"),
+        DiffPhysicsParamSpec("geom_friction", "box_geom", bounds=(0.1, 1.0)),
+    )
+    rl = DiffMuJoCoCfg.for_rl(params=specs)
+    assert rl.enabled is True
+    assert rl.backward_precision == "fp32_refined"
+    assert rl.refinement_steps == 1
+    assert rl.check_residual is False
+    assert [s.resolved_name for s in rl.params] == [
+        "pole_mass",
+        "geom_friction:box_geom",
+    ]
+
+    fast = DiffMuJoCoCfg.for_fast_rl(params=specs)
+    assert fast.backward_precision == "fp32"
+    assert fast.refinement_steps == 0
+
+    ver = DiffMuJoCoCfg.for_verification(params=specs)
+    assert ver.backward_precision == "fp64"
+    assert ver.check_residual is True
+    assert ver.use_forward_cuda_graph is False
+
+    with pytest.raises(ValueError, match="Unknown physics parameter group"):
+        DiffPhysicsParamSpec("bad_group", "pole")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Lower bound exceeds upper bound"):
+        DiffPhysicsParamSpec("body_mass", "pole", bounds=(2.0, 1.0))
+    with pytest.raises(ValueError, match="Duplicate"):
+        DiffMuJoCoCfg(
+            params=(
+                DiffPhysicsParamSpec("body_mass", "pole", name="m"),
+                DiffPhysicsParamSpec("body_mass", "cart", name="m"),
+            )
+        )
+    with pytest.raises(ValueError, match="backward_precision"):
+        DiffMuJoCoCfg(backward_precision="fp16")  # type: ignore[arg-type]
+
+    # Presets return immutable config objects without importing simulator backends.
+    assert isinstance(rl.params, tuple) and isinstance(ver.params, tuple)
+
+
+def test_grad_advdr_controller_requires_protocol() -> None:
+    class _NotParamEnv:
+        num_envs = 4
+        device = torch.device("cpu")
+
+    with pytest.raises(TypeError, match="DifferentiablePhysicsParamsProtocol"):
+        GradAdvDRController(AdversarialDRCfg(), _NotParamEnv())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("update_mode", ["sign", "normalized"])
+def test_grad_advdr_minimax_ascent_warmup_reseed_and_guards(update_mode: str) -> None:
+    env = _SyntheticParamDiffEnv(num_envs=8, device="cpu", slope=2.0)
+    assert isinstance(env, DifferentiablePhysicsParamsProtocol)
+
+    cfg = AdversarialDRCfg(
+        adv_frac=0.5,
+        adv_alpha=0.25,
+        adv_warmup_updates=2,
+        adv_interval=1,
+        adv_reseed_every_adv=0,
+        update_mode=update_mode,  # type: ignore[arg-type]
+        seed=42,
+    )
+    ctrl = GradAdvDRController(cfg, env)
+    assert ctrl.n_adv == 4
+
+    # 1. Warmup updates: uniform sampling only, no adversarial steps taken.
+    for u in range(2):
+        ctrl.before_update(u)
+        assert env._phi is not None
+        assert not env._phi["drag"].requires_grad
+        telemetry = ctrl.after_update(u, {"skipped_update": 0.0})
+        assert telemetry["adv_dr/steps_taken"] == 0.0
+        assert telemetry["adv_dr/stepped"] == 0.0
+
+    # 2. Skipped-update guard: even with valid grad, skipped_update=1.0 must not move phi.
+    phi_before = ctrl.current_params()
+    ctrl.before_update(2)
+    assert env._phi is not None and env._phi["drag"].requires_grad
+    loss = (2.0 * env._phi["drag"] - 0.5 * env._phi["bonus"]).sum()
+    loss.backward()
+    t_skip = ctrl.after_update(2, {"skipped_update": 1.0})
+    assert t_skip["adv_dr/steps_taken"] == 0.0
+    assert t_skip["adv_dr/stepped"] == 0.0
+    torch.testing.assert_close(
+        ctrl.current_params()["drag"][:4], phi_before["drag"][:4]
+    )
+    assert env._phi is not None and not env._phi["drag"].requires_grad
+
+    # 3. Non-finite gradient guard: NaN grad must leave phi untouched & finite.
+    ctrl.before_update(3)
+    assert env._phi is not None
+    env._phi["drag"].grad = torch.full_like(env._phi["drag"], float("nan"))
+    env._phi["bonus"].grad = torch.full_like(env._phi["bonus"], float("inf"))
+    t_nan = ctrl.after_update(3, {"skipped_update": 0.0})
+    assert t_nan["adv_dr/stepped"] == 0.0
+    assert torch.isfinite(ctrl.current_params()["drag"]).all()
+
+    # 4. Valid minimax ascent steps push drag UP toward 2.2 and bonus DOWN toward 0.1.
+    for u in range(4, 14):
+        ctrl.before_update(u)
+        assert env._phi is not None and env._phi["drag"].requires_grad
+        loss = (2.0 * env._phi["drag"] - 0.5 * env._phi["bonus"]).sum()
+        loss.backward()
+        t_step = ctrl.after_update(u, {"skipped_update": 0.0})
+        assert t_step["adv_dr/stepped"] == 1.0
+
+    final_phi = ctrl.current_params()
+    assert ctrl.adv_steps_taken == 10
+    # Adversarial cohort saturates at minimax worst-case bounds!
+    torch.testing.assert_close(
+        final_phi["drag"][:4], torch.full((4,), 2.2), atol=1e-5, rtol=1e-5
+    )
+    torch.testing.assert_close(
+        final_phi["bonus"][:4], torch.full((4,), 0.1), atol=1e-5, rtol=1e-5
+    )
+    # Anchor cohort stays strictly within bounds and is refreshed uniformly.
+    assert (final_phi["drag"][4:] >= 0.2).all() and (final_phi["drag"][4:] <= 2.2).all()
+    assert not torch.allclose(final_phi["drag"][4:], torch.full((4,), 2.2))
+
+    # 5. Periodic re-seeding diversifies saturated adversarial worlds.
+    reseed_cfg = AdversarialDRCfg(
+        adv_frac=0.5,
+        adv_alpha=0.5,
+        adv_warmup_updates=0,
+        adv_interval=1,
+        adv_reseed_every_adv=3,
+        adv_reseed_frac=0.5,
+        seed=7,
+    )
+    reseed_ctrl = GradAdvDRController(reseed_cfg, env)
+    for u in range(3):
+        reseed_ctrl.before_update(u)
+        assert env._phi is not None
+        (2.0 * env._phi["drag"] - 0.5 * env._phi["bonus"]).sum().backward()
+        reseed_ctrl.after_update(u, {"skipped_update": 0.0})
+    after_reseed = reseed_ctrl.current_params()["drag"][:4]
+    # Half of adversarial worlds were re-seeded uniformly away from the 2.2 ceiling.
+    assert (after_reseed < 2.2).sum().item() >= 1
+
+
+def test_differentiable_trainer_orthogonal_grad_advdr_and_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # 1. Disabled path (default None): zero overhead, adversarial_dr is None.
+    env_off = _SyntheticParamDiffEnv(num_envs=8, device="cpu")
+    policy_off, algo_off = _make_policy_and_apg(env_off)
+    trainer_off = DifferentiableTrainer(
+        cfg=DifferentiableTrainerCfg(segment_length=4, rollout_mode="segmented"),
+        env=env_off,
+        policy=policy_off,
+        algorithm=algo_off,
+    )
+    assert trainer_off.adversarial_dr is None
+    res_off = trainer_off.train(total_updates=2)
+    assert res_off["num_updates"] == 2
+    assert "train/adv_dr/steps_taken" not in res_off["last_train_metrics"]
+
+    # 2. Enabled Grad-AdvDR hooked orthogonally into DifferentiableTrainer.
+    env = _SyntheticParamDiffEnv(num_envs=8, device="cpu", slope=2.0)
+    policy, algo = _make_policy_and_apg(env)
+    adv_cfg = AdversarialDRCfg(
+        adv_frac=0.5,
+        adv_alpha=0.25,
+        adv_warmup_updates=1,
+        adv_interval=1,
+        adv_reseed_every_adv=0,
+        seed=123,
+    )
+    trainer = DifferentiableTrainer(
+        cfg=DifferentiableTrainerCfg(
+            segment_length=4,
+            rollout_mode="segmented",
+            adversarial_dr=adv_cfg,
+            checkpoint_dir=str(tmp_path),
+        ),
+        env=env,
+        policy=policy,
+        algorithm=algo,
+    )
+    assert trainer.adversarial_dr is not None
+    summary = trainer.train(total_updates=8)
+    assert summary["num_updates"] == 8
+    last_m = summary["last_train_metrics"]
+    assert last_m["train/adv_dr/steps_taken"] == 7.0
+    # Minimax physics moved drag up near 2.2 and bonus down near 0.1!
+    assert last_m["train/adv_dr/drag/mean"] > 1.95
+    assert last_m["train/adv_dr/bonus/mean"] < 0.25
+
+    # 3. Checkpoint save/load preserves GradAdvDRController state!
+    ckpt_path = trainer.save_checkpoint(tmp_path / "advdr.pt")
+    saved_phi = trainer.adversarial_dr.current_params()
+
+    env2 = _SyntheticParamDiffEnv(num_envs=8, device="cpu", slope=2.0)
+    policy2, algo2 = _make_policy_and_apg(env2)
+    trainer2 = DifferentiableTrainer(
+        cfg=DifferentiableTrainerCfg(
+            segment_length=4,
+            rollout_mode="segmented",
+            adversarial_dr=adv_cfg,
+            checkpoint_dir=str(tmp_path),
+        ),
+        env=env2,
+        policy=policy2,
+        algorithm=algo2,
+    )
+    trainer2.load_checkpoint(ckpt_path)
+    assert trainer2.adversarial_dr is not None
+    assert trainer2.adversarial_dr.adv_steps_taken == 7
+    torch.testing.assert_close(
+        trainer2.adversarial_dr.current_params()["drag"], saved_phi["drag"]
+    )
+    torch.testing.assert_close(
+        trainer2.adversarial_dr.current_params()["bonus"], saved_phi["bonus"]
+    )

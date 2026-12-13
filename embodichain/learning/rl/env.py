@@ -31,6 +31,7 @@ __all__ = [
     "DifferentiableRolloutSpec",
     "CheckpointedDifferentiableEnvProtocol",
     "DifferentiableEnvProtocol",
+    "DifferentiablePhysicsParamsProtocol",
     "DifferentiableVecEnv",
     "LearningEnvProtocol",
     "LearningVecEnv",
@@ -149,6 +150,42 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 
     def detach_state(self) -> DifferentiableObservation:
         """Detach internal state and return its current detached observation."""
+        ...
+
+
+@runtime_checkable
+class DifferentiablePhysicsParamsProtocol(DifferentiableEnvProtocol, Protocol):
+    """Differentiable env exposing bounded, gradient-bearing physics parameters.
+
+    Enables gradient-based adversarial domain randomization (Grad-AdvDR) and
+    online system identification without coupling trainers or controllers to
+    simulator internals.
+    """
+
+    def physics_param_bounds(
+        self,
+    ) -> Mapping[str, tuple[torch.Tensor | float, torch.Tensor | float]]:
+        """Return ``{param_name: (lower, upper)}`` physical bounds."""
+        ...
+
+    def default_physics_params(
+        self,
+        *,
+        batched: bool = True,
+    ) -> dict[str, torch.Tensor]:
+        """Return detached nominal parameter tensors on ``self.device``."""
+        ...
+
+    def set_physics_params(
+        self,
+        params: Mapping[str, torch.Tensor] | None,
+    ) -> None:
+        """Bind active parameter tensors for subsequent ``step`` calls.
+
+        Passing leaf tensors with ``requires_grad=True`` allows backward passes
+        to populate ``tensor.grad`` with ``d(loss)/d(phi)``. Passing ``None``
+        restores nominal defaults.
+        """
         ...
 
 
