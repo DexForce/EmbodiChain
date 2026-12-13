@@ -60,11 +60,11 @@ scene_binding:
       - 1.0
       - 0.0
       - 0.0
-      - -0.085
+      - -0.065
       - 0.0
       - 1.0
       - 0.0
-      - 0.02
+      - 0.01
       - 0.0
       - 0.0
       - 1.0
@@ -162,7 +162,7 @@ profile:
     simulation.axis_align:
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.085
+      pre_grasp_distance: 0.001
       lift_height: 0.1
       approach_alignment_max_angle: 0.1
       hand_interp_steps: 12
@@ -172,10 +172,7 @@ profile:
       - 0.0
       - 0.0
       - 1.0
-      approach_direction:
-      - 0.1563737111129185
-      - 0.09097713309140851
-      - -0.9834990471274452
+      approach_direction: [0.59068, -0.75386, -0.28774]
   effect_monitors:
     pick:
       monitor_id: builtin.composite_effect
@@ -325,6 +322,10 @@ runtime_services:
         - 0.0
         - 0.0
         - 1.0
+      - [-0.80117708, -0.09598088, 0.59068018, 0.22657,
+         -0.59034675, 0.28842399, -0.75385833, 0.35438,
+         -0.09801036, -0.95268005, -0.28774065, 0.99007,
+         0.0, 0.0, 0.0, 1.0]
     - target_id: left_clear_tray_before_final_park
       poses:
       - - -0.7071059942245483

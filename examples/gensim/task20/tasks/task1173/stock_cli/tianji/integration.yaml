@@ -153,6 +153,7 @@ runtime_services:
       - &id014
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: &cup_axes [-0.087155743, -0.996194698, 0.0, 0.996194698, -0.087155743, 0.0, 0.0, 0.0, 1.0]
         relative_pose:
           position:
           - 0.2695654844536367
@@ -166,6 +167,7 @@ runtime_services:
       - &id013
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - 0.1701256665142634
@@ -179,6 +181,7 @@ runtime_services:
       - &id012
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - 0.07068584857488999
@@ -192,6 +195,7 @@ runtime_services:
       - &id011
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.028753969364483267
@@ -205,6 +209,7 @@ runtime_services:
       - &id010
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.1281937873038566
@@ -218,6 +223,7 @@ runtime_services:
       pose: &id009
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.2276336052432299
@@ -234,6 +240,7 @@ runtime_services:
       - &id008
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.19083488816390531
@@ -247,6 +254,7 @@ runtime_services:
       - &id007
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.15925213152036236
@@ -260,6 +268,7 @@ runtime_services:
       - &id006
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.13278922063660228
@@ -273,6 +282,7 @@ runtime_services:
       - &id005
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.11136107492950348
@@ -286,6 +296,7 @@ runtime_services:
       - &id004
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.09489487142426861
@@ -299,6 +310,7 @@ runtime_services:
       - &id003
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.08333109199730113
@@ -312,6 +324,7 @@ runtime_services:
       - &id002
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.07662437928646051
@@ -325,6 +338,7 @@ runtime_services:
       pose:
         kind: scene_entity
         entity_id: cup_001
+        world_orientation: *cup_axes
         relative_pose:
           position:
           - -0.0747441889601371

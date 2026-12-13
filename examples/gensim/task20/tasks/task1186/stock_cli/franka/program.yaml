@@ -20,8 +20,8 @@ targets:
     kind: scene_relative
     entity: pan_001
     position:
-    - -0.043
-    - 0.026000000000000002
+    - -0.056
+    - 0.0515
     - 0.0246082892647803
     quaternion_xyzw:
     - 0.004202898293248263
@@ -32,8 +32,8 @@ targets:
     kind: scene_relative
     entity: pan_001
     position:
-    - 0.055
-    - -0.03
+    - 0.049
+    - 0.018
     - 0.0246082892647803
     quaternion_xyzw:
     - 0.057582263775902205

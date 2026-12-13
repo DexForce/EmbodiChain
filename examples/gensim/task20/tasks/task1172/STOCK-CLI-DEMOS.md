@@ -2,7 +2,7 @@
 
 These opt-in selectors reproduce the demonstration actions from reset: open
 the drawer, put the apple and orange on the plate, close the drawer, and park.
-The tested runtime is unmodified EmbodiChain main
+The reference executions below used EmbodiChain main
 `32eaf155aa91ce9e87359db6e0f0314d740e688e`, DexSim `0.7.0rc1`, the
 `default` physics backend, seed 0, and 25 Hz. No recorded motion is an input.
 
@@ -18,6 +18,11 @@ The fruit each had an individual 1.52 s native support observation. This does
 not mean they satisfied a common support window. The opt-in configurations
 retain the unresolved shared support and original full-task outcomes; they
 are not strict native qualifications.
+
+In the [paired checks](../../README.md#paired-reset-checks), Tianji used
+the same plate-relative offset for the orange hover and release, with
+32 mm release clearance. It executed all 23 segments in 68.08 s in Conda
+and 68.12 s in Docker.
 
 ## Run from the repository root
 

@@ -118,10 +118,10 @@ profile:
     pick:
       kind: pick_up
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.12
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
-      hand_interp_steps: 12
+      hand_interp_steps: 20
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0
       fixed_object_to_eef:
@@ -144,7 +144,7 @@ profile:
     place:
       kind: place
       hand_interp_steps: 12
-      release_settle_steps: 7
+      release_settle_steps: 14
       lift_height: 0.2
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: false

@@ -42,14 +42,14 @@ targets:
     entity: bottle_pad_001
     frame: world_axes
     position:
-    - 0.025
+    - 0.016
     - 0.0
-    - 0.032222833401777326
+    - 0.03
     quaternion_xyzw:
-    - 0.1005818806349
-    - -0.0704281910279
-    - 0.9786460847046
-    - -0.1648484033553
+    - -0.0960947369481
+    - 0.0764372051713
+    - -0.9868844667525
+    - 0.1047960136604
   spoon_001_on_native_pad:
     kind: scene_relative
     entity: utensil_pad_001

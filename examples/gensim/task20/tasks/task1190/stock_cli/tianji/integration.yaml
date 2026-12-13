@@ -207,7 +207,7 @@ profile:
       hold_steps: 8
       retreat_steps: 24
       retreat_distance: 0.1
-      receive_pick_object_part: bottom
+      receive_pick_object_part: "center"
       release_at_target: false
       arm_selection: bound
       receive_approach_tolerance_deg: 32.0
