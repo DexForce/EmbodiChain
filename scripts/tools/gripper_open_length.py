@@ -362,7 +362,14 @@ def _show(server, v, report, frames, links, pose, actions):
     cal, hand = v.calibration, v.hand
     mount = v.root_contact.cpu().numpy()
     center = frames[0].obj[:3, 3] if frames else np.zeros(3)
-    server.initial_camera.position = center + [0.17, -0.42, 0.20]
+    # Face the opening even when the cached object's resting orientation
+    # would otherwise put the two pads behind one another.
+    yaw = 0.0
+    if frames:
+        axis = (frames[0].links[0] @ mount)[:3, 0]
+        yaw = np.arctan2(axis[1], axis[0])
+    heading = Rotation.from_euler("z", yaw).as_matrix()
+    server.initial_camera.position = center + heading @ [0.11, -0.39, 0.20]
     server.initial_camera.look_at = center + [0.0, 0.0, 0.07]
     scene.add_grid(
         "/table",
@@ -547,6 +554,7 @@ def _show(server, v, report, frames, links, pose, actions):
                     .numpy()
                 )
                 origin = np.diag([1.0, -1.0, -1.0, 1.0])
+                origin[:3, :3] = heading @ origin[:3, :3]
                 transforms = origin @ np.linalg.inv(fk[0] @ mount) @ fk
                 measured_pads = states[-1]
                 points = cal.measure(hand, q)[1][0].cpu().numpy()
