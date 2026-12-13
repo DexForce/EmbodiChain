@@ -475,6 +475,7 @@ def _apply_integration_overrides(
                 "hand_interp_steps",
                 "grasp_settle_steps",
                 "release_settle_steps",
+                "approach_alignment_max_angle",
                 "approach_along_grasp_axis",
                 "cartesian_lift",
                 "cartesian_approach",

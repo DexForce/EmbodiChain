@@ -202,6 +202,10 @@ selector. It loads the referenced integration relative to the deployment and
 applies an owned, allowlisted patch before ordinary contract/catalog validation.
 Overrides may select `integration_id`, `requires.embodiment_contract`, and
 existing `profile.skill_options` entries' grasp/placement tuning fields.
+For sampled PickUp, `approach_alignment_max_angle` sets the allowed TCP
+deviation in radians at planning time. The Franka cube deployment uses 5°
+while the shared UR5 integration retains 20°. This filter can reuse the same
+physical labels. Each affordance branch carries its selected label's hand target.
 `skill_options` is the canonical authoring key; the legacy `action_options`
 alias remains readable, and specifying both is rejected.
 Existing `profile.defaults` call/slot bindings may select another explicitly

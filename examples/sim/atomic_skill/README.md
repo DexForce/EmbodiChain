@@ -56,8 +56,21 @@ in metres and the Viser controls use millimetres.
 ```bash
 python scripts/tools/gripper_open_length.py --gripper DHPGI14080 --open-length 0.050
 python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --test-block --compare --viser --json /tmp/jaw.json
-embodichain run-example sim/atomic_skill --skill pickup --robot ur5 --headless --renderer no-render --output-dir /tmp/pick --grasp-export-dir /tmp/hands
 ```
+
+![Robotiq holds the test cube with both pads touching. Viser shows the commanded and measured joint angles.](assets/gripper_open_length.png)
+
+Run the PickUp example with video recording to see the fingers close and
+lift the cube. Use `--renderer no-render` and omit `--save-video` to export
+the trajectory and grasp without rendering.
+
+```bash
+embodichain run-example sim/atomic_skill --skill pickup --robot ur5 \
+  --headless --renderer fast-rt --save-video \
+  --output-dir /tmp/pick --grasp-export-dir /tmp/hands
+```
+
+![The UR5 lifts the cube between the PGI fingers.](assets/pickup_action.png)
 
 For the executed grasp, find `label_keys` and `label_ids` in the selected
 row of `/tmp/pick/expansion_manifest.json`. Use the file-local label ID,

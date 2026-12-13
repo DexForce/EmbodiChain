@@ -1169,7 +1169,7 @@ def test_planner_policy_decoder_validates_backend_and_options() -> None:
 def test_single_task_program_composes_with_ur5_and_franka(
     task_name: str,
 ) -> None:
-    """Changing only the embodiment selects a second valid deployment."""
+    """Share the program and integration while keeping approach limits local."""
     task_dir = _CONFIG_DIRECTORY / task_name
     ur5_config = load_config(task_dir / "task.ur5.yaml")
     franka_config = load_config(task_dir / "task.franka.yaml")
@@ -1195,8 +1195,16 @@ def test_single_task_program_composes_with_ur5_and_franka(
             "newton": "envs/newton.yaml",
         }
     )
-    for field in ("program", "integration"):
-        assert ur5_config["task_program"][field] == franka_config["task_program"][field]
+    franka_integration = franka_config["task_program"]["integration"]
+    if task_name == "repeated_pick_place":
+        franka_integration = franka_integration["component"]
+        for deployment, degrees in ((franka, 5), (ur5, 20)):
+            binding = deployment.integration.registration.robot_profile_binding
+            pick = binding.presets[0].skill_option_templates["pick"]
+            assert pick.approach_alignment_max_angle == pytest.approx(
+                math.radians(degrees)
+            )
+    assert ur5_config["task_program"]["integration"] == franka_integration
     assert ur5.program_path == franka.program_path
     assert ur5.program_id == franka.program_id == ur5_program.program_id
     assert franka_program.program_id == ur5_program.program_id
