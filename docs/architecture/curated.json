@@ -1603,7 +1603,7 @@
         "motion-planning"
       ],
       "summary": "Shared interpolation, resampling, timing, and trajectory warping algorithms.",
-      "details": "Motion generators, playback adapters, and augmentation operators share these numerical operations. Timing and geometric transformations remain separate from robot state, environment stepping, and durable data storage.",
+      "details": "Motion generators, playback adapters, and augmentation operators share these numerical operations. Timing and geometric transformations remain separate from robot state, environment stepping, and durable data storage. Arrival-preserving retiming uses explicit raw completion indices; synchronized parts share one joint-space solve and returned time grid.",
       "boundaries": [
         "Compute must not import simulation objects or environment managers."
       ],
@@ -1632,7 +1632,7 @@
         "learning-layers"
       ],
       "summary": "Shared numerical kinematics and manipulability algorithms.",
-      "details": "This package owns reusable numerical routines and private Warp kernels. Differentiable fixed-step IK, SE(3) residuals, and serial-chain FK/Jacobians provide simulation-independent computation for Torch learning layers. Stateful robot solving remains in motion.solvers, while workspace analysis consumes shared metrics and kinematic computation.",
+      "details": "This package owns reusable numerical routines and private Warp kernels. Differentiable fixed-step IK, SE(3) residuals, and serial-chain FK/Jacobians provide simulation-independent computation for Torch learning layers. Stateful robot solving remains in motion.solvers, while workspace analysis consumes shared metrics and kinematic computation. Pose-only batched FK adds explicit frame selection and caller-owned differentiable rollout workspaces.",
       "boundaries": [
         "Numerical kernels do not own live robot or environment state."
       ],
@@ -2685,7 +2685,7 @@
           "symbol": "<module>",
           "start_line": 24,
           "end_line": 35,
-          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0…DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
+          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0\u2026DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
         }
       ],
       "documentation": [
@@ -3298,10 +3298,11 @@
       "label": "URDF mesh resources",
       "kind": "class",
       "topic_ids": [],
-      "summary": "Copies mesh resources and rewrites references for the assembled robot.",
-      "details": "Input: source mesh files, output directory, and component/sensor naming. Output: copied mesh resources and updated mesh references. Entry: URDFMeshManager shared by component and sensor managers.",
+      "summary": "Copies and atomically publishes individual mesh resources with rewritten assembly references.",
+      "details": "Input: source mesh files, output directory, and component/sensor naming. Output: copied mesh resources and updated mesh references. Existing OBJ material libraries and available DAE textures finish publication before the parent mesh. OBJ reference rewrites occur in the staged mesh; each complete file replaces its destination from staging in the same directory. Entry: URDFMeshManager shared by component and sensor managers.",
       "boundaries": [
-        "Resource copying is separate from convex collision decomposition."
+        "Resource copying is separate from convex collision decomposition.",
+        "Atomic publication protects each individual file, not a transaction across different versions of all assembly resources."
       ],
       "evidence": [
         {
@@ -3324,8 +3325,8 @@
       "label": "URDF file output",
       "kind": "class",
       "topic_ids": [],
-      "summary": "Formats and persists the assembled URDF document.",
-      "details": "Input: merged XML elements, output path, and optional module metadata. Output: a formatted URDF file with assembly sections. Entry: URDFFileWriter.write_urdf(), called by merge_urdfs().",
+      "summary": "Formats and atomically publishes the assembled URDF document.",
+      "details": "Input: merged XML elements, output path, and optional module metadata. Output: a formatted URDF file with assembly sections. The complete document is written to staging in the destination directory, closed, then replaces the destination atomically. Entry: URDFFileWriter.write_urdf(), called by merge_urdfs() after component and sensor resources are prepared.",
       "boundaries": [
         "Writing a URDF does not validate a complete simulation task."
       ],
@@ -3711,6 +3712,147 @@
         {
           "docname": "api_reference/embodichain/embodichain.gen_sim.task_engine",
           "label": "Task Engine semantic contracts"
+        }
+      ]
+    },
+    {
+      "id": "tensor-graph-executor",
+      "label": "Tensor graph executor",
+      "kind": "class",
+      "topic_ids": [
+        "learning-inference"
+      ],
+      "summary": "Executes named ONNX or PT2 tensor graphs with explicit signatures and owned outputs.",
+      "details": "The generic executor validates input/output names, dtypes and shared dynamic axes. Backends load lazily. PT2 preserves supported input gradients; ONNX uses CPU/CUDA IOBinding and one fixed compute stream. Normal ORT run-end synchronization and buffer cleanup remain enabled. Output tensors remain valid across later calls.",
+      "boundaries": [
+        "Manifest parsing, model construction, features and robot/task state remain caller-owned."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/learning/inference/executor.py",
+          "symbol": "TensorGraphExecutor",
+          "start_line": 34,
+          "end_line": 34,
+          "excerpt": "class TensorGraphExecutor:"
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "api_reference/public_api",
+          "label": "Tensor graph execution API"
+        }
+      ]
+    },
+    {
+      "id": "neural-planner",
+      "label": "Neural planner facade",
+      "kind": "class",
+      "topic_ids": [
+        "motion-planning"
+      ],
+      "summary": "Maps named scene parts and physical goals to an optional neural planning provider.",
+      "details": "The facade validates joint limits/order, selected scene rows and fixed reference/TCP transforms. Providers own model semantics and task progression. Corresponding multi-part rows share completion boundaries; retiming maps those boundaries into returned trajectory indices.",
+      "boundaries": [
+        "EC does not interpret NMG manifests or hold its active-goal state; missing providers are errors."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
+          "symbol": "NeuralPlanner",
+          "start_line": 130,
+          "end_line": 130,
+          "excerpt": "class NeuralPlanner(BasePlanner):"
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "overview/sim/motion/planners/neural_planner",
+          "label": "Neural provider integration"
+        }
+      ]
+    },
+    {
+      "id": "planner-registry",
+      "label": "Planner and provider registry",
+      "kind": "module",
+      "topic_ids": [
+        "motion-planning"
+      ],
+      "summary": "Shares lazy planner and optional neural-provider discovery across motion frontends.",
+      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. A neural provider can be explicitly registered or discovered through its matching installed entry point without eagerly importing a simulator or unrelated provider.",
+      "boundaries": [
+        "Registration and discovery do not load or interpret model artifacts."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/planner_registry.py",
+          "symbol": "<module>",
+          "start_line": 17,
+          "end_line": 17,
+          "excerpt": "\"\"\"Public, simulator-free planner and neural-provider factory registration.\"\"\""
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "api_reference/public_api",
+          "label": "Planner registry and request contracts"
+        }
+      ]
+    },
+    {
+      "id": "pose-fk",
+      "label": "Pose-only batched FK",
+      "kind": "class",
+      "topic_ids": [
+        "ik-solvers"
+      ],
+      "summary": "Computes selected link poses and joint-coordinate gradients without a simulation scene.",
+      "details": "Immutable kinematic models retain explicit coordinate order. Torch and Warp implementations share pose semantics; caller-owned workspaces bound retained rollout storage and distinguish differentiable leases from inference buffers. Warp host dispatch is serialized across backend instances to protect its shared stream and Tape state, while CUDA work follows each caller's stream.",
+      "boundaries": [
+        "No Robot, scene, renderer, dynamics state or implicit task lifecycle is constructed."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/compute/kinematics/pose_fk.py",
+          "symbol": "BatchedPoseFK",
+          "start_line": 333,
+          "end_line": 333,
+          "excerpt": "class BatchedPoseFK:"
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "api_reference/embodichain/embodichain.compute",
+          "label": "Pose-only FK and workspace API"
+        }
+      ]
+    },
+    {
+      "id": "robot-asset",
+      "label": "Immutable robot assets",
+      "kind": "module",
+      "topic_ids": [
+        "data-assets",
+        "robot-system"
+      ],
+      "summary": "Resolves robot URDF resources, fixed attachments and coupled noncontrolled coordinates.",
+      "details": "RobotAssetSpec records canonical XML, links, joints and source fingerprints. Asset freezing validates mimic chains and bakes fixed branch coordinates while preserving names and resources. Functional kinematics and scene construction can consume the same authored asset without sharing mutable robot state.",
+      "boundaries": [
+        "Model control semantics and live physics/gripper state remain with their own callers."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/data/robot_asset.py",
+          "symbol": "RobotAssetSpec",
+          "start_line": 71,
+          "end_line": 71,
+          "excerpt": "class RobotAssetSpec:"
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "api_reference/public_api",
+          "label": "Robot asset and attachment API"
         }
       ]
     }
@@ -6134,6 +6276,42 @@
           "excerpt": "    template = TaskSpec("
         }
       ]
+    },
+    {
+      "id": "motion-uses-planner-registry",
+      "source": "motion-generator",
+      "target": "planner-registry",
+      "relation": "calls",
+      "description": "Resolves the selected planner through the public registry.",
+      "scope": "MotionGenerator backend creation only.",
+      "provenance": "source-reviewed",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/motion_generator.py",
+          "symbol": "MotionGenerator._create_planner",
+          "start_line": 781,
+          "end_line": 781,
+          "excerpt": "        planner_class, _ = resolve_planner_type(planner_type)"
+        }
+      ]
+    },
+    {
+      "id": "neural-creates-provider",
+      "source": "neural-planner",
+      "target": "planner-registry",
+      "relation": "calls",
+      "description": "Creates the named provider from explicit configuration.",
+      "scope": "Provider discovery occurs during NeuralPlanner construction.",
+      "provenance": "source-reviewed",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/motion/planners/neural_planner.py",
+          "symbol": "NeuralPlanner.__init__",
+          "start_line": 151,
+          "end_line": 151,
+          "excerpt": "        self.provider = create_neural_provider("
+        }
+      ]
     }
   ],
   "views": [
@@ -6235,7 +6413,12 @@
         "robot-world-model",
         "visual-world-model",
         "task-spec",
-        "task-engine"
+        "task-engine",
+        "neural-planner",
+        "planner-registry",
+        "pose-fk",
+        "robot-asset",
+        "tensor-graph-executor"
       ],
       "edge_ids": [
         "adapter-calls-compiler",
@@ -6326,7 +6509,9 @@
         "nerd-recipe-constructs-sl-learner",
         "nerd-showcase-calls-sl-workflow",
         "rwm-recipe-constructs-sl-trainer",
-        "task-engine-constructs-task-spec"
+        "task-engine-constructs-task-spec",
+        "motion-uses-planner-registry",
+        "neural-creates-provider"
       ],
       "groups": [
         {
@@ -6372,7 +6557,9 @@
             "planners",
             "solvers",
             "workspace",
-            "augmentation"
+            "augmentation",
+            "neural-planner",
+            "planner-registry"
           ]
         },
         {
@@ -6401,7 +6588,8 @@
           "node_ids": [
             "compute",
             "compute-trajectory",
-            "compute-kinematics"
+            "compute-kinematics",
+            "pose-fk"
           ]
         },
         {
@@ -6417,7 +6605,8 @@
             "data-pipeline",
             "online-dataset",
             "chunk-samplers",
-            "data-assets"
+            "data-assets",
+            "robot-asset"
           ]
         },
         {
@@ -6463,7 +6652,8 @@
             "supervised-learning",
             "nerd-showcase",
             "robot-world-model",
-            "visual-world-model"
+            "visual-world-model",
+            "tensor-graph-executor"
           ]
         },
         {
@@ -6654,7 +6844,11 @@
         "randomization",
         "devices",
         "device-controller",
-        "scene-services"
+        "scene-services",
+        "neural-planner",
+        "planner-registry",
+        "pose-fk",
+        "robot-asset"
       ],
       "edge_ids": [
         "engine-holds-motion",
@@ -6691,7 +6885,9 @@
         "scene-services-declares-manager-entities",
         "scene-services-references-manager",
         "scene-recipes-import-expansion-contracts",
-        "motion-benchmarks-constructs-simulation"
+        "motion-benchmarks-constructs-simulation",
+        "motion-uses-planner-registry",
+        "neural-creates-provider"
       ],
       "groups": [
         {
@@ -6741,7 +6937,9 @@
             "solvers",
             "workspace",
             "workspace-analyzer",
-            "augmentation"
+            "augmentation",
+            "neural-planner",
+            "planner-registry"
           ]
         },
         {
@@ -6752,7 +6950,9 @@
             "compute-trajectory",
             "compute-kinematics",
             "differentiable-env",
-            "autograd-bridge"
+            "autograd-bridge",
+            "pose-fk",
+            "robot-asset"
           ]
         },
         {
@@ -6808,7 +7008,9 @@
         "neural-dynamics",
         "nerd-showcase",
         "robot-world-model",
-        "visual-world-model"
+        "visual-world-model",
+        "tensor-graph-executor",
+        "pose-fk"
       ],
       "edge_ids": [
         "cli-calls-training-assembly",
@@ -6883,7 +7085,9 @@
             "neural-dynamics",
             "nerd-showcase",
             "robot-world-model",
-            "visual-world-model"
+            "visual-world-model",
+            "tensor-graph-executor",
+            "pose-fk"
           ]
         },
         {
