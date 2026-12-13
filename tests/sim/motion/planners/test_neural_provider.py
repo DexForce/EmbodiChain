@@ -624,3 +624,82 @@ def test_neural_planner_retiming_precision_holds_zero_accel_and_failed_row_hold(
         planner.with_motion_context(computed_opts, control_part="left"),
     )
     assert computed_res.success.tolist() == [True, True]
+
+
+@pytest.mark.parametrize("request_bounds", [False, True], ids=["planner", "request"])
+@pytest.mark.parametrize("planner_type", ["neural", "custom_neural"])
+def test_motion_generator_retimes_registered_neural_planner_types(
+    monkeypatch, request_bounds: bool, planner_type: str
+):
+    """Registered NeuralPlanner keys honor retiming, request caps, and zero-accel stationary joints."""
+    import embodichain.lab.sim.motion.planners.neural_planner as module
+    import embodichain.planner_registry as registry
+    from embodichain.lab.sim.motion.motion_generator import (
+        MotionGenCfg,
+        MotionGenOptions,
+        MotionGenerator,
+    )
+
+    robot = FakeRobot()
+    robot.num_instances = 1
+    provider = FakeProvider()
+    bounds = {"velocity": [1.5, 1.5], "acceleration": [0.0, 2.0]}
+    if not request_bounds:
+        provider.trajectory_options = NeuralTrajectoryOptions(constraints=bounds)
+
+    def one_moving_joint_plan(request):
+        q0 = request.initial_q
+        q1 = q0.clone()
+        # Policy col 0 maps to scene joint left_a (col 1); scene col 0 (left_b) stays stationary.
+        q1[:, 0] += 0.2
+        path = torch.stack((q0, q1), dim=1)
+        arrivals = torch.ones((len(request.row_map), 1), dtype=torch.int64)
+        return NeuralPlanOutput(
+            path,
+            torch.full((len(request.row_map),), 2, dtype=torch.int64),
+            arrivals,
+            arrivals.clone(),
+            torch.ones(len(request.row_map), dtype=torch.bool),
+            torch.ones(len(request.row_map), dtype=torch.int64),
+            1,
+        )
+
+    provider.plan = one_moving_joint_plan
+    monkeypatch.setattr(registry, "_PLANNERS", dict(registry._PLANNERS))
+    MotionGenerator.register_planner_type(
+        "custom_neural", NeuralPlanner, NeuralPlannerCfg
+    )
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    monkeypatch.setattr(
+        module, "create_neural_provider", lambda *args, **kwargs: provider
+    )
+
+    gen = MotionGenerator(
+        MotionGenCfg(
+            planner_cfg=NeuralPlannerCfg(
+                planner_type=planner_type,
+                robot_uid="robot",
+                provider="test",
+                provider_config={},
+            )
+        )
+    )
+    plan_opts = NeuralPlanOptions(constraints=bounds) if request_bounds else None
+    result = gen.generate(
+        [PlanState.from_qpos(torch.tensor([[0.0, 0.2]]))],
+        MotionGenOptions(
+            control_part="left",
+            plan_opts=plan_opts,
+            velocity_limit=1.0,
+            acceleration_limit=1.5,
+        ),
+    )
+    assert result.success.tolist() == [True]
+    assert result.positions.dtype == torch.float64
+    assert torch.all(result.velocities.abs() <= 1.0 + 1e-5)
+    assert torch.all(result.accelerations[:, :, 0].abs() <= 1e-6)
+    assert torch.all(result.accelerations[:, :, 1].abs() <= 1.5 + 1e-4)

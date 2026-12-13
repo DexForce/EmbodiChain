@@ -210,6 +210,7 @@ class NmgOnnxAdapter(PlannerAdapter):
         self.motion_generator = MotionGenerator(
             MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(
+                    planner_type=self.motion_policy_planner,
                     robot_uid=self.context.robot.uid,
                     provider=str(self.spec.config.get("provider", "nmg")),
                     provider_config=values,

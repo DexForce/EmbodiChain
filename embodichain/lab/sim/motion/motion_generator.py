@@ -62,7 +62,7 @@ from .planners._joint_limits import (
     _joint_velocity_limits,
     _plan_joint_ids,
 )
-from .planners.neural_planner import NeuralPlanOptions
+from .planners.neural_planner import NeuralPlanOptions, NeuralPlanner
 from .limits import authored_joint_velocity_limits
 from .planners.utils import (
     MoveType,
@@ -628,7 +628,7 @@ class MotionGenerator:
         if sample_count is not None and sample_count < 2:
             raise ValueError("sample_count must be at least 2.")
         planner_type = getattr(getattr(self.planner, "cfg", None), "planner_type", None)
-        if planner_type == "neural" and (
+        if (planner_type == "neural" or isinstance(self.planner, NeuralPlanner)) and (
             velocity_limit is not None or acceleration_limit is not None
         ):
             resolved = (
