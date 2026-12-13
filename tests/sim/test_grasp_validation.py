@@ -321,6 +321,49 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     validator.sim.open_viewer.assert_not_called()
 
 
+def test_width_targets_follow_native_joint_order_and_hold_through_lift(
+    trial_validator: GraspValidator,
+) -> None:
+    from embodichain.compute.geometry.gripper import solve_gripper_opening
+
+    trial = trial_validator
+    trial.sim.num_envs = 2
+    trial.initial = torch.eye(4).repeat(2, 1, 1)
+    trial.cfg.control_parts = {"eef": ["right", "left"]}
+    trial.hand.joint_names = ["stage_0", "stage_1", "stage_2", "left", "right"]
+    trial.opened = torch.tensor([0.0, 0.0, 0.0, 0.04, -0.04])
+    trial.hand.get_link_pose.return_value = trial.initial
+    trial.obj.get_local_pose.return_value = trial.initial
+    trial._clearance = lambda pose: torch.ones(2)
+    trial._contacts = lambda: (
+        torch.ones(2, 2, dtype=torch.bool),
+        torch.zeros(2, dtype=torch.bool),
+        torch.zeros(2, dtype=torch.bool),
+    )
+    trial.calibration = SimpleNamespace(
+        solve=lambda widths, ratio: solve_gripper_opening(
+            torch.tensor([0.08, 0.0]),
+            torch.tensor([[-0.04, 0.04], [0.0, 0.0]]),
+            widths,
+            ratio,
+        )
+    )
+    poses = trial.initial.numpy()
+    with pytest.raises(ValueError, match="open_length"):
+        trial.validate(poses, open_length=[0.05, 0.09])
+    trial.hand.set_qpos.assert_not_called()
+    trial.validate(poses, open_length=[0.05, 0.03])
+    # Each command subtracts 8 mm from the total width before dividing by two.
+    commands = torch.stack(
+        [call.args[0] for call in trial.hand.set_qpos.call_args_list[2:]]
+    )
+    held = commands[99:, :, 3:]
+    expected = torch.tensor([[0.021, -0.021], [0.011, -0.011]])
+    torch.testing.assert_close(held, expected.expand_as(held))
+    torch.testing.assert_close(commands[:, 0, :3], commands[:, 1, :3])
+    torch.testing.assert_close(commands[-1, :, 2], torch.full((2,), 0.18))
+
+
 def test_window_opens_at_first_pregrasp_and_is_reused(
     trial_validator: GraspValidator, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -530,7 +573,23 @@ def _check_native_trials(physics: str) -> None:
         )
         validator.restore_placement(placements)
         torch.testing.assert_close(validator.initial, placements)
-        first, second, centered = validator.validate(poses)
+        # The missed rows close freely at two different target widths while
+        # the centered hand is physically blocked by the 65 mm cube.
+        first, second, centered = validator.validate(
+            poses, open_length=[0.030, 0.050, 0.065]
+        )
+        fingers = [
+            validator.hand.joint_names.index(name)
+            for name in validator.calibration.joint_names
+        ]
+        measured = validator.hand.get_qpos()[:, fingers]
+        torch.testing.assert_close(
+            measured[1] - measured[0],
+            torch.full_like(measured[0], 0.010),
+            atol=0.0005,
+            rtol=0,
+        )
+        assert (measured[2] > measured[1]).all()
         assert first["failure_stage"] == second["failure_stage"] == "lift"
         assert not first["success"] and not second["success"]
         assert centered["disturbance"]["entered"]

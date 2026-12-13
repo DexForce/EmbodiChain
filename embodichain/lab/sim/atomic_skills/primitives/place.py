@@ -72,7 +72,7 @@ from embodichain.lab.sim.atomic_skills.requirements import (
     FORWARD_KINEMATICS_CAPABILITY,
     SkillBindingContract,
 )
-from embodichain.lab.sim.atomic_skills.state import PlanningContext
+from embodichain.lab.sim.atomic_skills.state import PlanningContext, held_grasp_qpos
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
     build_pose_plan_states,
     interpolate_hand_qpos,
@@ -509,6 +509,9 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        hand_grasp_qpos = held_grasp_qpos(
+            state.get_held_object(task_state_key), hand_joint_ids, hand_grasp_qpos
+        )
         hold_hand_qpos = torch.where(
             held_mask.unsqueeze(1), hand_grasp_qpos, start_hand_qpos
         )
@@ -656,6 +659,9 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             num_envs=context.batch_size,
             device=self.device,
             dtype=context.robot.qpos.dtype,
+        )
+        closed = held_grasp_qpos(
+            context.get_held_object(key), hand_target.joint_ids, closed
         )
         opened = hand.joint_positions(
             OPEN_COMMAND,

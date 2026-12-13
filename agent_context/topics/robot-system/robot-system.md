@@ -152,6 +152,13 @@ followers, in resolved order. Hand root and solver end must connect through
 fixed joints; TCP stays fixed during hand actuation. An opposite-arm TCP is not
 a hand reference. Calibration comes from model descriptions and explicit binding.
 
+For a prepared parallel jaw, `utility/gripper_geometry.py` builds a reusable
+inverse map from total gap in metres to named joint targets. It measures the
+opposing pad collision surfaces in the contact frame along the synchronized
+stroke. The open-to-grasp direction defines closure even when a revolute
+joint or mimic changes sign. The measured open gap determines preload.
+See [physical validation](../motion-planning/motion-planning.md).
+
 Named FK uses the first measured reference row without changing robot state.
 Native capture may reuse the private sampler with same-observation state while
 preserving its original link order and arithmetic. URDF and native sample

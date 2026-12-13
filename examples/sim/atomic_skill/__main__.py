@@ -32,6 +32,7 @@ from examples.sim.atomic_skill.defaults import (
     ROBOTS,
     SCENES,
     AtomicSkillRunCfg,
+    _add_closing_args,
     _sample_defaults,
     _scene_args,
 )
@@ -42,6 +43,7 @@ def _create_parser() -> argparse.ArgumentParser:
         prog="embodichain run-example sim/atomic_skill", description=__doc__
     )
     add_sim_args_to_parser(parser)
+    _add_closing_args(parser)
     parser.set_defaults(
         num_envs=None,
         device=None,
@@ -151,10 +153,16 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         "tcp_symmetry",
         "seed",
         "save_video",
+        "force_reannotate",
+        "closing_mode",
+        "preload_ratio",
+        "grasp_export_dir",
     ):
         value = getattr(args, key, None)
         if value is not None:
             setattr(cfg, key, value)
+    if not 0 <= cfg.preload_ratio <= 1:
+        raise ValueError("--preload-ratio must be between 0 and 1")
     if cfg.gpu_id < 0:
         raise ValueError("--gpu-id must be non-negative")
     if cfg.arena_space is not None and (

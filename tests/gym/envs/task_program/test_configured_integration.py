@@ -417,6 +417,31 @@ def test_all_examples_decode_through_one_composable_integration_schema(
     assert integration.adapter_factory.registration is registration
 
 
+def _handover_trial_commands(job, count):
+    """Model the worker's tested rows without starting a second simulator."""
+    config = job["config"]
+    hand = config["gripper"]
+    names = list(hand["open_qpos"])
+    targets = dict(
+        closing_mode=config["closing_mode"],
+        preload_ratio=config["preload_ratio"],
+        authored_mask=torch.ones(count, dtype=torch.bool),
+        joint_names=names,
+        open_length=torch.full((count,), 0.05),
+        close_qpos=torch.tensor([hand["close_qpos"][name] for name in names]).repeat(
+            count, 1
+        ),
+    )
+    if config["closing_mode"] == "open_length":
+        targets.update(
+            target_gap=torch.full((count,), 0.05 - config["preload_ratio"] * 0.08),
+            gap_range=[0.0, 0.08],
+            saturated=torch.zeros(count, dtype=torch.bool),
+            calibration_fingerprint="recorded",
+        )
+    return targets
+
+
 @pytest.fixture
 def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import json
@@ -457,6 +482,7 @@ def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             {
                 "grasp_pose": torch.empty(0, 4, 4),
                 "variant_pairs": torch.empty(0, 2, dtype=torch.long),
+                **_handover_trial_commands(job, 0),
             },
             work / "labels.pt",
         )
@@ -568,6 +594,19 @@ def test_exported_grasp_labels_use_planning_key_in_external_directory(
     assert len(jobs) == 1 and jobs[0]["save_evidence"] is False
     assert jobs[0]["tcp_symmetry"] == "z_roll_180"
     assert cache.precompute(vertices, faces, output_dir=output_dir) == external
+    import json
+
+    preview = tmp_path / "preview"
+    replace(cache, export_dir=preview).precompute(
+        vertices, faces, output_dir=output_dir
+    )
+    hand_config = json.loads((preview / external.stem / "hand.json").read_text())
+    assert Path(hand_config["labels"]) == external
+    assert (
+        Path(hand_config["mesh"]).is_file()
+        and Path(hand_config["gripper_urdf"]).is_file()
+    )
+    assert hand_config["closing_mode"] == "open_length"
     assert len(jobs) == 1
     other_hand = handover_label_jobs.cache_for("right_eef")
     heavy_target = {"mass_props": {"mass": 0.5}}
@@ -673,6 +712,7 @@ def handover_video_jobs(
         torch.save(
             {
                 "grasp_pose": poses,
+                **_handover_trial_commands(job, len(poses)),
                 "variant_pairs": torch.stack(
                     (originals, torch.full_like(originals, -1)), dim=1
                 ),
@@ -717,7 +757,7 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
         assert renderer == "no-render"
         discovery.append("open")
         try:
-            yield None, None
+            yield None, None, frozenset()
         finally:
             discovery.append("close")
 
@@ -731,8 +771,20 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
     recorded = []
 
     def record(
-        config, mesh_path, urdf, poses, video, *, placements=None, approach_filter
+        config,
+        mesh_path,
+        urdf,
+        poses,
+        video,
+        *,
+        placements=None,
+        approach_filter,
+        close_qpos,
+        calibration_fingerprint,
     ):
+        assert close_qpos.shape[0] == len(poses)
+        if config["closing_mode"] == "open_length":
+            assert calibration_fingerprint == "recorded"
         mass = config["rigid"]["attrs"]["mass_props"]["mass"]
         assert ":" not in str(mesh_path)
         assert (
@@ -2418,6 +2470,9 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": True},
         {"center_mode": "guessed"},
         {"tcp_symmetry": "world_z"},
+        {"closing_mode": "unknown"},
+        {"preload_ratio": -0.1},
+        {"preload_ratio": float("nan")},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
         {"opening_weight": 1.0},
@@ -2443,6 +2498,8 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
         ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
         ({"validation_approach_directions": [[0.0, 0.0, -1.0]]}, True),
         ({"validation_physics_config": {"num_substeps": 8}}, True),
+        ({"closing_mode": "fixed"}, True),
+        ({"preload_ratio": 0.15}, True),
         ({"tcp_symmetry": "z_roll_180"}, False),
         ({"tcp_symmetry": "none"}, True),
     ],
@@ -5338,7 +5395,9 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
     options["grasp_retract_distance"] = 0.0
     options.pop("pickup_approach_tolerance_deg", None)
     options.pop("receive_approach_tolerance_deg", None)
-    declaration["runtime_services"].pop("grasp_pose_generator_overrides", None)
+    declaration["runtime_services"]["grasp_pose_generator_overrides"] = {
+        part: {"closing_mode": "fixed"} for part in ("left_eef", "right_eef")
+    }
     config["task_program"]["integration"] = {"inline": declaration}
     deployment = _load_configured_task_program_deployment(
         task_program=config["task_program"],

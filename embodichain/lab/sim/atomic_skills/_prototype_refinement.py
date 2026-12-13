@@ -27,7 +27,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
+from embodichain.lab.sim.affordance.grasp.cache import (
+    RankedGrasps,
+    validated_label_provider,
+)
 
 from embodichain.lab.sim.motion.refinement import MotionRefinementCfg
 from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
@@ -72,7 +75,9 @@ def _pick_refinement_anchor(
     cfg: MotionRefinementCfg,
     generators: Mapping[str, GraspPoseGenerator],
     motion_generator: object,
-) -> tuple[np.ndarray, str, dict[str, object]]:
+    *,
+    recorded_hand: bool = False,
+) -> tuple[np.ndarray, str, dict[str, object], torch.Tensor | None]:
     """Choose a bounded mesh-aware anchor without mutating source or task state."""
     goal = request.goal
     affordance = goal.semantics.affordance
@@ -107,6 +112,7 @@ def _pick_refinement_anchor(
     )
     digest.update(calibration.astype("<f8").tobytes())
     labels = None
+    commands_by_candidate = None
     if goal.grasp_xpos is not None:
         candidates = _world_goal(goal.grasp_xpos, context, "grasp_xpos")[None]
         origin = "explicit_goal"
@@ -131,6 +137,7 @@ def _pick_refinement_anchor(
             labels = validated_label_provider(
                 generator,
                 commands,
+                fixed_grasp=recorded_hand or "grasp" in endpoint.overridden_commands,
                 tcp_tolerance_deg=math.degrees(
                     request.skill_options.approach_alignment_max_angle
                 ),
@@ -138,7 +145,7 @@ def _pick_refinement_anchor(
             world_object = torch.as_tensor(
                 object_pose, dtype=direction.dtype, device=device
             )[None]
-            local, order, cache_key = labels(
+            ranked = labels(
                 affordance.mesh_vertices,
                 affordance.mesh_triangles,
                 affordance.validation_attrs,
@@ -147,8 +154,12 @@ def _pick_refinement_anchor(
                 request.skill_options.pick_object_part,
                 pose_adjustment=pickup_adjustment(request.skill_options),
             )
+            local, order, cache_key = ranked
             digest.update(cache_key.encode())
-            candidates = (world_object @ local[order[0, order[0] >= 0]]).cpu().numpy()
+            selected = order[0, order[0] >= 0]
+            if isinstance(ranked, RankedGrasps):
+                commands_by_candidate = ranked.close_qpos[selected]
+            candidates = (world_object @ local[selected]).cpu().numpy()
         else:
             devices = [] if device.type == "cpu" else [device.index or 0]
             # The source generator predates explicit RNG arguments. Isolate its
@@ -269,5 +280,10 @@ def _pick_refinement_anchor(
                     "source_grasp_translation_error_m": float(translation[index]),
                     "source_grasp_rotation_error_rad": float(angular[index]),
                 },
+                (
+                    None
+                    if commands_by_candidate is None
+                    else commands_by_candidate[index : index + 1]
+                ),
             )
     raise ValueError("refinement has no grasp within geometry and correction budgets")

@@ -370,6 +370,8 @@ class _AntipodalGraspPoseGeneratorFactory:
     tcp_symmetry: str = "z_roll_180"
     validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
     validation_physics_config: dict[str, object] | None = None
+    closing_mode: str = "open_length"
+    preload_ratio: float = 0.1
 
     def validate_binding(
         self, robot: object, target_id: str, *, contact_frame_override: object = None
@@ -506,6 +508,8 @@ class _AntipodalGraspPoseGeneratorFactory:
                 tcp_symmetry=self.tcp_symmetry,
                 validation_approach_directions=self.validation_approach_directions,
                 validation_physics_config=self.validation_physics_config,
+                closing_mode=self.closing_mode,
+                preload_ratio=self.preload_ratio,
             ),
             model_id=defaults["model_id"],
             min_opening_width=defaults["min_opening_width"],

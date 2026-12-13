@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 _GRIPPER_IDS = {
     "franka_panda_hand": "FrankaPandaHand",
     "dh_pgi_140_80": "DHPGI14080",
@@ -29,12 +31,138 @@ from embodichain.robot_registry import resolve_gripper_defaults
 from embodichain.lab.sim.utility.gripper_geometry import (
     build_gripper_collision_geometry,
     build_gripper_closing_geometry,
+    calibrate_gripper_opening,
 )
 from embodichain.compute.geometry.gripper import closing_ground_clearance
 
 import numpy as np
 import pytest
 import torch
+
+
+class _TwoPadHand:
+    """Two boxes on a rotary linkage with signed mimic and an unrelated stage."""
+
+    device = torch.device("cpu")
+    body_data = SimpleNamespace(is_newton_backend=False)
+    joint_names = ["follower", "stage_0", "master"]
+    mimic_ids, mimic_parents = [0], [2]
+    mimic_multipliers, mimic_offsets = [-1.0], [0.1]
+    contact = torch.tensor(
+        [[0.0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0.15], [0, 0, 0, 1]]
+    )
+
+    def __init__(self, *, travel=0.8):
+        self.travel = travel
+        self.cfg = SimpleNamespace(
+            control_parts={"eef": ["master", "follower"]},
+            joint_commands={
+                "open": {"master": 0.0, "follower": 0.1},
+                "grasp": {"master": 0.1, "follower": 0.0},
+            },
+            pad_links=["positive", "negative"],
+            root_link="base",
+            root_from_contact_frame=self.contact.tolist(),
+        )
+
+    def get_qpos_limits(self, env_ids):
+        return torch.tensor([[[0.1 - self.travel, 0.1], [-1, 1], [0, 1.5]]])
+
+    def get_link_collision_shapes(self, link, env_id):
+        def box(x, z):
+            pose = torch.eye(4)
+            pose[0, 3], pose[2, 3] = x, z
+            return SimpleNamespace(
+                local_pose=pose,
+                half_extents=torch.tensor([0.005, 0.01, 0.01]),
+                vertices=None,
+                triangles=None,
+            )
+
+        # A single fixed ray misses the distal pad at full aperture. At the
+        # proximal block the two X projections actually overlap.
+        return [box(0, -0.011), box(-0.05 if link == "positive" else 0.05, -0.06)]
+
+    def compute_fk(self, states, link_names, qpos_joint_names):
+        # Positive and negative contact planes translate along an arc, with
+        # the pad frames themselves remaining parallel. Distances are in metres.
+        right = states[:, qpos_joint_names.index("master")]
+        left = 0.1 - states[:, qpos_joint_names.index("follower")]
+        poses = torch.eye(4).repeat(len(states), 3, 1, 1)
+        poses[:, 1, 0, 3] = 0.045 - 0.06 * right.sin()
+        poses[:, 2, 0, 3] = -0.045 + 0.06 * left.sin()
+        poses[:, 1:, 2, 3] = 0.06 * (1 - right[:, None].cos())
+        poses[:, 1:] = self.contact @ poses[:, 1:]
+        return poses
+
+    def get_link_pose(self, link, to_matrix):
+        # Contact blocks the motion at 0.2 radians.
+        poses = self.compute_fk(torch.tensor([[-0.1, 0, 0.2]]), None, self.joint_names)
+        return poses[:, ["base", "positive", "negative"].index(link)]
+
+
+def test_cooked_pad_gap_drives_nonlinear_mimic_stroke_and_measures_blocked_hand():
+    hand = _TwoPadHand()
+    calibration = calibrate_gripper_opening(hand, hand.cfg)
+    assert calibration.joint_names == ("master", "follower")
+    assert calibration.gaps[0].item() == pytest.approx(0.08, abs=1e-7)
+    widths = torch.tensor([0.05, 0.02, 0.005])
+    positions, target, valid = calibration.solve(widths)
+    assert valid.all()
+    # Two 60 mm lever arms and an 80 mm unloaded opening, 8 mm total preload.
+    expected = torch.tensor([0.042, 0.012, 0.0])
+    torch.testing.assert_close(target, expected)
+    master = torch.asin((0.08 - expected) / 0.12)
+    torch.testing.assert_close(
+        positions, torch.stack((master, 0.1 - master), 1), atol=1e-5, rtol=0
+    )
+    measured, points = calibration.measure(hand, positions)
+    torch.testing.assert_close(measured, target, atol=1e-6, rtol=0)
+    torch.testing.assert_close(points[:, 1, 1:], points[:, 0, 1:])
+    actual, _ = calibration.measure(hand)
+    assert actual.item() == pytest.approx(0.08 - 0.12 * np.sin(0.2), abs=1e-7)
+
+
+def test_opening_fingerprint_survives_reordered_convex_pieces():
+    hand = _TwoPadHand()
+    before = calibrate_gripper_opening(hand, hand.cfg)
+    shapes = hand.get_link_collision_shapes
+    hand.get_link_collision_shapes = lambda link, env_id: shapes(link, env_id)[::-1]
+    after = calibrate_gripper_opening(hand, hand.cfg)
+    assert before.fingerprint == after.fingerprint
+    hand.travel = 0.5
+    assert before.fingerprint != calibrate_gripper_opening(hand, hand.cfg).fingerprint
+
+
+def test_gripper_opening_respects_follower_limits_and_rejects_invalid_rows():
+    hand = _TwoPadHand(travel=0.5)
+    # Only the master is exposed by this binding.
+    hand.cfg.control_parts = {"eef": ["master"]}
+    for command in hand.cfg.joint_commands.values():
+        del command["follower"]
+    calibration = calibrate_gripper_opening(hand, hand.cfg)
+    widths = torch.tensor([0.025, 0.01, 0.081, 0.0, torch.nan, torch.inf])
+    qpos, gaps, valid = calibration.solve(widths)
+    assert valid.tolist() == [True, False, False, False, False, False]
+    assert gaps[0].item() == pytest.approx(0.08 - 0.12 * np.sin(0.5), abs=1e-7)
+    torch.testing.assert_close(qpos[0], torch.tensor([0.5]))
+    torch.testing.assert_close(qpos[1:], torch.zeros(5, 1))
+    _, unloaded, _ = calibration.solve(widths[:1], preload_ratio=0.0)
+    torch.testing.assert_close(unloaded, widths[:1])
+
+
+def test_gripper_opening_rejects_reversing_motion_and_absent_pad_coverage():
+    hand = _TwoPadHand()
+    hand.cfg.root_from_contact_frame[2][3] += 0.1
+    with pytest.raises(ValueError, match="opposing collision surfaces"):
+        calibrate_gripper_opening(hand, hand.cfg)
+    hand = _TwoPadHand()
+    hand.cfg.joint_commands["open"], hand.cfg.joint_commands["grasp"] = (
+        hand.cfg.joint_commands["grasp"],
+        hand.cfg.joint_commands["open"],
+    )
+    with pytest.raises(ValueError, match="decrease"):
+        calibrate_gripper_opening(hand, hand.cfg)
 
 
 def test_robotiq_closing_arc_rejects_floor_interference_missed_by_open_hand():

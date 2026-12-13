@@ -274,7 +274,9 @@ def create_tutorial_argument_parser(
             help="Select between validated jaw rolls or use only the original side.",
         )
         parser.add_argument("--n_sample", type=int, default=10000)
-        parser.add_argument("--force_reannotate", action="store_true")
+        from examples.sim.atomic_skill.defaults import _add_closing_args
+
+        _add_closing_args(parser)
     if "affordance_sampling" in features:
         parser.add_argument(
             "--affordance_branches",
@@ -2254,10 +2256,17 @@ def _compile_demo(
     from embodichain.lab.sim.atomic_skills import prepare_grasp_request
 
     generators = engine.grasp_pose_generators
-    if any(
-        isinstance(getattr(g, "validated_labels", None), ValidatedGraspCache)
+    caches = [
+        g.validated_labels
         for g in generators.values()
-    ):
+        if isinstance(getattr(g, "validated_labels", None), ValidatedGraspCache)
+    ]
+    if caches:
+        for cache in caches:
+            cache.closing_mode = getattr(args, "closing_mode", cache.closing_mode)
+            cache.preload_ratio = getattr(args, "preload_ratio", cache.preload_ratio)
+            if directory := getattr(args, "grasp_export_dir", None):
+                cache.export_dir = pathlib.Path(directory)
 
         def prepare(invocation: SkillInvocation) -> ResolvedSkillRequest:
             request = engine.resolve(invocation)

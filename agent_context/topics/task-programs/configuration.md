@@ -430,6 +430,10 @@ Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_
 when physical labels must cover specific task approaches. The label trials and
 cache key use the same normalized world-frame directions of tool travel.
 Runtime selection still checks the live object pose and arm IK.
+The same per-part overrides accept `closing_mode` and `preload_ratio` for
+[physical label generation](../motion-planning/motion-planning.md). Changing
+the closing policy requires matching labels. An explicit grasp command
+override selects fixed validation for that endpoint.
 In a `run-task` deployment, `task_program.tcp_symmetry` selects the planning
 policy for every grasp endpoint. An explicit deployment value overrides each
 generator's policy. The default is `z_roll_180`; `none` selects original-side

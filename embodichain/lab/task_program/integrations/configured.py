@@ -2523,6 +2523,8 @@ def _decode_grasp_generator(
                 "approach_deviation_angle",
                 "validation_approach_directions",
                 "validation_physics_config",
+                "closing_mode",
+                "preload_ratio",
                 "max_candidates",
                 "center_mode",
                 "angle_weight",
@@ -2653,6 +2655,18 @@ def _decode_grasp_generator(
         validation_physics["solver_cfg"], Mapping
     ):
         raise TypeError(f"{physics_path}.solver_cfg must be a mapping.")
+    from embodichain.lab.sim.affordance.grasp.config import (
+        DEFAULT_PRELOAD_RATIO,
+        _closing_policy,
+    )
+
+    try:
+        closing = _closing_policy(
+            config.get("closing_mode", "open_length"),
+            config.get("preload_ratio", DEFAULT_PRELOAD_RATIO),
+        )
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
     return _AntipodalGraspPoseGeneratorFactory(
         model_id=defaults["model_id"],
         gripper_json=json.dumps(defaults, sort_keys=True, allow_nan=False),
@@ -2705,6 +2719,7 @@ def _decode_grasp_generator(
         tcp_symmetry=tcp_symmetry,
         validation_approach_directions=validation_directions,
         validation_physics_config=deepcopy(validation_physics) or None,
+        **closing,
         **ranking_weights,
         filter_ground_collision=(
             _boolean(
@@ -4138,6 +4153,13 @@ def _decode_configured_task_program_integration(
                     and value is None
                 )
                 and not (key == "tcp_symmetry" and value == "none")
+                # An explicitly fixed hand still executes its historic command.
+                # Width-aware policies change deployment identity, including
+                # the default 10% preload.
+                and not (
+                    key in {"closing_mode", "preload_ratio"}
+                    and factory.closing_mode == "fixed"
+                )
             },
         }
         for target_id, factory in services.grasp_pose_generators

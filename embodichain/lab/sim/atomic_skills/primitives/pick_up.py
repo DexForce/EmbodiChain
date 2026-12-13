@@ -19,11 +19,14 @@
 from __future__ import annotations
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    RankedGraspSample,
     external_label_direction,
+    grasp_close_qpos,
     pickup_adjustment,
     grasp_commands,
     merge_grasp_trajectories,
     motion_ranked_costs,
+    sampled_close_qpos,
     select_ranked_grasp,
     plan_grasp_trajectory,
     pre_grasp_pose,
@@ -44,7 +47,10 @@ from typing import ClassVar
 
 import torch
 
-from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
+from embodichain.lab.sim.affordance.grasp.cache import (
+    RankedGrasps,
+    validated_label_provider,
+)
 from embodichain.lab.sim.affordance.grasp.config import (
     DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
 )
@@ -872,10 +878,12 @@ class PickUp(
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
 
         checked_trajectory = None
-        checked_poses = None
+        checked_sample = None
+        checked_close = None
 
         def pickup_trajectory(
             poses: torch.Tensor,
+            close: torch.Tensor = hand_grasp_qpos,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
             return self._get_full_pickup_trajectory(
                 poses,
@@ -886,7 +894,7 @@ class PickUp(
                 manipulator,
                 end_effector,
                 hand_open_qpos,
-                hand_grasp_qpos,
+                close,
                 context.require_control_dt(),
                 contact_grasp=isinstance(target, ContactGraspGoal),
                 env_ids=context.env_ids,
@@ -895,8 +903,10 @@ class PickUp(
         sampling = context.affordance_sampling
         check_path = sampling.check_grasp_approach if sampling is not None else None
 
-        def check_selection(poses: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
-            nonlocal checked_trajectory, checked_poses
+        def check_selection(sample: RankedGraspSample) -> torch.Tensor:
+            nonlocal checked_trajectory, checked_sample, checked_close
+            poses, active = sample.poses, sample.success
+            close = grasp_close_qpos(sample, hand_grasp_qpos)
             # A retry for another row can produce a different IK solution. Keep
             # a row's accepted commands when its exact grasp is selected again.
             keep = torch.zeros_like(active)
@@ -905,10 +915,16 @@ class PickUp(
                 settled = checked_trajectory[0]
                 if scope is not None:
                     settled = settled | ~scope
-                keep = active & settled & (checked_poses == poses).all((-2, -1))
+                keep = (
+                    active
+                    & settled
+                    & (checked_sample.candidate_ids == sample.candidate_ids)
+                    & (checked_sample.poses == poses).all((-2, -1))
+                    & (checked_close == close).all(-1)
+                )
                 if torch.equal(keep, active):
                     return keep
-            success, full, lengths = pickup_trajectory(poses)
+            success, full, lengths = pickup_trajectory(poses, close)
             selected = active & ~keep & success.reshape_as(active)
             clear = selected.clone()
             if scope is not None:
@@ -922,7 +938,7 @@ class PickUp(
                 full, lengths = merge_grasp_trajectories(
                     (full, lengths), checked_trajectory[1:], keep
                 )
-            checked_poses = poses
+            checked_sample, checked_close = sample, close
             checked_trajectory = (clear, full, lengths)
             # The native result remains authoritative for every row. Only
             # in-scope failures may drive selection of another physical label.
@@ -979,6 +995,7 @@ class PickUp(
                         approach_direction,
                         context,
                         hand_commands=(hand_open_qpos, hand_grasp_qpos),
+                        fixed_grasp=GRASP_COMMAND in grasp.overridden_commands,
                         **(
                             {"check_selection": check_selection}
                             if check_path is not None
@@ -1040,7 +1057,11 @@ class PickUp(
         elif affordance_sample is not None:
             affordance_sample, trajectory_success, full, segment_lengths = (
                 plan_grasp_trajectory(
-                    affordance_sample, pickup_trajectory, active=context.planning_mask
+                    affordance_sample,
+                    lambda sample: pickup_trajectory(
+                        sample.poses, grasp_close_qpos(sample, hand_grasp_qpos)
+                    ),
+                    active=context.planning_mask,
                 )
             )
             grasp_xpos = affordance_sample.poses
@@ -1074,6 +1095,7 @@ class PickUp(
             object_pose=object_pose,
             segment_lengths=segment_lengths,
             affordance_sample=affordance_sample,
+            grasp_qpos=sampled_close_qpos(affordance_sample),
             replannable=True,
             provenance=None,
         )
@@ -1151,6 +1173,10 @@ class PickUp(
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        if motion.grasp_qpos is not None:
+            if motion.grasp_qpos.shape != closed.shape:
+                raise ValueError("External grasp_qpos does not match the hand binding")
+            closed = motion.grasp_qpos.to(closed)
         hand_path = motion.trajectory.positions[
             :, grasp_index - 1 :, list(hand_target.joint_ids)
         ]
@@ -1240,6 +1266,7 @@ class PickUp(
             affordance_sample=None,
             replannable=False,
             provenance=motion.provenance(),
+            grasp_qpos=motion.grasp_qpos,
         )
 
     def _assemble_pick_plan(
@@ -1257,6 +1284,7 @@ class PickUp(
         affordance_sample: AffordanceSample | None,
         replannable: bool,
         provenance: dict[str, object] | None,
+        grasp_qpos: torch.Tensor | None = None,
     ) -> SkillPlan:
         """Assemble Pick semantics shared by native and external motion."""
         if isinstance(request.goal, ContactPickUpGoal):
@@ -1282,7 +1310,11 @@ class PickUp(
             state = context
             object_to_eef = torch.bmm(pose_inv(object_pose), grasp_xpos)
             held = HeldObjectState(
-                semantics=sem, object_to_eef=object_to_eef, grasp_xpos=grasp_xpos
+                semantics=sem,
+                object_to_eef=object_to_eef,
+                grasp_xpos=grasp_xpos,
+                grasp_qpos=grasp_qpos,
+                grasp_joint_ids=grasp.joint_ids if grasp_qpos is not None else (),
             )
             coordinated_updates = {
                 key: None
@@ -1355,10 +1387,9 @@ class PickUp(
         context: PlanningContext,
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
+        fixed_grasp: bool = False,
         sample_key: str,
-        check_selection: (
-            Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
-        ) = None,
+        check_selection: Callable[[RankedGraspSample], torch.Tensor] | None = None,
     ) -> AffordanceSample:
         affordance = semantics.affordance
         if not isinstance(affordance, AntipodalAffordance):
@@ -1367,11 +1398,12 @@ class PickUp(
         validated_labels = validated_label_provider(
             generator,
             hand_commands,
+            fixed_grasp=fixed_grasp,
             group_variants=True,
             tcp_tolerance_deg=math.degrees(options.approach_alignment_max_angle),
         )
         if validated_labels is not None:
-            local, order, cache_key = validated_labels(
+            pool = validated_labels(
                 affordance.mesh_vertices,
                 affordance.mesh_triangles,
                 affordance.validation_attrs,
@@ -1382,9 +1414,7 @@ class PickUp(
                 pose_adjustment=pickup_adjustment(options),
             )
             return self._select_validated_grasp(
-                local,
-                order,
-                cache_key,
+                pool,
                 object_pose,
                 start_qpos,
                 manipulator,
@@ -1689,9 +1719,7 @@ class PickUp(
 
     def _select_validated_grasp(
         self,
-        local: torch.Tensor,
-        order: torch.Tensor,
-        cache_key: str,
+        pool: RankedGrasps | tuple[torch.Tensor, torch.Tensor, str],
         object_pose: torch.Tensor,
         start_qpos: torch.Tensor,
         manipulator: JointPositionTarget,
@@ -1700,9 +1728,7 @@ class PickUp(
         context: PlanningContext,
         sample_key: str,
         *,
-        check_selection: (
-            Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
-        ) = None,
+        check_selection: Callable[[RankedGraspSample], torch.Tensor] | None = None,
     ) -> AffordanceSample:
         """Select a reachable tested TCP using the configured grasp preference."""
 
@@ -1736,7 +1762,7 @@ class PickUp(
             return ok.squeeze(2), screened.squeeze(2)
 
         return select_ranked_grasp(
-            (local, order, cache_key),
+            pool,
             object_pose,
             context.env_ids,
             sample_key,

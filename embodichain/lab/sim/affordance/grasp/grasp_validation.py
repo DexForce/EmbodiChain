@@ -20,11 +20,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from functools import cached_property
 from numbers import Real
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -55,6 +57,10 @@ from embodichain.lab.sim.utility.gripper_binding import (
     _fixed_transform,
     _native_joint_drives,
 )
+from .config import DEFAULT_PRELOAD_RATIO
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.utility.gripper_geometry import GripperOpeningCalibration
 
 __all__ = ["GraspValidator"]
 
@@ -316,7 +322,8 @@ class GraspValidator:
         open_qpos: Optional open target used for trial reset and approach, by
             native joint name including mimic followers. Positions use metres
             for prismatic joints and radians for revolute joints.
-        close_qpos: Optional closing target in the same joint names and units.
+        close_qpos: Optional fixed closing target in the same joint names and
+            units. Width-based trials use the calibrated mechanical travel.
         rotation_shift_deg: Optional object rotation about the fixed arena X, Y
             and Z axes, in that order, in degrees. A rotated target starts with
             its lowest collision point on the support, then settles.
@@ -721,13 +728,32 @@ class GraspValidator:
         SimulationManager.flush_cleanup_queue()
         self.temp.cleanup()
 
+    @cached_property
+    def calibration(self) -> GripperOpeningCalibration:
+        """Measure the staged hand's collision surfaces once, on first width query."""
+        from embodichain.lab.sim.utility.gripper_geometry import (
+            calibrate_gripper_opening,
+        )
+
+        return calibrate_gripper_opening(self.hand, self.cfg)
+
     def validate(
-        self, poses: np.ndarray, *, after_substep: Callable[[float], None] | None = None
+        self,
+        poses: np.ndarray,
+        *,
+        open_length: ArrayLike | torch.Tensor | None = None,
+        preload_ratio: float = DEFAULT_PRELOAD_RATIO,
+        after_substep: Callable[[float], None] | None = None,
     ) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
             poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            open_length: Antipodal contact distances in metres, shape (N,).
+                Omit for the configured fixed closing command. Out-of-travel
+                widths are rejected before moving the hand.
+            preload_ratio: Fraction of the physical open gap subtracted once
+                from each contact distance, clipped to the calibrated travel.
             after_substep: Optional observer receiving the physics interval in seconds
                 after each step of the trial. See :meth:`SimulationManager.update`.
 
@@ -735,6 +761,24 @@ class GraspValidator:
             One result per pose, with measured disturbance and hold windows
             for the phases reached after lift.
         """
+        targets = None
+        if open_length is not None:
+            widths = self._tensor(open_length)
+            if widths.shape != (self.sim.num_envs,):
+                raise ValueError("Expected one open_length per arena.")
+            targets, _, valid = self.calibration.solve(widths, preload_ratio)
+            if not valid.all():
+                raise ValueError("open_length outside the calibrated gripping range.")
+        return self._validate_targets(poses, targets, after_substep=after_substep)
+
+    def _validate_targets(
+        self,
+        poses: np.ndarray,
+        close_qpos: torch.Tensor | None,
+        *,
+        after_substep: Callable[[float], None] | None = None,
+    ) -> list[dict]:
+        """Execute already resolved native-joint rows, keeping stage motion separate."""
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
         poses = np.asarray(poses)
@@ -751,6 +795,15 @@ class GraspValidator:
             and np.allclose(np.linalg.det(rotations), 1, atol=1e-4)
         ):
             raise ValueError("Candidates must be proper rigid transforms")
+        closed = self.closed
+        if close_qpos is not None:
+            names = self.cfg.control_parts["eef"]
+            if close_qpos.shape != (n, len(names)):
+                raise ValueError("Expected one native hand command per arena.")
+            # The native hand order need not match the staged articulation.
+            columns = [self.hand.joint_names.index(name) for name in names]
+            closed = self.opened.expand(n, -1).clone()
+            closed[:, columns] = self._tensor(close_qpos)
         placements = self.initial.expand(n, -1, -1).contiguous()
         goal = placements @ self._tensor(poses) @ torch.linalg.inv(self.root_tcp)
         axis = (goal @ self.root_contact)[:, :3, 2]
@@ -801,11 +854,9 @@ class GraspValidator:
                 progress = _smooth((tick + 1) / _LEG_STEPS)
                 # Each arena follows the same out-and-back in world X, then Y.
                 position[:, leg // 2] += 0.03 * (1 - progress if leg % 2 else progress)
-            q = (
-                opened
-                + (self.closed - self.opened)
-                * _smooth((step - _APPROACH_STEPS) / _CLOSE_STEPS)
-            ).clone()
+            q = torch.lerp(
+                opened, closed, _smooth((step - _APPROACH_STEPS) / _CLOSE_STEPS)
+            )
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
             self.sim.update(step=1, after_substep=after_substep)

@@ -32,6 +32,61 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
+### Inspect the closing target
+
+PickUp, AxisAlign, OpenDoor, Slide, HandOver and CoordinatedPickment use
+the command physically tested for the selected grasp. Each hand closes to
+the sampled **total** contact width minus 10% of its measured open gap,
+clamped to the reachable stroke. The gap comes from the two inner collision
+surfaces. Named FK maps the gap to positions in metres or radians, including
+mimic joints. The object blocks the fingers before they reach this unloaded
+target. Preload leaves a position error for the PD drive and does not specify
+a contact force.
+
+Use `--preload-ratio 0` for the unloaded contact position or
+`--closing-mode fixed` for the configured grasp command. An explicit
+per-invocation grasp override also selects fixed validation. Older pose files
+need regeneration. The example prepares matching labels automatically and
+keeps the old files separate. A held object keeps its tested command across
+motion, pouring, placement and handoff until release.
+
+Run from the repository root in the simulation environment. CLI distances are
+in metres and the Viser controls use millimetres.
+
+```bash
+python scripts/tools/gripper_open_length.py --gripper DHPGI14080 --open-length 0.050
+python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --test-block --compare --viser --json /tmp/jaw.json
+embodichain run-example sim/atomic_skill --skill pickup --robot ur5 --headless --renderer no-render --output-dir /tmp/pick --grasp-export-dir /tmp/hands
+```
+
+For the executed grasp, find `label_keys` and `label_ids` in the selected
+row of `/tmp/pick/expansion_manifest.json`. Use the file-local label ID,
+including the selected jaw orientation. The export references local assets
+and the matching cache file. Supply one exported directory and one ID per hand.
+
+```bash
+python scripts/tools/gripper_open_length.py --hand-config "/tmp/hands/$KEY/hand.json" --label-id "$ID" --viser
+```
+
+The tool accepts a catalog `--variant` and `--physics default|newton`, or a
+hand configuration with the same `gripper` description as the label job and
+a `gripper_urdf` path. Override the replay inputs with `--labels` and
+`--object-mesh` when using a separate matching label file. Full evidence
+restores the recorded support pose. Compact labels use a newly settled
+placement, so success can differ. Each replay runs a fresh validation trial.
+
+Open the local Viser URL printed by the tool. The red line joins measured
+collision-surface intersections. Blue, green and orange show open, contact
+and target pads. Cyan follows the simulated fingers. Scrub the recording
+or step through closure, lift, disturbance, hold and release. Turn off
+**PD recording** to vary the width and preload in unloaded FK. Select
+**Test preload** to rerun physics with the original object width and the
+new preload. The JSON file keeps the original command-line trial. `--compare` repeats
+the same pose with fixed closure and zero preload, reporting peak object
+speed and lateral travel during closure and settling before lift.
+
+### Dual-arm handover
+
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
 grasp model. Run it with either planner:
@@ -41,7 +96,7 @@ embodichain run-example sim/atomic_skill/handover --is_horizontal --planner trap
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner toppra --headless --auto_play
 ```
 
-PGC uses a 25 mm inward command per finger. Its TCP rotates the grasp-frame
+The PGC fixed command is 25 mm inward per finger. Its TCP rotates the grasp-frame
 opening axis onto the hand's Y axis and places the grasp center at local
 Z = 0.12 m, within the short finger pads. These are coupled to the selected
 asset and grasp model; changing only the mounted mesh leaves the old grasp

@@ -52,7 +52,7 @@ from embodichain.lab.sim.atomic_skills.requirements import (
     FORWARD_KINEMATICS_CAPABILITY,
     SkillBindingContract,
 )
-from embodichain.lab.sim.atomic_skills.state import PlanningContext
+from embodichain.lab.sim.atomic_skills.state import PlanningContext, held_grasp_qpos
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
     build_pose_plan_states,
     resolve_pose_target,
@@ -200,6 +200,7 @@ class MoveHeldObject(AtomicSkill[HeldObjectPoseGoal, MoveHeldObjectOptions]):
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        grasp_command = held_grasp_qpos(held, hand_target.joint_ids, grasp_command)
         hand_path = motion.trajectory.positions[:, :, list(hand_target.joint_ids)]
         if not torch.allclose(
             hand_path, grasp_command[:, None, :].expand_as(hand_path), atol=1e-5, rtol=0
@@ -321,11 +322,14 @@ class MoveHeldObject(AtomicSkill[HeldObjectPoseGoal, MoveHeldObjectOptions]):
         base_qpos = state.last_qpos.clone()
         # Preserve the configured closing effort, not the contact-blocked
         # measured position, throughout held-object transport.
-        base_qpos[:, hand_joint_ids] = grasp.joint_positions(
+        fallback = grasp.joint_positions(
             GRASP_COMMAND,
             num_envs=context.batch_size,
             device=self.device,
             dtype=context.robot.qpos.dtype,
+        )
+        base_qpos[:, hand_joint_ids] = held_grasp_qpos(
+            held_object, hand_joint_ids, fallback
         )
         _, timed = to_full_robot_trajectory(
             result,

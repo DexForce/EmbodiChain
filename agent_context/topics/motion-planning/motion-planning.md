@@ -150,11 +150,13 @@ Tests target production owners rather than importing tutorial implementations.
 
 For parallel-jaw grasp validation, `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
 owns the gripper, dynamic object and support in replicated physics arenas. Supply one
-object-from-TCP pose per arena to `validate()`. The validator closes the hand, lifts,
+object-from-TCP pose per arena to `validate()`. Pass `open_length` in metres per
+arena for collision-calibrated closure. Omitting widths retains direct fixed
+commands. The validator closes the hand, lifts,
 optionally translates 3 cm out and back along world X and Y, and measures retention
 during a three-second hold. `drop_objects()` and `restore_placement()` support replay
 from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
-drives, contact settings, physics backend and resolved open/grasp commands. Rows
+drives, contact settings, physics backend, closing policy and resolved open/grasp commands. Rows
 with different commands use their own labels. Planning first filters the final TCP
 +Z axes against the live approach direction, then checks the calibrated closing
 axes. The default final-TCP cone has a 20° half-angle. Eligible labels are ranked
@@ -162,7 +164,12 @@ by contact-frame geometric cost before waypoint IK.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements and
 world-space approaches, then saves validated object-relative TCP poses under
-`grasp_pose`. Use `--save-evidence` for opening widths, placements and trial measurements.
+`grasp_pose`. Both formats preserve `open_length` and the tested `close_qpos`
+in native `joint_names` order. By default `closing_mode=open_length` uses the
+opposing physical pads' open gap and `preload_ratio` to compute a per-row
+`target_gap` before testing. Fixed mode uses the configured command. Planning
+and replay use the selected row's tested joint targets directly. Regenerate
+older files when changing policies. Use `--save-evidence` for placements and trial measurements.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
