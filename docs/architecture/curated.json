@@ -3785,7 +3785,7 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/planner_registry.py",
+          "path": "embodichain/planning/_registry.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,

@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from types import SimpleNamespace
 import math
 from typing import Any
-from embodichain._json_contract import canonical_hash
+from embodichain.data._json_contract import canonical_hash
 from ._held_evidence import (
     one as _one,
     flags as _flags,

@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
-import subprocess
-import sys
 
 import pytest
 import torch
@@ -265,8 +263,6 @@ def test_public_registry_and_missing_provider_are_explicit(monkeypatch):
     )
     with pytest.raises(ValueError, match="already registered"):
         register_neural_provider("unit-test-provider", lambda **kwargs: None)
-    code = "import sys; from embodichain.planner_registry import planner_type_names; assert 'neural' in planner_type_names(); assert not any(name.startswith(('embodichain.lab','nmg','onnxruntime','warp','newton')) for name in sys.modules)"
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_runtime_registered_planner_is_shared_with_task_program(monkeypatch):

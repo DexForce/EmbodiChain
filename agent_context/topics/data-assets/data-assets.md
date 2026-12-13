@@ -1,8 +1,9 @@
 # Data assets and path resolution
 
 This topic owns asset paths, dataset-class discovery and download coordination.
-The data package exposes its asset namespace lazily so extension assets can
-import the shared dataset base before their own classes finish initialization.
+The data package loads its dataset exports on demand so metadata readers can use
+the material catalog independently of Open3D. It also loads the asset namespace
+on demand so extension assets can import the dataset base during initialization.
 Online sampling and demonstration persistence belong to
 [data-pipeline](../data-pipeline/data-pipeline.md).
 
@@ -19,7 +20,7 @@ Online sampling and demonstration persistence belong to
 | Robot-owned asset definitions | `embodichain/extensions/robots/_asset_catalog.py` → vendor/model `assets.py` |
 | YAM source conversion and reproducible archive | `scripts/tools/prepare_yam_i2rt_assets.py` → [source and published assets](../../../docs/source/resources/robot/i2rt/yam.md#published-assets-and-offline-use) |
 | CLI list/download | `embodichain/data/download.py`: `get_registry()`, `download_asset()` |
-| Default material catalog / provenance | `embodichain/_material_catalog.py` → `embodichain/data/default_materials.py`; `embodichain/data/default_materials.json` |
+| Default material catalog / provenance | `embodichain/data/default_materials.py`; `embodichain/data/default_materials.json` |
 | Default material archive | `embodichain/data/assets/materials.py`: `DefaultMaterials` |
 | Dataset class visibility | `embodichain/data/__init__.py`, `embodichain/data/assets/__init__.py` |
 | Pretrained policy bundles | `embodichain/data/assets/policy_assets.py`: `download_pretrained_policy()` |
