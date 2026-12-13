@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "32e4a29d6b0cdf1a1ca6e0b92c98f740888f3dcf",
+  "revision": "8d382d53a440d26dc96f70794596fd97e4cbebbd",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -60,8 +60,8 @@
         {
           "path": "embodichain/learning/rl/policies/actor_only.py",
           "symbol": "ActorOnly",
-          "start_line": 31,
-          "end_line": 31,
+          "start_line": 74,
+          "end_line": 74,
           "excerpt": "class ActorOnly(Policy):"
         }
       ],
@@ -116,8 +116,8 @@
         {
           "path": "embodichain/learning/rl/algo/apg.py",
           "symbol": "APG",
-          "start_line": 119,
-          "end_line": 119,
+          "start_line": 121,
+          "end_line": 121,
           "excerpt": "class APG(BaseAlgorithm[DifferentiableRollout]):"
         }
       ],
@@ -145,8 +145,8 @@
         {
           "path": "embodichain/lab/sim/objects/articulation.py",
           "symbol": "Articulation",
-          "start_line": 751,
-          "end_line": 751,
+          "start_line": 781,
+          "end_line": 781,
           "excerpt": "class Articulation(BatchEntity):"
         }
       ],
@@ -441,8 +441,8 @@
         {
           "path": "embodichain/learning/rl/collector/sync_collector.py",
           "symbol": "SyncCollector",
-          "start_line": 33,
-          "end_line": 33,
+          "start_line": 40,
+          "end_line": 40,
           "excerpt": "class SyncCollector(BaseCollector):"
         }
       ],
@@ -1095,8 +1095,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer",
-          "start_line": 77,
-          "end_line": 77,
+          "start_line": 80,
+          "end_line": 80,
           "excerpt": "class DifferentiableTrainer:"
         }
       ],
@@ -1152,8 +1152,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 607,
-          "end_line": 607,
+          "start_line": 613,
+          "end_line": 613,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ],
@@ -1245,8 +1245,8 @@
         {
           "path": "embodichain/lab/gym/envs/managers/event_manager.py",
           "symbol": "EventManager",
-          "start_line": 97,
-          "end_line": 97,
+          "start_line": 98,
+          "end_line": 98,
           "excerpt": "class EventManager(ManagerBase):"
         }
       ],
@@ -1528,8 +1528,8 @@
         {
           "path": "embodichain/learning/rl/algo/grpo.py",
           "symbol": "GRPO",
-          "start_line": 48,
-          "end_line": 48,
+          "start_line": 50,
+          "end_line": 50,
           "excerpt": "class GRPO(BaseAlgorithm[TensorDict]):"
         }
       ],
@@ -2150,8 +2150,8 @@
         {
           "path": "embodichain/learning/rl/policies/policy.py",
           "symbol": "Policy",
-          "start_line": 35,
-          "end_line": 35,
+          "start_line": 48,
+          "end_line": 48,
           "excerpt": "class Policy(nn.Module, ABC):"
         }
       ],
@@ -2237,8 +2237,8 @@
         {
           "path": "embodichain/learning/rl/algo/ppo.py",
           "symbol": "PPO",
-          "start_line": 53,
-          "end_line": 53,
+          "start_line": 131,
+          "end_line": 131,
           "excerpt": "class PPO(BaseAlgorithm[TensorDict]):"
         }
       ],
@@ -2510,7 +2510,7 @@
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,
-          "excerpt": "\"\"\"Algorithm registry and construction helpers (``BaseAlgorithm``, ``PPO``, ``GRPO``, ``compute_gae``, ``build_algo``).\"\"\""
+          "excerpt": "\"\"\"Algorithm registry and construction helpers.\"\"\""
         }
       ],
       "documentation": [
@@ -4044,8 +4044,8 @@
         {
           "path": "embodichain/learning/rl/policies/actor_only.py",
           "symbol": "ActorOnly",
-          "start_line": 31,
-          "end_line": 31,
+          "start_line": 74,
+          "end_line": 74,
           "excerpt": "class ActorOnly(Policy):"
         }
       ]
@@ -4188,8 +4188,8 @@
         {
           "path": "embodichain/lab/sim/objects/articulation.py",
           "symbol": "Articulation",
-          "start_line": 751,
-          "end_line": 751,
+          "start_line": 781,
+          "end_line": 781,
           "excerpt": "class Articulation(BatchEntity):"
         }
       ]
@@ -4579,8 +4579,8 @@
         {
           "path": "embodichain/learning/rl/collector/sync_collector.py",
           "symbol": "SyncCollector.__init__",
-          "start_line": 54,
-          "end_line": 54,
+          "start_line": 61,
+          "end_line": 61,
           "excerpt": "        self.policy = policy"
         }
       ]
@@ -4816,8 +4816,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 134,
-          "end_line": 134,
+          "start_line": 137,
+          "end_line": 137,
           "excerpt": "        self.collector = DifferentiableCollector("
         }
       ]
@@ -4834,8 +4834,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 128,
-          "end_line": 128,
+          "start_line": 131,
+          "end_line": 131,
           "excerpt": "            observation_normalizer = RunningObservationNormalizer("
         }
       ]
@@ -4852,8 +4852,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 121,
-          "end_line": 121,
+          "start_line": 124,
+          "end_line": 124,
           "excerpt": "        self.policy = policy"
         }
       ]
@@ -4902,8 +4902,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.__init__",
-          "start_line": 1010,
-          "end_line": 1010,
+          "start_line": 1016,
+          "end_line": 1016,
           "excerpt": "                self.dataset_manager = DatasetManager(self.cfg.dataset, self)"
         }
       ]
@@ -4920,8 +4920,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._init_sim_state",
-          "start_line": 1402,
-          "end_line": 1402,
+          "start_line": 1529,
+          "end_line": 1529,
           "excerpt": "            self.event_manager = EventManager(self.cfg.events, self)"
         }
       ]
@@ -4956,8 +4956,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.create_task_program_bridge",
-          "start_line": 4722,
-          "end_line": 4722,
+          "start_line": 4869,
+          "end_line": 4869,
           "excerpt": "        bridge = self._checked_task_program_adapter().create_bridge("
         }
       ]
@@ -4974,8 +4974,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.compile_task_program",
-          "start_line": 4657,
-          "end_line": 4657,
+          "start_line": 4804,
+          "end_line": 4804,
           "excerpt": "        return self._checked_task_program_adapter().compile(program)"
         }
       ]
@@ -4992,8 +4992,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._declare_robot",
-          "start_line": 4379,
-          "end_line": 4379,
+          "start_line": 4526,
+          "end_line": 4526,
           "excerpt": "        return self.sim.add_robot(robot_cfg)"
         }
       ]
@@ -5010,8 +5010,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 607,
-          "end_line": 607,
+          "start_line": 613,
+          "end_line": 613,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ]
@@ -5028,8 +5028,8 @@
         {
           "path": "embodichain/lab/gym/envs/managers/event_manager.py",
           "symbol": "EventManager._call_event_functor",
-          "start_line": 508,
-          "end_line": 508,
+          "start_line": 566,
+          "end_line": 566,
           "excerpt": "            return super()._call_functor(functor_name, functor_cfg, *args)"
         },
         {
@@ -5618,8 +5618,8 @@
         {
           "path": "embodichain/learning/rl/utils/trainer.py",
           "symbol": "Trainer.__init__",
-          "start_line": 141,
-          "end_line": 141,
+          "start_line": 160,
+          "end_line": 160,
           "excerpt": "        self.collector = SyncCollector("
         }
       ]
@@ -5636,8 +5636,8 @@
         {
           "path": "embodichain/learning/rl/utils/trainer.py",
           "symbol": "Trainer.__init__",
-          "start_line": 127,
-          "end_line": 127,
+          "start_line": 142,
+          "end_line": 142,
           "excerpt": "        self.buffer = RolloutBuffer("
         }
       ]
@@ -5654,8 +5654,8 @@
         {
           "path": "embodichain/learning/rl/utils/trainer.py",
           "symbol": "Trainer.__init__",
-          "start_line": 70,
-          "end_line": 70,
+          "start_line": 81,
+          "end_line": 81,
           "excerpt": "        self.policy = policy"
         }
       ]
@@ -5672,8 +5672,8 @@
         {
           "path": "embodichain/learning/rl/train.py",
           "symbol": "_train_learning_env",
-          "start_line": 303,
-          "end_line": 303,
+          "start_line": 318,
+          "end_line": 318,
           "excerpt": "            trainer = DifferentiableTrainer("
         }
       ]
@@ -5690,9 +5690,9 @@
         {
           "path": "embodichain/learning/rl/train.py",
           "symbol": "train_from_config",
-          "start_line": 653,
-          "end_line": 653,
-          "excerpt": "    trainer = Trainer("
+          "start_line": 671,
+          "end_line": 671,
+          "excerpt": "        trainer = Trainer("
         }
       ]
     },
@@ -5708,8 +5708,8 @@
         {
           "path": "embodichain/learning/rl/train.py",
           "symbol": "_train_learning_env",
-          "start_line": 321,
-          "end_line": 321,
+          "start_line": 336,
+          "end_line": 336,
           "excerpt": "            trainer = Trainer("
         }
       ]
@@ -6380,6 +6380,24 @@
       ]
     },
     {
+      "id": "static-imports-0420fc4491b9",
+      "source": "rl-routing",
+      "target": "rl-algorithms",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/train.py",
+          "symbol": "<module>",
+          "start_line": 47,
+          "end_line": 51,
+          "excerpt": "from embodichain.learning.rl.algo import (\n    RolloutKind,\n    build_algo,\n    get_registered_algo_names,\n)"
+        }
+      ]
+    },
+    {
       "id": "static-imports-044967bb33fd",
       "source": "visual-world-model",
       "target": "configuration",
@@ -6412,24 +6430,6 @@
           "start_line": 132,
           "end_line": 132,
           "excerpt": "from embodichain.utils import configclass, logger"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-095579fb8b55",
-      "source": "differentiable-trainer",
-      "target": "learning-env",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/differentiable_trainer.py",
-          "symbol": "<module>",
-          "start_line": 35,
-          "end_line": 39,
-          "excerpt": "from embodichain.learning.rl.env import (\n    DifferentiableRolloutSpec,\n    DifferentiableEnvProtocol,\n    ScheduledDifferentiableEnvProtocol,\n)"
         }
       ]
     },
@@ -6538,24 +6538,6 @@
           "start_line": 45,
           "end_line": 45,
           "excerpt": "    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnvCfg"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-12bfadcb1d0e",
-      "source": "rl-routing",
-      "target": "task-discovery",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/train.py",
-          "symbol": "<module>",
-          "start_line": 64,
-          "end_line": 68,
-          "excerpt": "from embodichain.lab.gym.utils.registration import (\n    build_env,\n    discover_task_packages,\n    execute_init_hooks,\n)"
         }
       ]
     },
@@ -6704,6 +6686,24 @@
       ]
     },
     {
+      "id": "static-imports-22841da08708",
+      "source": "grpo",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/algo/grpo.py",
+          "symbol": "<module>",
+          "start_line": 29,
+          "end_line": 29,
+          "excerpt": "from embodichain.utils import configclass"
+        }
+      ]
+    },
+    {
       "id": "static-imports-237cf7f458f9",
       "source": "semantic-executor",
       "target": "atomic-engine",
@@ -6722,20 +6722,20 @@
       ]
     },
     {
-      "id": "static-imports-27250ed2f690",
-      "source": "differentiable-trainer",
-      "target": "observation-normalizer",
+      "id": "static-imports-27aa3e0dfcee",
+      "source": "rl-routing",
+      "target": "differentiable-trainer",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
       "provenance": "static-extracted",
       "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
       "evidence": [
         {
-          "path": "embodichain/learning/rl/differentiable_trainer.py",
+          "path": "embodichain/learning/rl/train.py",
           "symbol": "<module>",
-          "start_line": 42,
-          "end_line": 42,
-          "excerpt": "from embodichain.learning.rl.normalization import RunningObservationNormalizer"
+          "start_line": 52,
+          "end_line": 55,
+          "excerpt": "from embodichain.learning.rl.differentiable_trainer import (\n    DifferentiableTrainer,\n    DifferentiableTrainerCfg,\n)"
         }
       ]
     },
@@ -6754,24 +6754,6 @@
           "start_line": 35,
           "end_line": 35,
           "excerpt": "    from embodichain.lab.sim.scene.expansion import SceneRandomizationJobCfg"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-2c1a15113c18",
-      "source": "grpo",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/algo/grpo.py",
-          "symbol": "<module>",
-          "start_line": 28,
-          "end_line": 28,
-          "excerpt": "from embodichain.utils import configclass"
         }
       ]
     },
@@ -6866,24 +6848,6 @@
       ]
     },
     {
-      "id": "static-imports-35d217cf64ea",
-      "source": "differentiable-trainer",
-      "target": "rl-algorithms",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/differentiable_trainer.py",
-          "symbol": "<module>",
-          "start_line": 30,
-          "end_line": 30,
-          "excerpt": "from embodichain.learning.rl.algo import APG"
-        }
-      ]
-    },
-    {
       "id": "static-imports-384d24ede117",
       "source": "simready",
       "target": "asset-parsers",
@@ -6916,6 +6880,24 @@
           "start_line": 52,
           "end_line": 52,
           "excerpt": "from embodichain.utils import logger, configclass"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-3a0178e79a3a",
+      "source": "differentiable-trainer",
+      "target": "observation-normalizer",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/differentiable_trainer.py",
+          "symbol": "<module>",
+          "start_line": 45,
+          "end_line": 45,
+          "excerpt": "from embodichain.learning.rl.normalization import RunningObservationNormalizer"
         }
       ]
     },
@@ -7046,6 +7028,24 @@
       ]
     },
     {
+      "id": "static-imports-4590846c0d81",
+      "source": "differentiable-trainer",
+      "target": "learning-env",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/differentiable_trainer.py",
+          "symbol": "<module>",
+          "start_line": 38,
+          "end_line": 42,
+          "excerpt": "from embodichain.learning.rl.env import (\n    DifferentiableRolloutSpec,\n    DifferentiableEnvProtocol,\n    ScheduledDifferentiableEnvProtocol,\n)"
+        }
+      ]
+    },
+    {
       "id": "static-imports-4655e2b43176",
       "source": "scene-generation",
       "target": "scene-understanding",
@@ -7082,8 +7082,8 @@
       ]
     },
     {
-      "id": "static-imports-4f3a2a0975e3",
-      "source": "apg",
+      "id": "static-imports-4d9737f97739",
+      "source": "differentiable-trainer",
       "target": "configuration",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
@@ -7091,10 +7091,10 @@
       "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
       "evidence": [
         {
-          "path": "embodichain/learning/rl/algo/apg.py",
+          "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "<module>",
-          "start_line": 29,
-          "end_line": 29,
+          "start_line": 48,
+          "end_line": 48,
           "excerpt": "from embodichain.utils import configclass"
         }
       ]
@@ -7294,24 +7294,6 @@
           "start_line": 44,
           "end_line": 44,
           "excerpt": "from embodichain.utils import configclass"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-5ee41e11c376",
-      "source": "rl-routing",
-      "target": "rl-algorithms",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/train.py",
-          "symbol": "<module>",
-          "start_line": 45,
-          "end_line": 49,
-          "excerpt": "from embodichain.learning.rl.algo import (\n    RolloutKind,\n    build_algo,\n    get_registered_algo_names,\n)"
         }
       ]
     },
@@ -7532,24 +7514,6 @@
       ]
     },
     {
-      "id": "static-imports-7045336779d1",
-      "source": "rl",
-      "target": "event-manager",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/utils/trainer.py",
-          "symbol": "<module>",
-          "start_line": 31,
-          "end_line": 31,
-          "excerpt": "from embodichain.lab.gym.envs.managers.event_manager import EventManager"
-        }
-      ]
-    },
-    {
       "id": "static-imports-7117cd19afa0",
       "source": "scene-editing",
       "target": "scene-import",
@@ -7582,24 +7546,6 @@
           "start_line": 32,
           "end_line": 32,
           "excerpt": "from embodichain.toolkits.urdf_assembly.mesh import URDFMeshManager"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-762916dd292b",
-      "source": "rl-routing",
-      "target": "differentiable-trainer",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/train.py",
-          "symbol": "<module>",
-          "start_line": 50,
-          "end_line": 53,
-          "excerpt": "from embodichain.learning.rl.differentiable_trainer import (\n    DifferentiableTrainer,\n    DifferentiableTrainerCfg,\n)"
         }
       ]
     },
@@ -7676,7 +7622,7 @@
       ]
     },
     {
-      "id": "static-imports-836569341ed7",
+      "id": "static-imports-838e20361fa9",
       "source": "ppo",
       "target": "configuration",
       "relation": "imports",
@@ -7687,8 +7633,8 @@
         {
           "path": "embodichain/learning/rl/algo/ppo.py",
           "symbol": "<module>",
-          "start_line": 27,
-          "end_line": 27,
+          "start_line": 26,
+          "end_line": 26,
           "excerpt": "from embodichain.utils import configclass"
         }
       ]
@@ -7784,6 +7730,24 @@
       ]
     },
     {
+      "id": "static-imports-8bf809c87184",
+      "source": "rl-routing",
+      "target": "rl",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/train.py",
+          "symbol": "<module>",
+          "start_line": 64,
+          "end_line": 64,
+          "excerpt": "from embodichain.learning.rl.utils.trainer import Trainer"
+        }
+      ]
+    },
+    {
       "id": "static-imports-8e2a959de003",
       "source": "simulation-factory",
       "target": "step-clock",
@@ -7834,24 +7798,6 @@
           "start_line": 41,
           "end_line": 46,
           "excerpt": "from embodichain.compute.trajectory import (\n    interpolate_with_distance,\n    interpolate_with_nums,\n    resample_in_time,\n    differentiate_positions,\n)"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-9a93b3074225",
-      "source": "rl-routing",
-      "target": "rl",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/train.py",
-          "symbol": "<module>",
-          "start_line": 62,
-          "end_line": 62,
-          "excerpt": "from embodichain.learning.rl.utils.trainer import Trainer"
         }
       ]
     },
@@ -8126,6 +8072,24 @@
       ]
     },
     {
+      "id": "static-imports-c0a72232edba",
+      "source": "apg",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/algo/apg.py",
+          "symbol": "<module>",
+          "start_line": 30,
+          "end_line": 30,
+          "excerpt": "from embodichain.utils import configclass"
+        }
+      ]
+    },
+    {
       "id": "static-imports-c3ff40c654ff",
       "source": "semantic-compiler",
       "target": "scene-registry",
@@ -8212,6 +8176,24 @@
           "start_line": 63,
           "end_line": 63,
           "excerpt": "from embodichain.lab.sim.atomic_skills.runner import ExecutionRunnerCfg"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-ce0b6d4c7a82",
+      "source": "differentiable-trainer",
+      "target": "rl-algorithms",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/differentiable_trainer.py",
+          "symbol": "<module>",
+          "start_line": 33,
+          "end_line": 33,
+          "excerpt": "from embodichain.learning.rl.algo import APG"
         }
       ]
     },
@@ -8410,24 +8392,6 @@
           "start_line": 97,
           "end_line": 97,
           "excerpt": "from embodichain.lab.sim.objects.gizmo import Gizmo, GizmoCfg"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-ee7fb00314ea",
-      "source": "differentiable-trainer",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/differentiable_trainer.py",
-          "symbol": "<module>",
-          "start_line": 45,
-          "end_line": 45,
-          "excerpt": "from embodichain.utils import configclass"
         }
       ]
     },
@@ -9015,21 +8979,19 @@
         "static-imports-0283cae8a79f",
         "static-imports-3f5efacb2b15",
         "static-imports-237cf7f458f9",
-        "static-imports-4f3a2a0975e3",
-        "static-imports-2c1a15113c18",
-        "static-imports-836569341ed7",
+        "static-imports-c0a72232edba",
+        "static-imports-22841da08708",
+        "static-imports-838e20361fa9",
         "static-imports-6e4557b26941",
         "static-imports-a595aa28bca6",
-        "static-imports-35d217cf64ea",
-        "static-imports-095579fb8b55",
-        "static-imports-27250ed2f690",
-        "static-imports-ee7fb00314ea",
+        "static-imports-ce0b6d4c7a82",
+        "static-imports-4590846c0d81",
+        "static-imports-3a0178e79a3a",
+        "static-imports-4d9737f97739",
         "static-imports-630120740178",
-        "static-imports-5ee41e11c376",
-        "static-imports-762916dd292b",
-        "static-imports-9a93b3074225",
-        "static-imports-12bfadcb1d0e",
-        "static-imports-7045336779d1"
+        "static-imports-0420fc4491b9",
+        "static-imports-27aa3e0dfcee",
+        "static-imports-8bf809c87184"
       ],
       "groups": [
         {
@@ -9637,12 +9599,12 @@
         "static-imports-850658167158",
         "static-imports-6e4557b26941",
         "static-imports-a595aa28bca6",
-        "static-imports-35d217cf64ea",
-        "static-imports-095579fb8b55",
-        "static-imports-27250ed2f690",
-        "static-imports-5ee41e11c376",
-        "static-imports-762916dd292b",
-        "static-imports-9a93b3074225"
+        "static-imports-ce0b6d4c7a82",
+        "static-imports-4590846c0d81",
+        "static-imports-3a0178e79a3a",
+        "static-imports-0420fc4491b9",
+        "static-imports-27aa3e0dfcee",
+        "static-imports-8bf809c87184"
       ],
       "groups": [
         {
