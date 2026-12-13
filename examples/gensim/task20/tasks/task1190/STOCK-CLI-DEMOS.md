@@ -12,9 +12,13 @@
 
 Tianji 为真实肩轴重建原两个空臂根坐标，补偿四个相邻关节原点。原验证覆盖 9 组、28 个其他链接的世界 FK，保持网格、惯性与控制轴。准备器按 `stock_cli/tianji/urdf-origins.yaml` 重建固定 SHA-256 的原实际 URDF 副本。
 
+[双环境复检](../../README.md#paired-reset-checks)中，Tianji 按现有抓姿的实际接触位置，
+将接瓶区域由 `bottom` 改为 `center`。未改动抓姿标签和交接验证条件；
+两端均执行 20 段（76.92 s），完成入屉和关屉。
+
 ## 复跑
 
-本题在 `sources.yaml` 中使用每构型独立归档 `task1190-franka`、`task1190-ur10`、`task1190-tianji`。按 [共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment) 执行，`--robot` 选择该构型。使用兼容 EmbodiChain 运行时基线 `32eaf155aa91ce9e87359db6e0f0314d740e688e`、DexSim 0.7.0rc1、Newton 1.8.0、seed 0。
+本题在 `sources.yaml` 中使用每构型独立归档 `task1190-franka`、`task1190-ur10`、`task1190-tianji`。按 [共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment) 执行，`--robot` 选择该构型。使用兼容 EmbodiChain 运行时基线 `c7a128a92ae537359501c94ae0d6e873864b0ac0`、DexSim 0.7.0rc1、Newton 1.8.0、seed 0。
 
 抓姿子集只读取当前木块和瓶子动作请求的缓存键，不需要旧把手试验的标签文件。
 

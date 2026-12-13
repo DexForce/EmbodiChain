@@ -63,11 +63,11 @@ scene_binding:
       - 1.0
       - 0.0
       - 0.0
-      - -0.03962906886318272
+      - -0.047
       - 0.0
       - 1.0
       - 0.0
-      - 0.006721623655273649
+      - 0.008
       - 0.0
       - 0.0
       - 1.0
@@ -76,7 +76,7 @@ scene_binding:
       - 0.0
       - 0.0
       - 1.0
-      release_clearance: 0.022
+      release_clearance: 0.032
   - entity_id: orange_001
     simulation_uid: orange_001
     dynamics: dynamic
@@ -661,8 +661,8 @@ runtime_services:
         entity_id: fruit_plate_001
         relative_pose:
           position:
-          - -0.03963483633156749
-          - 0.0067607126559253074
+          - -0.047
+          - 0.008
           - 0.166298587414639
           quaternion_xyzw:
           - 0

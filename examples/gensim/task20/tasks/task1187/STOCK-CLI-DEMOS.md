@@ -10,6 +10,9 @@
 
 杯垫、壶桌面和杯托盘的终态原生支持为独立时间窗，不声明原严格共同支撑窗口通过。各构型的实际标签、物理参数和运动次序在精简配置中原样保留；未改变历史严格记录或运行时。
 
+[双环境复检](../../README.md#paired-reset-checks)中，Franka 调整杯子在托盘内的目标位置和偏航，
+两端均为 55.12 s。Tianji 将取物接近距离改为 92 mm，Conda 为 65.92 s，Docker 为 67.44 s。
+
 ## 复跑
 
-按[共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment)执行。兼容 EmbodiChain 运行时以 `32eaf155aa91ce9e87359db6e0f0314d740e688e` 为基线，DexSim 0.7.0rc1、Newton 1.8.0，seed 0。
+按[共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment)执行。兼容 EmbodiChain 运行时以 `c7a128a92ae537359501c94ae0d6e873864b0ac0` 为基线，DexSim 0.7.0rc1、Newton 1.8.0，seed 0。

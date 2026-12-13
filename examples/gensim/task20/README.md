@@ -37,34 +37,60 @@ completion, separate support windows, and a recorded video are not proof of
 the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
-All 60 selectors passed strict static inspection. In the offline Docker
-reproduction checks, 54 deployments met the demonstration criteria on the
-original configurations. Six revised Tianji deployments subsequently met
-the same criteria: Tasks 1174, 1177, 1178, 1181, 1182 and 1185. The cumulative
-result is 20/20 per robot, not a single run of the full suite at this revision.
-Each of the six revisions also passed two independent local runs from reset.
-The original videos predate these changes; the Docker checks recorded new
-trajectories, not new videos.
+## Paired reset checks
 
-The checks used the runtime from `635e987582ea8cf403ce2c9fba412fda87484629`,
-DexSim 0.7.0rc1, default physics, seed 0 and 25 Hz. Each deployment ran the
-standard CLI from reset with its own data and compiler caches, pinned scene
-and robot assets, and frozen collision meshes and grasp labels where required.
-Those frozen inputs are not bundled here. Newly generated inputs are not
-covered by these results.
+All 60 deployments passed strict static inspection and met the demonstration
+criteria in both Conda and offline Docker. The runtime was EmbodiChain main
+`c7a128a92ae537359501c94ae0d6e873864b0ac0`.
+Use that revision with this Task20 directory to reproduce the tested pairing.
+The environments used separately built wheels with Python 3.12, DexSim
+0.7.0rc1, Newton 1.8.0 and Torch 2.11.0+cu128. The runs used the default
+physics backend, seed 0 and 25 Hz.
 
-The demonstration check compares the executed segments, required effects
-and individual support durations with the reference run. It accepts no new
-failures. Of the 60 accepted traces, 31 reported episode `success=true`;
-57 had at least one unavailable historical criterion, including some
-successful episodes. Task1181/Tianji additionally passed independent
-per-finger contact checks for both transfers. Task1186/Franka retains the
-B01 carry clearance and separate support checks, not the original 64 s limit.
+The starting configurations came from `c22193d78`. Both columns on the
+right require the same configuration to pass in both environments.
+
+| Robot | Initial Conda | Initial Docker | Both before fixes | Both after fixes |
+| --- | ---: | ---: | ---: | ---: |
+| Franka | 9/20 | 9/20 | 9/20 | 20/20 |
+| UR10 | 15/20 | 15/20 | 15/20 | 20/20 |
+| Tianji | 10/20 | 9/20 | 8/20 | 20/20 |
+| **Total** | **34/60** | **33/60** | **32/60** | **60/60** |
+
+We kept the 32 matching pairs and retested the other 28 deployments after changing
+grasp selection, motion targets or timing. The 31 YAML changes affect 27
+integrations and four programs. Only target positions and orientations changed
+in the programs. Action order, execution policies and acceptance checks did
+not change. The result is cumulative, not a single full-suite run. Each pair
+used identical configuration and input hashes.
+All 120 trajectories have distinct episode IDs and SHA-256 digests.
+
+Each run started from reset with isolated data and compiler caches. It used
+pinned scene and robot assets and frozen collision meshes and grasp labels
+where required. These inputs are not bundled here. The results do not cover
+newly sampled inputs or simulations on other runtime revisions.
+
+A separate `--strict-contracts` check on main `14c9324357` passed for all
+60 selectors. The six YAML files resolved for each selector matched the
+hashes from both runs. This was static inspection only.
+
+We compared the segment sequence, required effects and individual support
+durations against the reference, allowing no new failures. In **each**
+environment, 31/60 episodes reported `success=true`; 57/60 had at least one
+unavailable historical criterion, including some successful episodes.
+[Task1181/Tianji](tasks/task1181/STOCK-CLI-DEMOS.md) also passed independent
+per-finger contact checks for both handovers. [Task1186/Franka](tasks/task1186/STOCK-CLI-DEMOS.md)
+passed B01 arm clearance and separate support checks, not the 64 s limit.
+
+The earlier Docker campaign used runtime `635e987582` and reached 60/60
+after six Tianji fixes. The task notes retain those historical results and
+original video timings. The paired checks recorded new trajectories, not
+replacement videos.
 
 ## Stage assets and inspect a deployment
 
-Start from the repository root with this checkout installed and a compatible
-DexSim runtime. Select the task's entry under `archives` in [`sources.yaml`](sources.yaml).
+Start at the repository root with the [tested runtime](#paired-reset-checks)
+and this version of the Task20 directory. Select the task's entry under `archives` in [`sources.yaml`](sources.yaml).
 Verify the archive digest and extract it into `examples/gensim/task20/assets/<archive-key>/`.
 The key is the task name except for Task1190, which has one pinned bundle per
 robot (`task1190-franka`, `task1190-ur10`, `task1190-tianji`).

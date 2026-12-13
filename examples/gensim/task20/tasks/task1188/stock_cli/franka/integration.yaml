@@ -90,12 +90,13 @@ profile:
       destination: right
   skill_options:
     pick:
+      approach_direction: [0.016, -0.006, -0.99985]
       kind: pick_up
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.08
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
-      hand_interp_steps: 12
+      hand_interp_steps: 18
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0
     hand_over:
@@ -256,9 +257,9 @@ runtime_services:
       reference_entity_id: mat_001
       relation: 'on'
       world_displacement:
-      - -0.03401864692568779
-      - 0.019311949610710144
-      - 0.03708509535275853
+      - -0.025
+      - 0.068
+      - 0.026
     - object_id: bottle_001
       reference_entity_id: table
       relation: 'on'
@@ -270,16 +271,16 @@ runtime_services:
       reference_entity_id: dish_rack_001
       relation: 'on'
       world_displacement:
-      - -0.021360669285058975
-      - 0.0065311044454574585
+      - -0.003
+      - -0.004
       - 0.053574061966434515
     - object_id: cup_001
       reference_entity_id: service_pad_001
       relation: 'on'
       world_displacement:
-      - 0.0
-      - 0.0
-      - 0.035496951570045426
+      - -0.016
+      - 0.004
+      - 0.037
   - kind: pour
     object_id: bottle_001
     target:
@@ -320,14 +321,14 @@ runtime_services:
       pose:
         kind: pose
         position:
-        - 0.08947840332984924
-        - 0.004251956939697266
+        - 0.1444784033298
+        - 0.0442519569397
         - 0.9581073474884033
         quaternion_xyzw:
-        - 0.7422282076788654
-        - 0.06507380286612657
-        - -0.07597199058898911
-        - 0.6626393774537594
+        - 0.6283167226702
+        - 0.400444013698
+        - -0.3733607922847
+        - 0.5526883449928
     - object_id: cup_001
       target_id: right_transport_horizontal_high
       pose:
@@ -337,10 +338,10 @@ runtime_services:
         - 0.28
         - 0.9581073474884033
         quaternion_xyzw:
-        - 0.7422282076788654
-        - 0.06507380286612657
-        - -0.07597199058898911
-        - 0.6626393774537594
+        - 0.6283167226702
+        - 0.400444013698
+        - -0.3733607922847
+        - 0.5526883449928
     - object_id: cup_001
       target_id: right_upright_rotate_one
       pose:
@@ -350,10 +351,10 @@ runtime_services:
         - 0.28
         - 0.9581073474884033
         quaternion_xyzw:
-        - 0.5300374582035744
-        - 0.046470280582121735
-        - -0.054252856964816576
-        - 0.8449600188380915
+        - 0.4486913798014
+        - 0.2859637035853
+        - -0.4382819887962
+        - 0.7244375088443
     - object_id: cup_001
       target_id: right_upright_rotate_two
       pose:
@@ -363,10 +364,10 @@ runtime_services:
         - 0.28
         - 0.9581073474884033
         quaternion_xyzw:
-        - 0.27592946901130755
-        - 0.024191723900589882
-        - -0.028243215234985658
-        - 0.9604582288777819
+        - 0.2335819332433
+        - 0.1488683708397
+        - -0.4685422931317
+        - 0.8388955883617
     - object_id: cup_001
       target_id: right_upright_center
       pose:
@@ -376,10 +377,10 @@ runtime_services:
         - 0.28
         - 0.9581073474884033
         quaternion_xyzw:
-        - -1.6740081543176188e-16
-        - -1.3877787807814457e-17
-        - 0.0
-        - 1.0
+        - -0.0
+        - -0.0
+        - -0.461748613235
+        - 0.8870108331782
     - object_id: cup_001
       target_id: right_service_high
       pose:
@@ -391,8 +392,8 @@ runtime_services:
         quaternion_xyzw:
         - 0.0
         - 0.0
-        - 0.0
-        - 1.0
+        - -0.461748613235
+        - 0.8870108331782
   - kind: move_end_effector
     routes:
     - target_id: handover_right_receive_ready

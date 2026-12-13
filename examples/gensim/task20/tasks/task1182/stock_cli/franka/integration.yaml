@@ -103,10 +103,10 @@ profile:
     pick:
       kind: pick_up
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.09
       lift_height: 0.16
       approach_alignment_max_angle: 0.7
-      hand_interp_steps: 12
+      hand_interp_steps: 20
       grasp_settle_steps: 0
       grasp_commit_fraction: 0.8
     place:
@@ -136,10 +136,7 @@ profile:
       lift_height: 0.16
       hand_interp_steps: 12
       grasp_commit_fraction: 0.8
-      approach_direction:
-      - -0.1924979
-      - -0.4548714
-      - -0.8695037
+      approach_direction: [-0.562, -0.078, -0.823]
       target_axis:
       - 0.0
       - 0.0

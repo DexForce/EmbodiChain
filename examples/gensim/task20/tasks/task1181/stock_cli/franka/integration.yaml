@@ -165,10 +165,10 @@ profile:
     simulation.axis_align:
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.085
       lift_height: 0.16
       hand_interp_steps: 24
-      approach_direction: [0.840, -0.357, -0.408]
+      approach_direction: [0.086, -0.054, -0.995]
       target_axis: [0.0, 0.0, 1.0]
     hand_over:
       kind: hand_over
@@ -245,8 +245,8 @@ runtime_services:
       target_id: spoon_over_long_edge
       pose:
         kind: pose
-        position: [0.27, -0.51, 0.92]
-        quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+        position: [0.22, -0.45, 1.08]
+        quaternion_xyzw: [0.0, 0.0, -0.7372773368101241, 0.6755902076156602]
     - object_id: bottle_001
       target_id: step_02__call_02__staging_target
       pose:

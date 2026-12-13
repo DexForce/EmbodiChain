@@ -60,7 +60,7 @@ scene_binding:
       - 1.0
       - 0.0
       - 0.0
-      - -0.04900000000000001
+      - -0.024
       - 0.0
       - 1.0
       - 0.0
@@ -160,11 +160,12 @@ profile:
     simulation.move_held_object:
       kind: move_held_object
     simulation.axis_align:
+      approach_direction: [0.66916, 0.73816, -0.08576]
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.06
       lift_height: 0.16
-      approach_alignment_max_angle: 0.1
+      approach_alignment_max_angle: 0.021
       hand_interp_steps: 24
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0

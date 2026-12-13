@@ -82,15 +82,16 @@ profile:
     pick:
       kind: pick_up
       pick_object_part: center
-      pre_grasp_distance: 0.06
+      pre_grasp_distance: 0.001
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
-      hand_interp_steps: 12
+      hand_interp_steps: 18
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0
       fixed_object_to_eef: [-1.6081226229577292e-16,0,1,-0.075,1,0,1.6081226229577292e-16,-0.014768743000000018,0,1,0,0.046,0,0,0,1]
       approach_along_grasp_axis: false
     simulation.axis_align:
+      approach_direction: [0.75, -0.426, -0.506]
       kind: axis_align
       pick_object_part: center
       pre_grasp_distance: 0.12
@@ -357,6 +358,8 @@ runtime_services:
       poses:
       - [1.0, 0.0, 3.828568672208042e-16, 0.48523125699999997, 3.828568672208042e-16, 0.0, -1.0,
         -0.375, 0.0, 1.0, 0.0, 0.980534610281, 0.0, 0.0, 0.0, 1.0]
+      - [1.0, 0.0, 0.0, 0.485231257, 0.0, 0.0, -1.0, -0.375,
+         0.0, 1.0, 0.0, 0.860534610281, 0.0, 0.0, 0.0, 1.0]
   settle_presets:
     gen_sim.step_03__call_02.stable:
       kind: supported_placement

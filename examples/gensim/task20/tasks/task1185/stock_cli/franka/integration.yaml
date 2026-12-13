@@ -156,9 +156,10 @@ profile:
       preserve_current_object_orientation: true
     simulation.place_relative:
       kind: place
-      hand_interp_steps: 12
-      release_settle_steps: 16
-      lift_height: 0.1
+      hand_interp_steps: 24
+      release_settle_steps: 24
+      approach_lift_height: 0.1
+      lift_height: 0.16
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: true
     simulation.park:
@@ -168,7 +169,7 @@ profile:
     simulation.axis_align:
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.105
+      pre_grasp_distance: 0.034
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
       hand_interp_steps: 12
@@ -178,10 +179,7 @@ profile:
       - 0.0
       - 0.0
       - 1.0
-      approach_direction:
-      - -0.7797750172870065
-      - -0.38270921069494146
-      - -0.4954640072339301
+      approach_direction: [-0.71033, -0.14063, -0.68968]
     simulation.move_held_object:
       kind: move_held_object
   effect_monitors:
@@ -240,8 +238,8 @@ runtime_services:
       relation: right_of
       world_displacement:
       - 0.0
-      - 0.12884899646043776
-      - 0.01441460003251369
+      - 0.145
+      - 0.017
   - kind: move_end_effector
     routes:
     - target_id: right_preopen_clearance
@@ -668,14 +666,14 @@ runtime_services:
       pose:
         kind: pose
         position:
-        - -0.2156616598367691
+        - 0.05
         - -0.3977581560611725
-        - 0.7830784320831299
+        - 0.87
         quaternion_xyzw:
-        - 0.018121672203702293
-        - -0.009425966902839414
-        - -0.13036608115778206
-        - 0.9912554872625174
+        - 0.0
+        - 0.0
+        - -0.6087614290087207
+        - 0.7933533402912352
   settle_presets:
     rack_open:
       kind: joint_position_and_stability

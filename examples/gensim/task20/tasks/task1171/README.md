@@ -15,10 +15,10 @@ qualify its original full-task acceptance or shared-support window.
 ## Prepare and run
 
 Install this checkout in a Python 3.12 environment following the
-[repository setup](../../../../../README.md#getting-started). The tested runtime
-matches unmodified EmbodiChain main `32eaf155aa91ce9e87359db6e0f0314d740e688e`
-and uses DexSim `0.7.0rc1`. The default physics backend needs a compatible
-NVIDIA GPU even with `--device cpu` and rendering disabled.
+[repository setup](../../../../../README.md#getting-started). The [paired checks](../../README.md#paired-reset-checks)
+used EmbodiChain main `c7a128a9` and DexSim `0.7.0rc1`. The default physics
+backend needs a compatible NVIDIA GPU even with `--device cpu` and rendering
+disabled.
 
 From the repository root, stage the Task1171 archive listed in
 [`sources.yaml`](../../sources.yaml), or reuse it if already staged. The archive
@@ -82,6 +82,12 @@ and can must both pass their support checks. Static validation, label
 creation, and video replay are not substitutes for the native episode.
 
 ## Verified result
+
+With a 25 mm approach and a narrower direction filter for the can grasp,
+Franka executed all 13 segments in 78.88 s in each environment. The table,
+tray and coaster support checks were unchanged.
+
+## Earlier result on `32eaf155`
 
 Two fresh-process runs from reset with seed 0 on an RTX 5060 Ti completed
 all 13 segments in 86.32 simulated seconds each. The can passed its three

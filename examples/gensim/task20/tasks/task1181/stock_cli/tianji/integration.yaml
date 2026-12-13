@@ -159,7 +159,7 @@ profile:
     pick:
       kind: pick_up
       pick_object_part: center
-      pre_grasp_distance: 0.15
+      pre_grasp_distance: 0.115
       lift_height: 0.16
       approach_alignment_max_angle: 0.5
       hand_interp_steps: 12
@@ -173,7 +173,7 @@ profile:
       - -0.0008103642986652032
       - -0.9878901191606839
       - 0.15515300762277537
-      - -0.04599737343086639
+      - -0.04449737343086639
       - 0.07619639786127182
       - -0.15476300087746192
       - -0.98500889463617
@@ -183,6 +183,7 @@ profile:
       - 0.0
       - 1.0
     hand_over:
+      receive_approach_tolerance_deg: 52
       kind: hand_over
       pre_grasp_distance: 0.08
       lift_height: 0.0
