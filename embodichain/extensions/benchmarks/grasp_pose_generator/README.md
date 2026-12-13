@@ -20,11 +20,19 @@ python -m embodichain benchmark grasp-pose-generator run \
   --output outputs/benchmarks/grasp-dextrove-dexuni-256
 ```
 
-The runner discovers every downloaded UUID in `categories/` and checks
-whether the selected backend can import it as one rigid object. DexUni
-preflight checks that the resolved target is a dynamic rigid body and that
-its visual geometry can supply the decomposition. PhysX checks
-the asset's enabled collision shapes. The runner evaluates every eligible
+Rerun the subset downloader without a download limit to synchronize an
+existing `categories/` directory with the pinned list. It retains the cached
+source packages. The runner discovers every downloaded UUID in `categories/`.
+With `--dextrove-root`, DexUni preflight writes a USD overlay for each target
+under `dextrove_visual/` in the output directory. The overlay references the
+original asset and fixes connected parts at their authored pose as one
+dynamic body. It does not require a Newton variant. Disconnected body groups
+and unreadable visual geometry are excluded. Workers cook the visual mesh
+with VisACD. If the decomposition exceeds 16 pieces, nearby hulls are grouped
+and replaced by the convex hull of each group. This preserves all pieces
+but can fill small gaps. PhysX still uses the asset's collision geometry.
+
+The runner evaluates every eligible
 object in its source orientation with the bundled seven grippers. This
 example uses four workers. The headless default
 is six. Each object–gripper pair uses 10,000 antipodal samples,
@@ -32,10 +40,23 @@ is six. Each object–gripper pair uses 10,000 antipodal samples,
 v10 checkpoints resume in the same output directory. The output directory contains
 `dextrove_inventory.json` with the category and eligibility of every UUID,
 reasons for exclusions, and the planned case count. Success metrics cover
-eligible objects. Add `--preflight-only` to write the inventory without starting
-grasp trials. To resume a previous PhysX run in its original output directory,
+eligible placements. Add `--preflight-only` to check imports without simulating
+settling or grasp trials. To resume a previous PhysX run in its original output directory,
 add `--physics default` and keep its original pair-buffer setting
 (for example, `--physx-found-lost-pairs-capacity 262144`).
+
+### Resting height
+
+The bundled suite and DexTrove runs require the highest point of the settled
+target to be **strictly above 6 cm** from the table. Before antipodal sampling,
+the worker transforms the scaled semantic vertices by the measured resting pose
+and checks their maximum arena Z against `min_rest_height_m: 0.06`. This catches
+objects that tip over after placement. The threshold participates in the
+checkpoint key, so runs with a different height rule cannot reuse old trials.
+The report records `rest_height_m` and any `exclusion_reason` in `case_inventory`.
+Excluded cases contribute to `excluded_cases` and are omitted from scores.
+Eligible cases with zero candidates still score zero. Custom suites can omit the
+field or set it to zero to disable this check. External candidate files bypass it.
 
 ### Run cases and candidate arenas in parallel
 
@@ -122,7 +143,7 @@ python -m embodichain benchmark grasp-pose-generator run --suite "$d/visual_chec
 
 The preset references `suite.yaml` for hand calibration, object physics and
 placement. Its `objects` mapping selects one model ID per category. Each of
-the 35 hand/category pairs uses the first configured seed, method and placement.
+the 28 hand/category pairs uses the first configured seed, method and placement.
 The visual preset's `sample_count` sets a budget of 2,000 surface rays per
 pair. The native window shows the top-ranked candidate's lift,
 optional disturbance and 0.4 s hold. A pair with zero candidates skips playback and
@@ -186,8 +207,10 @@ the 12 cm tall block. All three TCPs sit 3.5 cm above the block center to
 allow the fingers to close with the palm clear of its top.
 
 The suite crosses object instances, grippers, placements and seeds. The
-bundled suite discovers the unpacked SimReady models for `book`, `bottle`,
-`bowl`, `cup` and `spoon` under `dataset_root`. Each object has one root
+bundled suite selects 15 SimReady models under `dataset_root` (3 books,
+5 bottles, 3 bowls and 4 cups). Each category's `models` list limits discovery
+to these IDs even in older archives. Omit it to include every package under
+a category in a custom suite. Each object has one root
 USD layer (`.usd`, `.usda` or `.usdc`) in `<category>/<object_id>/` with
 its supporting files beside it. The loader also accepts the extracted
 DexTrove layout at `<category>/<source_id>/<model>/simready_usd/`.

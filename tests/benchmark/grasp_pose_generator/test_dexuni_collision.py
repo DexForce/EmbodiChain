@@ -166,22 +166,19 @@ def test_dexuni_cooks_the_scaled_visual_mesh_once_per_object(
         assert set(map(tuple, vertices)) == set(expected)
         assert np.asarray(triangles).shape == (8, 3)
         parts = Path(cache_dir) / "parts.obj"
-        parts.write_text(
-            "v 0 0 0\nv 2 0 0\nv 0 3 0\nv 0 0 4\n"
-            + "".join(
-                f"o hull{i}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
-                for i in range(32 if max_convex_hulls == 32 else part_count)
-            )
+        content = "v 0 0 0\nv 2 0 0\nv 0 3 0\nv 0 0 4\n" + "".join(
+            f"o hull{i}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+            for i in range(max_convex_hulls)
         )
+        if max_convex_hulls == 16 and part_count > 16:
+            # A detached tip at x=8 must survive the cap and body scale.
+            content += "v 8 0 0\no tip\nf 1 3 5\nf 1 5 4\nf 1 4 3\nf 5 3 4\n"
+        parts.write_text(content)
         return str(parts)
 
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     cooker = Mock(side_effect=cook)
     monkeypatch.setattr(convex_cache, "convex_decomposition_to_obj", cooker)
-    if part_count > 16:
-        with pytest.raises((ValueError, RuntimeError), match="16"):
-            _dexuni_collision.prepare_dexuni_collision(desc, cfg)
-        return
     # Seed the previous 32-hull cache for this same scaled mesh.
     with monkeypatch.context() as legacy:
         legacy.setattr(_dexuni_collision, "MAX_HULLS", 32)
@@ -193,9 +190,11 @@ def test_dexuni_cooks_the_scaled_visual_mesh_once_per_object(
     assert [hull.segment_name for hull in desc.collisions] == names
     for collision in desc.collisions:
         assert collision.approximation.name == "CONVEX_HULL"
-        np.testing.assert_allclose(
-            collision.vertices, [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
-        )
+    vertices = np.concatenate([c.vertices for c in desc.collisions])
+    expected = {(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)}
+    if part_count > 16:
+        expected.add((4, 0, 0))
+    assert set(map(tuple, vertices)) == expected
     assert len(desc.renders) == 2 and desc.physics.mass == pytest.approx(0.1)
     np.testing.assert_allclose(desc.pose[:3, 3], (5, 0, 0))
     np.testing.assert_allclose(desc.body_scale, (2, 3, 4))

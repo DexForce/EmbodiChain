@@ -355,8 +355,9 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
 
     Each object-instance/gripper pair has equal weight within its group after
     averaging its placements and seeds. Missing observations suppress the
-    affected method's ranking scores in that group. Empty candidate sets score
-    zero. Trial counts, success rates and diagnostics use every measured rank
+    affected method's ranking scores in that group. Excluded placements do not
+    enter the population. Eligible cases with empty candidate sets score zero.
+    Trial counts, success rates and diagnostics use every measured rank
     from complete cases. Flow counts pool measured evidence at each stage from
     every case, including partially observed trials. Missing counts and rates
     with an empty measured denominator are reported as null.
@@ -366,7 +367,11 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
     methods = set()
     population = defaultdict(dict)
     scene_order = {}
+    excluded = 0
     for index, case in enumerate(cases):
+        if "exclusion_reason" in case:
+            excluded += 1
+            continue
         obj = (case["category"], case["object"])
         pair = (obj, case["gripper"])
         scene = (pair, case.get("placement", "default"), case.get("seed", 0))
@@ -385,7 +390,7 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
             _case_flow(case),
         )
 
-    if not population:
+    if not population and not excluded:
         raise ValueError("Cases and positive bootstrap repetitions are required")
     methods = sorted(methods)
     groups = defaultdict(list)
@@ -396,11 +401,12 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
         for key in ((None, None), (hand, None), (None, category), (hand, category)):
             groups[key].append((pair, observations))
 
-    overall = _group_summary(groups.pop((None, None)), methods, repeats)
+    overall = _group_summary(groups.pop((None, None), []), methods, repeats)
     missing = sum(stats["missing_cases"] for stats in overall["algorithms"].values())
     report = {
         "complete": missing == 0,
         "missing_cases": missing,
+        "excluded_cases": excluded,
         "overall": overall,
         "by_gripper": {},
         "by_category": {},

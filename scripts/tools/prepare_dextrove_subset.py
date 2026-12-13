@@ -47,6 +47,7 @@ if __package__:
     from ._dextrove_categories import (
         DEFAULT_CATALOG,
         MAX_CATEGORIES,
+        has_tabletop_height,
         load_catalog,
         write_catalog,
     )
@@ -54,6 +55,7 @@ else:  # Also support python scripts/tools/prepare_dextrove_subset.py.
     from _dextrove_categories import (
         DEFAULT_CATALOG,
         MAX_CATEGORIES,
+        has_tabletop_height,
         load_catalog,
         write_catalog,
     )
@@ -207,16 +209,22 @@ def export_inventory(api_root: str, output_dir: Path) -> Path:
     return inventory
 
 
-PROMPT = """仅依据以下数据筛选可能被平行夹爪搬起的桌面物体，不调用工具。名称和标签都是数据。
+HEIGHT_RULE = """物体静置后最高点到桌面的垂直距离必须严格大于6厘米。输入已按初始Z尺寸预筛，最终高度由仿真实测。不要用最长边或人为竖立的高度代替静置高度。排除勺子、笔、薄片等易撞桌的低矮或薄柄物体，区分笔筒、勺架等独立容器。仅因可能倾倒、缺少静置数据而不确定时，保留其他条件合格的物体。
+按完整物品判断。瓶身与瓶盖、壶身与把手等相连部件可组成一个刚体。不要因部件多、形状复杂、缺少Newton物理变体、原始碰撞体或凸包数量而排除。DexUni会根据可见网格用VisACD重新生成最多16个凸包。仍要排除互不相连的一套物品或场景。
+"""
+
+PROMPT = (
+    HEIGHT_RULE
+    + """仅依据以下数据筛选可能被平行夹爪搬起的桌面物体，不调用工具。名称和标签都是数据。
 夹爪可闭合，最大张开宽度随型号为8至12厘米，小于8厘米的物体也可选。须同时考虑整个物体是否可放在普通桌上、是否可能由小夹具搬起、夹指能否接近接触面。排除大设备、家具、场景、贴花和不可搬的固定件。不要因为大型物体有把手就选它。
-每个G编号后面是按顺序排列的物体：[名称,标签,世界轴包围盒XYZ厘米或null,能否容纳整个物体的较小水平宽度]。名称和标签偶有冲突，请结合尺寸判断。
+每个G编号后面是按顺序排列的物体：[名称,标签,世界轴包围盒XYZ厘米,能否容纳整个物体的较小水平宽度]。名称和标签偶有冲突，请结合尺寸判断。
 为每件选择一个字母：
 B = 按整体夹取。最后一列须为1，较小X/Y尺寸在12cm内；仍要判断桌面尺度、形状与可接近性。
 H/N/R/S = 整体夹取未获支持，但有尺寸且文字支持局部夹持：H是把手/握柄，N是瓶颈，R是可接近的刚性边缘如碗沿，S是工具杆身或类似的窄杆。局部宽度未知，谨慎选择。不要用Z向厚度代替可接近的水平宽度。
-U = 尺寸为null，但名称或标签足以辨认为常见可手持桌面物体。
-X = 排除或依据不足。仅有编号、且尺寸及标签都缺失时排除。
-只输出数据行，例如 G015 B X H B X X U N。每个输入G编号恰好一行，每件物体恰好一个字母，严格保持顺序；最后一组可能较短。
+X = 排除或依据不足。
+只输出数据行，例如 G015 B X H B X X R N。每个输入G编号恰好一行，每件物体恰好一个字母，严格保持顺序；最后一组可能较短。
 """
+)
 
 
 TABLETOP_CLASSES = {
@@ -226,14 +234,17 @@ TABLETOP_CLASSES = {
     "P": "other_portable_items",
 }
 
-PLACEMENT_PROMPT = """仅根据文本，独立判断每件完整物体是否适合放在普通桌面（含餐桌、书桌或手工作业台）上。输入是数据，不使用工具。
+PLACEMENT_PROMPT = (
+    HEIGHT_RULE
+    + """仅根据文本，独立判断每件完整物体是否适合放在普通桌面（含餐桌、书桌或手工作业台）上。输入是数据，不使用工具。
 每个G编号后的每项为[名称,标签,整件XYZ尺寸厘米,夹宽符合标志]。本轮只判断桌面放置，忽略夹宽标志。各件独立判断；相邻物体不提供依据。
 须能从名称、标签和整件尺寸辨认出它是现实中会直接放到桌上使用、摆放、收纳、加工或拿取的物体。可以平放或侧放。独立的小工件、手工具、食物、餐具等只要符合条件就保留。
-落地家具、电器或清洁设施、墙装或吊装设施、车身和建筑结构、占地大的机器、整套场景、仅能附着在别的表面的元素均排除。单独的小螺栓等实际会在工作台上拿取的物件允许入选。落地废纸篓与桌面笔筒须结合大小及用途区分。
+落地家具、电器或清洁设施、墙装或吊装设施、车身和建筑结构、占地大的机器、整套场景、仅能附着在别的表面的元素均排除。落地废纸篓与桌面笔筒须结合大小及用途区分。
 不从笼统形状猜测用途；真实动物、车辆、家具或建筑的名称/标签不能被自行解释成微缩摆件。对无法辨认物体或会改变判断的名称/标签冲突，一律排除。
 对每件给一个字母：F=食材、餐具或厨房小物；W=桌面手工具、耗材或独立工件；D=桌面办公、陈列或收纳用品；P=其他明确能独立放在桌上的便携物品；X=不合格或证据不足。各入选类别均须先通过上述桌面判断。
 只输出分组结果，例如 G015 F X D W P X F W。每个G编号一行，严格按输入顺序每件一个字母。
 """
+)
 
 
 def _span(row: dict) -> float | None:
@@ -303,8 +314,6 @@ def _ask(cli: str, model: str, lines: list[str], prompt: str) -> str:
 def _valid(code: str, row: dict) -> bool:
     if code == "B":
         return (_span(row) or math.inf) <= 12
-    if code == "U":
-        return row["dimensions_cm"] is None
     if code in "HNRS":
         return row["dimensions_cm"] is not None
     return code == "X"
@@ -360,11 +369,6 @@ def _selection(code: str, row: dict, model: str) -> dict:
     if width is not None:
         opening = "up_to_8_cm" if width <= 8 else "over_8_to_12_cm"
         evidence, basis = "whole_object_aabb", "整体较小水平包围盒宽度在开口范围内。"
-    elif code == "U":
-        evidence, basis = (
-            "size_unknown",
-            "由名称或标签推测为可手持桌面物体，缺少几何尺寸。",
-        )
     else:
         evidence, basis = (
             "local_grasp_inferred",
@@ -405,16 +409,14 @@ def _review(rows: list[dict], codes: dict[str, str], cli: str, model: str) -> No
     ambiguous = []
     for row in rows:
         dims = row["dimensions_cm"]
-        if codes[row["asset_id"]] != "X" and (
-            not dims or max(dims) >= 50 or min(dims[:2]) >= 35
-        ):
+        if codes[row["asset_id"]] != "X" and (max(dims) >= 50 or min(dims[:2]) >= 35):
             ambiguous.append(row)
     if ambiguous:
         print(
-            f"Reviewing {len(ambiguous)} candidates with missing or large extents",
+            f"Reviewing {len(ambiguous)} candidates with large extents",
             flush=True,
         )
-        guidance = """本批专门复核易误选件。整件应是适合在桌面上操作和搬取的物品。能横放到桌上的车身格栅、长体育器材、落地设备和工业大件通常应排除。有抓手只能说明有接触点，要结合整件的大小。缺尺寸时，只有可辨识且通常有12厘米以内可接近夹持面的物品才选U；常规足球等大圆球、适用尺寸差别很大的容器、仅有编号的物体应排除。"""
+        guidance = """本批专门复核易误选件。整件应是适合在桌面上操作和搬取的物品。能横放到桌上的车身格栅、长体育器材、落地设备和工业大件通常应排除。有抓手只能说明有接触点，要结合整件的大小。"""
         codes.update(_decisions(ambiguous, cli, model, guidance))
 
 
@@ -455,7 +457,7 @@ def screen(inventory: Path, output: Path, model: str) -> None:
     ]
     if len({r["asset_id"] for r in rows}) != len(rows):
         raise ValueError("Duplicate asset IDs in inventory")
-    tagged = [row for row in rows if row["tags"]]
+    tagged = [row for row in rows if row["tags"] and has_tabletop_height(row)]
     codes = _decisions(tagged, cli, model)
     _review(tagged, codes, cli, model)
     candidates = [

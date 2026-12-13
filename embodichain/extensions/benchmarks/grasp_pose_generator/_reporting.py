@@ -85,6 +85,8 @@ def _export_trials(out, cases, inventory):
                 "algorithm",
                 "candidate_source",
                 "generation",
+                "rest_height_m",
+                "exclusion_reason",
                 "count",
                 "trial_id_prefix",
                 "finished",
@@ -284,6 +286,14 @@ def _write_report(out, report):
         lines.extend(
             [f"The PhysX found/lost pair limit per scene was {capacity:,}.", ""]
         )
+    if minimum := protocol.get("min_rest_height_m"):
+        lines.extend(
+            [
+                f"The settled target must rise above {minimum * 100:g} cm. "
+                f"Cases excluded before antipodal sampling: {report['excluded_cases']}.",
+                "",
+            ]
+        )
     if dataset := report.get("dextrove"):
         lines.extend(
             [
@@ -381,6 +391,8 @@ def _visual_outcome(case: dict) -> tuple[str, str | None]:
     """Describe the observed top-ranked grasp or why it is unavailable."""
     if "error" in case:
         return "error", case["error"]
+    if "exclusion_reason" in case:
+        return "excluded", case["exclusion_reason"]
     trials = case["trials"]
     if not trials and case["count"] == 0 and case.get("finished"):
         return "failed", "no candidate"
@@ -400,7 +412,7 @@ def _visual_report(cases: Iterable[dict], protocol: dict) -> dict:
     rows = {}
     for index, case in enumerate(cases):
         status, reason = _visual_outcome(case)
-        counts[status] += 1
+        counts[status] = counts.get(status, 0) + 1
         row = dict(
             gripper=case["gripper"],
             category=case["category"],
@@ -433,7 +445,8 @@ def _write_visual_report(out: Path, report: dict) -> None:
         _post_lift_motion(report["protocol"]),
         "",
         f"{counts['success']} successful, {counts['failed']} failed, "
-        f"{counts['missing']} missing observations, {counts['error']} errors.",
+        f"{counts['missing']} missing observations, {counts['error']} errors, "
+        f"{counts.get('excluded', 0)} excluded.",
         "",
         "| Gripper | Object category | Object | Outcome | Stage or reason |",
         "|---|---|---|---|---|",

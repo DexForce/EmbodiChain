@@ -158,6 +158,8 @@ algorithms:
   antipodal: null
 dataset_root: GraspBenchmark/objects_subset
 gripper_root: GraspBenchmark/grippers
+# Require the settled surface to extend strictly above this height from the table.
+min_rest_height_m: 0.06
 # Shared by the curated suite and the full downloaded DexTrove benchmark.
 dextrove_rigid: &desk_rigid
   body_type: dynamic
@@ -168,20 +170,21 @@ dextrove_rigid: &desk_rigid
       recompute_inertia: true
     material_props: {static_friction: 0.99, dynamic_friction: 0.97}
 objects:
-  # Each category expands to all of its unpacked SimReady packages.
+  # Pin the same models even when the original 24-object archive is cached.
   # rotation_shift_deg applies roll, pitch, yaw about fixed world X, Y, Z axes.
   - category: book
+    models: [D00188, D00728, decor_book_b02]
     rotation_shift_deg: [0, 90, 0]  # Stand each book on its edge.
     rigid: *desk_rigid
   - category: bottle
+    models: [D00173, D00374, D00518, D00694, Organic_Spicy_Brown_Mustard_squeeze_bottle]
     rotation_shift_deg: [0, 0, 0]
     rigid: *desk_rigid
   - category: bowl
+    models: [D00337, D00488, D00510]
     rotation_shift_deg: [0, 0, 0]
     rigid: *desk_rigid
   - category: cup
-    rotation_shift_deg: [0, 0, 0]
-    rigid: *desk_rigid
-  - category: spoon
+    models: [D00221, D00223, D00504, D00804]
     rotation_shift_deg: [0, 0, 0]
     rigid: *desk_rigid

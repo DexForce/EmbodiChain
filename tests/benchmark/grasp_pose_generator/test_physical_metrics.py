@@ -503,7 +503,12 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         package = directory / model
         package.mkdir(parents=True)
         (package / "root.usda").write_text("#usda 1.0\n")
+    # Original bundles also contain a book that falls flat after placement.
+    extra = bundle / "objects_subset" / "book" / "decor_book_cooking_a02"
+    extra.mkdir()
+    (extra / "root.usda").write_text("#usda 1.0\n")
     full = cli.suite_objects(suite, suite_dir)
+    assert len(full) == len(visual["objects"])
     assert {obj["category"]: obj["id"] for obj in full} == visual["objects"]
     for directory in (bundle / "objects_subset").iterdir():
         (directory / "unused-uuid/unselected/simready_usd").mkdir(parents=True)
@@ -519,7 +524,7 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         for hand in suite["grippers"]
         for category, model in visual["objects"].items()
     }
-    assert len(expected) == 35
+    assert len(expected) == 28
     attempts = []
 
     def run_case(spec, method, source, root, out, args):
@@ -565,7 +570,7 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
                 for hand, settings in suite["grippers"].items()
                 if "dexuni" in settings
             }
-        assert len(attempts) == 35
+        assert len(attempts) == len(expected)
         assert {
             (s["gripper"], s["category"], s["object"]) for s, *_ in attempts
         } == expected
@@ -704,18 +709,19 @@ def test_crashed_retry_retains_reported_ranks(
     assert "hand / cup: worker died on retry" in log
 
 
-def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
+def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pxr import Usd, UsdGeom, UsdPhysics
 
     downloaded = tmp_path / "subset"
-    book, apple, kit, proxy = [str(UUID(int=i)) for i in (1, 2, 3, 4)]
+    book, apple, kit, proxy, bottle = [str(UUID(int=i)) for i in (1, 2, 3, 4, 5)]
     for uid, category, body_count in (
         (book, "book", 1),
         (apple, "fruit", 1),
         (kit, "kit", 2),
         (proxy, "proxy", 1),
+        (bottle, "bottle", 2),
     ):
         package = downloaded / "objects" / uid
         package.mkdir(parents=True)
@@ -732,6 +738,28 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
                 UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
             if uid == proxy:
                 cube.CreateVisibilityAttr("invisible")
+        if uid == bottle:
+            UsdGeom.SetStageMetersPerUnit(stage, 1)
+            UsdGeom.SetStageUpAxis(stage, "Z")
+            UsdGeom.Xformable(stage.GetPrimAtPath("/Prop/Part1")).AddTranslateOp().Set(
+                (0, 0, 0.04)
+            )
+            joint = UsdPhysics.FixedJoint.Define(stage, "/Prop/Lid")
+            joint.CreateBody0Rel().SetTargets(["/Prop/Part0"])
+            joint.CreateBody1Rel().SetTargets(["/Prop/Part1"])
+            stage.GetRootLayer().customLayerData = {
+                "SimReady_Metadata": {
+                    "Variants": {
+                        "Physics": {
+                            "PhysX": {
+                                "prim": "/Prop",
+                                "variantSetName": "PhysX",
+                                "activateOption": "Enabled",
+                            }
+                        }
+                    }
+                }
+            }
         stage.GetRootLayer().Save()
         link = downloaded / "categories" / category / uid
         link.parent.mkdir(parents=True)
@@ -756,7 +784,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
     assert not (output / "report.json").exists()
     inventory = json.loads((output / "dextrove_inventory.json").read_text())
     assert inventory["physics"] == "newton"
-    counts = dict(discovered=4, eligible=2, excluded=2, grippers=7, planned_cases=14)
+    counts = dict(discovered=5, eligible=3, excluded=2, grippers=7, planned_cases=21)
     assert {k: inventory[k] for k in counts} == counts
     entries = {o["id"]: (o["category"], o["status"]) for o in inventory["objects"]}
     assert entries == {
@@ -764,9 +792,31 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
         apple: ("fruit", "ready"),
         kit: ("kit", "excluded"),
         proxy: ("proxy", "excluded"),
+        bottle: ("bottle", "ready"),
     }
     rejected = next(o for o in inventory["objects"] if o["id"] == kit)
     assert "found 2" in rejected["reason"]
+    from embodichain.lab.sim.spawn.usd import rigid_desc_from_usd
+    from embodichain.extensions.benchmarks.grasp_pose_generator._dexuni_collision import (
+        dexuni_collision_mesh,
+    )
+
+    source = output / "dextrove_visual" / f"{bottle}.usda"
+    cfg = RigidObjectCfg.from_dict(
+        dict(
+            uid="target",
+            body_type="dynamic",
+            asset_physics_mode="overlay",
+            source={"file_path": str(source)},
+        )
+    )
+    desc, _ = rigid_desc_from_usd(cfg, newton_solver_type="dexuni")
+    assert not desc.collisions
+    verts, _ = dexuni_collision_mesh(desc, cfg)
+    assert np.ptp(verts[:, 2]) == pytest.approx(0.08)
+    original = Usd.Stage.Open(str(downloaded / "objects" / bottle / f"{bottle}.usda"))
+    assert original.GetPrimAtPath("/Prop/Part1").HasAPI(UsdPhysics.CollisionAPI)
+    assert original.GetPrimAtPath("/Prop/Lid").IsActive()
 
     bundled = (
         files("embodichain.extensions.benchmarks.grasp_pose_generator") / "suite.yaml"
@@ -789,6 +839,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
             assert spec["enable_disturbance"] == defaults["enable_disturbance"]
             assert spec["close_wait_steps"] == defaults["close_wait_steps"]
             assert spec["collision_threshold"] == defaults["collision_threshold"]
+            assert spec["min_rest_height_m"] == 0.06
             assert spec["rigid"]["attrs"]["mass_props"]["mass"] == 0.035
             assert spec.get("rotation_shift_deg", [0, 0, 0]) == [0, 0, 0]
             assert (
@@ -818,9 +869,63 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_native_singletons(
         (c["object"], c["category"], c["gripper"]) for c in report["case_inventory"]
     } == {
         (uid, category, hand)
-        for uid, category in ((book, "book"), (apple, "fruit"))
+        for uid, category in ((book, "book"), (apple, "fruit"), (bottle, "bottle"))
         for hand in defaults["grippers"]
     }
+
+
+def test_rest_height_excludes_before_sampling_and_scoring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Rotating the long local Z axis onto the table leaves exactly 6 cm along arena Z.
+    validator = Mock()
+    validator.initial = torch.tensor(
+        [[0, 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0.03], [0, 0, 0, 1]],
+        dtype=torch.float64,
+    )
+    vertices = torch.tensor([[[-0.03, 0, 0.2], [0.03, 0, -0.2]]], dtype=torch.float64)
+    validator.obj.get_semantic_mesh.return_value = (vertices, None)
+    generate = Mock(
+        return_value=([], dict(sampled_poses=0, collision_tested=0, collision_passed=0))
+    )
+    monkeypatch.setattr(cli, "_make_validator", Mock(return_value=validator))
+    monkeypatch.setattr(cli, "_generate", generate)
+    monkeypatch.setattr(torch.cuda, "init", lambda: None)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda device: None)
+    spec = dict(
+        object="block",
+        category="block",
+        gripper="FrankaPandaHand",
+        seed=0,
+        placement="default",
+        rigid={"uid": "target"},
+        min_rest_height_m=0.06,
+    )
+    args = SimpleNamespace(
+        physics="default",
+        num_envs=1,
+        resume=True,
+        headless=True,
+        command="run",
+        candidate_limit=2,
+    )
+
+    def run():
+        return cli._run_case(spec, "antipodal", None, tmp_path, tmp_path, args)
+
+    excluded = run()
+    assert excluded["finished"] and excluded["rest_height_m"] == 0.06
+    assert run() == excluded
+    assert summarize([excluded])["overall"]["objects"] == 0
+    generate.assert_not_called()
+    spec["object"] = "taller"
+    vertices[0, 0, 0] = -0.031
+    eligible = run()
+    generate.assert_called_once()
+    report = summarize([excluded, eligible])
+    assert report["excluded_cases"] == 1
+    assert report["overall"]["objects"] == 1
+    assert report["overall"]["algorithms"]["antipodal"]["metrics"]["Hit@10"] == 0
 
 
 def test_dataset_categories_expand_extracted_usd_packages(tmp_path: Path) -> None:

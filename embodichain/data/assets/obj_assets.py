@@ -434,8 +434,8 @@ class PourWaterAssets(EmbodiChainDataset):
 class GraspBenchmark(EmbodiChainDataset):
     """GraspBenchmark object subset.
 
-    The archive retains upstream sources, attribution, licenses and a SHA-256
-    manifest. Model files live at its root, for example
+    The archive contains 15 tabletop objects and seven grippers. Model files
+    live at its root, for example
     `get_data_path("GraspBenchmark/objects_subset/book/D00188/D00188.usd")`,
     `get_data_path("GraspBenchmark/grippers/CobotMagicV100Gripper/CobotMagicV100Gripper.urdf")`.
 
@@ -444,7 +444,7 @@ class GraspBenchmark(EmbodiChainDataset):
     """
 
     def __init__(self, data_root: str | None = None) -> None:
-        filename = f"{obj_assets}/GraspBenchmark.zip"
+        filename = f"{obj_assets}/GraspBenchmark-rest6cm.zip"
         hub_prefix = (
             "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
         )
@@ -452,7 +452,7 @@ class GraspBenchmark(EmbodiChainDataset):
         # Newly uploaded assets can precede mirror synchronization.
         if EMBODICHAIN_DOWNLOAD_PREFIX != hub_prefix:
             urls.append(f"{hub_prefix}{filename}")
-        descriptor = o3d.data.DataDescriptor(urls, "7d9e8ea919bb3256fff59a7ce7a75d9a")
+        descriptor = o3d.data.DataDescriptor(urls, "54d8c45ab3124aab63a1fd65e97f8c82")
         super().__init__(
             type(self).__name__,
             descriptor,

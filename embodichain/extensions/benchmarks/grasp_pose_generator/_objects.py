@@ -135,6 +135,13 @@ def suite_objects(
             # A flat package owns its source/ dependencies, including nested USDs.
             if p.parents[1] not in flat
         )
+        if "models" in entry:
+            models = entry["models"]
+            if not isinstance(models, list) or not all(
+                isinstance(name, str) and name for name in models
+            ):
+                raise ValueError(f"Expected a list of model IDs for {category}")
+            packages = [(name, path) for name, path in packages if name in models]
         if not packages and wanted is None:
             raise ValueError(f"No unpacked SimReady packages in {directory}")
         for model, package in packages:

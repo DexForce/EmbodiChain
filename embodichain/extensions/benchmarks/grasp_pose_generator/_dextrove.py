@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from ._objects import _MissingPhysicsVariant, _simready_source
@@ -65,19 +67,100 @@ def _classified_packages(download_root: Path) -> list[tuple[str, str, Path]]:
     return packages
 
 
+def _visual_rigid_source(path: Path, directory: Path) -> dict:
+    """Compose one visual prop as a rigid body without editing its USD package."""
+    from pxr import Sdf, Usd, UsdPhysics
+
+    layer = Sdf.Layer.CreateAnonymous(".usda")
+    layer.subLayerPaths = [str(path)]
+    original = Sdf.Layer.FindOrOpen(str(path))
+    for key in ("defaultPrim", "upAxis", "metersPerUnit", "kilogramsPerUnit"):
+        if original.pseudoRoot.HasInfo(key):
+            layer.pseudoRoot.SetInfo(key, original.pseudoRoot.GetInfo(key))
+    stage = Usd.Stage.Open(layer)
+    root = stage.GetDefaultPrim()
+    if not root:
+        raise ValueError("Expected a default prim for the DexTrove visual target")
+
+    # Keep the authored assembly pose. Independent props in one file must
+    # never be welded together just because they share a package.
+    prims = list(Usd.PrimRange(root))
+    bodies = {p.GetPath() for p in prims if p.HasAPI(UsdPhysics.RigidBodyAPI)}
+    joints = [UsdPhysics.Joint(p) for p in prims if p.IsA(UsdPhysics.Joint)]
+    if len(bodies) > 1:
+        connected = {body: set() for body in bodies}
+        for joint in joints:
+            ends = []
+            for rel in (joint.GetBody0Rel(), joint.GetBody1Rel()):
+                for target in rel.GetForwardedTargets():
+                    # SimReady joints can target a mesh below its rigid owner.
+                    owners = [p for p in target.GetPrefixes() if p in bodies]
+                    if owners:
+                        ends.append(owners[-1])
+            if len(ends) == 2:
+                a, b = ends
+                connected[a].add(b)
+                connected[b].add(a)
+        pending = [next(iter(bodies))]
+        seen = set()
+        while pending:
+            body = pending.pop()
+            if body not in seen:
+                seen.add(body)
+                pending.extend(connected[body] - seen)
+        if seen != bodies:
+            raise ValueError(
+                f"Expected one connected prop, found {len(bodies)} bodies in disjoint groups"
+            )
+
+    for joint in joints:
+        joint.GetPrim().SetActive(False)
+    # Instance proxies cannot take local schema overrides. Make the changes
+    # only in this lightweight layer, retaining visual transforms and materials.
+    for instance in [p for p in Usd.PrimRange(root) if p.IsInstance()]:
+        instance.SetInstanceable(False)
+    for prim in list(Usd.PrimRange(root)):
+        for api in (
+            UsdPhysics.RigidBodyAPI,
+            UsdPhysics.ArticulationRootAPI,
+            UsdPhysics.MassAPI,
+            UsdPhysics.MaterialAPI,
+            UsdPhysics.CollisionAPI,
+            UsdPhysics.MeshCollisionAPI,
+        ):
+            if prim.HasAPI(api):
+                prim.RemoveAPI(api)
+    UsdPhysics.RigidBodyAPI.Apply(root)
+
+    # The case fingerprint hashes this wrapper. Include the original entry
+    # layer's digest so changing the source at the same path invalidates resume.
+    layer.customLayerData = {
+        "source_sha256": hashlib.sha256(path.read_bytes()).hexdigest()
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    dest = directory / path.name
+    with TemporaryDirectory(dir=directory) as tmp:
+        staged = Path(tmp) / path.name
+        if not layer.Export(str(staged)):
+            raise OSError(f"Cannot write DexTrove visual layer {dest}")
+        staged.replace(dest)
+    return {"file_path": str(dest.resolve())}
+
+
 def dextrove_objects(
-    download_root: Path, *, physics: str, rigid: dict
+    download_root: Path, *, physics: str, rigid: dict, output: Path
 ) -> tuple[list[dict], list[dict]]:
     """Return executable suite objects and one import decision per downloaded UUID.
 
     The download's ``categories/`` view defines the population and the category
-    of each object. Preflight checks the backend variant and the geometry used
-    for a single rigid target. DexUni cooks the validated visual mesh in the worker.
+    of each object. DexUni cooks the validated visual mesh in the worker.
+    Only PhysX requires a compatible authored physics variant and colliders.
 
     Args:
         download_root: Download destination or its ``categories/`` directory.
         physics: Benchmark backend, ``default`` (PhysX) or ``newton`` (DexUni).
         rigid: Shared rigid-object settings for the selected USD sources.
+        output: Benchmark output directory for derived DexUni USD layers.
 
     Returns:
         Accepted suite object definitions and the complete per-object inventory.
@@ -99,8 +182,15 @@ def dextrove_objects(
         row = {"id": uid, "category": category}
         inventory.append(row)
         try:
-            source = _simready_source(package, physics)
-        except _MissingPhysicsVariant as exc:
+            if solver == "dexuni":
+                source = _visual_rigid_source(
+                    package / f"{uid}.usda", output / "dextrove_visual"
+                )
+            else:
+                source = _simready_source(package, physics)
+        except ValueError as exc:
+            if solver is None and not isinstance(exc, _MissingPhysicsVariant):
+                raise
             row.update(status="excluded", reason=str(exc))
             continue
 

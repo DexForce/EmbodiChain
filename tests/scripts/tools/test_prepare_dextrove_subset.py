@@ -377,6 +377,41 @@ def test_refresh_screens_and_categorizes_then_replays_saved_snapshot(
         tool.load_catalog(catalog)
 
 
+def test_screen_checks_vertical_extent_before_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inventory = tmp_path / "items.jsonl"
+    output = tmp_path / "selected.jsonl"
+    inventory.write_text(
+        "".join(
+            json.dumps(
+                dict(
+                    asset_id=name,
+                    name=name,
+                    dimensions_cm=dims,
+                    tags=[{"display_name": "item"}],
+                )
+            )
+            + "\n"
+            for name, dims in [
+                ("flat", [20, 2, 1]),
+                ("limit", [20, 2, 6]),
+                ("unknown", None),
+                ("tall", [2, 2, 6.01]),
+            ]
+        )
+    )
+    monkeypatch.setenv("CODEX_APP_RUNTIME_CLI_PATH", "mock-codex")
+
+    def select(cli, model, lines, prompt):
+        assert [item[0] for item in json.loads(lines[1].split(" ", 1)[1])] == ["tall"]
+        return "G000 B" if prompt == tool.PROMPT else "G000 D"
+
+    monkeypatch.setattr(tool, "_ask", select)
+    tool.screen(inventory, output, "mock-model")
+    assert json.loads(output.read_text())["asset_id"] == "tall"
+
+
 def test_bundled_catalog_has_exclusive_categories_and_resolvable_tags() -> None:
     catalog = json.loads(tool.DEFAULT_CATALOG.read_text())
     selected = tool.load_catalog(tool.DEFAULT_CATALOG)
@@ -388,6 +423,7 @@ def test_bundled_catalog_has_exclusive_categories_and_resolvable_tags() -> None:
     assert {item["asset_id"] for item in selected} == expected_ids
     assert 1 < len({item["category"] for item in selected}) <= 50
     assert all(item["name"] and item["tags"] for item in selected)
+    assert all(item["dimensions_cm"][2] > 6 for item in selected)
 
 
 def test_explicit_shortlist_accepts_fifty_categories_and_rejects_the_next(

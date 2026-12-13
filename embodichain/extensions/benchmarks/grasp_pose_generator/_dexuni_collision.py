@@ -212,9 +212,32 @@ def _read_hulls(path: Path) -> list[tuple[np.ndarray, np.ndarray]]:
     from dexsim.kit.meshproc.convex_cache import load_obj_as_convex_parts
 
     parts = load_obj_as_convex_parts(str(path))
-    if not 1 <= len(parts) <= MAX_HULLS:
-        raise ValueError(f"VisACD produced {len(parts)} hulls, expected 1–{MAX_HULLS}.")
-    return parts
+    if not parts:
+        raise ValueError("VisACD produced no convex hulls.")
+    if len(parts) <= MAX_HULLS:
+        return parts
+
+    # VisACD can return more disconnected pieces than requested. Group nearby
+    # pieces and re-hull their union so the cap never drops part of the target.
+    from scipy.cluster.hierarchy import cut_tree, linkage
+    from trimesh.convex import convex_hull
+
+    centers = [points.mean(axis=0) for points, _ in parts]
+    groups = cut_tree(linkage(centers, method="ward"), n_clusters=MAX_HULLS).ravel()
+    merged = []
+    for group in range(MAX_HULLS):
+        indices = np.flatnonzero(groups == group)
+        if len(indices) == 1:
+            merged.append(parts[indices[0]])
+            continue
+        hull = convex_hull(np.concatenate([parts[i][0] for i in indices]))
+        merged.append(
+            (
+                np.asarray(hull.vertices, dtype=np.float32),
+                np.asarray(hull.faces, dtype=np.int32),
+            )
+        )
+    return merged
 
 
 def _visacd_parts(

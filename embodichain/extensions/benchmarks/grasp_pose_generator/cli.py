@@ -394,6 +394,7 @@ def _suite_grippers(
 
 def _generate(
     v,
+    mesh,
     defaults,
     root_from_tcp,
     seed,
@@ -429,7 +430,7 @@ def _generate(
         ),
         annotation_cfg=GraspAnnotationCfg(disk_cache=False),
     )
-    vertices, faces = v.obj.get_semantic_mesh([0])
+    vertices, faces = mesh
     np.random.seed(seed)
     torch.manual_seed(seed)
     pose = v.initial
@@ -716,6 +717,14 @@ def _record_solver_backend(case: dict, validator: GraspValidator, stage: str) ->
             )
 
 
+def _rest_height_m(vertices, pose) -> float:
+    """Project the scaled, object-local surface onto arena Z above the support at zero."""
+    height = float((vertices @ pose[2, :3]).amax() + pose[2, 3])
+    if not math.isfinite(height):
+        raise ValueError("Nonfinite settled object height")
+    return height
+
+
 def _evaluate_case(case, source, options, defaults, path, args):
     import psutil
     import torch
@@ -743,10 +752,27 @@ def _evaluate_case(case, source, options, defaults, path, args):
                     options, num_envs=1, pair_capacity=pair_capacity
                 )
                 _record_solver_backend(case, validator, "generation")
+                mesh = validator.obj.get_semantic_mesh([0])
+                case["initial"] = validator.initial.cpu().tolist()
+                if "min_rest_height_m" in spec:
+                    height = _rest_height_m(mesh[0][0], validator.initial)
+                    case["rest_height_m"] = height
+                    minimum = spec["min_rest_height_m"]
+                    if height <= minimum:
+                        reason = f"Rest height {height:.6f} m <= {minimum:g} m"
+                        print(f"Excluding {label}: {reason}", flush=True)
+                        case.update(
+                            finished=True,
+                            exclusion_reason=reason,
+                            trial_id_prefix=path.stem,
+                        )
+                        _save(path, case)
+                        return case
                 if not args.headless:
                     print(f"Generating grasp candidates for {label}", flush=True)
                 candidates, case["generation"] = _generate(
                     validator,
+                    mesh,
                     defaults,
                     options["root_from_tcp"],
                     spec["seed"],
@@ -755,7 +781,7 @@ def _evaluate_case(case, source, options, defaults, path, args):
                     candidate_limit=case["protocol"]["candidate_limit"],
                     collision_threshold=spec.get("collision_threshold", 0.0),
                 )
-                case["initial"] = validator.initial.cpu().tolist()
+                del mesh
             candidates = candidates[: case["protocol"]["candidate_limit"]]
             poses = _poses([c["T_object_tcp"] for c in candidates])
             case.update(
@@ -1111,6 +1137,13 @@ def main(argv: list[str] | None = None) -> None:
     close_wait_steps = _close_wait_steps(suite)
     enable_disturbance = _enable_disturbance(suite)
     collision_threshold = suite.get("collision_threshold", 0.0)
+    min_height = suite.get("min_rest_height_m", 0.0)
+    if (
+        type(min_height) not in (int, float)
+        or not math.isfinite(min_height)
+        or min_height < 0
+    ):
+        raise ValueError("min_rest_height_m must be finite and nonnegative")
     if type(collision_threshold) not in (int, float) or not math.isfinite(
         collision_threshold
     ):
@@ -1126,7 +1159,10 @@ def main(argv: list[str] | None = None) -> None:
             f"Checking DexTrove assets in {dataset_root} ({args.physics})", flush=True
         )
         objects, records = dextrove_objects(
-            dataset_root, physics=args.physics, rigid=suite["dextrove_rigid"]
+            dataset_root,
+            physics=args.physics,
+            rigid=suite["dextrove_rigid"],
+            output=args.output,
         )
         inventory_path = args.output / "dextrove_inventory.json"
         gripper_count = len(suite["grippers"])
@@ -1218,8 +1254,11 @@ def main(argv: list[str] | None = None) -> None:
                     placement=placement,
                 )
                 source = root / filename
-            elif collision_threshold != 0.0:
-                spec["collision_threshold"] = float(collision_threshold)
+            else:
+                if collision_threshold != 0.0:
+                    spec["collision_threshold"] = float(collision_threshold)
+                if min_height:
+                    spec["min_rest_height_m"] = float(min_height)
             jobs.append((spec, method, source))
     inventory = [None] * len(jobs)
     cases = _export_trials(
@@ -1236,6 +1275,8 @@ def main(argv: list[str] | None = None) -> None:
         generate_candidates=any(algorithms[method] is None for method in methods),
         dexuni={"gripper_overrides": hand_settings},
     )
+    if min_height and any(algorithms[method] is None for method in methods):
+        protocol["min_rest_height_m"] = min_height
     if visual is not None:
         report = _visual_report(cases, protocol)
         report["workers"] = min(args.workers, len(jobs))
