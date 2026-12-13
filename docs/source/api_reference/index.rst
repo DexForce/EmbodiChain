@@ -74,6 +74,7 @@ The core ``embodichain`` framework includes these top-level packages:
 
    embodichain.mcp <embodichain/embodichain.mcp>
    embodichain/embodichain.gen_sim
+   gs_world
 
 Official Extensions
 -------------------

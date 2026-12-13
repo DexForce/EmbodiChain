@@ -7,7 +7,7 @@ topics:
 - id: simulation-system
   title: Simulation System
   aliases: [simulation system, simulation manager, Newton physics backend, motion module, sim motion, camera attachment, 运动能力模块, 仿真系统, 仿真管理器]
-  keywords: [GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg, 3DGS, Gaussian visual, SimulationManager, SimulationManagerCfg, RenderCfg, DenoisingCfg, DenoisingMode, DLSSCfg,
+  keywords: [GS-World, NMGJointMotion, GaussianRenderer, GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg, 3DGS, Gaussian visual, SimulationManager, SimulationManagerCfg, RenderCfg, DenoisingCfg, DenoisingMode, DLSSCfg,
     NRDCfg, DLSS, NRD, frame_time_delta_ms, explicit physics stepping, simulation_time, arena, DexSim, UsdImportCfg, UsdImportResult, root_prim_path, LightCfg, LightBatch, 灯光批次, PhysicsBackendCfg,
     TetrahedralModelCfg, TriangleSurfaceModelCfg, MaterialPointModelCfg, MJMPM,
     DeformableAttachmentCfg, ParticleSeamReleaseCfg, ParticleCurveDriveCfg, deformable attachment, 粒子缝线, 材料曲线驱动,
@@ -23,6 +23,9 @@ topics:
   source_of_truth:
   - embodichain/lab/sim/motion/__init__.py
   - embodichain/lab/sim/sim_manager.py
+  - embodichain/lab/gs_world/
+  - embodichain/extensions/models/policy/nmg_motion.py
+  - examples/sim/gs_world/ping_pong/
   - embodichain/cli/sim.py
   - embodichain/cli/_visualization.py
   - embodichain/lab/sim/__init__.py

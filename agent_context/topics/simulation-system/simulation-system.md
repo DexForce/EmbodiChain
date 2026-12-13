@@ -23,6 +23,27 @@ SimulationManagerCfg.enable_ground_plane controls the manager-owned colliding pl
 (default enabled). Whole-scene preview disables it so source physics is not
 augmented; Viser's display grid and source-authored ground are separate.
 
+## GS-World components
+
+`embodichain.lab.gs_world` owns the value-only Motion, Physics, Renderer
+and StateDecoder contracts and source frame identity. The NMG joint-waypoint
+adapter is in `extensions/models/policy/nmg_motion.py`, and the optional DexSim
+capture adapter in `lab/gs_world/gaussian.py`. After prepare, use
+`SimulationManager.create_gaussian_renderer` with ordered GaussianTarget roots.
+GaussianRenderState provides per-call transforms and source-row attributes,
+GaussianViews routes camera rows to environments, and GaussianImages preserves
+channel lookup and view identities. Numeric SH color is asset-defined.
+`GaussianRigidBinding` maps body pose tensors keyed by UID and environment to
+renderer roots, applying fixed mounts with gradients to the body poses.
+Each render preserves the source clock and owns a distinct graph.
+Use `renderer.snapshot()` for a replayable Gaussian base within the same topology.
+Explicit root matrices support relative uniform scale and rigid visual offsets.
+Per-visual RGB and opacity gains multiply published or frozen gains.
+Query `renderer.capabilities` or use `renderer.require` before training. The [Office catch example](../../../examples/sim/gs_world/ping_pong/README.md)
+binds separate execution and prediction Physics instances. Its predictor
+selection is example assembly, independent of a Gym environment's configured
+physics backend.
+
 ## Ownership
 
 `SimulationManager` owns a World, SpawnScene, registries and readiness per
