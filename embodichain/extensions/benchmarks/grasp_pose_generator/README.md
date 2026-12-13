@@ -144,10 +144,21 @@ and target together. Each case records the observed backend in `solver_backends`
 and the SDK's selection reason in `solver_ownership_reasons`, keyed by the stages
 that actually ran (`generation` and `validation`). Suite reports include these
 fields in `report.json`.
-For example, the bundled CobotMagicV100Gripper has 48 collision shapes.
-Its 1,128 internal exclusion pairs exceed the 1,024-pair mask compilation
-limit in DexSim 0.7.0rc1, so this gripper can report `coupled` with reason
-`collision_filter` even for a single rigid target.
+For a hand with self-collision disabled, its collision shapes share a
+negative Newton collision group. This preserves finger–object and
+finger–table collisions and avoids expanding the 48 shapes of the bundled
+CobotMagicV100Gripper into 1,128 internal exclusion pairs. Each arena runs in
+its own Newton world. A static analytical plane at Z=0 supports the target
+while it settles. Its collision surface extends beyond the four-metre visual
+table. This avoids the rocking seen with thin objects on convex box supports.
+MuJoCo also uses multi-point contact detection during grasping.
+If DexUni can only apply one-way forces between the hand and target, the case
+reports an error and remains incomplete.
+
+The outer physics step is 10 ms. The bundled hand calibrations live under
+`grippers.<catalog ID>.dexuni` in `suite.yaml`. The visual preset and
+single-case validation use the same defaults. Each case records its
+calibration in the protocol and recomputes on resume when it changes.
 
 Both physics backends use positive impulses for measured contact rows.
 For geometry-only DexUni rows, a finite signed separation at or below zero
@@ -201,7 +212,7 @@ rigid config fields.
 settings. The bundled suite evaluates the Franka FR3 hand, DH PGI-140-80,
 Robotiq 2F-85 and 2F-140, CobotMagic V100, Pika, and the left Tianji Marvin
 hand. Each entry specifies its TCP, drive stiffness and maximum drive effort.
-Omitted settings use the corresponding catalog defaults.
+The common settings use the catalog defaults when omitted.
 
 Set `gripper_root` to the directory containing
 `<catalog_id>/<catalog_id>.urdf` and each hand's relative mesh and material
@@ -243,6 +254,51 @@ On PhysX (`--physics default`), both `run` and `validate` use hard coupling
 for every gripper's URDF mimic joints. They set natural frequency and damping
 ratio to zero and preserve each follower's multiplier and offset. Newton uses
 its own mimic constraints.
+
+#### Calibrating a hand for DexUni
+
+Set the `dexuni` block under a hand in a suite, or next to `gripper` in a
+single-case YAML. A custom suite or case inherits the packaged values for
+that hand and can override individual fields. For example, the supplied
+Tianji Marvin calibration is
+
+```yaml
+grippers:
+  TianjiMarvinGripper:
+    dexuni:
+      collision_link_mass_scale: 1000
+      pad_solref: [0.005, 1.0]
+```
+
+The Marvin's source URDF gives each finger approximately 0.064 g. The
+benchmark estimates 64 g per finger and 0.57 kg for the base from the asset
+dimensions. These are simulation estimates. The scale preserves each link's
+center of mass and scales its full inertia tensor about that center, including
+off-diagonal terms. Both Marvin variants use four solver substeps per 10 ms.
+
+Both Robotiq hands use 16 substeps per 10 ms. Their DexUni settings limit
+each driven joint to 0.4 N·m and use a stiffer pad response to prevent the
+fingers from ejecting light targets during closure. The pad and joint settings
+are independent for the 2F-85 and 2F-140.
+
+Franka, DH, CobotMagic and Pika use four substeps with
+`pad_solref=[-30000, -350]` to reduce sustained fingertip penetration.
+
+- `collision_link_mass_scale` multiplies the positive source masses of hand
+  links with enabled colliders. Use `1` to retain the source masses.
+- `link_masses_kg` maps exact URDF link names to individual masses in kg.
+  These values take precedence over the scale. A link with source inertia
+  keeps its inertia-to-mass ratio. Newton computes geometry-derived inertia
+  for links without a source tensor. Use an empty mapping to clear inherited
+  individual masses.
+- `pad_solref` sets the MuJoCo contact response on the two pad links.
+  Positive entries specify time constant in seconds and damping ratio.
+  Negative entries use MuJoCo's direct stiffness and damping format.
+  Use `null` to retain the source pad material.
+- `solver_substeps` sets the number of integration steps per 10 ms. The
+  common default is four. `stiffness`, `damping` and `max_effort` within
+  `dexuni` override the hand drive settings for this solver. Damping is
+  expressed in N·s/m for prismatic joints or N·m·s/rad for revolute joints.
 
 `algorithms` maps method names to ranked JSONL filename templates, supporting
 `{object}`, `{category}`, `{gripper}`, `{placement}` and `{seed}`. A null value runs the
@@ -291,7 +347,7 @@ protocol version, backend, asset fingerprints, settings and candidate/arena limi
 Matching v10 runs can resume with the same input assets. The DexUni checkpoint
 key includes the VisACD target collision policy and the coupling setting.
 `--resume` re-evaluates cases previously tested with USD-authored collisions,
-a 32-hull budget or `two_way` coupling.
+a 32-hull budget, `two_way` coupling or the earlier hand collision filters.
 
 `report.md` ranks methods by **Precision@10**. Each case scores its successful
 grasps in the first ten slots divided by ten. Missing candidate slots score zero.

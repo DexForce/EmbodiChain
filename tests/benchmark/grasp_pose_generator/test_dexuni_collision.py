@@ -27,6 +27,69 @@ from embodichain.lab.sim.cfg import RigidObjectCfg
 from embodichain.lab.sim.spawn.usd import rigid_desc_from_usd
 
 
+def test_hand_mass_overrides_preserve_com_and_scale_full_source_inertia() -> None:
+    from dexsim.spawn import (
+        ArticulationDesc,
+        CollisionDesc,
+        LinkDesc,
+        RigidBodyPhysicsDesc,
+    )
+    from embodichain.extensions.benchmarks.grasp_pose_generator._dexuni_collision import (
+        prepare_dexuni_hand_collision,
+    )
+
+    # Include products of inertia and a nonzero COM to catch diagonal-only replacements.
+    inertia = np.array([[3.0, 0.2, 0.1], [0.2, 4.0, -0.3], [0.1, -0.3, 5.0]]) * 1e-6
+    com = np.array([0.01, 0.02, 0.03])
+    source = RigidBodyPhysicsDesc.dynamic(mass=0.01, inertia=inertia, com_position=com)
+    shape = CollisionDesc.cube((0.01, 0.02, 0.03))
+    disabled = CollisionDesc.cube((0.01, 0.02, 0.03))
+    disabled.enable_collision = False
+    hand = ArticulationDesc(
+        name="hand",
+        links=[
+            LinkDesc(
+                name=name,
+                parent_name=None,
+                pose=np.eye(4),
+                rigid_body=source,
+                collisions=shapes,
+            )
+            for name, shapes in (
+                ("stage", []),
+                ("palm", [shape]),
+                ("jaw", [shape]),
+                ("inactive", [disabled]),
+            )
+        ],
+    )
+    derived = RigidBodyPhysicsDesc.dynamic(density=600.0)
+    hand.links.append(
+        LinkDesc(
+            name="other_jaw",
+            parent_name="palm",
+            pose=np.eye(4),
+            rigid_body=derived,
+            collisions=[shape],
+        )
+    )
+
+    prepare_dexuni_hand_collision(
+        hand,
+        collision_link_mass_scale=1000,
+        link_masses_kg={"jaw": 0.06, "other_jaw": 0.04},
+    )
+    for name, factor in (("palm", 1000), ("jaw", 6), ("inactive", 1), ("stage", 1)):
+        body = hand.get_link_desc(name).rigid_body
+        assert body.mass == pytest.approx(0.01 * factor)
+        np.testing.assert_allclose(body.inertia, inertia * factor, rtol=1e-7, atol=0)
+        np.testing.assert_array_equal(body.com_position, com)
+    body = hand.get_link_desc("other_jaw").rigid_body
+    assert body.mass == 0.04 and body.inertia is None and body.density is None
+    with pytest.raises(KeyError, match="unknown_jaw"):
+        prepare_dexuni_hand_collision(hand, link_masses_kg={"unknown_jaw": 0.01})
+
+
 def test_dexuni_rejects_a_preserved_kinematic_target(tmp_path: Path) -> None:
     from embodichain.extensions.benchmarks.grasp_pose_generator._dexuni_collision import (
         dexuni_collision_mesh,
@@ -144,3 +207,82 @@ def test_dexuni_cooks_the_scaled_visual_mesh_once_per_object(
         32,
         16,
     ]
+
+
+@pytest.mark.parametrize(
+    ("gripper", "self_collision"),
+    [
+        ("FrankaPandaHand", False),
+        ("RobotiqArg2F85", False),
+        ("RobotiqArg2F140", False),
+        ("TianjiMarvinGripper", False),
+        ("TianjiMarvinGripper", True),
+    ],
+)
+def test_dexuni_hand_override_applies_only_to_active_pads(
+    monkeypatch: pytest.MonkeyPatch,
+    gripper: str,
+    self_collision: bool,
+) -> None:
+    from dexsim.spawn import (
+        ArticulationDesc,
+        CollisionDesc,
+        LinkDesc,
+        NewtonCollisionDesc,
+        RigidBodyPhysicsDesc,
+    )
+    from embodichain.extensions.benchmarks.grasp_pose_generator import cli
+    from embodichain.lab.sim.affordance.grasp import grasp_validation
+
+    pad = CollisionDesc.cube((0.01, 0.03, 0.04))
+    pad.newton = NewtonCollisionDesc(mu=0.73, gap=0.003, solref=(0.02, 1.0))
+    palm = CollisionDesc.cube((0.03, 0.04, 0.04))
+    palm.newton = NewtonCollisionDesc(mu=0.56, solref=(0.03, 0.9))
+    disabled = CollisionDesc.cube((0.02, 0.02, 0.02))
+    disabled.newton = NewtonCollisionDesc(collision_group=0, solref=(0.07, 0.8))
+    pad_body = RigidBodyPhysicsDesc.dynamic(
+        mass=0.01, inertia=np.diag([1e-5, 2e-5, 2e-5])
+    )
+    hand = ArticulationDesc(
+        name="hand",
+        links=[
+            LinkDesc(name="base", parent_name=None, pose=np.eye(4), collisions=[palm]),
+            LinkDesc(
+                name="jaw",
+                parent_name="base",
+                pose=np.eye(4),
+                collisions=[pad, disabled],
+                rigid_body=pad_body,
+            ),
+        ],
+        enable_self_collision=self_collision,
+    )
+    validator = Mock()
+    monkeypatch.setattr(grasp_validation, "GraspValidator", validator)
+    cli._make_validator(
+        dict(physics="newton", gripper=gripper), num_envs=1, pair_capacity=None
+    )
+    options = validator.call_args.kwargs
+    suite, _, _ = cli._load_suite(Path(cli.__file__).with_name("suite.yaml"))
+    configured = suite["grippers"][gripper].get("dexuni", {})
+    assert options["physics_config"]["num_substeps"] == configured.get(
+        "solver_substeps", 4
+    )
+    options["prepare_hand_collision"](hand, ["jaw"])
+
+    assert hand.enable_self_collision is True
+    assert (
+        pad.newton.collision_group
+        == palm.newton.collision_group
+        == (1 if self_collision else -1)
+    )
+    assert tuple(pad.newton.solref) == tuple(configured.get("pad_solref", (0.02, 1.0)))
+    assert (pad.newton.mu, pad.newton.gap) == (0.73, 0.003)
+    assert tuple(palm.newton.solref) == (0.03, 0.9) and palm.newton.mu == 0.56
+    assert disabled.newton.collision_group == 0
+    assert tuple(disabled.newton.solref) == (0.07, 0.8)
+    mass_scale = configured.get("collision_link_mass_scale", 1)
+    assert hand.links[1].rigid_body.mass == pytest.approx(0.01 * mass_scale)
+    np.testing.assert_array_equal(
+        hand.links[1].rigid_body.inertia, np.diag([1e-5, 2e-5, 2e-5]) * mass_scale
+    )

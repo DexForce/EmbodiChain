@@ -410,6 +410,7 @@ def test_inline_suite_reports_gripper_category_and_instance(
     assert report["protocol"]["hold_s"] == 0.4
     assert report["protocol"]["sample_count"] == 10_000
     assert report["protocol"]["physx_found_lost_pairs_capacity"] == 262144
+    assert "gripper_overrides" not in report["protocol"]
     stats = report["by_gripper_category"][hand]["boxes"]["algorithms"]["antipodal"]
     assert stats["metrics"] == {"Precision@10": 0.1, "Hit@10": 1.0}
     assert report["protocol"]["enable_disturbance"] is False
@@ -559,6 +560,11 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
             cli.main(command)
             report = json.loads((tmp_path / "results" / "report.json").read_text())
             assert report["workers"] == 1
+            assert report["protocol"]["gripper_overrides"] == {
+                hand: settings["dexuni"]
+                for hand, settings in suite["grippers"].items()
+                if "dexuni" in settings
+            }
         assert len(attempts) == 35
         assert {
             (s["gripper"], s["category"], s["object"]) for s, *_ in attempts
@@ -576,6 +582,7 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
                 "external",
             )
             assert source == [candidate]
+            assert spec.get("dexuni") == suite["grippers"][hand].get("dexuni")
             assert spec["enable_disturbance"] is False
             assert "collision_threshold" not in spec
             assert spec["visual_check"] == {"sample_count": visual["sample_count"]}
@@ -921,6 +928,70 @@ def test_suite_gripper_ids_and_invalid_calibration(tmp_path: Path) -> None:
         cli.main(["run", "--suite", str(suite), "--output", str(tmp_path)])
 
 
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"solver_substeps": 0},
+        {"pad_solref": [-10, 1]},
+        {"collision_link_mass_scale": float("nan")},
+        {"link_masses_kg": {"finger": -0.01}},
+        {"damping": True},
+        {"substeps": 8},
+    ],
+)
+def test_gripper_rejects_invalid_dexuni_settings(config: dict) -> None:
+    with pytest.raises(ValueError, match="dexuni"):
+        cli._suite_grippers({"FrankaPandaHand": {"dexuni": config}})
+
+
+def test_validate_case_inherits_and_overrides_dexuni_settings(tmp_path: Path) -> None:
+    case = tmp_path / "case.yaml"
+    poses = tmp_path / "poses.jsonl"
+    poses.write_text("")
+    out = tmp_path / "results"
+    spec = {
+        "object": "block",
+        "gripper": "TianjiMarvinGripper",
+        "variant": "left",
+        "rigid": {"uid": "target"},
+    }
+    args = [
+        "validate",
+        "--case",
+        str(case),
+        "--poses",
+        str(poses),
+        "--output",
+        str(out),
+        "--resume",
+    ]
+
+    def validate(settings):
+        case.write_text(yaml.safe_dump(spec | {"dexuni": settings}))
+        cli.main(args)
+        return [json.loads(path.read_text()) for path in out.glob("*.json")]
+
+    mass = {"left_hand_finger_1_link": 0.03}
+    original = validate({"link_masses_kg": mass})
+    assert len(original) == 1
+    assert original[0]["protocol"]["link_masses_kg"] == mass
+    assert original[0]["protocol"]["solver_substeps"] == 4
+    assert original[0]["protocol"]["collision_link_mass_scale"] == 1000
+    changed = validate(
+        {"link_masses_kg": mass, "solver_substeps": 7, "pad_solref": None}
+    )
+    assert len(changed) == 2
+    active = next(item for item in changed if item["protocol"]["solver_substeps"] == 7)
+    assert "pad_solref" not in active["protocol"]
+    assert active["provenance"]["link_masses_kg"] == mass
+    assert (
+        len(
+            validate({"link_masses_kg": mass, "solver_substeps": 7, "pad_solref": None})
+        )
+        == 2
+    )
+
+
 def test_suite_close_wait_steps_defaults_to_zero_and_rejects_invalid_counts() -> None:
     assert cli._close_wait_steps({}) == 0
     for invalid in (-1, 2.5, True):
@@ -1001,6 +1072,8 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
     monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda device: None)
     with pytest.raises(RuntimeError, match="stop before mesh sampling"):
         cli._run_case(spec, "antipodal", None, tmp_path, tmp_path, options)
+    assert "physics_config" not in validator.call_args.kwargs
+    assert "prepare_hand_collision" not in validator.call_args.kwargs
     assert validator.call_args.kwargs["close_wait_steps"] == 25
     assert validator.call_args.kwargs["enable_disturbance"] is False
     assert validator.call_args.kwargs["disturbance_leg_steps"] == 20
@@ -1065,7 +1138,16 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
     add_robot.side_effect = RuntimeError("stop before spawning robot")
     monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
     with pytest.raises(RuntimeError, match="stop before spawning robot"):
-        GraspValidator(RigidObjectCfg(uid="target"), hand, physics=physics, **options)
+        cli._make_validator(
+            dict(
+                object_cfg=RigidObjectCfg(uid="target"),
+                gripper=hand,
+                physics=physics,
+                **options,
+            ),
+            num_envs=1,
+            pair_capacity=None,
+        )
     (cfg,) = add_robot.call_args.args
     assert (cfg.mimic_compliance or {}) == (
         {master: MimicComplianceCfg(0.0, 0.0)} if master else {}
@@ -1087,6 +1169,11 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
         ("max_effort", 2000.0),
     ):
         hand_value = settings.get(prop, defaults["joint_drive_props"][prop])
+        if physics == "newton":
+            calibration = suite["grippers"][hand].get("dexuni", {}) | settings.get(
+                "dexuni", {}
+            )
+            hand_value = calibration.get(prop, hand_value)
         _, names, values = resolve_matching_names_values(
             getattr(cfg.joint_drive_props, prop), [*fingers, *stage]
         )
@@ -1097,13 +1184,26 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
 @pytest.mark.parametrize(
-    ("physics_args", "physics"), [([], "newton"), (["--physics", "default"], "default")]
+    ("physics", "hand"),
+    [
+        ("newton", "FrankaPandaHand"),
+        ("newton", "CobotMagicV100Gripper"),
+        ("newton", "TianjiMarvinGripper"),
+        ("default", "FrankaPandaHand"),
+    ],
 )
 def test_gpu_cli_isolates_missed_and_held_grasps(
-    tmp_path: Path, physics_args: list[str], physics: str
+    tmp_path: Path, physics: str, hand: str
 ) -> None:
     """Two misses and a centred grasp share a native three-arena batch."""
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
+    case_file = fixtures / "block.yaml"
+    if hand != "FrankaPandaHand":
+        block = yaml.safe_load(case_file.read_text())
+        suite = yaml.safe_load((fixtures / "suite.yaml").read_text())
+        block.update(gripper=hand, close_wait_steps=60, **suite["grippers"][hand])
+        case_file = tmp_path / f"{hand}-block.yaml"
+        case_file.write_text(yaml.safe_dump(block))
     subprocess.run(
         [
             sys.executable,
@@ -1112,9 +1212,9 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
             "benchmark",
             "grasp-pose-generator",
             "validate",
-            *physics_args,
+            *([] if physics == "newton" else ["--physics", "default"]),
             "--case",
-            str(fixtures / "block.yaml"),
+            str(case_file),
             "--poses",
             str(fixtures / "candidates.jsonl"),
             "--num-envs",
@@ -1131,7 +1231,9 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
     assert case["protocol"].get("mimic_coupling") == (
         "hard" if physics == "default" else None
     )
-    assert case["protocol"]["close_wait_steps"] == 0
+    assert case["protocol"]["close_wait_steps"] == (
+        0 if hand == "FrankaPandaHand" else 60
+    )
     assert case["protocol"]["solver"] == (
         "dexuni" if physics == "newton" else "default"
     )
@@ -1144,7 +1246,12 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
     assert len(case["trials"]) == 3 and set(trials) == {1, 2, 3}
     for rank in (1, 2):
         assert trials[rank]["failure_stage"] == "lift" and not trials[rank]["success"]
+        assert trials[rank]["close_left_contact"] is False
+        assert trials[rank]["close_right_contact"] is False
     centred = trials[3]
+    assert centred["close_left_contact"] is True
+    assert centred["close_right_contact"] is True
+    assert centred["lift_success"] is True
     assert centred["disturbance"]["entered"]
     assert centred["disturbance"]["duration_s"] == pytest.approx(0.8)
     command_peak = case["protocol"]["command_peak_m_s2"]
@@ -1156,6 +1263,24 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
     if physics == "default":
         assert centred["success"]
         assert centred["peak_acceleration_m_s2"] < 1.3 * command_peak
+
+
+def test_benchmark_rejects_one_way_hand_target_contact_before_scoring() -> None:
+    validator = Mock()
+    validator.sim.spawn_result.get_solver_diagnostics.return_value = {
+        "ownership_reason": "collision_filter",
+        "features": {
+            "backend": "coupled",
+            "mujoco_joint_count": 7,
+            "vbd_dynamic_body_count": 1,
+            "two_way_coupling_enabled": False,
+        },
+    }
+    case = {"physics": "newton"}
+    with pytest.raises(ValueError, match="one-way.*collision_filter"):
+        cli._record_solver_backend(case, validator, "validation")
+    assert case["solver_backends"] == {"validation": "coupled"}
+    assert case["solver_ownership_reasons"] == {"validation": "collision_filter"}
 
 
 @pytest.mark.parametrize(
@@ -1175,11 +1300,26 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
 ) -> None:
     fixtures = files("embodichain.extensions.benchmarks.grasp_pose_generator")
     block = yaml.safe_load((fixtures / "block.yaml").read_text())
+    custom = {
+        "solver_substeps": 8,
+        "pad_solref": [0.01, 1.0],
+        "collision_link_mass_scale": 2.0,
+        "link_masses_kg": {"fr3_leftfinger": 0.03},
+        "stiffness": 325.0,
+        "damping": 0,
+        "max_effort": 18.0,
+    }
     suite = tmp_path / "suite.yaml"
     suite.write_text(
         yaml.safe_dump(
             {
-                "grippers": [block["gripper"]],
+                "grippers": {
+                    block["gripper"]: {
+                        "stiffness": 90,
+                        "max_effort": 40,
+                        "dexuni": custom,
+                    }
+                },
                 "objects": [
                     {"id": name, "rigid": block["rigid"]} for name in ("short", "empty")
                 ],
@@ -1200,7 +1340,19 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
 
     def validator(*, num_envs, **kwargs):
         assert kwargs["physics"] == "newton"
-        assert kwargs["physics_config"]["solver_cfg"]["coupling"] == "auto"
+        assert kwargs["arena_collision_policy"] == "shared"
+        assert kwargs["use_plane_support"] is True
+        assert kwargs["physics_config"]["num_substeps"] == 8
+        assert (kwargs["stiffness"], kwargs["damping"], kwargs["max_effort"]) == (
+            325,
+            0,
+            18,
+        )
+        solver = kwargs["physics_config"]["solver_cfg"]
+        assert solver["coupling"] == "auto"
+        assert solver["mujoco_options"]["separate_worlds"] is True
+        assert solver["mujoco_options"]["enable_multiccd"] is True
+        assert callable(kwargs["prepare_hand_collision"])
         assert callable(kwargs["prepare_target_collision"])
         arena_counts.append(num_envs)
 
@@ -1211,7 +1363,8 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
 
         sim = Mock(num_envs=num_envs)
         sim.spawn_result.get_solver_diagnostics.return_value = {
-            "features": {"backend": "coupled"}
+            "features": {"backend": "pure_mujoco"},
+            "ownership_reason": "dynamic_rigid",
         }
         return Mock(initial=torch.eye(4), sim=sim, validate=validate)
 
@@ -1229,13 +1382,17 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     report = json.loads((out / "report.json").read_text())
     assert report["complete"]
     assert report["protocol"]["solver"] == "dexuni"
+    assert report["protocol"]["solver_substeps"] == 4
+    assert report["protocol"]["gripper_overrides"] == {block["gripper"]: custom}
     assert report["protocol"]["candidate_limit"] == (512 if limits else 256)
     assert report["protocol"]["arena_limit"] == 256
     inventory = {case["object"]: case for case in report["case_inventory"]}
     assert inventory["empty"]["count"] == 0
-    assert inventory["short"]["solver_backends"] == {"validation": "coupled"}
+    assert inventory["short"]["solver_backends"] == {"validation": "pure_mujoco"}
     checkpoint = out / (inventory["short"]["trial_id_prefix"] + ".json")
     short = json.loads(checkpoint.read_text())
+    for field, value in custom.items():
+        assert short["protocol"][field] == short["provenance"][field] == value
     pending_ranks = [4, selected]
     done = [row for row in short["trials"] if row["rank"] not in pending_ranks]
     checkpoint.write_text(json.dumps(short | {"finished": False, "trials": done}))

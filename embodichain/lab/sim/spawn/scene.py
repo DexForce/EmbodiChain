@@ -73,6 +73,7 @@ class SpawnScene:
         num_envs: int,
         spacing: tuple[float, float, float] = (0.0, 0.0, 0.0),
         renderer: str | None = None,
+        collision_policy: Literal["isolated", "shared"] = "isolated",
     ) -> None:
         from dexsim.spawn import SceneBuilder
 
@@ -82,7 +83,7 @@ class SpawnScene:
             count=num_envs,
             spacing=spacing,
             name_format="arena_{i}",
-            collision_policy="isolated",
+            collision_policy=collision_policy,
         )
         self._assets: dict[str, _AssetDeclaration] = {}
         self._reserved_visual_names: set[str] = set()

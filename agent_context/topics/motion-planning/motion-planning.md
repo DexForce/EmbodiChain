@@ -187,9 +187,15 @@ The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/
 freezes ranked object-local TCPs and records one physical trial per candidate.
 Both `run` and `validate` use Newton with DexUni by default. The benchmark
 imports each target as one dynamic rigid body. DexUni uses `coupling="auto"`
-so compatible scenes run on `pure_mujoco`. Each case records the backend
-selected for generation and validation. DexUni builds target mesh collisions
-with VisACD from the whole object's visual geometry, with up to 16 hulls
+so compatible scenes run on `pure_mujoco`. Each arena is a separate Newton
+world. Hands with self-collision disabled use one negative collision group so
+their fingers still receive contact forces from the target. The benchmark
+uses an analytical support plane and multi-point MuJoCo contacts. Per-hand
+`dexuni` settings in the packaged suite configure solver substeps, drives,
+pad response and link masses, with proportional inertia scaling. These
+settings also apply to standalone cases. Each case records its calibration
+and the backend selected for generation and validation. DexUni builds target
+mesh collisions with VisACD from the whole object's visual geometry, with up to 16 hulls
 per object. Select PhysX with `--physics default` to use
 the asset's collision geometry.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,

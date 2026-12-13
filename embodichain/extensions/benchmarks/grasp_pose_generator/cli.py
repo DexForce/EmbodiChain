@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
+from functools import cache, partial
 from importlib.metadata import version
 import multiprocessing
 import time
@@ -68,6 +69,7 @@ _RUN_CANDIDATES = 256
 _RUN_WORKERS = 6
 _ANTIPODAL_SAMPLES = 10_000
 _DEXUNI_COUPLING = "auto"
+_DEXUNI_DRIVE_FIELDS = ("stiffness", "damping", "max_effort")
 _PHYSICS_DT_S = 0.01
 _HOLD_STEPS = 40
 _DISTURBANCE_LEG_STEPS = 20
@@ -87,7 +89,9 @@ _DISTURBANCE_PROTOCOL = dict(
 )
 
 
-def _physics_protocol(physics: str, pair_capacity: int | None = None) -> dict:
+def _physics_protocol(
+    physics: str, pair_capacity: int | None = None, *, dexuni: dict | None = None
+) -> dict:
     if physics == "newton":
         return dict(
             physics="newton",
@@ -98,7 +102,11 @@ def _physics_protocol(physics: str, pair_capacity: int | None = None) -> dict:
                 max_hulls=MAX_HULLS,
             ),
             coupling=_DEXUNI_COUPLING,
+            hand_collision_filter="negative_group",
+            mujoco_multiccd=True,
+            support_geometry="plane",
             contact_evidence="positive_impulse_or_nonpositive_signed_distance",
+            **(dexuni or {}),
         )
     protocol = dict(
         physics="default",
@@ -165,6 +173,85 @@ class _SuiteLoader(yaml.SafeLoader):
         return node
 
 
+@cache
+def _bundled_dexuni_settings() -> dict[str, dict]:
+    """Use the packaged suite's hand settings for custom suites and single cases."""
+    suite = yaml.load(
+        Path(__file__).with_name("suite.yaml").read_text(), Loader=_SuiteLoader
+    )
+    return {
+        name: hand["dexuni"]
+        for name, hand in suite["grippers"].items()
+        if "dexuni" in hand
+    }
+
+
+def _dexuni_settings(gripper: str, configured: dict) -> dict:
+    """Resolve and validate the effective hand settings recorded in checkpoints."""
+    if not isinstance(configured, dict):
+        raise ValueError(f"{gripper}.dexuni must be a mapping")
+    settings = _bundled_dexuni_settings().get(gripper, {}) | configured
+    unknown = settings.keys() - {
+        "solver_substeps",
+        "pad_solref",
+        "collision_link_mass_scale",
+        "link_masses_kg",
+        *_DEXUNI_DRIVE_FIELDS,
+    }
+    if unknown:
+        raise ValueError(f"Unsupported {gripper}.dexuni fields: {unknown}")
+    result = {
+        key: _validate_gripper_drive_value(f"{gripper}.dexuni.{key}", settings[key])
+        for key in _DEXUNI_DRIVE_FIELDS
+        if settings.get(key) is not None
+    }
+    substeps = settings.get("solver_substeps", _BASE_PROTOCOL["solver_substeps"])
+    if type(substeps) is not int or substeps < 1:
+        raise ValueError(f"{gripper}.dexuni.solver_substeps must be a positive integer")
+    if substeps != _BASE_PROTOCOL["solver_substeps"]:
+        result["solver_substeps"] = substeps
+    solref = settings.get("pad_solref")
+    if solref is not None:
+        if (
+            not isinstance(solref, (list, tuple))
+            or len(solref) != 2
+            or any(
+                type(value) not in (int, float) or not math.isfinite(value)
+                for value in solref
+            )
+            or not (
+                all(value > 0 for value in solref)
+                or all(value <= 0 for value in solref)
+            )
+        ):
+            raise ValueError(
+                f"{gripper}.dexuni.pad_solref requires two positive or two nonpositive finite numbers"
+            )
+        result["pad_solref"] = [float(value) for value in solref]
+    scale = settings.get("collision_link_mass_scale", 1.0)
+    if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError(
+            f"{gripper}.dexuni.collision_link_mass_scale must be a finite positive number"
+        )
+    if scale != 1:
+        result["collision_link_mass_scale"] = float(scale)
+    masses = settings.get("link_masses_kg", {})
+    if not isinstance(masses, dict) or any(
+        not isinstance(link, str)
+        or not link.strip()
+        or type(mass) not in (int, float)
+        or not math.isfinite(mass)
+        or mass <= 0
+        for link, mass in masses.items()
+    ):
+        raise ValueError(
+            f"{gripper}.dexuni.link_masses_kg must map URDF link names to finite positive masses in kg"
+        )
+    if masses:
+        result["link_masses_kg"] = {link: float(mass) for link, mass in masses.items()}
+    return result
+
+
 def _load_suite(path: Path) -> tuple[dict, Path, dict | None]:
     """Read a benchmark or the underlying suite of a visual-check preset."""
     suite = yaml.load(path.read_text(), Loader=_SuiteLoader)
@@ -212,6 +299,7 @@ def _trial_protocol(
     candidate_limit: int | None,
     generate_candidates: bool,
     pair_capacity: int | None = None,
+    dexuni: dict | None = None,
 ) -> dict:
     protocol = dict(
         _BASE_PROTOCOL,
@@ -220,7 +308,7 @@ def _trial_protocol(
         enable_disturbance=enable_disturbance,
         arena_limit=arena_limit,
         candidate_limit=candidate_limit,
-        **_physics_protocol(physics, pair_capacity),
+        **_physics_protocol(physics, pair_capacity, dexuni=dexuni),
     )
     if enable_disturbance:
         protocol.update(_DISTURBANCE_PROTOCOL)
@@ -237,6 +325,7 @@ def _trial_protocol(
 
 
 class _GripperOptions(TypedDict, total=False):
+    dexuni: dict
     gripper_urdf: str
     variant: str
     root_from_tcp: list[list[float]]
@@ -260,6 +349,7 @@ def _suite_grippers(
         if not isinstance(fields, dict):
             raise ValueError(f"grippers.{name} must be a settings mapping")
         unknown = fields.keys() - {
+            "dexuni",
             "variant",
             "root_from_tcp",
             "stiffness",
@@ -275,7 +365,10 @@ def _suite_grippers(
         defaults = resolve_gripper_defaults(name, variant=fields.get("variant"))
         for field, value in fields.items():
             try:
-                if field == "variant":
+                if field == "dexuni":
+                    _dexuni_settings(name, value)
+                    options["dexuni"] = value
+                elif field == "variant":
                     options["variant"] = value
                 elif field == "stiffness":
                     options["stiffness"] = _validate_gripper_drive_value(field, value)
@@ -399,6 +492,14 @@ def _run_case(spec, method, source, root, out, args):
 
     enable_disturbance = _enable_disturbance(spec)
     spec = dict(spec, enable_disturbance=enable_disturbance)
+    # Only effective DexUni settings enter the fingerprint. Explicit defaults and
+    # PhysX runs can reuse their existing results.
+    configured = spec.pop("dexuni", {})
+    dexuni = (
+        _dexuni_settings(spec["gripper"], configured)
+        if args.physics == "newton"
+        else {}
+    )
     meta = {
         key: spec[key] for key in ("object", "category", "gripper", "seed", "placement")
     }
@@ -407,7 +508,7 @@ def _run_case(spec, method, source, root, out, args):
         physics=args.physics,
         algorithm=method,
         candidate_source="antipodal" if source is None else "external",
-        case_config=spec,
+        case_config=spec | ({"dexuni": configured} if configured else {}),
         count=0,
         trials=[],
     )
@@ -439,7 +540,7 @@ def _run_case(spec, method, source, root, out, args):
         "version": _PROTOCOL_VERSION,
         "candidate_limit": candidate_limit,
         "arena_limit": args.num_envs,
-        **_physics_protocol(args.physics, pair_capacity),
+        **_physics_protocol(args.physics, pair_capacity, dexuni=dexuni),
         "gripper_defaults": defaults,
         "dexsim": version("dexsim-engine"),
         "object_files": digests,
@@ -456,12 +557,16 @@ def _run_case(spec, method, source, root, out, args):
         candidate_limit=candidate_limit,
         generate_candidates=source is None,
         pair_capacity=pair_capacity,
+        dexuni=dexuni,
     )
     case["provenance"] = protocol
-    checkpoint_spec = spec
+    checkpoint_spec = {
+        key: value
+        for key, value in spec.items()
+        if key not in _DEXUNI_DRIVE_FIELDS or key not in dexuni
+    }
     if args.command == "run" and "open_qpos" in spec:
         # A suite spelling out its catalog targets can reuse its earlier trials.
-        checkpoint_spec = spec.copy()
         for field, command in (("open_qpos", "open"), ("close_qpos", "grasp")):
             if spec.get(field) == defaults["joint_commands"][command]:
                 del checkpoint_spec[field]
@@ -494,6 +599,8 @@ def _run_case(spec, method, source, root, out, args):
         disturbance_leg_steps=_DISTURBANCE_LEG_STEPS,
         hold_steps=_HOLD_STEPS,
     )
+    if args.physics == "newton":
+        options["dexuni"] = configured
     try:
         options["object_cfg"] = RigidObjectCfg.from_dict(rigid)
         return _evaluate_case(case, source, options, defaults, path, args)
@@ -515,14 +622,49 @@ def _make_validator(
     """Apply the benchmark solver and collision settings for the selected backend."""
     from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 
+    options = options.copy()
+    configured = options.pop("dexuni", {})
     if options.get("physics") == "newton":
-        from ._dexuni_collision import prepare_dexuni_collision
+        from ._dexuni_collision import (
+            prepare_dexuni_collision,
+            prepare_dexuni_hand_collision,
+        )
 
+        overrides = _dexuni_settings(options["gripper"], configured)
+        options.update(
+            {key: overrides[key] for key in _DEXUNI_DRIVE_FIELDS if key in overrides}
+        )
         options = dict(
             options,
             physics_config={
-                "solver_cfg": {"solver_type": "dexuni", "coupling": _DEXUNI_COUPLING}
+                "num_substeps": overrides.get(
+                    "solver_substeps", _BASE_PROTOCOL["solver_substeps"]
+                ),
+                "solver_cfg": {
+                    "solver_type": "dexuni",
+                    "coupling": _DEXUNI_COUPLING,
+                    "mujoco_options": {
+                        "separate_worlds": True,
+                        "enable_multiccd": True,
+                    },
+                },
             },
+            # Each arena has its own Newton world. Keep the hand's collision
+            # group when replicating, so its fingers can react to the target.
+            arena_collision_policy="shared",
+            use_plane_support=True,
+            prepare_hand_collision=partial(
+                prepare_dexuni_hand_collision,
+                pad_solref=(
+                    tuple(overrides["pad_solref"])
+                    if "pad_solref" in overrides
+                    else None
+                ),
+                link_masses_kg=overrides.get("link_masses_kg"),
+                collision_link_mass_scale=overrides.get(
+                    "collision_link_mass_scale", 1.0
+                ),
+            ),
             prepare_target_collision=prepare_dexuni_collision,
         )
     if pair_capacity is not None:
@@ -554,15 +696,24 @@ def _make_validator(
 
 
 def _record_solver_backend(case: dict, validator: GraspValidator, stage: str) -> None:
-    """Record the route selected by DexUni for this prepared scene."""
+    """Record the native route and verify the hand can react to the target."""
     if case["physics"] == "newton":
         diagnostics = validator.sim.spawn_result.get_solver_diagnostics()
-        case.setdefault("solver_backends", {})[stage] = diagnostics["features"][
-            "backend"
-        ]
-        case.setdefault("solver_ownership_reasons", {})[stage] = diagnostics.get(
-            "ownership_reason"
-        )
+        features = diagnostics["features"]
+        backend = features["backend"]
+        reason = diagnostics.get("ownership_reason")
+        case.setdefault("solver_backends", {})[stage] = backend
+        case.setdefault("solver_ownership_reasons", {})[stage] = reason
+        if (
+            backend == "coupled"
+            and features["mujoco_joint_count"] > 0
+            and features["vbd_dynamic_body_count"] > 0
+            and not features["two_way_coupling_enabled"]
+        ):
+            raise ValueError(
+                f"DexUni selected one-way contact between the hand and target ({reason}). "
+                "Grasp validation requires contact forces on both bodies."
+            )
 
 
 def _evaluate_case(case, source, options, defaults, path, args):
@@ -909,7 +1060,9 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--preflight-only requires --dextrove-root")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.command == "validate":
-        spec = yaml.safe_load(args.case.read_text())
+        spec = yaml.load(args.case.read_text(), Loader=_SuiteLoader)
+        if args.physics != "newton" and "dexuni" in spec:
+            _dexuni_settings(spec["gripper"], spec["dexuni"])
         spec.setdefault("category", spec.pop("family", spec["object"]))
         spec.pop("object_holdout", None)
         if "root_from_contact_frame" in spec:
@@ -1012,6 +1165,12 @@ def main(argv: list[str] | None = None) -> None:
             _suite_asset_root(gripper_root, root) if gripper_root is not None else None
         ),
     )
+    hand_settings = {}
+    if args.physics == "newton":
+        for name, options in grippers.items():
+            effective = _dexuni_settings(name, options.get("dexuni", {}))
+            if effective:
+                hand_settings[name] = effective
     methods = list(algorithms)
     jobs = []
     started = time.perf_counter()
@@ -1075,6 +1234,7 @@ def main(argv: list[str] | None = None) -> None:
         arena_limit=args.num_envs,
         candidate_limit=args.candidate_limit,
         generate_candidates=any(algorithms[method] is None for method in methods),
+        dexuni={"gripper_overrides": hand_settings},
     )
     if visual is not None:
         report = _visual_report(cases, protocol)

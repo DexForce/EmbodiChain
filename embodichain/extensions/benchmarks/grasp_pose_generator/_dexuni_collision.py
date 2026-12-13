@@ -18,7 +18,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, replace
 import hashlib
 from importlib.metadata import version
 import os
@@ -29,12 +30,110 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from dexsim.spawn import ObjectDesc
+    from dexsim.spawn import ArticulationDesc, CollisionDesc, ObjectDesc
     from embodichain.lab.sim.cfg import RigidObjectCfg
 
-__all__ = ["MAX_HULLS", "dexuni_collision_mesh", "prepare_dexuni_collision"]
+__all__ = [
+    "MAX_HULLS",
+    "dexuni_collision_mesh",
+    "prepare_dexuni_collision",
+    "prepare_dexuni_hand_collision",
+]
 
 MAX_HULLS = 16
+
+
+def _configure_collision(
+    shape: CollisionDesc,
+    *,
+    group: int | None = None,
+    solref: tuple[float, float] | None = None,
+) -> None:
+    from dexsim.spawn import NewtonCollisionDesc
+
+    if shape.enable_collision is False or (group is None and solref is None):
+        return
+    material = shape.newton
+    if material is None:
+        # Leave all other properties to the SDK's normal inheritance rules.
+        material = NewtonCollisionDesc(
+            **dict.fromkeys(f.name for f in fields(NewtonCollisionDesc))
+        )
+    if material.collision_group == 0:
+        return
+    shape.newton = replace(
+        material,
+        collision_group=material.collision_group if group is None else group,
+        solref=material.solref if solref is None else solref,
+    )
+
+
+def prepare_dexuni_hand_collision(
+    descriptor: ArticulationDesc,
+    pad_links: Sequence[str] = (),
+    *,
+    pad_solref: tuple[float, float] | None = None,
+    link_masses_kg: Mapping[str, float] | None = None,
+    collision_link_mass_scale: float = 1.0,
+) -> None:
+    """Prepare the resolved hand's shapes for a DexUni grasp trial.
+
+    Args:
+        descriptor: The source-resolved hand in the template arena.
+        pad_links: URDF links used for the benchmark's finger-pad observations.
+        pad_solref: Optional MuJoCo contact response for those links.
+        link_masses_kg: Mass overrides keyed by URDF link. Changing a link's
+            mass scales its source inertia about its center of mass by the same
+            factor. With no source tensor, Newton derives one from the geometry.
+        collision_link_mass_scale: Scale the source mass and inertia of hand
+            links with active colliders. An exact link mass takes precedence.
+    """
+    masses = {}
+    if collision_link_mass_scale != 1.0:
+        for link in descriptor.links:
+            body = link.rigid_body
+            if (
+                body is not None
+                and body.mass is not None
+                and body.mass > 0
+                and any(
+                    shape.enable_collision is not False
+                    and (shape.newton is None or shape.newton.collision_group != 0)
+                    for shape in link.collisions
+                )
+            ):
+                masses[link.name] = body.mass * collision_link_mass_scale
+    masses.update(link_masses_kg or {})
+    for name, mass in masses.items():
+        link = descriptor.get_link_desc(name)
+        body = link.rigid_body
+        if body is None:
+            raise ValueError(
+                f"Cannot set grasp link mass for {name!r} without rigid-body properties."
+            )
+        inertia = body.inertia
+        if inertia is not None:
+            if body.mass is None or not np.isfinite(body.mass) or body.mass <= 0:
+                raise ValueError(
+                    f"Cannot rescale the inertia of grasp link {name!r} without a positive source mass."
+                )
+            inertia = np.asarray(inertia) * (mass / body.mass)
+        descriptor.set_link_properties(
+            name,
+            rigid_body=replace(body, mass=mass, density=None, inertia=inertia),
+            replace_inertial=True,
+        )
+    # Shapes in the same negative group ignore one another but contact the
+    # target and support. Avoid expanding a compound hand into O(n²) pairs.
+    group = None if descriptor.enable_self_collision else -1
+    for link in descriptor.links:
+        for shape in link.collisions:
+            _configure_collision(
+                shape,
+                group=group,
+                solref=pad_solref if link.name in pad_links else None,
+            )
+    descriptor.enable_self_collision = True
 
 
 def dexuni_collision_mesh(
@@ -162,6 +261,8 @@ def prepare_dexuni_collision(descriptor: ObjectDesc, cfg: RigidObjectCfg) -> Non
 
     mesh = dexuni_collision_mesh(descriptor, cfg)
     if mesh is None:
+        for shape in descriptor.collisions:
+            _configure_collision(shape, group=1)
         return
     vertices, faces = mesh
     # The Newton spawner applies body_scale to all shapes at materialization.
@@ -203,6 +304,7 @@ def prepare_dexuni_collision(descriptor: ObjectDesc, cfg: RigidObjectCfg) -> Non
             segment_name=f"visacd_{index}",
         )
         hull.newton = material
+        _configure_collision(hull, group=1)
         collisions.append(hull)
     _apply_newton_gap_default(collisions, "dexuni")
     descriptor.collisions = collisions

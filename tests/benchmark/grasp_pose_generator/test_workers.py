@@ -182,7 +182,8 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     # Old DexUni checkpoints used authored shapes or VisACD with two-way coupling.
     authored = "183b8c57cc9b494fb1d669b775a21ccc943c211ef02911d8d081ab009c6dc91f"
     two_way = "9f9cc70d112690caa32fb541c8220f27fac583b8ebd187dc352bc15876196a50"
-    for key in (authored, two_way):
+    auto_sixteen = "0347c8abec4b6592e494b4e8624ab4760f5c38f6a6d8ca53090e6800d8611af6"
+    for key in (authored, two_way, auto_sixteen):
         (tmp_path / (key + ".json")).write_text(json.dumps(dict(finished=True)))
     args.physics = "newton"
     args.candidate_limit = 256
@@ -190,7 +191,15 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
         legacy.setattr(cli, "MAX_HULLS", 32)
         previous_limit = run()["trial_id_prefix"]
     rebuilt = run()
-    assert rebuilt["trial_id_prefix"] not in (authored, two_way, previous_limit)
+    assert rebuilt["trial_id_prefix"] not in (
+        authored,
+        two_way,
+        auto_sixteen,
+        previous_limit,
+    )
+    assert rebuilt["protocol"]["hand_collision_filter"] == "negative_group"
+    assert rebuilt["protocol"]["mujoco_multiccd"] is True
+    assert rebuilt["protocol"]["support_geometry"] == "plane"
     assert rebuilt["protocol"]["coupling"] == "auto"
     assert rebuilt["protocol"]["target_mesh_collision"] == {
         "source": "semantic_shape_or_visual_mesh",
@@ -198,6 +207,37 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
         "max_hulls": 16,
     }
     assert run() == rebuilt
+
+    # A completed case from before hand-specific tuning must be recomputed.
+    suite, _, _ = cli._load_suite(Path(cli.__file__).with_name("suite.yaml"))
+    for gripper, settings in suite["grippers"].items():
+        if "dexuni" not in settings:
+            continue
+        spec["gripper"] = gripper
+        spec["dexuni"] = {
+            "solver_substeps": 4,
+            "pad_solref": None,
+            "link_masses_kg": {},
+            "collision_link_mass_scale": 1,
+            "stiffness": None,
+            "damping": None,
+            "max_effort": None,
+        }
+        old = run()
+        del spec["dexuni"]
+        assert old["protocol"]["solver_substeps"] == 4
+        tuned = run()
+        assert tuned["trial_id_prefix"] != old["trial_id_prefix"]
+        checkpoint = json.loads(
+            (tmp_path / (tuned["trial_id_prefix"] + ".json")).read_text()
+        )
+        for metadata in (checkpoint["protocol"], checkpoint["provenance"]):
+            for field, value in settings["dexuni"].items():
+                assert metadata[field] == value
+            assert "gripper_overrides" not in metadata
+        evaluate.reset_mock()
+        assert run() == checkpoint
+        evaluate.assert_not_called()
 
 
 @pytest.mark.parametrize(

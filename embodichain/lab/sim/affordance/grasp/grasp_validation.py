@@ -18,14 +18,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -50,7 +50,7 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.lab.sim.sensors import ContactSensorCfg, ArticulationContactFilterCfg
-from embodichain.lab.sim.shapes import CubeCfg
+from embodichain.lab.sim.shapes import CubeCfg, PlaneCfg
 from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
 from embodichain.lab.sim.utility.gripper_binding import (
     _fixed_transform,
@@ -58,7 +58,7 @@ from embodichain.lab.sim.utility.gripper_binding import (
 )
 
 if TYPE_CHECKING:
-    from dexsim.spawn import ObjectDesc
+    from dexsim.spawn import ArticulationDesc, ObjectDesc
 
 __all__ = ["GraspValidator"]
 
@@ -248,7 +248,12 @@ def _smooth(x):
 
 
 def _validation_scene(
-    num_envs, physics, headless, render_cfg: RenderCfg | None, physics_config=None
+    num_envs,
+    physics,
+    headless,
+    render_cfg: RenderCfg | None,
+    physics_config=None,
+    arena_collision_policy: Literal["isolated", "shared"] = "isolated",
 ):
     overrides = dict(physics_config or {})
     if set(overrides) - {"num_substeps", "solver_cfg"}:
@@ -277,6 +282,7 @@ def _validation_scene(
     return SimulationManager(
         SimulationManagerCfg(
             num_envs=num_envs,
+            arena_collision_policy=arena_collision_policy,
             headless=True,
             width=1280,
             height=720,
@@ -315,6 +321,8 @@ class GraspValidator:
         stiffness: Optional position gain for the native gripper drives. The
             translation stage has its own gains and mimic joints follow the
             backend's coupling rules.
+        damping: Optional velocity gain for the same gripper drives, in
+            N·s/m for prismatic joints or N·m·s/rad for revolute joints.
         max_effort: Optional per-joint drive effort limit in newtons for
             prismatic joints or newton-metres for revolute joints.
         open_qpos: Optional open target used for trial reset and approach, by
@@ -335,6 +343,11 @@ class GraspValidator:
         physics_config: Optional native substeps and Newton solver settings for the trials.
         prepare_target_collision: Optional callback to configure the resolved target's
             collision geometry once before the scene creates its replicated arenas.
+        prepare_hand_collision: Optional callback receiving the resolved hand and
+            its pad link names before physics preparation.
+        arena_collision_policy: DexSim collision-group policy for replicated arenas.
+        use_plane_support: Use a static analytical plane at Z=0 for Newton
+            tabletop contact. Its visible surface is four metres across.
     """
 
     _root_from_mount: torch.Tensor | None = None
@@ -352,6 +365,7 @@ class GraspValidator:
         render_cfg: RenderCfg | None = None,
         root_from_tcp: ArrayLike | None = None,
         stiffness: float | None = None,
+        damping: float | None = None,
         max_effort: float | None = None,
         open_qpos: dict[str, float] | None = None,
         close_qpos: dict[str, float] | None = None,
@@ -365,7 +379,14 @@ class GraspValidator:
         prepare_target_collision: (
             Callable[[ObjectDesc, RigidObjectCfg], None] | None
         ) = None,
+        prepare_hand_collision: (
+            Callable[[ArticulationDesc, Sequence[str]], None] | None
+        ) = None,
+        arena_collision_policy: Literal["isolated", "shared"] = "isolated",
+        use_plane_support: bool = False,
     ) -> None:
+        if use_plane_support and physics != "newton":
+            raise ValueError("Static plane support requires Newton physics.")
         if type(disturbance_leg_steps) is not int or disturbance_leg_steps < 1:
             raise ValueError("disturbance_leg_steps must be a positive integer")
         if type(hold_steps) is not int or hold_steps < 1:
@@ -373,7 +394,12 @@ class GraspValidator:
         self.disturbance_leg_steps = disturbance_leg_steps
         self.hold_steps = hold_steps
         self.sim = _validation_scene(
-            num_envs, physics, headless, render_cfg, physics_config
+            num_envs,
+            physics,
+            headless,
+            render_cfg,
+            physics_config,
+            arena_collision_policy,
         )
         self.temp = TemporaryDirectory()
         try:
@@ -403,6 +429,7 @@ class GraspValidator:
                 name: _validate_gripper_drive_value(name, value)
                 for name, value in (
                     ("stiffness", stiffness),
+                    ("damping", damping),
                     ("max_effort", max_effort),
                 )
                 if value is not None
@@ -426,11 +453,24 @@ class GraspValidator:
                 self._root_from_mount = self._tensor(root_from_mount)
             cfg.init_pos = [0.0, 0.0, 1.5]
             self.hand = self.sim.add_robot(cfg)
+            if prepare_hand_collision is not None:
+                scene = self.sim._spawn_scene
+                scene.resolve_sources()
+                hand_desc = next(
+                    desc
+                    for desc in scene.builder.scene_desc.articulations
+                    if desc.name == cfg.uid
+                )
+                prepare_hand_collision(hand_desc, cfg.pad_links)
             self.support = self.sim.add_rigid_object(
                 RigidObjectCfg(
                     uid="support",
-                    shape=CubeCfg(size=(4.0, 4.0, 0.1)),
-                    init_pos=(0.0, 0.0, -0.05),
+                    shape=(
+                        PlaneCfg(size=(4.0, 4.0))
+                        if use_plane_support
+                        else CubeCfg(size=(4.0, 4.0, 0.1))
+                    ),
+                    init_pos=(0.0, 0.0, 0.0 if use_plane_support else -0.05),
                     # Direct GPU exposes an actor ID for a stationary kinematic support.
                     body_type="kinematic" if physics == "default" else "static",
                 )
