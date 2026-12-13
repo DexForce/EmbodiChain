@@ -219,10 +219,11 @@ heterogeneous limits. Validate reports, geometry and padding together in
 ### Neural provider adapter
 
 `NeuralPlannerCfg` contains an explicit provider name and `provider_config`.
-`embodichain.planner_registry` owns planner/config registration and optional
-provider factories; MotionGenerator and Task Program use this same registry.
-`embodichain.neural_planning` defines physical tensor requests, owned outputs,
-model capabilities, named scene bindings and generic trajectory settings.
+MotionGenerator and Task Program share the registry in `planning/_registry.py`.
+Provider contracts in `planning/_neural.py` define physical tensor requests,
+owned outputs, model capabilities, named scene bindings and trajectory settings.
+External providers use the public imports `embodichain.planner_registry` and
+`embodichain.neural_planning`.
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
@@ -442,7 +443,8 @@ positions. The decorator validates option type and waypoint batch consistency;
 inspect it for supported single-row behavior rather than hand-validating a
 second contract in the backend.
 
-Update `embodichain.planner_registry` (`_PLANNERS` / `register_planner_type`) and the public planner exports.
+Update `embodichain/planning/_registry.py` (`_PLANNERS` / `register_planner_type`)
+and the public planner exports.
 Choose sparse-waypoint, sample-preservation and failure-preservation capabilities
 explicitly and test normalization through the facade. A dynamic-world backend
 also implements `collision_world_info` and `with_collision_world()` without

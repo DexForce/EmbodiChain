@@ -256,8 +256,8 @@ topics:
   source_of_truth:
   - embodichain/lab/sim/motion/planners/base_planner.py
   - embodichain/lab/sim/motion/motion_generator.py
-  - embodichain/neural_planning.py
-  - embodichain/planner_registry.py
+  - embodichain/planning/_neural.py
+  - embodichain/planning/_registry.py
   - embodichain/lab/sim/motion/ik.py
   - embodichain/lab/sim/motion/_cartesian.py
   - embodichain/lab/sim/motion/limits.py
@@ -577,6 +577,7 @@ topics:
   - embodichain/gen_sim/task_spec/manipulation_evidence.py
   - embodichain/gen_sim/task_spec/evidence_report.py
   - embodichain/gen_sim/task_spec/canonicalization.py
+  - embodichain/data/_json_contract.py
   watch_paths: [embodichain/gen_sim/task_spec/, tests/gen_sim/task_spec/]
   related_topics: [gen-sim, task-programs, task-engine]
   status: active
@@ -660,7 +661,6 @@ topics:
   - scripts/tools/prepare_cloth_fold_assets.py
   - embodichain/data/default_materials.py
   - embodichain/data/default_materials.json
-  - embodichain/_material_catalog.py
   watch_paths: [embodichain/data/, embodichain/extensions/robots/, embodichain/cli/main.py, tests/data/]
   related_topics: [gen-sim, robot-system, data-pipeline]
   status: active
