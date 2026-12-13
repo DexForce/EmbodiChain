@@ -1,0 +1,9 @@
+schema_version: 1
+id: anymal_c_velocity
+description: ANYmal-C walks at a commanded body velocity (RL policy from Newton assets).
+prepare: ../prepare/anymal_c_velocity.py
+roles: {robot: articulation}
+spec: ./anymal_c_velocity.policy.yaml
+apply_drive_control: true
+commands:
+  velocity: {fields: [vx_mps, vy_mps, yaw_rate_radps], control_key: command}

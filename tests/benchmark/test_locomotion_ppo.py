@@ -65,12 +65,27 @@ def _result(status: str = "passed") -> dict:
 
 
 def test_throughput_uses_total_time_and_excludes_warmup() -> None:
-    summary = _summarize(_result())
+    result = _result()
+    for row, count in zip(result["updates"], (100, 1, 2), strict=True):
+        for phase in ("rollout", "ppo_update"):
+            row[phase]["gc"] = {
+                "collections": [count, 0, 0],
+                "wall_s": [count / 100, 0.0, 0.0],
+            }
+    summary = _summarize(result)
     assert summary["ppo_sps"] == pytest.approx(32 * 24 * 2 / 6)
     assert summary["rollout_sps"] == pytest.approx(32 * 24 * 2 / 4)
     assert summary["rollout_ms"] == 2000
     assert summary["update_ms"] == 1000
     assert summary["ppo_sps_cv_pct"] == pytest.approx(100 / 3)
+    assert summary["latency_ms"] == {
+        "rollout": {"p50": 2000, "p95": 2900, "max": 3000},
+        "ppo_update": {"p50": 1000, "p95": 1000, "max": 1000},
+    }
+    assert summary["measured_gc"] == {
+        phase: {"collections": [3, 0, 0], "wall_s": [0.03, 0.0, 0.0]}
+        for phase in ("rollout", "ppo_update")
+    }
 
 
 @pytest.mark.parametrize("second_vram", [1200, None])
@@ -93,6 +108,7 @@ def test_report_separates_process_memory_from_allocator(tmp_path, second_vram) -
     summary = _summarize(result)
     assert summary["cpu_rss_peak_mib"] == 80
     assert summary["gpu_process_sampled_peak_mib"] == second_vram
+    assert summary["measured_gc"] == {"rollout": None, "ppo_update": None}
     _write_report(tmp_path, result)
     report = (tmp_path / "report.md").read_text()
     assert "Process RAM (RSS peak): 80.000 MiB" in report
@@ -101,6 +117,83 @@ def test_report_separates_process_memory_from_allocator(tmp_path, second_vram) -
         in report
     )
     assert "| create_runtime | 1000000.000 |" in report
+    assert "| p50_ms | p95_ms | max_ms |" in report
+    assert "--updates 50" in report
+
+
+def test_gc_measurements_attribute_generations_and_restore_phase(monkeypatch) -> None:
+    """Use known GC events to verify timing ownership without invoking GC or CUDA."""
+    import psutil
+
+    other_callback = lambda event, info: None
+    initial_stats = [{"collections": 11, "collected": 17, "uncollectable": 0}] * 3
+    fake_gc = SimpleNamespace(
+        callbacks=[other_callback],
+        isenabled=lambda: False,
+        get_threshold=lambda: (700, 10, 10),
+        get_count=lambda: (3, 2, 1),
+        get_stats=lambda: initial_stats,
+    )
+    monkeypatch.setattr(benchmark, "gc", fake_gc)
+    for name in ("synchronize", "reset_peak_memory_stats"):
+        monkeypatch.setattr(torch.cuda, name, lambda: None)
+    for name in ("memory_allocated", "max_memory_allocated"):
+        monkeypatch.setattr(torch.cuda, name, lambda: 0)
+    monkeypatch.setattr(
+        psutil,
+        "Process",
+        lambda: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=0)),
+    )
+
+    def collect(generation: int) -> None:
+        for event in ("start", "stop"):
+            for callback in fake_gc.callbacks:
+                callback(event, {"generation": generation})
+
+    monitor = benchmark._GCMonitor()
+    monitor.start()
+    try:
+        # Installing during a finalizer can expose the current collection's stop only.
+        for callback in fake_gc.callbacks:
+            callback("stop", {"generation": 2})
+        assert monitor.result()["phases"]["outside"] == {
+            "collections": [0, 0, 0],
+            "wall_s": [0.0, 0.0, 0.0],
+        }
+        for phase in ("create_runtime", "rollout", "ppo_update"):
+            # One collection per generation: 0.25, 0.5 and 1 second, in a 5s phase.
+            clock = iter((0.0, 1.0, 1.25, 2.0, 2.5, 3.0, 4.0, 5.0))
+            monkeypatch.setattr(benchmark.time, "perf_counter", lambda: next(clock))
+            _, measured = benchmark._measure(
+                lambda: [collect(generation) for generation in range(3)],
+                gc_monitor=monitor,
+                phase=phase,
+            )
+            assert measured["wall_s"] == 5.0
+            assert measured["gc"] == {
+                "collections": [1, 1, 1],
+                "wall_s": [0.25, 0.5, 1.0],
+            }
+            assert monitor.phase == "outside"
+
+        clock = iter((0.0, 1.0))
+        monkeypatch.setattr(benchmark.time, "perf_counter", lambda: next(clock))
+
+        def fail() -> None:
+            raise RuntimeError("operation failed")
+
+        with pytest.raises(RuntimeError, match="operation failed"):
+            benchmark._measure(fail, gc_monitor=monitor, phase="rollout")
+        assert monitor.phase == "outside"
+    finally:
+        monitor.close()
+    assert fake_gc.callbacks == [other_callback]
+    assert monitor.result()["initial"] == {
+        "enabled": False,
+        "thresholds": (700, 10, 10),
+        "counts": (3, 2, 1),
+        "stats": initial_stats,
+    }
 
 
 @pytest.mark.parametrize("backend", ["default", "newton"])
@@ -330,7 +423,9 @@ def test_creation_failure_retains_resource_samples(
     monkeypatch.setattr(benchmark_runtime, "set_random_seed", lambda *args: None)
     monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
     monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
-    monkeypatch.setattr(benchmark, "_measure", lambda operation: (operation(), {}))
+    monkeypatch.setattr(
+        benchmark, "_measure", lambda operation, **kwargs: (operation(), {})
+    )
 
     def sample(resources: ProcessResources, label: str) -> dict:
         item = {"label": label, "cpu_rss_mib": 50.0}
@@ -357,11 +452,16 @@ def test_creation_failure_retains_resource_samples(
         raise failure
 
     monkeypatch.setattr(policy_runtime, "build_gym_policy_runtime", fail_creation)
+    original_callbacks = list(benchmark.gc.callbacks)
+    original_thresholds = benchmark.gc.get_threshold()
     with pytest.raises(RuntimeError) as caught:
         benchmark.main()
     assert caught.value is failure
+    assert benchmark.gc.callbacks == original_callbacks
+    assert benchmark.gc.get_threshold() == original_thresholds
     result = json.loads((output / "result.json").read_text())
     assert result["status"] == "failed"
+    assert result["gc"]["initial"]["thresholds"] == list(original_thresholds)
     assert result["resources"]["samples"] == [
         {"label": "before_create", "cpu_rss_mib": 50.0}
     ]
@@ -379,8 +479,9 @@ def test_default_benchmark_workload_uses_the_task_batch(
         sys, "argv", ["locomotion_ppo", "--backend", backend, "--output", str(output)]
     )
 
-    def run(args, result):
+    def run(args, result, gc_monitor):
         assert args.envs == expected_envs
+        assert args.updates == 10
         config = _load_config(args.task_dir, args.backend, None, args.steps)
         assert config["trainer"]["num_envs"] == args.envs
         assert config["algorithm"]["cfg"]["batch_size"] == args.envs * args.steps // 4
@@ -388,3 +489,146 @@ def test_default_benchmark_workload_uses_the_task_batch(
     monkeypatch.setattr(benchmark, "_run", run)
     benchmark.main()
     assert json.loads((output / "result.json").read_text())["num_envs"] == expected_envs
+
+
+@pytest.mark.no_sim
+def test_profile_flag_attaches_profiler_after_warmup_and_documents_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attach EnvProfiler at index == warmup and emit diagnostic disclaimer."""
+    from tensordict import TensorDict
+    from embodichain.lab.gym.utils import registration
+    from embodichain.learning.rl import runtime as policy_runtime
+    from scripts.benchmark.rl import runtime as benchmark_runtime
+
+    env_config = tmp_path / "input.yaml"
+    env_config.write_text("physics: default\nphysics_config: {}\n")
+    output = tmp_path / "profiled"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "locomotion_ppo",
+            "--backend",
+            "default",
+            "--output",
+            str(output),
+            "--envs",
+            "4",
+            "--steps",
+            "4",
+            "--warmup",
+            "1",
+            "--updates",
+            "1",
+            "--profile",
+        ],
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "_load_config",
+        lambda *args: {
+            "trainer": {"gym_config": str(env_config), "buffer_size": 4},
+            "policy": {},
+            "algorithm": {"cfg": {"batch_size": 4}},
+        },
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "test GPU")
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda device: SimpleNamespace(uuid="test-device"),
+    )
+    monkeypatch.setattr(torch, "set_num_threads", lambda count: None)
+    monkeypatch.setattr(benchmark_runtime, "set_random_seed", lambda *args: None)
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
+    monkeypatch.setattr(
+        benchmark,
+        "_measure",
+        lambda operation, **kwargs: (
+            operation(),
+            {"wall_s": 0.1, "cpu_delta_mb": 1, "gpu_delta_mb": 2, "peak_gpu_mb": 3},
+        ),
+    )
+    monkeypatch.setattr(
+        ProcessResources,
+        "sample",
+        lambda self, label: {"label": label, "cpu_rss_mib": 10.0},
+    )
+    monkeypatch.setattr(benchmark, "_check_backend", lambda env, name: None)
+    import sys as _sys
+
+    monkeypatch.setitem(_sys.modules, "dexsim", SimpleNamespace())
+
+    unwrapped_env = SimpleNamespace(
+        _profiler=None,
+        sim=SimpleNamespace(
+            profiler=None, physics=SimpleNamespace(name="default"), device="cpu"
+        ),
+    )
+    policy = torch.nn.Linear(2, 2)
+    profiler_snapshots: list[tuple[object, object]] = []
+
+    class FakeTrainer:
+        def __init__(self) -> None:
+            self.num_updates = 0
+            self.buffer = SimpleNamespace(
+                get=lambda flatten=False: TensorDict(
+                    {
+                        "obs": torch.ones(4, 5, 2),
+                        "critic_obs": torch.ones(4, 5, 2),
+                        "action": torch.ones(4, 5, 2),
+                        "reward": torch.ones(4, 5),
+                    },
+                    batch_size=[4, 5],
+                )
+            )
+            self.algorithm = SimpleNamespace(
+                update=self._update, bind_schedule=lambda total_updates: None
+            )
+
+        def _collect_rollout(self) -> None:
+            profiler_snapshots.append(
+                (unwrapped_env._profiler, unwrapped_env.sim.profiler)
+            )
+
+        def _update(self, batch: TensorDict) -> dict[str, float]:
+            with torch.no_grad():
+                for param in policy.parameters():
+                    param.add_(0.1)
+            return {"total": 1.0}
+
+        def save_checkpoint(self, path: str) -> str:
+            Path(path).write_bytes(b"ckpt")
+            return path
+
+    fake_runtime = SimpleNamespace(
+        env=SimpleNamespace(unwrapped=unwrapped_env),
+        policy=policy,
+        close=lambda: None,
+    )
+    monkeypatch.setattr(
+        policy_runtime, "build_gym_policy_runtime", lambda *args, **kwargs: fake_runtime
+    )
+    monkeypatch.setattr(
+        benchmark, "_build_trainer", lambda *args, **kwargs: FakeTrainer()
+    )
+
+    benchmark.main()
+
+    assert len(profiler_snapshots) == 2
+    assert profiler_snapshots[0] == (None, None)
+    attached_env_prof, attached_sim_prof = profiler_snapshots[1]
+    assert attached_env_prof is not None and attached_env_prof is attached_sim_prof
+    assert attached_env_prof.cfg.sync_cuda is True
+    assert attached_env_prof.cfg.warmup_steps == 0
+    assert attached_env_prof.cfg.output_path == str(output / "profile.json")
+
+    saved = json.loads((output / "result.json").read_text())
+    assert saved["profile"] is True
+    report = (output / "report.md").read_text()
+    assert "Diagnostic profiling synchronizes CUDA at every section boundary." in report
+    assert "profile.json" in report

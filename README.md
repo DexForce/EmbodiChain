@@ -3,22 +3,17 @@
 <img src="assets/imgs/embodichain-architecture-animated.svg" alt="EmbodiChain system architecture, from simulation inputs and task execution to robot learning, deployment, and evaluation" width="100%">
 
 [![License](https://img.shields.io/github/license/DexForce/EmbodiChain?style=for-the-badge)](LICENSE)
-[![Website](https://img.shields.io/badge/website-dexforce.com-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.com/embodichain/index.html#/)
+[![Website](https://img.shields.io/badge/website-dexforce.github.io-yellow?style=for-the-badge&logo=google-chrome&logoColor=white)](https://dexforce.github.io/embodichain-site/)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-docs-blue?style=for-the-badge&logo=github&logoColor=white)](https://dexforce.github.io/EmbodiChain/main/index.html)
 [![Python](https://img.shields.io/badge/python-3.11%20|%203.12-blue?style=for-the-badge&logo=python&logoColor=white)](https://docs.python.org/3/whatsnew/3.12.html)
 [![Version](https://img.shields.io/github/v/release/DexForce/EmbodiChain?style=for-the-badge&label=version)](https://github.com/DexForce/EmbodiChain/releases)
 ---
 
-EmbodiChain is an end-to-end, GPU-accelerated framework for embodied AI. It brings
-robot simulation, generative data pipelines, and learning workflows together
-so you can build environments, collect demonstrations, train policies, and
-evaluate them in simulation.
-
-> [!NOTE]
-> EmbodiChain is in Alpha and under active development. See the
-> [roadmap](https://dexforce.github.io/EmbodiChain/main/resources/roadmap.html)
-> for planned work, and share bug reports or feature requests through
-> [GitHub Issues](https://github.com/DexForce/EmbodiChain/issues).
+**EmbodiChain** is a unified, GPU-accelerated platform for **Generative
+Simulation and Model Learning in Physical AI**. It integrates multiphysics
+simulation, reusable task execution, and Real2Sim/Gen2Sim workflows so you can
+build interactive worlds, scale robot experience, and learn both policies and
+dynamics models in simulation.
 
 ## Key Features
 

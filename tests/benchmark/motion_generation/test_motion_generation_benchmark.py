@@ -792,6 +792,23 @@ def test_nmg_rows_declare_timing_by_whether_they_retime():
     assert _nmg_adapter(retime=True).timing_is_solved is True
 
 
+def test_nmg_build_uses_the_adapters_motion_policy_planner(monkeypatch):
+    from embodichain.extensions.benchmarks.motion_generation.planners import nmg_onnx
+
+    class CustomAdapter(nmg_onnx.NmgOnnxAdapter):
+        @property
+        def motion_policy_planner(self) -> str:
+            return "custom_neural"
+
+    base = _nmg_adapter(onnx_model_path="policy.onnx")
+    adapter = CustomAdapter(base.spec, base.context)
+    monkeypatch.setattr(adapter, "availability", lambda: (True, None))
+    generator = Mock()
+    monkeypatch.setattr(nmg_onnx, "MotionGenerator", generator)
+    adapter.build()
+    assert generator.call_args.args[0].planner_cfg.planner_type == "custom_neural"
+
+
 def test_nmg_retimes_against_the_same_limits_the_metrics_check():
     # A self-assigned limit would make a satisfied result meaningless, so the
     # adapter reads velocity from the asset and acceleration from the protocol
