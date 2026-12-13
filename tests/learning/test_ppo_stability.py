@@ -1577,7 +1577,7 @@ def test_ppo_cfg_validates_execution_toggles_and_runs_amp_fast_path() -> None:
     assert math.isfinite(metrics["actor_loss"]) and math.isfinite(metrics["value_loss"])
 
 
-def test_ppo_cuda_fast_path_preserves_post_init_normalizer_isolation_shared_calls_and_action_bound_metric() -> (
+def test_ppo_fast_path_preserves_post_init_normalizer_isolation_shared_calls_and_action_bound_metric() -> (
     None
 ):
     """Verify post-init normalizer replacement isolation, shared normalizer call order, and unweighted action_bound_loss."""
