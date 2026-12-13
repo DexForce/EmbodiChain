@@ -428,18 +428,21 @@ class NeuralPlanner(BasePlanner):
                 raise ValueError(
                     "Neural timing constraints support velocity and acceleration"
                 )
-            start = (
-                self.robot.get_qpos(name=part)[list(rows)]
-                if opts.start_qpos is None
-                else opts.start_qpos
-            )
-            if start.shape != (batch, joints) or start.device != torch.device(
-                self.device
-            ):
-                raise ValueError(
-                    "start_qpos must match selected scene rows, joints and device"
+            if opts.start_qpos is None:
+                start = self.robot.get_qpos(name=part)[list(rows)].to(
+                    device=self.device, dtype=torch.float32
                 )
-            starts.append(route.policy_q(start).to(torch.float32))
+            else:
+                start = torch.as_tensor(
+                    opts.start_qpos, dtype=torch.float32, device=self.device
+                )
+                if start.ndim == 1 and batch == 1:
+                    start = start.unsqueeze(0)
+            if start.shape != (batch, joints) or not torch.isfinite(start).all():
+                raise ValueError(
+                    "start_qpos must be finite and match selected scene rows and joints"
+                )
+            starts.append(route.policy_q(start))
             modalities = opts.waypoint_modalities
             if modalities is not None and len(modalities) != part_goal_count:
                 raise ValueError("waypoint_modalities must match complete goal count")

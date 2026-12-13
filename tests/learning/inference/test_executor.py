@@ -407,6 +407,12 @@ def test_cuda_bound_stream_and_output_lifetime(artifact, monkeypatch, stream_kin
             torch.testing.assert_close(value.cpu(), expected[name])
         # Vary data and batch sizes while old outputs and temporary input storage
         # are recycled. Each queued copy must observe this call's completed data.
+        if artifact.suffix == ".onnx":
+            empty_actual = execute(_inputs(0, device="cuda"))
+            empty_expected = _MixedGraph()(**_inputs(0, device="cuda"))
+            for name in empty_actual:
+                assert empty_actual[name].dtype == empty_expected[name].dtype
+                torch.testing.assert_close(empty_actual[name], empty_expected[name])
         for index in range(12):
             values = _inputs(1 + index % 3, device="cuda")
             values["x"].add_(index)
@@ -551,3 +557,28 @@ def test_pt2_symbolic_stride_export_and_parameter_grad_isolation(
         y_grad.sum().backward()
         assert x_grad.grad is not None
         assert all(p.grad is None for p in execute._graph._module.parameters())
+
+
+def test_onnx_empty_batch_avoids_null_input_pointer_binding(artifact, monkeypatch):
+    """Empty ONNX inputs bind via OrtValue rather than passing null data_ptr() to bind_input."""
+    if artifact.suffix != ".onnx":
+        pytest.skip("ONNX IOBinding contract")
+    ort = pytest.importorskip("onnxruntime")
+    orig_bind_input = ort.IOBinding.bind_input
+
+    def reject_null_ptr(
+        self, name, device_type, device_id, element_type, shape, buffer_ptr
+    ):
+        if buffer_ptr == 0:
+            raise RuntimeError("bind_input received a null data_ptr")
+        return orig_bind_input(
+            self, name, device_type, device_id, element_type, shape, buffer_ptr
+        )
+
+    monkeypatch.setattr(ort.IOBinding, "bind_input", reject_null_ptr)
+    with TensorGraphExecutor(artifact, _signature()) as execute:
+        output = execute(_inputs(0))
+        expected = _MixedGraph()(**_inputs(0))
+        for name, value in output.items():
+            assert value.dtype == expected[name].dtype
+            torch.testing.assert_close(value, expected[name])

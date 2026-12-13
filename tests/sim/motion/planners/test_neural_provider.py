@@ -703,3 +703,57 @@ def test_motion_generator_retimes_registered_neural_planner_types(
     assert torch.all(result.velocities.abs() <= 1.0 + 1e-5)
     assert torch.all(result.accelerations[:, :, 0].abs() <= 1e-6)
     assert torch.all(result.accelerations[:, :, 1].abs() <= 1.5 + 1e-4)
+
+
+def test_single_robot_1d_start_qpos_and_device_conversion(monkeypatch):
+    """Single-robot 1D start_qpos (e.g. with PlanState.single) normalizes shape, dtype, and device."""
+    import embodichain.lab.sim.motion.planners.neural_planner as module
+
+    robot = FakeRobot()
+    robot.num_instances = 1
+    provider = FakeProvider()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    monkeypatch.setattr(
+        module, "create_neural_provider", lambda *args, **kwargs: provider
+    )
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(robot_uid="robot", provider="test", provider_config={})
+    )
+    res = planner.plan(
+        [PlanState.single(qpos=torch.tensor([0.5, 0.7]))],
+        NeuralPlanOptions(
+            control_part="left",
+            start_qpos=torch.tensor([0.3, -0.2], dtype=torch.float64),
+        ),
+    )
+    assert res.success.tolist() == [True]
+    # Scene left_b=0.3 (col 0), left_a=-0.2 (col 1) -> policy order ("a", "b") = [-0.2, 0.3].
+    torch.testing.assert_close(
+        provider.request.initial_q, torch.tensor([[-0.2, 0.3]], dtype=torch.float32)
+    )
+    with pytest.raises(ValueError, match="start_qpos"):
+        planner.plan(
+            [PlanState.single(qpos=torch.tensor([0.5, 0.7]))],
+            NeuralPlanOptions(
+                control_part="left", start_qpos=torch.tensor([0.1, 0.2, 0.3])
+            ),
+        )
+    with pytest.raises(ValueError, match="start_qpos"):
+        planner.plan(
+            [PlanState.single(qpos=torch.tensor([0.5, 0.7]))],
+            NeuralPlanOptions(
+                control_part="left", start_qpos=torch.tensor([float("nan"), 0.2])
+            ),
+        )
+    robot.num_instances = 2
+    with pytest.raises(ValueError, match="start_qpos"):
+        planner.plan(
+            [PlanState.from_qpos(torch.zeros(2, 2))],
+            NeuralPlanOptions(
+                control_part="left", start_qpos=torch.tensor([0.3, -0.2])
+            ),
+        )

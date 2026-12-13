@@ -118,6 +118,7 @@ class _OnnxGraph:
                 label=label,
                 symbols=symbols,
             )
+        self._ort = ort
         self._signature = signature
         self._device = device
         self._stream = stream
@@ -132,7 +133,20 @@ class _OnnxGraph:
         binding = self._session.io_binding()
         device_type = self._device.type
         device_index = self._device.index or 0
+        ort_inputs: list[object] = []
         for name, tensor in contiguous.items():
+            # ORT's pointer-binding API rejects null pointers, including Torch
+            # empty tensors; bind an ORT-allocated zero-sized OrtValue instead.
+            if tensor.numel() == 0:
+                ort_value = self._ort.OrtValue.ortvalue_from_shape_and_type(
+                    list(tensor.shape),
+                    _NUMPY_DTYPES[tensor.dtype],
+                    device_type,
+                    device_index,
+                )
+                ort_inputs.append(ort_value)
+                binding.bind_ortvalue_input(name, ort_value)
+                continue
             if self._stream is not None:
                 tensor.record_stream(self._stream)
             binding.bind_input(
@@ -179,12 +193,19 @@ class _OnnxGraph:
         # path additionally copies the dynamically allocated outputs.
         self._session.run_with_iobinding(binding)
         ort_values = binding.get_outputs()
-        for name, value in zip(self._signature.outputs, ort_values, strict=True):
+        for (name, spec), value in zip(
+            self._signature.outputs.items(), ort_values, strict=True
+        ):
             if name not in outputs:
                 if device_type == "cpu":
                     outputs[name] = torch.from_numpy(value.numpy().copy())
                 elif hasattr(value, "__dlpack__"):
-                    outputs[name] = torch.from_dlpack(value).clone()
+                    tensor = torch.from_dlpack(value)
+                    outputs[name] = (
+                        tensor.to(torch.bool)
+                        if spec.dtype is torch.bool and tensor.dtype is torch.uint8
+                        else tensor.clone()
+                    )
                 else:
                     raise RuntimeError(
                         "Data-dependent CUDA outputs require ONNX Runtime DLPack support"

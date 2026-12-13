@@ -16,7 +16,10 @@
 """Optional WorldParticle adapter contracts, without downloading weights."""
 
 from __future__ import annotations
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -99,9 +102,7 @@ class _TranslationNetwork(torch.nn.Module):
         return q + 0.005 * (qd + next_qd), next_qd
 
 
-@pytest.mark.gpu
-def test_public_worldparticle_provider_advances_and_resets(assets, monkeypatch):
-    _require_cuda(native_adapter=True)
+def _run_public_worldparticle_provider_worker(assets: dict[str, str]) -> None:
     import dexsim
     from dexsim.engine.newton_physics import NewtonCfg, ProviderNewtonSolverCfg
     from embodichain.extensions.solvers.physics.worldparticle.provider import (
@@ -110,9 +111,7 @@ def test_public_worldparticle_provider_advances_and_resets(assets, monkeypatch):
     from embodichain.extensions.models.dynamics.worldparticle import _runtime
     from dexsim.spawn import SceneBuilder, FluidRenderMode
 
-    monkeypatch.setattr(
-        _runtime, "load_network", lambda *_: _TranslationNetwork().cuda()
-    )
+    _runtime.load_network = lambda *_: _TranslationNetwork().cuda()
     config = dexsim.WorldConfig()
     config.open_windows = False
     config.init_ground = False
@@ -167,6 +166,31 @@ def test_public_worldparticle_provider_advances_and_resets(assets, monkeypatch):
         )
     finally:
         scene.close()
+
+
+@pytest.mark.subprocess_sim
+@pytest.mark.gpu
+def test_public_worldparticle_provider_advances_and_resets(assets):
+    _require_cuda(native_adapter=True)
+    # DexSim's process renderer is a one-way process singleton; construct the
+    # NoRender World in a child process so shared GPU pytest workers remain clean.
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            assets["config"],
+            assets["checkpoint"],
+            assets["inputs"],
+        ],
+        env=os.environ.copy(),
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, (
+        f"WorldParticle NoRender worker failed (exit {result.returncode}):\n"
+        f"{result.stdout}\n{result.stderr}"
+    )
 
 
 @pytest.mark.gpu
@@ -480,3 +504,13 @@ def test_model_coordinate_transport_stays_fp32_under_ambient_autocast(device):
     )
     torch.testing.assert_close(actual_qd, expected_qd, atol=5e-7, rtol=5e-7)
     assert actual_q.dtype == actual_qd.dtype == torch.float32
+
+
+if __name__ == "__main__":
+    _run_public_worldparticle_provider_worker(
+        dict(
+            config=sys.argv[1],
+            checkpoint=sys.argv[2],
+            inputs=sys.argv[3],
+        )
+    )
