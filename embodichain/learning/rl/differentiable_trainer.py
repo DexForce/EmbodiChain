@@ -27,6 +27,10 @@ from typing import TYPE_CHECKING, Any
 import torch
 import wandb
 
+from embodichain.learning.rl.adversarial_dr import (
+    AdversarialDRCfg,
+    GradAdvDRController,
+)
 from embodichain.learning.rl.algo import APG
 from embodichain.learning.rl.bptt import BPTTStrategy, build_bptt_strategy
 from embodichain.learning.rl.collector import (
@@ -69,6 +73,7 @@ class DifferentiableTrainerCfg:
     use_wandb: bool = False
     best_eval_metric: str = "eval/avg_reward"
     best_eval_mode: str = "max"
+    adversarial_dr: AdversarialDRCfg | None = None
 
 
 class DifferentiableTrainer:
@@ -84,6 +89,7 @@ class DifferentiableTrainer:
         eval_env: DifferentiableEnvProtocol | None = None,
         observation_normalizer: RunningObservationNormalizer | None = None,
         bptt_strategy: BPTTStrategy | None = None,
+        adversarial_dr_controller: GradAdvDRController | None = None,
     ) -> None:
         if cfg.segment_length <= 0:
             raise ValueError("segment_length must be positive.")
@@ -159,6 +165,12 @@ class DifferentiableTrainer:
             cfg.eval_frequency_steps if cfg.eval_frequency_steps > 0 else None
         )
         self._rollout_index = 0
+        if adversarial_dr_controller is not None:
+            self.adversarial_dr: GradAdvDRController | None = adversarial_dr_controller
+        elif cfg.adversarial_dr is not None and cfg.adversarial_dr.enabled:
+            self.adversarial_dr = GradAdvDRController(cfg.adversarial_dr, env)
+        else:
+            self.adversarial_dr = None
 
     def train(
         self,
@@ -276,10 +288,15 @@ class DifferentiableTrainer:
         """
         self.algorithm._check_schedule_horizon(1)
         self.policy.train()
+        if self.adversarial_dr is not None:
+            self.adversarial_dr.before_update(self.num_updates)
         collected_steps, metrics = self.bptt_strategy.run_update(
             self,
             update_steps=num_steps,
         )
+        if self.adversarial_dr is not None:
+            adv_metrics = self.adversarial_dr.after_update(self.num_updates, metrics)
+            metrics = {**metrics, **adv_metrics}
         self.global_step += collected_steps * self.env.num_envs
         self.num_updates += 1
         elapsed = max(time.time() - self.start_time, 1e-6)
@@ -330,6 +347,8 @@ class DifferentiableTrainer:
         extra = {"rollout_index": self._rollout_index}
         if self.observation_normalizer is not None:
             extra["observation_normalizer"] = self.observation_normalizer.state_dict()
+        if self.adversarial_dr is not None:
+            extra["adversarial_dr"] = self.adversarial_dr.state_dict()
         return _save(self, path, extra)
 
     def load_checkpoint(
@@ -344,6 +363,8 @@ class DifferentiableTrainer:
         """
         checkpoint = _load(self, path, resume_scheduler)
         self._rollout_index = int(checkpoint.get("rollout_index", self.num_updates))
+        if self.adversarial_dr is not None and "adversarial_dr" in checkpoint:
+            self.adversarial_dr.load_state_dict(checkpoint["adversarial_dr"])
         frequency = self.cfg.eval_frequency_steps
         self._next_eval_step = (
             (self.global_step // frequency + 1) * frequency if frequency > 0 else None
