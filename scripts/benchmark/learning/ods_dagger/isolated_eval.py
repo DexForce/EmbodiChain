@@ -75,19 +75,30 @@ def _admission(root: Path) -> dict[str, Any]:
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
     if not visible or "," in visible:
         raise ValueError("Exactly one GPU must be inherited from the enclosing job")
-    result = subprocess.run(
-        [
-            "nvidia-smi",
-            "-i",
-            visible,
-            "--query-gpu=index,uuid",
-            "--format=csv,noheader,nounits",
-        ],
-        check=True,
-        text=True,
-        capture_output=True,
-        timeout=15,
-    )
+    last_err: Exception | None = None
+    result = None
+    for attempt in range(3):
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "-i",
+                    visible,
+                    "--query-gpu=index,uuid",
+                    "--format=csv,noheader,nounits",
+                ],
+                check=True,
+                text=True,
+                capture_output=True,
+                timeout=60,
+            )
+            break
+        except subprocess.TimeoutExpired as exc:
+            last_err = exc
+            if attempt == 2:
+                raise
+            time.sleep(2.0)
+    assert result is not None
     rows = list(csv.reader(result.stdout.splitlines(), skipinitialspace=True))
     if len(rows) != 1:
         raise ValueError("Inherited visibility does not identify one physical GPU")
