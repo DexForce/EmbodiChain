@@ -80,7 +80,7 @@ def _poses(feature: str, surface_gap: float) -> tuple[
     )
 
 
-def _build(feature: str, gap: float, *, hull: bool) -> _Fixture:
+def _build(feature: str, gap: float, *, hull: bool, device: str) -> _Fixture:
     sizes, locations, rotations = _poses(feature, gap)
     builder = newton.ModelBuilder(gravity=(0, 0, 0))
     cfg = builder.ShapeConfig(margin=0.001, gap=0.009)
@@ -93,7 +93,7 @@ def _build(feature: str, gap: float, *, hull: bool) -> _Fixture:
             builder.add_shape_convex_hull(body, mesh=mesh, cfg=cfg)
         else:
             builder.add_shape_box(body, hx=h[0], hy=h[1], hz=h[2], cfg=cfg)
-    model = builder.finalize(device="cpu")
+    model = builder.finalize(device=device)
     pipeline = newton.CollisionPipeline(model, rigid_contact_max=24)
     return _Fixture(model, pipeline, pipeline.contacts(), model.state())
 
@@ -127,9 +127,9 @@ def _query(fixture: _Fixture, pose: torch.Tensor) -> None:
 def _observe(fixture: _Fixture, pose: torch.Tensor) -> torch.Tensor:
     _query(fixture, pose)
     rows = fixture.contacts.rigid_contact_max
-    p = wp.zeros(rows, dtype=wp.vec3, device="cpu")
+    p = wp.zeros(rows, dtype=wp.vec3, device=fixture.model.device)
     q = wp.zeros_like(p)
-    gap = wp.zeros(rows, dtype=float, device="cpu")
+    gap = wp.zeros(rows, dtype=float, device=fixture.model.device)
     newton.eval_rigid_contact_kinematics(
         fixture.model,
         fixture.state,
@@ -146,7 +146,7 @@ def _observe(fixture: _Fixture, pose: torch.Tensor) -> torch.Tensor:
 
 def _differences(fixture: _Fixture, base: torch.Tensor) -> torch.Tensor:
     columns = []
-    for vec in torch.eye(12) * STEP:
+    for vec in torch.eye(12, device=base.device) * STEP:
         plus = _observe(fixture, _pose(base, vec))
         minus = _observe(fixture, _pose(base, -vec))
         columns.append((plus - minus) / (2 * STEP))
@@ -154,7 +154,7 @@ def _differences(fixture: _Fixture, base: torch.Tensor) -> torch.Tensor:
 
 
 def _native_gap_gradient(fixture: _Fixture, base: torch.Tensor) -> torch.Tensor:
-    delta = torch.zeros(12, requires_grad=True)
+    delta = base.new_zeros(12, requires_grad=True)
     pose = _pose(base, delta)
     _query(fixture, pose)
     body_q = wp.from_torch(
@@ -164,7 +164,7 @@ def _native_gap_gradient(fixture: _Fixture, base: torch.Tensor) -> torch.Tensor:
     distance = wp.zeros(
         fixture.contacts.rigid_contact_max,
         dtype=float,
-        device="cpu",
+        device=fixture.model.device,
         requires_grad=True,
     )
     with wp.Tape() as tape:
@@ -181,12 +181,18 @@ def _native_gap_gradient(fixture: _Fixture, base: torch.Tensor) -> torch.Tensor:
 @pytest.mark.parametrize(
     "gap,expected_method", [(0.006, 1), (-0.004, 2)], ids=("gjk", "mpr")
 )
+@pytest.mark.parametrize(
+    "device", ("cpu", pytest.param("cuda:0", marks=pytest.mark.gpu))
+)
 def test_convex_feature_gradient_matches_box_and_central_difference(
-    feature: str, gap: float, expected_method: int
+    feature: str, gap: float, expected_method: int, device: str
 ) -> None:
-    hull, box = _build(feature, gap, hull=True), _build(feature, gap, hull=False)
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    hull = _build(feature, gap, hull=True, device=device)
+    box = _build(feature, gap, hull=False, device=device)
     base = wp.to_torch(hull.state.body_q).clone()
-    zero = torch.zeros(12)
+    zero = base.new_zeros(12)
 
     def replay(delta: torch.Tensor) -> torch.Tensor:
         pose = _pose(base, delta)
@@ -235,3 +241,128 @@ def test_convex_feature_gradient_matches_box_and_central_difference(
         box_fd=box_fd.tolist(),
     )
     print("CONVEX_PAIR_RESULT " + json.dumps(record), flush=True)
+
+
+def test_manifold_requires_native_cuda(monkeypatch):
+    fixture = _build("vertex-face", -0.004, hull=True, device="cpu")
+    pose = wp.to_torch(fixture.state.body_q).clone()
+    _query(fixture, pose)
+    monkeypatch.setenv("EMBODICHAIN_CONTACT_MANIFOLD", "1")
+    with pytest.raises(RuntimeError, match="manifold_vjp"):
+        _newton_convex_contacts(fixture.model, pose, fixture.contacts)
+    result = _newton_convex_contacts(
+        fixture.model, pose, fixture.contacts, include_manifold=False
+    )
+    assert result.method[0].item() == 2
+    monkeypatch.setenv("EMBODICHAIN_CONTACT_MANIFOLD", "invalid")
+    with pytest.raises(ValueError, match="EMBODICHAIN_CONTACT_MANIFOLD"):
+        _newton_convex_contacts(fixture.model, pose, fixture.contacts)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "x, y, tilt, kinds",
+    [
+        pytest.param(0.034, -0.027, 0.0, [4, 4, 4, 4], id="inside"),
+        pytest.param(0.258, 0.029, 0.0, [4, 4, 5, 5], id="clip"),
+        pytest.param(0.230, 0.173, 0.0, [3, 4, 5, 5], id="corner"),
+        pytest.param(0.387, 0.095, 0.0, [4, 5, 5], id="triangle"),
+        pytest.param(0.258, 0.029, 0.25, [4, 5], id="segment"),
+    ],
+)
+def test_clipped_manifold_rows_match_newton(x, y, tilt, kinds, monkeypatch):
+    from embodichain.lab.sim.diff._contact_vjp import _backend
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    if _backend(torch.device("cuda:0"), "manifold_vjp") is None:
+        pytest.skip("Requires DexSim's manifold adjoint")
+    fixture = _build("vertex-face", -0.004, hull=True, device="cuda:0")
+    model, contacts = fixture.model, fixture.contacts
+    base = wp.to_torch(fixture.state.body_q).clone()
+    # Tilt around the smaller hull's local X axis, keeping 4 mm penetration.
+    height = 0.120 + 0.057 * np.cos(tilt) + 0.071 * np.sin(tilt) - 0.004
+    orientation = Rotation.from_euler("xyz", [tilt, 0, 0.23]).as_quat()
+    base[1] = base.new_tensor([x, y, height, *orientation])
+    n = len(kinds)
+
+    def collide(pose):
+        wp.to_torch(fixture.state.body_q).copy_(pose.detach())
+        fixture.pipeline.collide(fixture.state, contacts)
+        assert wp.to_torch(contacts.rigid_contact_count).item() == n
+
+    def native(pose):
+        collide(pose)
+        pa = wp.zeros(contacts.rigid_contact_max, dtype=wp.vec3, device=model.device)
+        pb = wp.zeros_like(pa)
+        gap = wp.zeros(contacts.rigid_contact_max, dtype=float, device=model.device)
+        newton.eval_rigid_contact_kinematics(
+            model,
+            fixture.state,
+            contacts,
+            out_point0_world=pa,
+            out_point1_world=pb,
+            out_distance=gap,
+        )
+        return torch.cat(
+            (
+                wp.to_torch(pa)[:n],
+                wp.to_torch(pb)[:n],
+                wp.to_torch(contacts.rigid_contact_normal)[:n],
+                wp.to_torch(gap)[:n, None],
+            ),
+            dim=1,
+        )
+
+    zero = base.new_zeros(12, requires_grad=True)
+    pose = _pose(base, zero)
+    collide(pose)
+    monkeypatch.delenv("EMBODICHAIN_CONTACT_MANIFOLD", raising=False)
+    default = _newton_convex_contacts(model, pose, contacts)
+    assert (default.method[:n] < 3).all()
+    geometry = _newton_convex_contacts(model, pose, contacts, include_manifold=True)
+    assert sorted(geometry.method[:n].tolist()) == kinds
+    for actual, original in zip(geometry[:4], default[:4], strict=True):
+        torch.testing.assert_close(actual[:n], original[:n], atol=0, rtol=0)
+    monkeypatch.setenv("EMBODICHAIN_CONTACT_MANIFOLD", "1")
+    enabled = _newton_convex_contacts(model, pose, contacts)
+    torch.testing.assert_close(enabled.method, geometry.method)
+    disabled = _newton_convex_contacts(model, pose, contacts, include_manifold=False)
+    torch.testing.assert_close(disabled.method, default.method)
+    # Backward uses the branch captured by this forward, even after a toggle.
+    monkeypatch.setenv("EMBODICHAIN_CONTACT_MANIFOLD", "0")
+    output = torch.cat(
+        (
+            geometry.point_a[:n],
+            geometry.point_b[:n],
+            geometry.normal[:n],
+            geometry.distance[:n, None],
+        ),
+        dim=1,
+    )
+    reference = native(base)
+    torch.testing.assert_close(output, reference, atol=0, rtol=0)
+
+    def aligned(delta):
+        rows = native(_pose(base, delta))
+        closest = torch.cdist(reference[:, :6], rows[:, :6]).argmin(1)
+        assert len(set(closest.tolist())) == n
+        return rows[closest]
+
+    # Match each row by both witnesses. Check all output channels independently
+    # after overwriting the live collision buffers with 24 perturbed queries.
+    step = 5.0e-4
+    fd = torch.stack(
+        [
+            (aligned(u) - aligned(-u)) / (2 * step)
+            for u in torch.eye(12, device=base.device) * step
+        ],
+        dim=-1,
+    )
+    jac = torch.stack(
+        [
+            torch.autograd.grad(value, zero, retain_graph=True)[0]
+            for value in output.flatten()
+        ]
+    ).reshape_as(fd)
+    torch.testing.assert_close(jac, fd, atol=3.0e-3, rtol=2.0e-3)

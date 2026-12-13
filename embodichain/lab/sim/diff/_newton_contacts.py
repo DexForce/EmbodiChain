@@ -27,6 +27,7 @@ from torch.autograd.function import once_differentiable
 from newton import GeoType
 from newton.geometry import collide_sphere_box, collide_sphere_sphere
 
+from ._contact_vjp import _array, _backend, _seed
 from ._newton_fk import _stream_scope
 
 if TYPE_CHECKING:
@@ -186,7 +187,12 @@ class _EvaluateContacts(torch.autograd.Function):
         include_convex_hull: bool,
     ) -> tuple[torch.Tensor, ...]:
         ctx.device = body_q.device
-        requires_grad = ctx.needs_input_grad[0]
+        ctx.native = (
+            _backend(body_q.device, "newton_witness_vjp")
+            if ctx.needs_input_grad[0]
+            else None
+        )
+        requires_grad = ctx.needs_input_grad[0] and ctx.native is None
         count = len(pairs)
         with _stream_scope(body_q.device):
             pose_wp = wp.from_torch(
@@ -241,7 +247,24 @@ class _EvaluateContacts(torch.autograd.Function):
             mask = wp.to_torch(supported).bool()
             ctx.mark_non_differentiable(mask)
             ctx.set_materialize_grads(False)
-            ctx.tape, ctx.pose_wp, ctx.outputs = tape, pose_wp, outputs
+            if ctx.native is not None:
+                ctx.witness_inputs = (
+                    _array(pose_wp),
+                    _array(model.shape_body),
+                    _array(model.shape_transform),
+                    _array(pair_wp),
+                    _array(model.shape_type),
+                    int(GeoType.SPHERE),
+                    int(GeoType.BOX),
+                    int(GeoType.CONVEX_MESH),
+                    _array(model.shape_scale),
+                    _array(model.shape_margin),
+                    _array(supported),
+                    _array(hull_features) if include_convex_hull else None,
+                    *(_array(value) for value in outputs),
+                )
+            else:
+                ctx.tape, ctx.pose_wp, ctx.outputs = tape, pose_wp, outputs
             return *(wp.to_torch(array).clone() for array in outputs), mask
 
     @staticmethod
@@ -254,6 +277,16 @@ class _EvaluateContacts(torch.autograd.Function):
         distance_grad: torch.Tensor | None,
         _supported_grad: torch.Tensor | None,
     ) -> tuple[torch.Tensor, None, None, None]:
+        if ctx.native is not None:
+            with torch.cuda.device(ctx.device):
+                gradient = ctx.native.newton_witness_vjp(
+                    *ctx.witness_inputs,
+                    _seed(points_grad),
+                    _seed(offsets_grad),
+                    _seed(normal_grad),
+                    _seed(distance_grad),
+                )
+            return gradient, None, None, None
         with _stream_scope(ctx.device):
             ctx.tape.zero()
             seeds = {

@@ -28,6 +28,7 @@ import torch
 import warp as wp
 from torch.autograd.function import once_differentiable
 
+from ._contact_vjp import _array, _backend, _seed
 from ._newton_contacts import _constant
 from ._newton_fk import _stream_scope
 
@@ -115,9 +116,18 @@ class _ReplayCylinderContacts(torch.autograd.Function):
         normals: torch.Tensor,
         model: newton.Model,
         gap: float,
+        cylinder: int,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         ctx.save_for_backward(particle_q.detach().clone(), pairs)
         ctx.model, ctx.gap = model, gap
+        ctx.native = _backend(particle_q.device, "particle_cylinder_vjp")
+        if ctx.native is not None:
+            with _stream_scope(particle_q.device):
+                ctx.pose = _array(model.shape_transform)[cylinder]
+                ctx.scale = _array(model.shape_scale)[cylinder]
+                # A nonzero third dimension describes a barrel profile.
+                if ctx.scale[2].item() != 0.0:
+                    ctx.native = None
         ctx.set_materialize_grads(False)
         return points, normals
 
@@ -127,8 +137,19 @@ class _ReplayCylinderContacts(torch.autograd.Function):
         ctx: Any,
         points_grad: torch.Tensor | None,
         normals_grad: torch.Tensor | None,
-    ) -> tuple[torch.Tensor, None, None, None, None, None]:
+    ) -> tuple[torch.Tensor, None, None, None, None, None, None]:
         particle_q, pairs = ctx.saved_tensors
+        if ctx.native is not None:
+            with torch.cuda.device(particle_q.device):
+                grad = ctx.native.particle_cylinder_vjp(
+                    particle_q.float().contiguous(),
+                    pairs[:, 0].contiguous(),
+                    ctx.pose,
+                    ctx.scale,
+                    _seed(points_grad),
+                    _seed(normals_grad),
+                )
+            return grad.to(particle_q), None, None, None, None, None, None
         with _stream_scope(particle_q.device):
             q = wp.from_torch(
                 particle_q.to(dtype=torch.float32, copy=True).contiguous(),
@@ -158,6 +179,7 @@ class _ReplayCylinderContacts(torch.autograd.Function):
             tape.backward(grads=seeds)
             return (
                 wp.to_torch(q.grad).to(particle_q, copy=True),
+                None,
                 None,
                 None,
                 None,
@@ -237,5 +259,5 @@ def _newton_particle_cylinder_contact_geometry(
         (particle_ids, torch.full_like(particle_ids, cylinder)), dim=-1
     )
     return _ReplayCylinderContacts.apply(
-        particle_q, indices.to(dtype=torch.int32), points, normals, model, gap
+        particle_q, indices.to(dtype=torch.int32), points, normals, model, gap, cylinder
     )

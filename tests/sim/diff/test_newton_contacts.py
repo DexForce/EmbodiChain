@@ -26,7 +26,12 @@ from embodichain.lab.sim.diff._newton_contacts import _newton_primitive_contacts
 
 
 @pytest.mark.parametrize("partner", ("sphere", "static_box"))
-def test_contact_geometry_and_gradients_match_collision_query(partner):
+@pytest.mark.parametrize(
+    "device", ("cpu", pytest.param("cuda:0", marks=pytest.mark.gpu))
+)
+def test_contact_geometry_and_gradients_match_collision_query(partner, device):
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
     builder = newton.ModelBuilder()
     cfg = builder.ShapeConfig(margin=0.004, gap=0.03)
     body = builder.add_body(xform=wp.transform((0.04, 0.24, 0.02), wp.quat_identity()))
@@ -52,7 +57,7 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
             hz=0.12,
             cfg=cfg,
         )
-    model = builder.finalize(device="cpu", requires_grad=True)
+    model = builder.finalize(device=device, requires_grad=True)
     scale_adjoint = wp.to_torch(model.shape_scale.grad)
     scale_adjoint.fill_(1.0)
     pipeline = newton.CollisionPipeline(model)
@@ -82,7 +87,7 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
             )
         ).unsqueeze(0)
         normal = wp.to_torch(contacts.rigid_contact_normal)[:1].clone()
-        distance = wp.empty(contacts.rigid_contact_max, dtype=float, device="cpu")
+        distance = wp.empty(contacts.rigid_contact_max, dtype=float, device=device)
         newton.eval_rigid_contact_kinematics(
             model, state, contacts, out_distance=distance
         )
@@ -95,7 +100,8 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
         torch.testing.assert_close(result, reference, atol=2.0e-6, rtol=0.0)
 
     weights = tuple(
-        torch.arange(1.0, value.numel() + 1).reshape_as(value) for value in expected
+        torch.arange(1.0, value.numel() + 1, device=device).reshape_as(value)
+        for value in expected
     )
 
     def loss(values):
@@ -105,7 +111,7 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
         )
 
     direction = torch.zeros_like(pose)
-    direction[body, :3] = torch.tensor([0.3, -0.4, 0.5])
+    direction[body, :3] = pose.new_tensor([0.3, -0.4, 0.5])
     # Vary the local friction offset through a tangent to the unit quaternion.
     direction[body, 4] = 0.2
     epsilon = 1.0e-3
@@ -132,6 +138,16 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
     torch.testing.assert_close(reversed_geometry.offsets, actual.offsets.flip(1))
     torch.testing.assert_close(reversed_geometry.normal, -actual.normal)
     torch.testing.assert_close(reversed_geometry.distance, actual.distance)
+    # Canonicalizing the pair also needs to transpose the two witness seeds
+    # and negate the normal seed. A forward-only order check misses this.
+    recovered = (
+        reversed_geometry.points.flip(1),
+        reversed_geometry.offsets.flip(1),
+        -reversed_geometry.normal,
+        reversed_geometry.distance,
+    )
+    (flipped_gradient,) = torch.autograd.grad(loss(recovered), pose)
+    torch.testing.assert_close(flipped_gradient, gradient, atol=3.0e-5, rtol=3.0e-5)
 
 
 @pytest.mark.parametrize(
@@ -141,9 +157,15 @@ def test_contact_geometry_and_gradients_match_collision_query(partner):
         pytest.param((0.449, 0.113, 0.07), id="edge"),
     ],
 )
+@pytest.mark.parametrize(
+    "device", ("cpu", pytest.param("cuda:0", marks=pytest.mark.gpu))
+)
 def test_sphere_hull_gradients_match_equivalent_box(
     center: tuple[float, float, float],
+    device: str,
 ) -> None:
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
     support = pytest.importorskip("newton._src.geometry.support_function")
     if not hasattr(support, "_support_map_convex_mesh_exhaustive"):
         pytest.skip(
@@ -166,11 +188,13 @@ def test_sphere_hull_gradients_match_equivalent_box(
     # Both cases put the center outside the hull and the sphere surface inside it.
     body = builder.add_body()
     sphere = builder.add_shape_sphere(body, radius=0.05)
-    model = builder.finalize(device="cpu")
-    hull_pair = torch.tensor([[sphere, hull]], dtype=torch.int32)
-    box_pair = torch.tensor([[sphere, box]], dtype=torch.int32)
-    pose = torch.tensor([[*center, 0.0, 0.0, 0.0, 1.0]], requires_grad=True)
-    direction = torch.tensor([[0.3, -0.4, 0.5, 0.0, 0.0, 0.0, 0.0]])
+    model = builder.finalize(device=device)
+    hull_pair = torch.tensor([[sphere, hull]], dtype=torch.int32, device=device)
+    box_pair = torch.tensor([[sphere, box]], dtype=torch.int32, device=device)
+    pose = torch.tensor(
+        [[*center, 0.0, 0.0, 0.0, 1.0]], requires_grad=True, device=device
+    )
+    direction = pose.new_tensor([[0.3, -0.4, 0.5, 0.0, 0.0, 0.0, 0.0]])
 
     actual = _newton_primitive_contacts(
         model, pose, hull_pair, include_convex_hull=True

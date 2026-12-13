@@ -108,24 +108,36 @@ query. It returns body-local points and surface offsets, world normals and
 signed gaps, with first-order body-pose gradients on the active contact branch.
 The caller owns collision selection and consumes the geometry within its solver.
 Its opt-in sphere–convex-hull path uses an exterior point–hull GJK query to
-select a feature from the sphere center. Warp differentiates the projection
+select a feature from the sphere center. Its derivative follows the projection
 onto the selected feature in the hull frame. Rows without a valid exterior
 feature use the support mask to signal fallback to the caller.
 
 The private `sim.diff._newton_convex_contacts` prototype replays validated
 GJK simplexes or MPR portals for selected convex-hull pairs. It uses optional
-Newton tracing callbacks to capture the support vertices. Its contact points
-and normals receive replay gradients, and the signed gap uses Newton's
-native kinematics adjoint. The method mask identifies replayed rows and
-native fallback rows.
+Newton tracing callbacks to capture the support vertices. Single contacts
+use the native kinematics gap adjoint. Multi-point replay is off by default,
+including when the native CUDA module is installed. Enable it per call with
+`include_manifold=True` or set `EMBODICHAIN_CONTACT_MANIFOLD=1`. Explicit
+arguments take precedence. On CUDA, `sim.diff._newton_manifold` matches
+repeated pairs to clipped vertices or edge crossings. DexSim's
+`manifold_vjp` propagates both world points, normal and gap for those rows.
+The method mask distinguishes single contacts, clipped rows and native
+tangent-plane fallback.
 The [GS-World convex contact example](../../../examples/sim/gs_world/convex_contact_gradients/README.md)
 provides the pinned Newton trace patch and focused validation commands.
 
-The private `sim.diff._newton_soft_contacts` adapter replays Newton's
-soft-contact kernel for selected particle–static-cylinder rows. It preserves
+The private `sim.diff._newton_soft_contacts` adapter differentiates Newton's
+selected particle–static-cylinder rows. It preserves
 the reported world point and normal and returns first-order particle-position
 adjoints. The [cloth guide example](../../../examples/sim/gs_world/cloth_over_rod/README.md)
 assembles the NDM runtime and the goal-image comparison.
+
+`sim.diff._contact_vjp` selects DexSim's standalone CUDA adjoints when
+available. CPU, earlier SDKs and barrel cylinders use Warp replay.
+`EMBODICHAIN_CONTACT_VJP=warp` selects the reference route and `cuda`
+requires the corresponding binding on CUDA. Newton owns forward queries
+and single-point gap gradients. Explicit manifold replay requires native
+CUDA support and routes each matched row's gap through DexSim only.
 
 ## Source of truth
 
