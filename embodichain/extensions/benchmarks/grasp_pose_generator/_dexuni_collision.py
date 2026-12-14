@@ -48,10 +48,19 @@ def _configure_collision(
     *,
     group: int | None = None,
     solref: tuple[float, float] | None = None,
+    condim: int | None = None,
+    mu_torsional: float | None = None,
 ) -> None:
     from dexsim.spawn import NewtonCollisionDesc
 
-    if shape.enable_collision is False or (group is None and solref is None):
+    overrides = {
+        "collision_group": group,
+        "solref": solref,
+        "condim": condim,
+        "mu_torsional": mu_torsional,
+    }
+    updates = {key: value for key, value in overrides.items() if value is not None}
+    if shape.enable_collision is False or not updates:
         return
     material = shape.newton
     if material is None:
@@ -61,11 +70,7 @@ def _configure_collision(
         )
     if material.collision_group == 0:
         return
-    shape.newton = replace(
-        material,
-        collision_group=material.collision_group if group is None else group,
-        solref=material.solref if solref is None else solref,
-    )
+    shape.newton = replace(material, **updates)
 
 
 def prepare_dexuni_hand_collision(
@@ -73,6 +78,8 @@ def prepare_dexuni_hand_collision(
     pad_links: Sequence[str] = (),
     *,
     pad_solref: tuple[float, float] | None = None,
+    pad_condim: int | None = None,
+    pad_mu_torsional: float | None = None,
     link_masses_kg: Mapping[str, float] | None = None,
     collision_link_mass_scale: float = 1.0,
 ) -> None:
@@ -82,6 +89,8 @@ def prepare_dexuni_hand_collision(
         descriptor: The source-resolved hand in the template arena.
         pad_links: URDF links used for the benchmark's finger-pad observations.
         pad_solref: Optional MuJoCo contact response for those links.
+        pad_condim: Optional MuJoCo contact dimension for the pad shapes.
+        pad_mu_torsional: Optional torsional friction coefficient in metres.
         link_masses_kg: Mass overrides keyed by URDF link. Changing a link's
             mass scales its source inertia about its center of mass by the same
             factor. With no source tensor, Newton derives one from the geometry.
@@ -127,11 +136,14 @@ def prepare_dexuni_hand_collision(
     # target and support. Avoid expanding a compound hand into O(n²) pairs.
     group = None if descriptor.enable_self_collision else -1
     for link in descriptor.links:
+        is_pad = link.name in pad_links
         for shape in link.collisions:
             _configure_collision(
                 shape,
                 group=group,
-                solref=pad_solref if link.name in pad_links else None,
+                solref=pad_solref if is_pad else None,
+                condim=pad_condim if is_pad else None,
+                mu_torsional=pad_mu_torsional if is_pad else None,
             )
     descriptor.enable_self_collision = True
 

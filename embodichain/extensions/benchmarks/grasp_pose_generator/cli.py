@@ -194,6 +194,8 @@ def _dexuni_settings(gripper: str, configured: dict) -> dict:
     unknown = settings.keys() - {
         "solver_substeps",
         "pad_solref",
+        "pad_condim",
+        "pad_mu_torsional",
         "collision_link_mass_scale",
         "link_masses_kg",
         *_DEXUNI_DRIVE_FIELDS,
@@ -228,6 +230,22 @@ def _dexuni_settings(gripper: str, configured: dict) -> dict:
                 f"{gripper}.dexuni.pad_solref requires two positive or two nonpositive finite numbers"
             )
         result["pad_solref"] = [float(value) for value in solref]
+    condim = settings.get("pad_condim")
+    if condim is not None:
+        if type(condim) is not int or condim not in (1, 3, 4, 6):
+            raise ValueError(f"{gripper}.dexuni.pad_condim must be 1, 3, 4, or 6")
+        result["pad_condim"] = condim
+    torsion = settings.get("pad_mu_torsional")
+    if torsion is not None:
+        if (
+            type(torsion) not in (int, float)
+            or not math.isfinite(torsion)
+            or torsion < 0
+        ):
+            raise ValueError(
+                f"{gripper}.dexuni.pad_mu_torsional must be finite and nonnegative"
+            )
+        result["pad_mu_torsional"] = float(torsion)
     scale = settings.get("collision_link_mass_scale", 1.0)
     if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
         raise ValueError(
@@ -661,6 +679,8 @@ def _make_validator(
                     if "pad_solref" in overrides
                     else None
                 ),
+                pad_condim=overrides.get("pad_condim"),
+                pad_mu_torsional=overrides.get("pad_mu_torsional"),
                 link_masses_kg=overrides.get("link_masses_kg"),
                 collision_link_mass_scale=overrides.get(
                     "collision_link_mass_scale", 1.0

@@ -209,19 +209,23 @@ def test_dexuni_cooks_the_scaled_visual_mesh_once_per_object(
 
 
 @pytest.mark.parametrize(
-    ("gripper", "self_collision"),
+    ("gripper", "self_collision", "torsional"),
     [
-        ("FrankaPandaHand", False),
-        ("RobotiqArg2F85", False),
-        ("RobotiqArg2F140", False),
-        ("TianjiMarvinGripper", False),
-        ("TianjiMarvinGripper", True),
+        ("FrankaPandaHand", False, True),
+        ("DHPGI14080", False, True),
+        ("PikaGripper", False, True),
+        ("TianjiMarvinGripper", False, True),
+        ("TianjiMarvinGripper", True, True),
+        ("RobotiqArg2F85", False, False),
+        ("RobotiqArg2F140", False, False),
+        ("CobotMagicV100Gripper", False, False),
     ],
 )
 def test_dexuni_hand_override_applies_only_to_active_pads(
     monkeypatch: pytest.MonkeyPatch,
     gripper: str,
     self_collision: bool,
+    torsional: bool,
 ) -> None:
     from dexsim.spawn import (
         ArticulationDesc,
@@ -234,11 +238,17 @@ def test_dexuni_hand_override_applies_only_to_active_pads(
     from embodichain.lab.sim.affordance.grasp import grasp_validation
 
     pad = CollisionDesc.cube((0.01, 0.03, 0.04))
-    pad.newton = NewtonCollisionDesc(mu=0.73, gap=0.003, solref=(0.02, 1.0))
+    pad.newton = NewtonCollisionDesc(
+        mu=0.73, gap=0.003, solref=(0.02, 1.0), condim=3, mu_torsional=0.002
+    )
     palm = CollisionDesc.cube((0.03, 0.04, 0.04))
     palm.newton = NewtonCollisionDesc(mu=0.56, solref=(0.03, 0.9))
     disabled = CollisionDesc.cube((0.02, 0.02, 0.02))
     disabled.newton = NewtonCollisionDesc(collision_group=0, solref=(0.07, 0.8))
+    untouched = [
+        (shape, shape.newton.condim, shape.newton.mu_torsional)
+        for shape in (palm, disabled)
+    ]
     pad_body = RigidBodyPhysicsDesc.dynamic(
         mass=0.01, inertia=np.diag([1e-5, 2e-5, 2e-5])
     )
@@ -277,6 +287,11 @@ def test_dexuni_hand_override_applies_only_to_active_pads(
     )
     assert tuple(pad.newton.solref) == tuple(configured.get("pad_solref", (0.02, 1.0)))
     assert (pad.newton.mu, pad.newton.gap) == (0.73, 0.003)
+    assert (pad.newton.condim, pad.newton.mu_torsional) == (
+        (4, 0.01) if torsional else (3, 0.002)
+    )
+    for other, condim, torsion in untouched:
+        assert (other.newton.condim, other.newton.mu_torsional) == (condim, torsion)
     assert tuple(palm.newton.solref) == (0.03, 0.9) and palm.newton.mu == 0.56
     assert disabled.newton.collision_group == 0
     assert tuple(disabled.newton.solref) == (0.07, 0.8)

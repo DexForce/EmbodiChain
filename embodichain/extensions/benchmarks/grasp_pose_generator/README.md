@@ -291,6 +291,8 @@ grippers:
     dexuni:
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
 ```
 
 The Marvin's source URDF gives each finger approximately 0.064 g. The
@@ -307,6 +309,21 @@ are independent for the 2F-85 and 2F-140.
 Franka, DH, CobotMagic and Pika use four substeps with
 `pad_solref=[-30000, -350]` to reduce sustained fingertip penetration.
 
+Franka, DH, Pika and Tianji Marvin use torsional friction on their active
+finger-pad colliders. This helps resist rotation about the contact normal
+when the load is concentrated near the centre of a pad. Both Robotiq hands
+and CobotMagic retain their source contact dimensions and friction values.
+The settings leave sliding friction, the palm and the target unchanged.
+Set both fields below to `null` to restore the source contact model for a
+custom suite or a standalone case. Changing the effective settings selects
+a new checkpoint with `--resume`.
+
+- `pad_condim` sets the MuJoCo contact dimension (1, 3, 4 or 6). The usual
+  value 3 provides normal and tangential forces. Use 4 to add torsional
+  friction or 6 to include rolling friction as well.
+- `pad_mu_torsional` sets the nonnegative MuJoCo torsional friction
+  coefficient in metres. It takes effect when the contact dimension is
+  4 or 6. Multiple contact points alone do not enable this constraint.
 - `collision_link_mass_scale` multiplies the positive source masses of hand
   links with enabled colliders. Use `1` to retain the source masses.
 - `link_masses_kg` maps exact URDF link names to individual masses in kg.

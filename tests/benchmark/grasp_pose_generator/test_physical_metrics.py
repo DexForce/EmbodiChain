@@ -1038,6 +1038,10 @@ def test_suite_gripper_ids_and_invalid_calibration(tmp_path: Path) -> None:
     [
         {"solver_substeps": 0},
         {"pad_solref": [-10, 1]},
+        {"pad_condim": 2},
+        {"pad_condim": True},
+        {"pad_mu_torsional": -0.01},
+        {"pad_mu_torsional": float("nan")},
         {"collision_link_mass_scale": float("nan")},
         {"link_masses_kg": {"finger": -0.01}},
         {"damping": True},
@@ -1082,6 +1086,8 @@ def test_validate_case_inherits_and_overrides_dexuni_settings(tmp_path: Path) ->
     assert original[0]["protocol"]["link_masses_kg"] == mass
     assert original[0]["protocol"]["solver_substeps"] == 4
     assert original[0]["protocol"]["collision_link_mass_scale"] == 1000
+    assert original[0]["protocol"]["pad_condim"] == 4
+    assert original[0]["protocol"]["pad_mu_torsional"] == 0.01
     changed = validate(
         {"link_masses_kg": mass, "solver_substeps": 7, "pad_solref": None}
     )
@@ -1095,6 +1101,12 @@ def test_validate_case_inherits_and_overrides_dexuni_settings(tmp_path: Path) ->
         )
         == 2
     )
+    inherited = validate(
+        {"link_masses_kg": mass, "pad_condim": None, "pad_mu_torsional": None}
+    )
+    assert len(inherited) == 3
+    source = next(item for item in inherited if "pad_condim" not in item["protocol"])
+    assert "pad_mu_torsional" not in source["provenance"]
 
 
 def test_suite_close_wait_steps_defaults_to_zero_and_rejects_invalid_counts() -> None:
@@ -1408,6 +1420,8 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     custom = {
         "solver_substeps": 8,
         "pad_solref": [0.01, 1.0],
+        "pad_condim": 4,
+        "pad_mu_torsional": 0.007,
         "collision_link_mass_scale": 2.0,
         "link_masses_kg": {"fr3_leftfinger": 0.03},
         "stiffness": 325.0,

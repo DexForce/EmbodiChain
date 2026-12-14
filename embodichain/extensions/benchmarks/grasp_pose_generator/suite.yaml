@@ -9,6 +9,8 @@ grippers:
   FrankaPandaHand:
     dexuni:
       pad_solref: [-30000, -350]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
     # TCP in fr3_hand coordinates. Translation is in metres.
     root_from_tcp:
       - [1, 0, 0, 0]
@@ -26,6 +28,8 @@ grippers:
   DHPGI14080:
     dexuni:
       pad_solref: [-30000, -350]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
     # TCP in gripper_base_link_1 coordinates.
     root_from_tcp:
       - [1, 0, 0, 0]
@@ -119,6 +123,8 @@ grippers:
   PikaGripper:
     dexuni:
       pad_solref: [-30000, -350]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
     # TCP in GRIPPER_ROOT_LINK coordinates.
     root_from_tcp:
       - [0, 1, 0, 0.00064]
@@ -138,6 +144,8 @@ grippers:
       # Source base mass is about 0.000571 kg. Scale its mass and inertia with the fingers.
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
     variant: left
     # TCP in left_hand_base_link coordinates.
     root_from_tcp:

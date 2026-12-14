@@ -217,6 +217,8 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
         spec["dexuni"] = {
             "solver_substeps": 4,
             "pad_solref": None,
+            "pad_condim": None,
+            "pad_mu_torsional": None,
             "link_masses_kg": {},
             "collision_link_mass_scale": 1,
             "stiffness": None,
