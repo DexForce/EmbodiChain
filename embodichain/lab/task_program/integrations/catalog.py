@@ -2228,6 +2228,13 @@ class SimulationTaskProgramRegistration:
                         f"Live lowerer {call_id!r} target_descriptor must exactly "
                         "match the registered catalog target."
                     )
+                qualification = getattr(type(factory), "feedback_contract", None)
+                if getattr(lowerer_type, "feedback_contract", None) != qualification:
+                    raise ValueError(
+                        "Live feedback contract must match its fingerprinted factory declaration"
+                    )
+                if qualification is not None:
+                    lowerer._qualified_feedback_contract = qualification
                 self._registered_semantic_lowerer_history.append(lowerer)
                 created.append(lowerer)
         return tuple(created)

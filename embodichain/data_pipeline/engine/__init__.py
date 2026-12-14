@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from .data import (
+    LabelledGroup,
     OnlineDataBudgetExhaustedError,
     OnlineDataEngine,
     OnlineDataEngineCfg,
@@ -29,6 +30,7 @@ from .data import (
 from .language import SharedLanguageRegistry
 
 __all__ = [
+    "LabelledGroup",
     "OnlineDataBudgetExhaustedError",
     "OnlineDataEngine",
     "OnlineDataEngineCfg",
