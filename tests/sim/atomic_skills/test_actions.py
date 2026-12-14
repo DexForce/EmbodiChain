@@ -4405,6 +4405,43 @@ def test_pick_screen_rejects_a_downstream_pose_in_the_planning_world(
     assert feasible.tolist() == [[[True, not screen]]] * NUM_ENVS
 
 
+@pytest.mark.parametrize("turn", [False, True])
+def test_pick_screen_rejects_a_wrist_wrap_into_a_fixed_orientation_insertion(
+    turn: bool,
+) -> None:
+    """Separately reachable insertion ends must not straddle a wrist limit."""
+    action = _bind_action(_motion_generator(), PickUp())
+    approach, target = torch.eye(4), torch.eye(4)
+    approach[2, 3] = 0.1
+    if turn:
+        # A deliberate reorientation between the two poses may need the wrap.
+        target[:3, :3] = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0, 0, 1]])
+
+    def solve(poses, seed, manipulator):
+        # Variant 1 reaches the approach at +3 rad and the target at -3 rad.
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        inserted = poses[..., 2, 3] < 0.05
+        qpos[:, :, 1, -1] = torch.where(inserted[:, :, 1], -3.0, 3.0)
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = solve
+    action._collision_free = lambda qpos, manipulator: torch.ones(
+        qpos.shape[:-1], dtype=torch.bool
+    )
+    feasible = action._grasp_path_feasibility(
+        torch.eye(4).repeat(NUM_ENVS, 1, 2, 1, 1),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            downstream_object_target_poses=(approach, target),
+            screen_downstream_approach=True,
+        ),
+        None,
+    )
+    assert feasible.tolist() == [[[True, turn]]] * NUM_ENVS
+
+
 def test_pick_approach_passes_through_evenly_spaced_poses() -> None:
     generator = _motion_generator()
     action = _bind_action(generator, PickUp())

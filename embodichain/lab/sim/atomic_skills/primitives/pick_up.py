@@ -485,7 +485,10 @@ class PickUpOptions(SkillOptions):
     screen_downstream_approach: bool = field(
         default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
     )
-    """Retry downstream IK from neighboring seeds for an explicit approach and target pair."""
+    """Retry downstream IK from neighboring seeds for an approach and target pair.
+
+    A fixed-orientation insertion must stay on a continuous joint branch.
+    """
 
     @property
     def approach_intervals(self) -> int:
@@ -2548,6 +2551,19 @@ class PickUp(
                 (success & self._collision_free(qpos, manipulator), qpos)
                 for success, qpos in downstream_results
             ]
+            if len(downstream_results) == 2:
+                # Both ends may be reachable separately yet straddle a wrist
+                # limit. A half-turn jump cannot be used for a straight final
+                # insertion. Apply this after the reverse IK recovery and
+                # leave deliberate changes of orientation alone.
+                approach, target = downstream_poses
+                fixed = (approach[..., :3, :3] - target[..., :3, :3]).abs().amax(
+                    dim=(-2, -1)
+                ) <= 1e-5
+                _, entry = downstream_results[0]
+                valid, final = downstream_results[1]
+                continuous = ((final - entry).abs() <= math.pi).all(-1)
+                downstream_results[1] = (valid & (~fixed | continuous), final)
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
