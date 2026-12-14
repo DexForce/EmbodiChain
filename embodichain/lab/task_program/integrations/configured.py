@@ -585,6 +585,7 @@ def _decode_antipodal_grasp(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "reject_open_contact",
             }
         ),
     )
@@ -640,6 +641,10 @@ def _decode_antipodal_grasp(
             )
             if "internal_axis" in config
             else None
+        ),
+        reject_open_contact=_boolean(
+            config.get("reject_open_contact", False),
+            path=f"{path}.reject_open_contact",
         ),
     )
 
@@ -801,6 +806,7 @@ def _decode_entity_affordance(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "reject_open_contact",
                 "grasp_link",
                 "object_target_pose",
                 "object_target_frame",

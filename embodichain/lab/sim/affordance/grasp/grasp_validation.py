@@ -323,6 +323,9 @@ class GraspValidator:
             its lowest collision point on the support, then settles.
         close_wait_steps: Extra physics steps to hold the fully closed command
             at the grasp pose after the 40-step closing ramp and before lifting.
+        reject_open_contact: Fail a trial at the lift stage when either pad
+            touches the target during the fully open approach, including its
+            last step. An open pad can push the target aside and still lift it.
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
             then 3 cm along +Y and back, before the three-second hold.
         settle_on_init: Set to False when sampling placements by free fall before validation.
@@ -330,6 +333,7 @@ class GraspValidator:
     """
 
     _root_from_mount: torch.Tensor | None = None
+    reject_open_contact: bool = False
 
     def __init__(
         self,
@@ -348,6 +352,7 @@ class GraspValidator:
         open_qpos: dict[str, float] | None = None,
         close_qpos: dict[str, float] | None = None,
         close_wait_steps: int = 0,
+        reject_open_contact: bool = False,
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
         settle_on_init: bool = True,
@@ -361,6 +366,9 @@ class GraspValidator:
             if type(close_wait_steps) is not int or close_wait_steps < 0:
                 raise ValueError("close_wait_steps must be a nonnegative integer")
             self.close_wait_steps = close_wait_steps
+            if type(reject_open_contact) is not bool:
+                raise ValueError("reject_open_contact must be a boolean")
+            self.reject_open_contact = reject_open_contact
             if type(enable_disturbance) is not bool:
                 raise ValueError("enable_disturbance must be a boolean")
             self.enable_disturbance = enable_disturbance
@@ -807,6 +815,7 @@ class GraspValidator:
         up = self._tensor([0, 0, 0.1])
         history = []
         unavailable = torch.zeros(n, device=axis.device, dtype=torch.bool)
+        open_contact = torch.zeros_like(unavailable)
         lift_start = _APPROACH_STEPS + _CLOSE_STEPS + self.close_wait_steps
         lift_end = lift_start + _LIFT_STEPS
         disturbance_end = lift_end + (4 * _LEG_STEPS if self.enable_disturbance else 0)
@@ -837,6 +846,11 @@ class GraspValidator:
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
             self.sim.update(step=1, after_substep=after_substep)
+            if self.reject_open_contact and step <= _APPROACH_STEPS:
+                # Latch a single pad contact per trial, on device.
+                fingers, _, lost = self._contacts()
+                open_contact |= fingers.any(1)
+                unavailable |= lost
             if step < lift_end - 1:
                 continue
             tcp = (
@@ -870,9 +884,10 @@ class GraspValidator:
                 )
             )
         samples = torch.stack(history).transpose(0, 1).cpu().numpy()
+        flags = torch.stack((unavailable, open_contact), dim=1).cpu().tolist()
         return [
-            _result(row, self.enable_disturbance, bad)
-            for row, bad in zip(samples, unavailable.cpu().tolist())
+            _result(row, self.enable_disturbance, bad, open_contact=touched)
+            for row, (bad, touched) in zip(samples, flags, strict=True)
         ]
 
 
@@ -899,7 +914,7 @@ def _window(row):
     )
 
 
-def _result(row, enable_disturbance, bad):
+def _result(row, enable_disturbance, bad, *, open_contact=False):
     hold_start = 4 * _LEG_STEPS if enable_disturbance else 0
     if bad or len(row) != hold_start + _HOLD_STEPS + 1 or not np.isfinite(row).all():
         return {"status": "missing", "reason": "incomplete physics observations"}
@@ -907,7 +922,7 @@ def _result(row, enable_disturbance, bad):
     lifted = row[0, _CLEARANCE] >= 0.02 and row[0, _PADS].any() and not row[0, _SUPPORT]
     disturbance = None
     hold = None
-    if not lifted:
+    if open_contact or not lifted:
         failure_stage = "lift"
     else:
         if enable_disturbance:

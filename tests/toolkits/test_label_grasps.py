@@ -594,6 +594,16 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
     poses[2, 0, 3] = 0.01
     commands = torch.tensor([[0.04], [0.04]]), torch.tensor([[0.0], [0.02]])
     paired_key = cache._label_job(*mesh, None, None)[0]
+    # Open-contact rejection labels under its own key. Disabled, it leaves
+    # existing keys unchanged and never reaches the simulated attributes.
+    rejecting, _, signature, _ = cache._label_job(
+        *mesh, {"grasp_validation": {"reject_open_contact": True}}, None
+    )
+    assert signature["config"]["reject_open_contact"] is True
+    assert signature["config"]["rigid"]["attrs"] == {}
+    assert rejecting != paired_key
+    disabled = {"grasp_validation": {"reject_open_contact": False}}
+    assert cache._label_job(*mesh, disabled, None)[0] == paired_key
     torch.save(
         dict(
             grasp_pose=poses,
@@ -1089,3 +1099,16 @@ def test_physical_label_adjustments_apply_in_local_tcp_axes_before_validation() 
     )
     torch.testing.assert_close(calibrated, adjusted @ calibration)
     assert torch.equal(pose[0], torch.eye(4))
+
+
+def test_label_inputs_pass_open_contact_rejection_to_the_validator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(labels, "_resolve_hand", lambda gripper, urdf: ("hand", {}))
+    paths = Path("target.obj"), Path("hand.urdf")
+    _, _, default = labels._label_scene_inputs({"gripper": {}}, *paths)
+    _, _, rejecting = labels._label_scene_inputs(
+        {"gripper": {}, "reject_open_contact": True}, *paths
+    )
+    assert "reject_open_contact" not in default
+    assert rejecting["reject_open_contact"] is True

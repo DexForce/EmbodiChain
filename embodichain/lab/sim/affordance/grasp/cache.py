@@ -1053,7 +1053,8 @@ class ValidatedGraspCache:
                         for k, v in props.items()
                     }
                     for group, props in (attrs or {}).items()
-                    if props is not None and group != "collision"
+                    if props is not None
+                    and group not in ("collision", "grasp_validation")
                 },
                 "shape": {
                     "collision": _validation_collision((attrs or {}).get("collision"))
@@ -1063,6 +1064,13 @@ class ValidatedGraspCache:
             "close_wait_steps": 60,
             "enable_disturbance": True,
         }
+        # Keep the original key when open-contact rejection is disabled.
+        trials = (attrs or {}).get("grasp_validation") or {}
+        reject_open_contact = trials.get("reject_open_contact", False)
+        if type(reject_open_contact) is not bool:
+            raise ValueError("reject_open_contact must be a boolean")
+        if reject_open_contact:
+            config["reject_open_contact"] = True
         if self.validation_approach_directions is not None:
             config["validation_approach_directions"] = (
                 self.validation_approach_directions
